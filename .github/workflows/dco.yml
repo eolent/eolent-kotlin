@@ -11,9 +11,20 @@ jobs:
     name: DCO sign-off
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      # No `uses:` in this workflow, on purpose: Dependabot updates the actions a workflow uses, and a Dependabot
+      # commit that changes this file is never exempt from the sign-off (hub ADR 0002), so an action here would turn
+      # every one of those updates into a failing pull request. Plain git fetches the pull request's commits instead.
+      - name: Fetch the pull request's commits
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags "https://github.com/$REPO" \
+            "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head" "$BASE_SHA"
       - name: Check Signed-off-by on every commit
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
