@@ -142,6 +142,7 @@ class TenantResolverTest {
         assertNull(TenantResolver.hostLabel("example.test", options))
         assertNull(TenantResolver.hostLabel("alpha.other.test", options))
         assertNull(TenantResolver.hostLabel("alpha.example.test", TenancyOptions()))
-        assertFalse(TenantSignals(authenticated = false, tokenTenantId = a.id).isTenantPrincipal)
+        kotlin.test.assertFailsWith<IllegalArgumentException> { TenantSignals(authenticated = false, tokenTenantId = a.id) }
+        assertFalse(host.isTenantPrincipal)
     }
 }

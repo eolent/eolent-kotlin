@@ -12,6 +12,10 @@ public data class TenantSignals(
     /** The request host, without the port. */
     val hostName: String? = null,
 ) {
+    init {
+        require(authenticated || tokenTenantId == null) { "A token tenant comes only with an authenticated request." }
+    }
+
     public val isTenantPrincipal: Boolean get() = authenticated && tokenTenantId != null
     public val isHostPrincipal: Boolean get() = authenticated && tokenTenantId == null
 }

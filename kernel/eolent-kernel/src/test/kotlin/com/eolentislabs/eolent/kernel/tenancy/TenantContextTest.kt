@@ -32,13 +32,17 @@ class TenantContextTest {
     }
 
     @Test
-    fun `a host principal can switch into a tenant, and inTenant keeps the caller`() {
+    fun `a host principal is bound to a tenant by run, and inTenant is for system work only`() {
+        TenantContext.run(other, host) {
+            assertEquals(other, TenantContext.currentTenantId)
+            assertEquals(host, TenantContext.currentCaller)
+        }
         TenantContext.run(null, host) {
-            assertNull(TenantContext.currentTenantId)
-            TenantContext.inTenant(other) {
-                assertEquals(other, TenantContext.currentTenantId)
-                assertEquals(host, TenantContext.currentCaller)
-            }
+            assertFailsWith<IllegalStateException> { TenantContext.inTenant(other) { } }
+        }
+        TenantContext.inTenant(other) {
+            assertEquals(other, TenantContext.requireTenantId())
+            assertNull(TenantContext.currentCaller)
         }
     }
 

@@ -23,7 +23,13 @@ public object TenantContext {
     /** The tenant of this scope; throws [TenantRequiredException] when there is none. */
     public fun requireTenantId(): UUID = currentTenantId ?: throw TenantRequiredException()
 
-    /** Runs [block] with [tenantId] (null: no tenant) and [caller] (null: none) as this scope's context. */
+    /**
+     * Runs [block] with [tenantId] (null: no tenant) and [caller] (null: none) as this scope's context.
+     *
+     * This is the entry point that binds a request's context: the web layer calls it with the tenant that
+     * [TenantResolver] resolved, so a host principal is in a tenant only after the resolver checked its permission
+     * to switch. A user or agent is refused any tenant but its own.
+     */
     public fun <T> run(
         tenantId: UUID?,
         caller: Caller?,
@@ -45,9 +51,16 @@ public object TenantContext {
         return carrier.call<T, RuntimeException> { block() }
     }
 
-    /** Runs [block] in [tenantId], keeping the current caller. Background code uses it to set the tenant explicitly. */
+    /**
+     * Runs system work (no caller) in [tenantId]: background jobs, event handlers and migrations set the tenant
+     * explicitly this way (hub `spec/tenancy.md` section 4, fail closed). It refuses to run inside a caller's scope,
+     * so request code cannot use it to switch tenants without the permission check of [TenantResolver].
+     */
     public fun <T> inTenant(
         tenantId: UUID,
         block: () -> T,
-    ): T = run(tenantId, currentCaller, block)
+    ): T {
+        check(!CALLER.isBound) { "inTenant is for system work; a caller's tenant is set where the request is resolved." }
+        return run(tenantId, null, block)
+    }
 }
