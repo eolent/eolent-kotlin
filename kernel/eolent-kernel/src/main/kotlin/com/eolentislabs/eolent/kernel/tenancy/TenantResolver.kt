@@ -113,21 +113,33 @@ public object TenantResolver {
             if (!canSwitchTenants()) return fail(TenantError.FORBIDDEN)
             canActInSuspended = true
         }
-        // For an unauthenticated caller the answer shows whether the tenant exists (404) and whether it is suspended
-        // (403 TenantSuspended, in finish). The specification accepts this on purpose: slugs are public because they
-        // appear in host names, tenant ids are unguessable, and section 6 requires TenantSuspended for unauthenticated
-        // requests naming a suspended tenant (spec/tenancy.md sections 5 and 6, error-format.md section 6).
+        val named = lookUpNamed(headerId, label, directory)
+        if (named.error != null) return named
+        val tenant =
+            named.tenant
+                ?: options.fixedTenantId?.let { directory.findById(it) ?: return fail(TenantError.NOT_FOUND) }
+                ?: return if (operation == Tenancy.TENANT_SCOPED) fail(TenantError.REQUIRED) else TenantResolution()
+        return finish(tenant, operation, canActInSuspended)
+    }
+
+    /**
+     * Steps 2 and 3 for a caller that is not a tenant principal: the tenant named by the header and by the host
+     * label, which must agree. No tenant named is a success with no tenant.
+     *
+     * For an unauthenticated caller the answer shows whether the tenant exists (404) and whether it is suspended
+     * (403 TenantSuspended, in [finish]). The specification accepts this on purpose: slugs are public because they
+     * appear in host names, tenant ids are unguessable, and section 6 requires TenantSuspended for unauthenticated
+     * requests naming a suspended tenant (spec/tenancy.md sections 5 and 6, error-format.md section 6).
+     */
+    private fun lookUpNamed(
+        headerId: UUID?,
+        label: String?,
+        directory: TenantDirectory,
+    ): TenantResolution {
         val fromHeader = headerId?.let { directory.findById(it) ?: return fail(TenantError.NOT_FOUND) }
         val fromHost = label?.let { directory.findBySlug(it) ?: return fail(TenantError.NOT_FOUND) }
         if (fromHeader != null && fromHost != null && fromHeader.id != fromHost.id) return fail(TenantError.MISMATCH)
-        var tenant = fromHeader ?: fromHost
-        if (tenant == null && options.fixedTenantId != null) {
-            tenant = directory.findById(options.fixedTenantId) ?: return fail(TenantError.NOT_FOUND)
-        }
-        if (tenant == null) {
-            return if (operation == Tenancy.TENANT_SCOPED) fail(TenantError.REQUIRED) else TenantResolution()
-        }
-        return finish(tenant, operation, canActInSuspended)
+        return TenantResolution(tenant = fromHeader ?: fromHost)
     }
 
     private fun finish(
