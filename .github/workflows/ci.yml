@@ -23,7 +23,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
       # The database tests run in the data job below, one per database of the matrix.
       - run: ./gradlew build -x :tools:db-smoke:test
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/wrapper-validation@v6
 
   data:
     name: data (${{ matrix.image }})
@@ -58,6 +58,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Smoke test on a real ${{ matrix.image }} (Docker, Testcontainers)
         run: ./gradlew :tools:db-smoke:test -Peolent.db=${{ matrix.image }}
