@@ -1,0 +1,111 @@
+package com.eolentislabs.eolent.kernel.access
+
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import java.util.UUID
+
+/**
+ * The stored grants, as the identity module keeps them. The kernel computes effective permissions from them; the
+ * administrator roles are not stored as grants but computed from the catalog when a check is made (section 2).
+ */
+public interface RoleGrants {
+    /** The union of the permissions granted to the roles that [principalId] has in [tenantId] (a user or an agent). */
+    public fun tenantGrants(
+        tenantId: UUID,
+        principalId: UUID,
+    ): Set<PermissionName>
+
+    /** True when the user [userId] has the tenant administrator role in [tenantId]. Never true for an agent. */
+    public fun isTenantAdministrator(
+        tenantId: UUID,
+        userId: UUID,
+    ): Boolean
+
+    /** The union of the permissions granted to the host-level roles of the host principal [principalId]. */
+    public fun hostGrants(principalId: UUID): Set<PermissionName>
+
+    /** True when the host principal holds the built-in host administrator role, where the implementation has one. */
+    public fun isHostAdministrator(principalId: UUID): Boolean
+}
+
+/**
+ * Effective permissions and permission checks (hub `spec/permissions.md` sections 1 and 2): exact match, no hierarchy,
+ * administrators computed from [catalog] at check time, an agent bounded by the user it acts for, host permissions
+ * only for host principals, and only declared permissions counted.
+ */
+public class AccessEvaluator(
+    private val catalog: PermissionCatalog,
+    private val grants: RoleGrants,
+) {
+    /**
+     * What [caller] holds when it acts in [tenantId] (null: no tenant, host principals only). This is the access
+     * endpoint's `permissions` and the "holds" of ADR 0011. Sorted.
+     */
+    public fun effectivePermissions(
+        caller: Caller,
+        tenantId: UUID?,
+    ): Set<PermissionName> =
+        when (caller.kind) {
+            PrincipalKind.HOST -> host(caller.id)
+            PrincipalKind.USER -> user(caller, requireOwnTenant(caller, tenantId))
+            PrincipalKind.AGENT -> agent(caller, requireOwnTenant(caller, tenantId))
+        }
+
+    /** True when [caller] holds [permission] in [tenantId]. Checking an undeclared permission is an error. */
+    public fun holds(
+        caller: Caller,
+        tenantId: UUID?,
+        permission: PermissionName,
+    ): Boolean {
+        catalog.definitionOf(permission)
+        return permission in effectivePermissions(caller, tenantId)
+    }
+
+    /** The operation check (`x-eolent-permission`): refuses with `403 Eolent.Forbidden`, which never names the permission. */
+    public fun demand(
+        caller: Caller,
+        tenantId: UUID?,
+        permission: PermissionName,
+    ) {
+        if (!holds(caller, tenantId, permission)) throw PlatformException(PlatformErrors.FORBIDDEN)
+    }
+
+    private fun host(principalId: UUID): Set<PermissionName> {
+        val granted = if (grants.isHostAdministrator(principalId)) catalog.hostPermissions else grants.hostGrants(principalId)
+        return declared(granted, PermissionScope.HOST)
+    }
+
+    private fun user(
+        caller: Caller,
+        tenantId: UUID,
+    ): Set<PermissionName> {
+        if (grants.isTenantAdministrator(tenantId, caller.id)) return catalog.tenantPermissions
+        return declared(grants.tenantGrants(tenantId, caller.id), PermissionScope.TENANT)
+    }
+
+    private fun agent(
+        caller: Caller,
+        tenantId: UUID,
+    ): Set<PermissionName> {
+        // At most what the user holds, and only what was granted to the agent itself; never an administrator.
+        val forUser = user(Caller(PrincipalKind.USER, caller.onBehalfOf!!, tenantId), tenantId)
+        val own = declared(grants.tenantGrants(tenantId, caller.id), PermissionScope.TENANT)
+        return own.filterTo(sortedSetOf()) { it in forUser }
+    }
+
+    private fun requireOwnTenant(
+        caller: Caller,
+        tenantId: UUID?,
+    ): UUID {
+        require(tenantId != null && tenantId == caller.tenantId) { "A user or agent holds permissions only in its own tenant." }
+        return tenantId
+    }
+
+    // A grant of a permission that no installed module declares any more, or of the wrong scope, counts for nothing.
+    private fun declared(
+        names: Set<PermissionName>,
+        scope: PermissionScope,
+    ): Set<PermissionName> = names.filterTo(sortedSetOf()) { it in catalog && catalog.definitionOf(it).scope == scope }
+}
