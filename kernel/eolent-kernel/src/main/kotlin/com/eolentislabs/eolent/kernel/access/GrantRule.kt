@@ -13,12 +13,23 @@ public data class GivenPermission(
     val location: ProblemLocation = ProblemLocation.Request,
 )
 
-/** Checks of operations that give permissions (hub ADR 0011, `spec/permissions.md` section 2). */
+/**
+ * Checks of operations that give permissions (hub ADR 0011, `spec/permissions.md` section 2), in this order:
+ *
+ * 1. the operation's own permission (`403 Eolent.Forbidden`, [AccessEvaluator.demand]);
+ * 2. for a tenant role, [requireTenantPermissions] (`400 Eolent.Validation`): a host or undeclared permission is
+ *    an unknown value of the request, not a permission the caller lacks;
+ * 3. [requireHeld] (`403 Eolent.PermissionNotHeld`).
+ *
+ * Run in another order, a host permission named in a tenant role would be answered as "not held" instead of as an
+ * invalid value.
+ */
 public object GrantRule {
     /**
      * A grantor gives only what they hold: refuses with `403 Eolent.PermissionNotHeld`, one item per permission in
      * [given] that is not in [held], before anything changes and all or nothing. Called after the operation's own
-     * permission check, which decides a `403 Eolent.Forbidden` first.
+     * permission check, which decides a `403 Eolent.Forbidden` first, and for a tenant role after
+     * [requireTenantPermissions].
      */
     public fun requireHeld(
         held: Set<PermissionName>,
