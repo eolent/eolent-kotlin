@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("org.jetbrains.kotlin.jvm")
     id("com.diffplug.spotless")
+    id("dev.detekt")
 }
 
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
@@ -28,10 +29,27 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
-    testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 spotless {
-    kotlin { ktlint(); target("src/**/*.kt") }
-    kotlinGradle { ktlint(); target("*.gradle.kts") }
+    kotlin {
+        ktlint()
+        target("src/**/*.kt")
+    }
+    kotlinGradle {
+        ktlint()
+        target("*.gradle.kts")
+    }
+}
+
+// Static analysis. detekt 2.0 is the line that supports Kotlin 2.x; it runs as part of `check`, so it blocks a
+// pull request like the compiler warnings and ktlint do. The shared configuration only changes detekt's defaults.
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    parallel = true
 }

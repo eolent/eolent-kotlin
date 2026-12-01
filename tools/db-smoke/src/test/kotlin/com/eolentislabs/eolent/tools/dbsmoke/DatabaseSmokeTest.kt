@@ -9,7 +9,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class DatabaseSmokeTest {
-    private val image: String = System.getProperty("eolent.db")
+    // Set by Gradle from -Peolent.db; a run from an IDE without it uses PostgreSQL 18.
+    private val image: String = System.getProperty("eolent.db")?.takeIf { it.isNotBlank() } ?: "postgres:18"
 
     private fun container(): JdbcDatabaseContainer<*> =
         when {

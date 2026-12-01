@@ -5,6 +5,7 @@ kotlin = "2.4.20"
 spring-boot = "4.2.0"
 spring-dependency-management = "1.1.7"
 spotless = "8.12.0"
+detekt = "2.0.0-alpha.7"
 license-report = "3.0.1"
 cyclonedx = "1.4.0"
 
@@ -12,8 +13,10 @@ cyclonedx = "1.4.0"
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
+detekt-gradle-plugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 license-report = { id = "com.github.jk1.dependency-license-report", version.ref = "license-report" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 cyclonedx = { id = "org.cyclonedx.bom", version.ref = "cyclonedx" }
