@@ -1,0 +1,80 @@
+package com.eolentislabs.eolent.kernel.errors
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class ErrorsTest {
+    @Test
+    fun `codes are dotted PascalCase with at least two segments`() {
+        ErrorCode("Identity.Users.EmailTaken")
+        ErrorCode("Eolent.Validation")
+        ErrorCode("Invoicing.Invoice2.Posted")
+        for (bad in listOf(
+            "Eolent",
+            "eolent.Validation",
+            "Identity..Users",
+            "Identity.users",
+            "Identity.Users.",
+            "Identity.2Users",
+            "Ident-ity.X",
+        )) {
+            assertFailsWith<IllegalArgumentException>(bad) { ErrorCode(bad) }
+        }
+    }
+
+    @Test
+    fun `module codes never use the platform prefix`() {
+        assertEquals(ErrorCode("Identity.Users.EmailTaken"), ErrorCode.module("Identity", "Users", "EmailTaken"))
+        assertFailsWith<IllegalArgumentException> { ErrorCode.module("Eolent", "Mine") }
+        assertFailsWith<IllegalArgumentException> { ErrorCode.module("Identity") }
+        assertTrue(PlatformErrors.VALIDATION.code.isPlatform)
+        assertFalse(ErrorCode("Identity.Users.EmailTaken").isPlatform)
+    }
+
+    @Test
+    fun `the platform registry has two-segment codes, unique, with the statuses of the spec`() {
+        val codes = PlatformErrors.ALL.map { it.code.value }
+        assertEquals(codes.size, codes.toSet().size)
+        assertTrue(codes.all { it.split('.').size == 2 && it.startsWith("Eolent.") })
+        assertEquals(21, codes.size)
+        assertEquals(422, PlatformErrors.IDEMPOTENCY_KEY_REUSE.status)
+        assertEquals(428, PlatformErrors.PRECONDITION_REQUIRED.status)
+    }
+
+    @Test
+    fun `framework statuses without a row map to BadRequest or Internal, keeping the actual status`() {
+        assertEquals(PlatformErrors.METHOD_NOT_ALLOWED, PlatformErrors.forStatus(405))
+        assertEquals(ErrorType(ErrorCode("Eolent.BadRequest"), 418), PlatformErrors.forStatus(418))
+        assertEquals(ErrorType(ErrorCode("Eolent.Internal"), 502), PlatformErrors.forStatus(502))
+        assertEquals(PlatformErrors.UNAVAILABLE, PlatformErrors.forStatus(503))
+    }
+
+    @Test
+    fun `validation errors need an item, cap at 100 and say so`() {
+        assertFailsWith<IllegalArgumentException> { ValidationException(emptyList()) }
+        val many = (1..150).map { ValidationItem(PlatformErrors.Items.REQUIRED, ProblemLocation.Pointer("/f$it")) }
+        val e = ValidationException(many)
+        assertEquals(100, e.items.size)
+        assertTrue(e.truncated)
+        assertFalse(ValidationException(many.take(100)).truncated)
+        assertEquals(400, e.type.status)
+    }
+
+    @Test
+    fun `pointers are JSON Pointers`() {
+        ProblemLocation.Pointer("/lines/0/amount")
+        ProblemLocation.Pointer("")
+        assertFailsWith<IllegalArgumentException> { ProblemLocation.Pointer("email") }
+    }
+
+    @Test
+    fun `module conditions are 409 or 422 with a module code`() {
+        ModuleException(ErrorType(ErrorCode("Identity.Users.EmailTaken"), 409))
+        assertFailsWith<IllegalArgumentException> { ModuleException(ErrorType(ErrorCode("Eolent.Forbidden"), 409)) }
+        assertFailsWith<IllegalArgumentException> { ModuleException(ErrorType(ErrorCode("Identity.Users.Gone"), 410)) }
+        assertEquals("Eolent.NotFound", NotFoundException().type.code.value)
+    }
+}
