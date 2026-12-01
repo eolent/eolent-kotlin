@@ -64,6 +64,7 @@ public class PlatformException(
         require(type.code.isPlatform) { "${type.code} is not a platform code; use ModuleException." }
         require(type.code != PlatformErrors.VALIDATION.code) { "Use ValidationException for ${type.code}." }
         require(type.code != PlatformErrors.NOT_FOUND.code) { "Use NotFoundException for ${type.code}." }
+        require(type.code != PlatformErrors.PERMISSION_NOT_HELD.code) { "Use PermissionNotHeldException for ${type.code}." }
         // One code, one status (section 3): a registered row as it is, or the framework fallbacks Eolent.BadRequest
         // (any 4xx) and Eolent.Internal (any 5xx). This also keeps item codes out of responses.
         val fallback =
@@ -116,4 +117,18 @@ public class ModuleException(
             "A module condition is 409 or 422, not ${type.status}."
         }
     }
+}
+
+/**
+ * `403 Eolent.PermissionNotHeld` (hub ADR 0011): the caller may call the operation but asks it to give permissions it
+ * does not hold. One item per such permission, with the permission's name as the detail.
+ */
+public class PermissionNotHeldException(
+    items: List<ValidationItem>,
+) : EolentException(PlatformErrors.PERMISSION_NOT_HELD) {
+    init {
+        require(items.isNotEmpty()) { "A PermissionNotHeld error names at least one permission." }
+    }
+
+    public val items: List<ValidationItem> = items.toList()
 }
