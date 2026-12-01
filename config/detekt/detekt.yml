@@ -1,0 +1,13 @@
+# detekt's defaults apply (buildUponDefaultConfig); only these differ. Each change says why.
+style:
+  ReturnCount:
+    # Early returns (guard clauses) are how the code follows the specification's steps one by one, for example
+    # tenant resolution; counting them pushes code towards nested conditions that are harder to check against it.
+    active: false
+  MaxLineLength:
+    # Same limit as ktlint (.editorconfig).
+    maxLineLength: 140
+naming:
+  FunctionNaming:
+    # Test names are sentences in backticks.
+    excludes: ["**/test/**"]
