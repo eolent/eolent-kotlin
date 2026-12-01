@@ -16,4 +16,5 @@ spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradl
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 license-report = { id = "com.github.jk1.dependency-license-report", version.ref = "license-report" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 cyclonedx = { id = "org.cyclonedx.bom", version.ref = "cyclonedx" }
