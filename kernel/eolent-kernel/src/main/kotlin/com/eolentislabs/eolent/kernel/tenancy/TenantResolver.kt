@@ -107,6 +107,10 @@ public object TenantResolver {
             if (!canSwitchTenants()) return fail(TenantError.FORBIDDEN)
             canActInSuspended = true
         }
+        // For an unauthenticated caller the answer shows whether the tenant exists (404) and whether it is suspended
+        // (403 TenantSuspended, in finish). The specification accepts this on purpose: slugs are public because they
+        // appear in host names, tenant ids are unguessable, and section 6 requires TenantSuspended for unauthenticated
+        // requests naming a suspended tenant (spec/tenancy.md sections 5 and 6, error-format.md section 6).
         val fromHeader = headerId?.let { directory.findById(it) ?: return fail(TenantError.NOT_FOUND) }
         val fromHost = label?.let { directory.findBySlug(it) ?: return fail(TenantError.NOT_FOUND) }
         if (fromHeader != null && fromHost != null && fromHeader.id != fromHost.id) return fail(TenantError.MISMATCH)
