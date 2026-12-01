@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request cancels the run of the commit it replaces; runs on main are never cancelled.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+      # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
+      # The database tests run in the data job below, one per database of the matrix.
+      - run: ./gradlew build -x :tools:db-smoke:test
+      - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
+        run: ./gradlew checkLicense
+      - name: Software bill of materials
+        run: ./gradlew cyclonedxBom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: build/reports/bom.json
+
+  wrapper:
+    name: Gradle wrapper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@v4
+
+  data:
+    name: data (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Tier 1 in this implementation: PostgreSQL and MySQL, two lines each (KOTLIN-SPRING-PLAN section 5, K0 brief).
+        image: ["postgres:17", "postgres:18", "mysql:8.4", "mysql:9.7"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Smoke test on a real ${{ matrix.image }} (Docker, Testcontainers)
+        run: ./gradlew :tools:db-smoke:test -Peolent.db=${{ matrix.image }}

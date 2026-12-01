@@ -1,0 +1,46 @@
+# AGENTS.md
+
+Guidance for AI coding agents (and humans) working in this repository.
+
+## What this repository is
+
+The Kotlin and Spring Boot implementation of Eolent. The specification, the conformance suite and the architecture decisions live in the hub, [eolent/eolent](https://github.com/eolent/eolent). When this code and the specification disagree, the specification wins, and the fix is a pull request in one of the two repositories, not a silent difference. [eolent-dotnet](https://github.com/eolent/eolent-dotnet) is the C# implementation: read it for how a problem was solved and for its tests, not for its shapes. This is not a port.
+
+Status: pre-alpha. Nothing is published.
+
+## Layout
+
+```
+settings.gradle.kts         the projects of the build
+gradle/libs.versions.toml   every version that the Spring Boot BOM does not manage; only here
+build-logic/                convention plugins: eolent.kotlin-base (toolchain, warnings as errors, ktlint), eolent.kotlin-library (explicit API)
+allowed-licenses.json       licences ADR 0005 allows; read by ./gradlew checkLicense
+hub-ref.txt                 the hub commit this code is checked against
+kernel/eolent-kernel        the kernel: no web and no persistence framework
+tools/db-smoke              not published: proves each database of the CI matrix starts and takes a Flyway migration
+```
+
+Planned (K2 to K6 of the plan): `kernel/eolent-kernel-web`, `kernel/eolent-kernel-data`, `-data-postgresql`, `-data-mysql`, `kernel/eolent-kernel-testing`, `kernel/eolent-architecture`, `modules/<module>/eolent-<module>-{domain,application,contracts,infrastructure,api}` following hub ADR 0004, and `samples/conformance-host`.
+
+## Build and test
+
+Needs JDK 25 (the Gradle toolchain asks for it) and Docker for the database tests.
+
+```bash
+./gradlew build                                   # compile (warnings are errors), unit tests, ktlint check
+./gradlew spotlessApply                           # format
+./gradlew :tools:db-smoke:test -Peolent.db=mysql:9.7   # one database of the matrix: postgres:17, postgres:18, mysql:8.4, mysql:9.7
+./gradlew checkLicense                            # ADR 0005 licence check of the published artifacts
+```
+
+## Rules
+
+- Kotlin first. Library projects use explicit API mode: every public declaration is deliberate.
+- Constructor injection only; no field injection, no `lateinit` in production code; configuration through `@ConfigurationProperties` data classes.
+- Spring MVC on virtual threads. No coroutines in a public API. No `RestTemplate`; use `RestClient` and, in tests, `RestTestClient`.
+- PostgreSQL and MySQL are both tier 1: every data change is tested on both, with real databases in Testcontainers. No H2.
+- Tenancy: Hibernate's `@TenantId` filters only the SQL Hibernate generates. Native SQL must add the tenant condition itself. The tenant Hibernate binds must never be null (it writes `tenant_id = coalesce(?, tenant_id)`).
+- On MySQL, UUIDs are `BINARY(16)`, instants are `DATETIME(6)` in UTC, and framework tables use `utf8mb4_0900_bin`.
+- A new dependency: check its licence against hub ADR 0005, put its version in `gradle/libs.versions.toml` (unless the Spring Boot BOM manages it), and add a row to the ADR's table in the hub. A MySQL JDBC driver is never a dependency of a published artifact (test scope or the application's own choice only).
+- Every commit is signed off (`git commit -s`); see [CONTRIBUTING.md](CONTRIBUTING.md).
+- This is a public repository: only public project material goes in. Plans and decisions live outside it.

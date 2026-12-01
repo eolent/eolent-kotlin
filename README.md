@@ -12,6 +12,14 @@ The Kotlin and Spring Boot implementation of [Eolent](https://github.com/eolent/
 
 When this repository and the [specification](https://github.com/eolent/eolent/tree/main/spec) disagree, the specification wins.
 
+## Building
+
+Needs JDK 25 and Docker. `./gradlew build` compiles and runs the unit tests; see [AGENTS.md](AGENTS.md) for the database tests and the layout.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Security
 
 See [SECURITY.md](SECURITY.md).
