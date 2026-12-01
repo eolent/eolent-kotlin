@@ -8,6 +8,12 @@ public sealed interface ProblemLocation {
     ) : ProblemLocation {
         init {
             require(pointer.isEmpty() || pointer.startsWith("/")) { "A JSON Pointer is empty or starts with '/': $pointer" }
+            require(!INVALID_ESCAPE.containsMatchIn(pointer)) { "In a JSON Pointer '~' is followed only by 0 or 1: $pointer" }
+        }
+
+        private companion object {
+            // RFC 6901: '~' only as '~0' (for '~') or '~1' (for '/').
+            val INVALID_ESCAPE = Regex("~(?![01])")
         }
     }
 
@@ -28,15 +34,34 @@ public data class ValidationItem(
 )
 
 /**
- * A failure that becomes a problem details response. The web layer renders it; code in modules throws it.
+ * A failure that becomes a problem details response. The web layer renders it; code in modules throws one of the
+ * subclasses, each of which keeps the rules of its kind of error. The constructor is protected so those rules cannot
+ * be bypassed by throwing the base type.
  *
  * [detail] MUST NOT echo secrets (section 6). For a 5xx the web layer never shows [detail] or the cause.
  */
-public open class EolentException(
+public abstract class EolentException protected constructor(
     public val type: ErrorType,
     public val detail: String? = null,
     cause: Throwable? = null,
 ) : RuntimeException(detail ?: type.code.value, cause)
+
+/**
+ * A platform error with no rules of its own beyond its code, for example `403 Eolent.Forbidden` or
+ * `412 Eolent.PreconditionFailed`. The codes that have their own class are refused: `Eolent.Validation`
+ * ([ValidationException], which needs items) and `Eolent.NotFound` ([NotFoundException], which has no detail).
+ */
+public class PlatformException(
+    type: ErrorType,
+    detail: String? = null,
+    cause: Throwable? = null,
+) : EolentException(type, detail, cause) {
+    init {
+        require(type.code.isPlatform) { "${type.code} is not a platform code; use ModuleException." }
+        require(type.code != PlatformErrors.VALIDATION.code) { "Use ValidationException for ${type.code}." }
+        require(type.code != PlatformErrors.NOT_FOUND.code) { "Use NotFoundException for ${type.code}." }
+    }
+}
 
 /** `400 Eolent.Validation` with every violation found, capped at [MAX_ITEMS] (section 4). */
 public class ValidationException(

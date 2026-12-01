@@ -55,10 +55,11 @@ class UuidV7GeneratorTest {
     fun `the byte order (as stored in BINARY(16)) is the time order`() {
         val clock = SettableClock(1_700_000_000_000L)
         val gen = UuidV7Generator(clock)
+        // Several ids per millisecond, then the clock stepping back: the counter paths must keep byte order too.
         val ids =
-            (0 until 50).map {
-                clock.now += 1
-                gen.next()
+            (0 until 50).flatMap {
+                clock.now += if (it == 25) -3 else 1
+                List(5) { gen.next() }
             }
 
         fun bytes(u: UUID) =

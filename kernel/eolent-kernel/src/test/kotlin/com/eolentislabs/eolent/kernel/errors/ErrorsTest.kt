@@ -67,7 +67,10 @@ class ErrorsTest {
     fun `pointers are JSON Pointers`() {
         ProblemLocation.Pointer("/lines/0/amount")
         ProblemLocation.Pointer("")
+        ProblemLocation.Pointer("/a~0b/c~1d")
         assertFailsWith<IllegalArgumentException> { ProblemLocation.Pointer("email") }
+        assertFailsWith<IllegalArgumentException> { ProblemLocation.Pointer("/a~2b") }
+        assertFailsWith<IllegalArgumentException> { ProblemLocation.Pointer("/a~") }
     }
 
     @Test
@@ -76,5 +79,14 @@ class ErrorsTest {
         assertFailsWith<IllegalArgumentException> { ModuleException(ErrorType(ErrorCode("Eolent.Forbidden"), 409)) }
         assertFailsWith<IllegalArgumentException> { ModuleException(ErrorType(ErrorCode("Identity.Users.Gone"), 410)) }
         assertEquals("Eolent.NotFound", NotFoundException().type.code.value)
+    }
+
+    @Test
+    fun `platform errors cannot stand in for the codes that have their own rules`() {
+        PlatformException(PlatformErrors.FORBIDDEN)
+        PlatformException(PlatformErrors.forStatus(418))
+        assertFailsWith<IllegalArgumentException> { PlatformException(PlatformErrors.VALIDATION) }
+        assertFailsWith<IllegalArgumentException> { PlatformException(PlatformErrors.NOT_FOUND, "exists in tenant X") }
+        assertFailsWith<IllegalArgumentException> { PlatformException(ErrorType(ErrorCode("Identity.Users.EmailTaken"), 409)) }
     }
 }

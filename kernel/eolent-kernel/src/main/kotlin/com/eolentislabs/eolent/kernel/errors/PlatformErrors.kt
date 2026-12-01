@@ -61,22 +61,23 @@ public object PlatformErrors {
      */
     public fun forStatus(status: Int): ErrorType {
         require(status in 400..599) { "Not an error status: $status" }
-        val framework =
-            mapOf(
-                401 to UNAUTHENTICATED,
-                404 to NOT_FOUND,
-                405 to METHOD_NOT_ALLOWED,
-                406 to NOT_ACCEPTABLE,
-                412 to PRECONDITION_FAILED,
-                413 to PAYLOAD_TOO_LARGE,
-                415 to UNSUPPORTED_MEDIA_TYPE,
-                428 to PRECONDITION_REQUIRED,
-                429 to RATE_LIMITED,
-                503 to UNAVAILABLE,
-            )
-        framework[status]?.let { return it }
+        FRAMEWORK[status]?.let { return it }
         return if (status < 500) ErrorType(BAD_REQUEST.code, status) else ErrorType(INTERNAL.code, status)
     }
+
+    private val FRAMEWORK: Map<Int, ErrorType> =
+        mapOf(
+            401 to UNAUTHENTICATED,
+            404 to NOT_FOUND,
+            405 to METHOD_NOT_ALLOWED,
+            406 to NOT_ACCEPTABLE,
+            412 to PRECONDITION_FAILED,
+            413 to PAYLOAD_TOO_LARGE,
+            415 to UNSUPPORTED_MEDIA_TYPE,
+            428 to PRECONDITION_REQUIRED,
+            429 to RATE_LIMITED,
+            503 to UNAVAILABLE,
+        )
 
     /** Item codes of section 4. */
     public object Items {
