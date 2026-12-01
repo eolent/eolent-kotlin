@@ -60,6 +60,12 @@ public class PlatformException(
         require(type.code.isPlatform) { "${type.code} is not a platform code; use ModuleException." }
         require(type.code != PlatformErrors.VALIDATION.code) { "Use ValidationException for ${type.code}." }
         require(type.code != PlatformErrors.NOT_FOUND.code) { "Use NotFoundException for ${type.code}." }
+        // One code, one status (section 3): a registered row as it is, or the framework fallbacks Eolent.BadRequest
+        // (any 4xx) and Eolent.Internal (any 5xx). This also keeps item codes out of responses.
+        val fallback =
+            (type.code == PlatformErrors.BAD_REQUEST.code && type.status in 400..499) ||
+                (type.code == PlatformErrors.INTERNAL.code && type.status in 500..599)
+        require(fallback || type in PlatformErrors.ALL) { "$type is not in the platform registry." }
     }
 }
 

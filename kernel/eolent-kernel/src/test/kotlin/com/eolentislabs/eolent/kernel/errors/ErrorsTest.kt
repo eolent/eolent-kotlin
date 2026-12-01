@@ -88,5 +88,10 @@ class ErrorsTest {
         assertFailsWith<IllegalArgumentException> { PlatformException(PlatformErrors.VALIDATION) }
         assertFailsWith<IllegalArgumentException> { PlatformException(PlatformErrors.NOT_FOUND, "exists in tenant X") }
         assertFailsWith<IllegalArgumentException> { PlatformException(ErrorType(ErrorCode("Identity.Users.EmailTaken"), 409)) }
+        assertFailsWith<IllegalArgumentException> { PlatformException(ErrorType(ErrorCode("Eolent.Forbidden"), 500)) }
+        assertFailsWith<IllegalArgumentException> { PlatformException(ErrorType(ErrorCode("Eolent.Invented"), 400)) }
+        assertFailsWith<IllegalArgumentException> { PlatformException(ErrorType(PlatformErrors.Items.REQUIRED, 400)) }
+        assertFailsWith<IllegalArgumentException> { PlatformException(ErrorType(ErrorCode("Eolent.BadRequest"), 500)) }
+        PlatformException(PlatformErrors.forStatus(502))
     }
 }
