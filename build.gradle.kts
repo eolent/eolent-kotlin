@@ -3,6 +3,15 @@ import com.github.jk1.license.filter.LicenseBundleNormalizer
 plugins {
     alias(libs.plugins.license.report)
     alias(libs.plugins.cyclonedx)
+    alias(libs.plugins.spotless)
+}
+
+// The build scripts outside the projects (root, settings, build-logic) get the same ktlint check as the projects.
+spotless {
+    kotlinGradle {
+        ktlint()
+        target("*.gradle.kts", "build-logic/*.gradle.kts", "build-logic/src/**/*.gradle.kts")
+    }
 }
 
 group = "com.eolentislabs.eolent"
