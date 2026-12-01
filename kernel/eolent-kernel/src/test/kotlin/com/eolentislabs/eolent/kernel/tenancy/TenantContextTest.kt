@@ -89,5 +89,6 @@ class TenantContextTest {
         assertFailsWith<IllegalArgumentException> { Caller(PrincipalKind.USER, UUID.randomUUID()) }
         assertFailsWith<IllegalArgumentException> { Caller(PrincipalKind.USER, UUID.randomUUID(), tenant, onBehalfOf = UUID.randomUUID()) }
         Caller(PrincipalKind.AGENT, UUID.randomUUID(), tenant, onBehalfOf = UUID.randomUUID())
+        assertFailsWith<IllegalArgumentException> { Caller(PrincipalKind.AGENT, UUID.randomUUID(), tenant) }
     }
 }

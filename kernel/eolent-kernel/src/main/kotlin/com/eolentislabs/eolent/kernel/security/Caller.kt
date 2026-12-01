@@ -31,6 +31,7 @@ public data class Caller(
         require(kind != PrincipalKind.HOST || tenantId == null) { "A host principal belongs to no tenant." }
         require(kind == PrincipalKind.HOST || tenantId != null) { "A user or agent belongs to a tenant." }
         require(kind == PrincipalKind.AGENT || onBehalfOf == null) { "Only an agent acts on behalf of a user." }
+        require(kind != PrincipalKind.AGENT || onBehalfOf != null) { "An agent always acts on behalf of a user." }
     }
 
     /** True for a principal bound to no tenant. */

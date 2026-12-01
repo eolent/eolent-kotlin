@@ -90,7 +90,8 @@ public class AccessEvaluator(
         tenantId: UUID,
     ): Set<PermissionName> {
         // At most what the user holds, and only what was granted to the agent itself; never an administrator.
-        val forUser = user(Caller(PrincipalKind.USER, caller.onBehalfOf!!, tenantId), tenantId)
+        val userId = checkNotNull(caller.onBehalfOf) { "An agent always acts on behalf of a user (Caller)." }
+        val forUser = user(Caller(PrincipalKind.USER, userId, tenantId), tenantId)
         val own = declared(grants.tenantGrants(tenantId, caller.id), PermissionScope.TENANT)
         return own.filterTo(sortedSetOf()) { it in forUser }
     }
