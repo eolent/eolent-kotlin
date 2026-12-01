@@ -19,12 +19,25 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           git init -q .
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c http.extraheader="$auth" fetch -q --no-tags "https://github.com/$REPO" \
-            "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head" "$BASE_SHA"
+          # The token goes to git through its environment (GIT_CONFIG_*), not the command line, so it is not in the
+          # process list while the fetch runs.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          # The event's head commit is fetched by name: the check runs on exactly the commits of this event, even if
+          # the pull request was pushed to again since.
+          if ! git fetch -q --no-tags "https://github.com/$REPO" \
+            "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head" "$BASE_SHA" "$HEAD_SHA"; then
+            echo "::error::Could not fetch the commits of pull request $PR_NUMBER (base $BASE_SHA, head $HEAD_SHA). Check the token's contents permission, then re-run."
+            exit 1
+          fi
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            git cat-file -e "$sha^{commit}" || { echo "::error::Commit $sha was not fetched; the check would run on nothing."; exit 1; }
+          done
       - name: Check Signed-off-by on every commit
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
