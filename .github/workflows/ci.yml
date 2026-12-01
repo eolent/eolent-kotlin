@@ -34,7 +34,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: sbom
-          path: build/reports/bom.json
+          path: build/reports/cyclonedx/bom.json
           if-no-files-found: error
 
   wrapper:
