@@ -20,7 +20,11 @@ public sealed interface ProblemLocation {
     /** The name of a query parameter or header. */
     public data class Parameter(
         val name: String,
-    ) : ProblemLocation
+    ) : ProblemLocation {
+        init {
+            require(name.isNotBlank()) { "A parameter location names the parameter." }
+        }
+    }
 
     /** The request as a whole. */
     public data object Request : ProblemLocation

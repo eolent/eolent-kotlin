@@ -65,6 +65,15 @@ public object PlatformErrors {
         return if (status < 500) ErrorType(BAD_REQUEST.code, status) else ErrorType(INTERNAL.code, status)
     }
 
+    /**
+     * The exception for a framework-emitted [status] (an unmatched route, an unsupported media type, ...):
+     * [NotFoundException] for 404, which has no detail by rule (section 6), and a [PlatformException] for the code
+     * [forStatus] gives otherwise. The web layer uses this instead of building a [PlatformException] from
+     * [forStatus] itself, which would be refused for 404.
+     */
+    public fun exceptionFor(status: Int): EolentException =
+        if (status == NOT_FOUND.status) NotFoundException() else PlatformException(forStatus(status))
+
     private val FRAMEWORK: Map<Int, ErrorType> =
         mapOf(
             401 to UNAUTHENTICATED,

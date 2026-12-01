@@ -94,4 +94,13 @@ class ErrorsTest {
         assertFailsWith<IllegalArgumentException> { PlatformException(ErrorType(ErrorCode("Eolent.BadRequest"), 500)) }
         PlatformException(PlatformErrors.forStatus(502))
     }
+
+    @Test
+    fun `every framework status has an exception, 404 being NotFoundException`() {
+        assertTrue(PlatformErrors.exceptionFor(404) is NotFoundException)
+        for (status in (400..599).filter { it != 404 }) {
+            assertEquals(status, PlatformErrors.exceptionFor(status).type.status, "status $status")
+        }
+        assertFailsWith<IllegalArgumentException> { ProblemLocation.Parameter(" ") }
+    }
 }
