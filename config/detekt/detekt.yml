@@ -1,0 +1,9 @@
+# detekt's defaults apply (buildUponDefaultConfig); only these differ. Each change says why.
+style:
+  MaxLineLength:
+    # Same limit as ktlint (.editorconfig).
+    maxLineLength: 140
+naming:
+  FunctionNaming:
+    # Test names are sentences in backticks.
+    excludes: ["**/test/**"]
