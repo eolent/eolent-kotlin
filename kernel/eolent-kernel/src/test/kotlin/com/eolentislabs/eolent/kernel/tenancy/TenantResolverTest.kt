@@ -135,6 +135,7 @@ class TenantResolverTest {
     @Test
     fun `host labels need the base domain, one label, and no reserved label`() {
         assertEquals("alpha", TenantResolver.hostLabel("Alpha.Example.Test", options))
+        assertEquals("alpha", TenantResolver.hostLabel("alpha.example.test.", options))
         assertNull(TenantResolver.hostLabel("api.example.test", options))
         assertNull(TenantResolver.hostLabel("www.example.test", options))
         assertNull(TenantResolver.hostLabel("a.b.example.test", options))

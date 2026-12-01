@@ -66,9 +66,11 @@ public object TenantResolver {
     ): String? {
         val base = options.baseDomain?.trimStart('.')
         if (base.isNullOrEmpty() || host.isNullOrEmpty()) return null
-        val suffix = ".$base"
-        if (!host.endsWith(suffix, ignoreCase = true)) return null
-        val label = host.dropLast(suffix.length)
+        // A fully qualified name may end with a dot ("alpha.example.test."); it names the same host.
+        val name = host.removeSuffix(".")
+        val suffix = ".${base.removeSuffix(".")}"
+        if (!name.endsWith(suffix, ignoreCase = true)) return null
+        val label = name.dropLast(suffix.length)
         if (label.isEmpty() || label.contains('.')) return null
         if (options.reservedLabels.any { it.equals(label, ignoreCase = true) }) return null
         return label.lowercase()

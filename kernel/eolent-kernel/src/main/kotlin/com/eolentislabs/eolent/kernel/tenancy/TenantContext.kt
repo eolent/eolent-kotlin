@@ -33,6 +33,10 @@ public object TenantContext {
         // has one would silently keep the outer value. Refuse that instead of leaking it into the block.
         check(tenantId != null || !TENANT.isBound) { "Cannot clear the tenant inside a scope that has one; start the work outside it." }
         check(caller != null || !CALLER.isBound) { "Cannot clear the caller inside a scope that has one; start the work outside it." }
+        // Only a host principal acts in a tenant other than its own (by switching); a user or agent never does.
+        check(caller == null || caller.isHost || caller.tenantId == tenantId) {
+            "A user or agent can act only in its own tenant; only a host principal switches tenants."
+        }
         var carrier: ScopedValue.Carrier? = null
         if (tenantId != null) carrier = ScopedValue.where(TENANT, tenantId)
         if (caller != null) carrier = carrier?.where(CALLER, caller) ?: ScopedValue.where(CALLER, caller)

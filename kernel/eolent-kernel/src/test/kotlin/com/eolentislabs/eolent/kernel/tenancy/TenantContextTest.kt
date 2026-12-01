@@ -51,6 +51,15 @@ class TenantContextTest {
     }
 
     @Test
+    fun `a user or agent is never bound to another tenant, also not through inTenant`() {
+        assertFailsWith<IllegalStateException> { TenantContext.run(other, user) { } }
+        assertFailsWith<IllegalStateException> { TenantContext.run(null, user) { } }
+        TenantContext.run(tenant, user) {
+            assertFailsWith<IllegalStateException> { TenantContext.inTenant(other) { } }
+        }
+    }
+
+    @Test
     fun `a block returning null runs once`() {
         var runs = 0
         val result: String? =
