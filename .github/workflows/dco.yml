@@ -16,6 +16,7 @@ jobs:
       # every one of those updates into a failing pull request. Plain git fetches the pull request's commits instead.
       - name: Fetch the pull request's commits
         env:
+          SERVER: ${{ github.server_url }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -23,14 +24,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git init -q .
-          # The token goes to git through its environment (GIT_CONFIG_*), not the command line, so it is not in the
-          # process list while the fetch runs.
+          # The token goes to git through its environment (GIT_CONFIG_*), not its arguments, so it does not show in
+          # the command lines of running processes.
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
-          # The event's head commit is fetched by name: the check runs on exactly the commits of this event, even if
-          # the pull request was pushed to again since.
-          if ! git fetch -q --no-tags "https://github.com/$REPO" \
+          # Besides the pull request's ref, the base and head commits of this event are fetched by their ids, so the
+          # check runs on exactly the commits of this event even if the pull request was pushed to again since.
+          if ! git fetch -q --no-tags "$SERVER/$REPO" \
             "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head" "$BASE_SHA" "$HEAD_SHA"; then
             echo "::error::Could not fetch the commits of pull request $PR_NUMBER (base $BASE_SHA, head $HEAD_SHA). Check the token's contents permission, then re-run."
             exit 1
@@ -50,7 +51,9 @@ jobs:
         run: |
           missing=0
           dependabot_email='49699333+dependabot[bot]@users.noreply.github.com'
-          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+          # A failed rev-list must fail the job, not leave an empty list that looks like "all signed off".
+          commits=$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA") || { echo "::error::Could not list the commits of this pull request."; exit 1; }
+          for sha in $commits; do
             # Hub ADR 0002 as amended by eolent/eolent#71: a commit on a pull request that Dependabot opened is exempt only if it is Dependabot's own:
             # authored by Dependabot, committed and signed by GitHub (verified by GitHub's API; a local commit
             # cannot carry that signature, but one made through GitHub's commit API by a person with push access can,
