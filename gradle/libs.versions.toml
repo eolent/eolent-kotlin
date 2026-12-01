@@ -1,11 +1,11 @@
 # Every version lives here (like Directory.Packages.props in eolent-dotnet). Spring-managed libraries take their
 # version from the Spring Boot BOM, so only what the BOM does not manage is pinned below.
 [versions]
-kotlin = "2.4.20"
+kotlin = "2.4.21"
 spring-boot = "4.2.0"
 spring-dependency-management = "1.1.7"
 spotless = "8.12.0"
-license-report = "3.0.1"
+license-report = "3.1.5"
 cyclonedx = "1.4.0"
 
 [libraries]
