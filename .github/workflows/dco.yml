@@ -27,13 +27,12 @@ jobs:
           # The token goes to git through its environment (GIT_CONFIG_*), not its arguments, so it does not show in
           # the command lines of running processes.
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
-          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
           export GIT_CONFIG_VALUE_0
-          # Besides the pull request's ref, the base and head commits of this event are fetched by their ids, so the
-          # check runs on exactly the commits of this event even if the pull request was pushed to again since.
-          if ! git fetch -q --no-tags "$SERVER/$REPO" \
-            "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head" "$BASE_SHA" "$HEAD_SHA"; then
-            echo "::error::Could not fetch the commits of pull request $PR_NUMBER (base $BASE_SHA, head $HEAD_SHA). Check the token's contents permission, then re-run."
+          # The base and head commits of this event are fetched by their ids, so the check runs on exactly the commits
+          # of this event even if the pull request was pushed to again since.
+          if ! git fetch -q --no-tags "$SERVER/$REPO" "$BASE_SHA" "$HEAD_SHA"; then
+            echo "::error::Could not fetch the commits of pull request $PR_NUMBER (base $BASE_SHA, head $HEAD_SHA): the token may lack the contents permission, a commit may be gone after a force-push, or GitHub may be unavailable. Re-run, and check the token if it fails again."
             exit 1
           fi
           for sha in "$BASE_SHA" "$HEAD_SHA"; do
