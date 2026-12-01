@@ -1,0 +1,19 @@
+# Every version lives here (like Directory.Packages.props in eolent-dotnet). Spring-managed libraries take their
+# version from the Spring Boot BOM, so only what the BOM does not manage is pinned below.
+[versions]
+kotlin = "2.4.20"
+spring-boot = "4.2.0"
+spring-dependency-management = "1.1.7"
+spotless = "8.12.0"
+license-report = "3.0.1"
+cyclonedx = "1.4.0"
+
+[libraries]
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+license-report = { id = "com.github.jk1.dependency-license-report", version.ref = "license-report" }
+cyclonedx = { id = "org.cyclonedx.bom", version.ref = "cyclonedx" }
