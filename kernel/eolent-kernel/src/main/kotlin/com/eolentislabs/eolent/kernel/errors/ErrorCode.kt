@@ -40,6 +40,6 @@ public data class ErrorType(
     val status: Int,
 ) {
     init {
-        require(status in 400..599) { "An error status is 4xx or 5xx, not $status." }
+        require(status in HttpStatuses.ERRORS) { "An error status is 4xx or 5xx, not $status." }
     }
 }

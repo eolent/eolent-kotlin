@@ -60,9 +60,9 @@ public object PlatformErrors {
      * the status has exactly one, otherwise `Eolent.BadRequest` for 4xx and `Eolent.Internal` for 5xx.
      */
     public fun forStatus(status: Int): ErrorType {
-        require(status in 400..599) { "Not an error status: $status" }
+        require(status in HttpStatuses.ERRORS) { "Not an error status: $status" }
         FRAMEWORK[status]?.let { return it }
-        return if (status < 500) ErrorType(BAD_REQUEST.code, status) else ErrorType(INTERNAL.code, status)
+        return if (status in HttpStatuses.CLIENT_ERRORS) ErrorType(BAD_REQUEST.code, status) else ErrorType(INTERNAL.code, status)
     }
 
     /**

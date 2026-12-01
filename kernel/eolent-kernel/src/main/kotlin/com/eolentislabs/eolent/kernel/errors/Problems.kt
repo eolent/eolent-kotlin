@@ -67,8 +67,8 @@ public class PlatformException(
         // One code, one status (section 3): a registered row as it is, or the framework fallbacks Eolent.BadRequest
         // (any 4xx) and Eolent.Internal (any 5xx). This also keeps item codes out of responses.
         val fallback =
-            (type.code == PlatformErrors.BAD_REQUEST.code && type.status in 400..499) ||
-                (type.code == PlatformErrors.INTERNAL.code && type.status in 500..599)
+            (type.code == PlatformErrors.BAD_REQUEST.code && type.status in HttpStatuses.CLIENT_ERRORS) ||
+                (type.code == PlatformErrors.INTERNAL.code && type.status in HttpStatuses.SERVER_ERRORS)
         require(fallback || type in PlatformErrors.ALL) { "$type is not in the platform registry." }
     }
 }
@@ -112,6 +112,8 @@ public class ModuleException(
 ) : EolentException(type, detail) {
     init {
         require(!type.code.isPlatform) { "Module conditions use a module code, not ${type.code}." }
-        require(type.status == 409 || type.status == 422) { "A module condition is 409 or 422, not ${type.status}." }
+        require(type.status == HttpStatuses.CONFLICT || type.status == HttpStatuses.UNPROCESSABLE_CONTENT) {
+            "A module condition is 409 or 422, not ${type.status}."
+        }
     }
 }

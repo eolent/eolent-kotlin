@@ -25,22 +25,38 @@ public class UuidV7Generator(
     @Synchronized
     override fun next(): UUID {
         val millis = clock.millis()
-        var msb = (millis shl 16) or 0x7000L or (random.nextInt(0x1000).toLong())
-        var lsb = (random.nextLong() and 0x3FFFFFFFFFFFFFFFL) or Long.MIN_VALUE // variant 10
+        var msb = (millis shl TIMESTAMP_SHIFT) or VERSION_7 or (random.nextInt(RAND_A_BOUND).toLong())
+        var lsb = (random.nextLong() and RAND_B_MASK) or VARIANT_2
         if (compareUnsigned(msb, lsb, lastMsb, lastLsb) <= 0) {
             // Same millisecond (or the clock went back): continue from the last id.
             msb = lastMsb
             lsb = lastLsb + 1
-            if ((lsb and 0x3FFFFFFFFFFFFFFFL) == 0L) {
+            if ((lsb and RAND_B_MASK) == 0L) {
                 // The 62 random bits of the low half overflowed: carry into rand_a.
-                lsb = Long.MIN_VALUE
+                lsb = VARIANT_2
                 msb += 1
-                check((msb and 0xF000L) == 0x7000L) { "UUIDv7 sequence exhausted within one millisecond" }
+                check((msb and VERSION_MASK) == VERSION_7) { "UUIDv7 sequence exhausted within one millisecond" }
             }
         }
         lastMsb = msb
         lastLsb = lsb
         return UUID(msb, lsb)
+    }
+
+    private companion object {
+        /** The 48-bit millisecond timestamp takes the top of the high half. */
+        const val TIMESTAMP_SHIFT = 16
+
+        /** Version bits `0111` of the high half. */
+        const val VERSION_7 = 0x7000L
+        const val VERSION_MASK = 0xF000L
+
+        /** rand_a: the 12 bits after the version. */
+        const val RAND_A_BOUND = 0x1000
+
+        /** Variant bits `10` at the top of the low half; the 62 bits below are rand_b. */
+        const val VARIANT_2 = Long.MIN_VALUE
+        const val RAND_B_MASK = 0x3FFFFFFFFFFFFFFFL
     }
 
     private fun compareUnsigned(
