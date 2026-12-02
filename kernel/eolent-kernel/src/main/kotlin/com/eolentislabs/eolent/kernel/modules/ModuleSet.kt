@@ -4,8 +4,10 @@ import com.eolentislabs.eolent.kernel.access.FeatureCatalog
 import com.eolentislabs.eolent.kernel.access.PermissionCatalog
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.ErrorType
+import com.eolentislabs.eolent.kernel.manifest.ManifestChecks
 import com.eolentislabs.eolent.kernel.manifest.ManifestEvent
 import com.eolentislabs.eolent.kernel.manifest.ManifestException
+import com.eolentislabs.eolent.kernel.manifest.ManifestOptions
 import com.eolentislabs.eolent.kernel.manifest.ModuleManifest
 import com.eolentislabs.eolent.kernel.versioning.VersionRange
 
@@ -38,10 +40,15 @@ public class ModuleSet private constructor(
 
         /**
          * Checks [manifests] as one application and orders them. Every problem of the set is listed in one
-         * [ManifestException], so an operator fixes them all in one run.
+         * [ManifestException], so an operator fixes them all in one run. The checks of each single manifest run again
+         * with [options], because a manifest can be built without the reader; for one the reader returned they find
+         * nothing new.
          */
-        public fun of(manifests: List<ModuleManifest>): ModuleSet {
-            val problems = ModuleSetChecks.check(manifests)
+        public fun of(
+            manifests: List<ModuleManifest>,
+            options: ManifestOptions = ManifestOptions(),
+        ): ModuleSet {
+            val problems = ModuleSetChecks.check(manifests, options)
             if (problems.isNotEmpty()) throw ManifestException(SUBJECT, problems)
             return ModuleSet(order(manifests))
         }
@@ -87,8 +94,16 @@ public class ModuleErrors(
 
 /** The rules of a set of manifests, as in eolent-dotnet's module catalog. */
 internal object ModuleSetChecks {
-    fun check(manifests: List<ModuleManifest>): List<String> {
+    fun check(
+        manifests: List<ModuleManifest>,
+        options: ManifestOptions,
+    ): List<String> {
         val problems = mutableListOf<String>()
+        // Duplicates within one module, wrong prefixes and the like: the catalogs would otherwise refuse them with an
+        // exception of their own instead of a problem in this list.
+        for (manifest in manifests.distinctBy { it.name }) {
+            ManifestChecks.check(manifest, options).forEach { problems += "module \"${manifest.name}\": $it" }
+        }
         val byName = linkedMapOf<String, ModuleManifest>()
         for (manifest in manifests) {
             if (byName.putIfAbsent(manifest.name, manifest) != null) problems += "module \"${manifest.name}\" is added more than once"
@@ -125,7 +140,7 @@ internal object ModuleSetChecks {
                             "module \"${manifest.name}\" has the dependency range \"$text\", which is not one"
                     }
 
-                    range != null && !range.isSatisfiedBy(target.version) -> {
+                    text != null && range != null && !range.isSatisfiedBy(target.version) -> {
                         problems += unsatisfied(manifest, text, target, range)
                     }
                 }
@@ -135,7 +150,7 @@ internal object ModuleSetChecks {
 
     private fun unsatisfied(
         manifest: ModuleManifest,
-        text: String?,
+        text: String,
         target: ModuleManifest,
         range: VersionRange,
     ): String {
@@ -204,6 +219,7 @@ internal object ModuleSetChecks {
         for ((kind, select) in kinds) {
             val owner = mutableMapOf<String, String>()
             for (manifest in manifests) {
+                // A repeat within one module is reported by that module's own checks above.
                 for (name in select(manifest).distinct()) {
                     val first = owner.putIfAbsent(name, manifest.name)
                     if (first != null) problems += "$kind \"$name\" is declared by both \"$first\" and \"${manifest.name}\""

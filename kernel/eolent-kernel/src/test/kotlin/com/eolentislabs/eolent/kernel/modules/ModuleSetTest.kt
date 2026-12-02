@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.manifest.ManifestDependency
 import com.eolentislabs.eolent.kernel.manifest.ManifestException
+import com.eolentislabs.eolent.kernel.manifest.ManifestOptions
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.manifest.ModuleManifest
 import kotlin.test.Test
@@ -98,6 +99,16 @@ class ModuleSetTest {
     fun `a hand-built manifest with an unreadable range is refused`() {
         val bad = module("a").copy(dependencies = listOf(ManifestDependency("b", "^1.0.0")))
         assertProblem("has the dependency range \"^1.0.0\", which is not one", bad, module("b"))
+    }
+
+    @Test
+    fun `a hand-built manifest is checked like a read one`() {
+        val read = module("billing", body = """"errors": [{ "code": "Billing.Taken", "status": 409 }]""")
+        assertProblem("module \"billing\": duplicate error code \"Billing.Taken\"", read.copy(errors = read.errors + read.errors))
+        val audited = module("audited", body = """"entities": [{ "name": "Entry" }]""")
+        val withReads = audited.copy(entities = audited.entities.map { it.copy(auditReads = true) })
+        assertProblem("sets auditReads", withReads)
+        ModuleSet.of(listOf(withReads), ManifestOptions(supportsAuditReads = true))
     }
 
     @Test
