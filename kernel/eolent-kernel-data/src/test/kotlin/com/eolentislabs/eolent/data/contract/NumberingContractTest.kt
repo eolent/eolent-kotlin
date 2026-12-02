@@ -18,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The shared data contract of gap-free numbering: a number is taken in the transaction of the save, never lost. */
 @SpringBootTest(classes = [ContractApp::class])
@@ -41,7 +42,7 @@ class NumberingContractTest
         private fun <T> inTenant(block: () -> T): T = TenantContext.inTenant(tenant, block)
 
         private fun save(series: String = this.series): String? =
-            inTenant { unitOfWork.run { ContractInvoice(ids.next(), series).also(em::persist) }.number }
+            inTenant { unitOfWork.run { ContractInvoice(ids.next(), series).numbered().also(em::persist) }.number }
 
         private fun numbers(): List<String?> = jdbc.queryForList("select number from contract_invoice order by number", String::class.java)
 
@@ -55,6 +56,17 @@ class NumberingContractTest
         }
 
         @Test
+        fun `a numbered entity loaded and saved again keeps its number and takes no other`() {
+            inTenant { sequences.ensure(series) }
+            val id = ids.next()
+            inTenant { unitOfWork.run { em.persist(ContractInvoice(id, series).numbered()) } }
+            inTenant { unitOfWork.run { em.find(ContractInvoice::class.java, id).series = series } }
+            inTenant { unitOfWork.run { em.find(ContractInvoice::class.java, id) } }
+            assertEquals(listOf<String?>("INV-1"), numbers())
+            assertEquals(1L, inTenant { sequences.last(series) })
+        }
+
+        @Test
         fun `ensuring a series again changes nothing`() {
             inTenant { sequences.ensure(series) }
             save()
@@ -65,20 +77,23 @@ class NumberingContractTest
         @Test
         fun `a save that fails does not use up its number`() {
             inTenant { sequences.ensure(series) }
-            assertFailsWith<IllegalStateException> {
-                inTenant {
-                    unitOfWork.run {
-                        em.persist(ContractInvoice(ids.next(), series))
-                        error("the use case failed")
+            val failure =
+                assertFailsWith<IllegalStateException> {
+                    inTenant {
+                        unitOfWork.run {
+                            em.persist(ContractInvoice(ids.next(), series))
+                            error("the use case failed")
+                        }
                     }
                 }
-            }
+            assertEquals("the use case failed", failure.message)
             assertEquals("INV-1", save())
         }
 
         @Test
         fun `a series that was never created is an error, and nothing is saved`() {
-            assertFailsWith<IllegalStateException> { save("contract.invoice:never") }
+            val failure = assertFailsWith<IllegalStateException> { save("contract.invoice:never") }
+            assertTrue(failure.message.orEmpty().contains("does not exist"), failure.message)
             assertEquals(0, numbers().size)
         }
 
@@ -91,7 +106,9 @@ class NumberingContractTest
             save()
             assertEquals(
                 "INV-1",
-                TenantContext.inTenant(other) { unitOfWork.run { ContractInvoice(ids.next(), series).also(em::persist) }.number },
+                TenantContext.inTenant(
+                    other,
+                ) { unitOfWork.run { ContractInvoice(ids.next(), series).numbered().also(em::persist) }.number },
             )
         }
 

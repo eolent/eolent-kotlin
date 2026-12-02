@@ -49,9 +49,10 @@ public class OutboxDispatchLoop(
         while (running) {
             try {
                 if (!clock.instant().isBefore(nextPrune)) {
-                    dispatcher.pruneDelivered()
-                    alsoPrune()
+                    // Housekeeping never stands in the way of delivery: a failure is logged and tried at the next
+                    // pruning, and the round goes on.
                     nextPrune = clock.instant() + pruneInterval
+                    housekeeping()
                 }
                 if (dispatcher.dispatchDue() >= batchSize) continue
                 signal.await(pollInterval.toMillis())
@@ -64,6 +65,18 @@ public class OutboxDispatchLoop(
                 if (!running) return
                 logger.log(System.Logger.Level.WARNING, "An outbox dispatch round failed; trying again", failure)
                 if (!pause()) return
+            }
+        }
+    }
+
+    private fun housekeeping() {
+        for (step in listOf(dispatcher::pruneDelivered, alsoPrune)) {
+            try {
+                step()
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+            ) {
+                logger.log(System.Logger.Level.WARNING, "Outbox housekeeping failed; delivery goes on", failure)
             }
         }
     }

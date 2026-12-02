@@ -157,8 +157,12 @@ open class ContractInvoice(
     @field:Column(length = 50)
     open var number: String? = null
 
+    // Null unless a new invoice asks for a number: an invoice loaded from the database never does.
     @field:jakarta.persistence.Transient
-    private var waitingFor: String? = series
+    private var waitingFor: String? = null
+
+    /** A new invoice that waits for the next number of its series. */
+    fun numbered(): ContractInvoice = apply { waitingFor = series }
 
     override val numberSequenceKey: String? get() = waitingFor
 
