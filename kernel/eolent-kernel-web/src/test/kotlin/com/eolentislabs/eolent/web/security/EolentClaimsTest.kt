@@ -35,6 +35,7 @@ class EolentClaimsTest {
         assertNull(EolentClaims.callerOf(claims("tenant_id" to tenant.toString(), "principal_type" to "agent")))
         assertNull(EolentClaims.callerOf(claims("tenant_id" to "alpha")))
         assertNull(EolentClaims.callerOf(claims("tenant_id" to null)), "a tenant_id that is present but null is not a host principal")
+        assertNull(EolentClaims.callerOf(claims("principal_type" to null)), "a principal_type that is present but null is refused")
         assertNull(EolentClaims.callerOf(claims("principal_type" to "robot")))
         assertNull(EolentClaims.callerOf(mapOf("sub" to "not-a-uuid")))
     }

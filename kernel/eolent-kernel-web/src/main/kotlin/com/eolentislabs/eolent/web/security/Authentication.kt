@@ -33,6 +33,8 @@ public object EolentClaims {
         val id = uuid(claims[SUBJECT]) ?: return null
         // Present means present: a tenant_id that is there but null is malformed, not absent.
         val tenant = if (TENANT !in claims) null else uuid(claims[TENANT]) ?: return null
+        // Like tenant_id: a principal_type that is there but null is malformed, not absent.
+        if (PRINCIPAL_TYPE in claims && claims[PRINCIPAL_TYPE] == null) return null
         return when (claims[PRINCIPAL_TYPE]) {
             "agent" -> {
                 val onBehalfOf = uuid(claims[ON_BEHALF_OF]) ?: return null
