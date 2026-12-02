@@ -86,6 +86,12 @@ public class EolentApiAutoConfiguration {
                             ListQueryParser.problems(spec).map { "$method: $it" }
                         }.orEmpty()
                 }
+            val undeclared =
+                handlers.filter { method ->
+                    method.methodParameters.any { it.parameterType == ListRequest::class.java } &&
+                        !method.hasMethodAnnotation(EolentList::class.java)
+                }
+            check(undeclared.isEmpty()) { "These handlers take a ListRequest but are not marked @EolentList: $undeclared" }
             check(lists.isEmpty()) { "The list declarations are not valid:\n" + lists.joinToString("\n") { "  - $it" } }
         }
 }
