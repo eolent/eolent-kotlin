@@ -1,0 +1,131 @@
+package com.eolentislabs.eolent.kernel.idempotency
+
+import java.security.MessageDigest
+import java.time.Duration
+
+/** The stored result of a request that carried an `Idempotency-Key`: what a repeated request gets back. */
+public class IdempotencyResponse(
+    public val status: Int,
+    public val contentType: String?,
+    public val location: String?,
+    public val etag: String?,
+    body: ByteArray,
+) {
+    private val bytes = body.copyOf()
+
+    /** A copy of the body. */
+    public val body: ByteArray get() = bytes.copyOf()
+
+    init {
+        require(status in SUCCESS) { "Only a successful response is stored; errors are not." }
+        require(bytes.size <= IdempotencyLimits.MAX_STORED_BODY_BYTES) {
+            "A body over ${IdempotencyLimits.MAX_STORED_BODY_BYTES} bytes is not stored."
+        }
+    }
+
+    private companion object {
+        val SUCCESS = 200..299
+    }
+}
+
+/** What is known about an idempotency key of a caller in a tenant. */
+public class IdempotencyRecord(
+    /** The hash of the request that first used the key ([IdempotencyKeys.requestHash]). */
+    public val requestHash: String,
+    /** The stored response; null while the first request has not finished, or died before it stored one. */
+    public val response: IdempotencyResponse?,
+)
+
+/**
+ * The store behind `Idempotency-Key` (hub `spec/api-conventions.md` section 7). A key belongs to a caller (the subject of
+ * the token) in the current tenant. The claim on a key is saved in the same transaction as the work of the request, so
+ * the work and the claim exist together or not at all; the response is stored when the request has finished. Calls
+ * block; they run on virtual threads.
+ */
+public interface IdempotencyStore {
+    /** The record of a key that has not expired, or null. */
+    public fun find(
+        subject: String,
+        key: String,
+    ): IdempotencyRecord?
+
+    /**
+     * Claims the key for the request with [requestHash]. The claim is saved by the next commit of the unit of work, with
+     * the changes of the request; nothing is saved if the request does not commit.
+     */
+    public fun claim(
+        subject: String,
+        key: String,
+        requestHash: String,
+    )
+
+    /**
+     * Stores the response of the request that claimed the key, so repeated requests get it. Returns false, and stores
+     * nothing, when the key was not claimed: the request did not save its work with the unit of work, so it is not
+     * protected.
+     */
+    public fun complete(
+        subject: String,
+        key: String,
+        response: IdempotencyResponse,
+    ): Boolean
+
+    /**
+     * Releases a key whose claim was committed but whose request did not end in a success, so a repeated request runs
+     * again (errors are not stored). The committed work is not undone. Does nothing for a key this request did not claim.
+     */
+    public fun release(
+        subject: String,
+        key: String,
+    )
+}
+
+/**
+ * Thrown by the unit of work when the commit of a request that claimed a key lost the race against another request with
+ * the same key: the work was not done, and the request is answered from the winner.
+ */
+public class IdempotencyConflictException(
+    message: String = "Another request claimed the same idempotency key first.",
+    cause: Throwable? = null,
+) : RuntimeException(message, cause)
+
+/** Limits of idempotency keys. */
+public object IdempotencyLimits {
+    /** The longest key. */
+    public const val MAX_KEY_LENGTH: Int = 255
+
+    /** The largest response body that is stored. A larger response is not stored: the key is released. */
+    public const val MAX_STORED_BODY_BYTES: Int = 256 * 1024
+
+    /** How long a claim lasts while its request has not finished. */
+    public val CLAIM_LIFETIME: Duration = Duration.ofMinutes(5)
+
+    /** How long a stored response is kept. */
+    public val RESPONSE_LIFETIME: Duration = Duration.ofHours(24)
+}
+
+/** The rules of keys and the hash that tells "the same request" from "the same key with another request". */
+public object IdempotencyKeys {
+    /** A key is 1 to [IdempotencyLimits.MAX_KEY_LENGTH] visible ASCII characters (`0x21` to `0x7E`). */
+    public fun isValidKey(key: String): Boolean = key.length in 1..IdempotencyLimits.MAX_KEY_LENGTH && key.all { it in '!'..'~' }
+
+    /**
+     * The SHA-256 of the method, path, query and body of a request, in lowercase hex. A repeated request with the same
+     * key and the same hash returns the original result; the same key with another hash is refused with `422`.
+     */
+    public fun requestHash(
+        method: String,
+        path: String,
+        query: String?,
+        body: ByteArray,
+    ): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        // Each part is prefixed with its length, so no two different requests give the same input.
+        for (part in listOf(method.uppercase().toByteArray(), path.toByteArray(), query.orEmpty().toByteArray(), body)) {
+            digest.update(part.size.toString().toByteArray())
+            digest.update(':'.code.toByte())
+            digest.update(part)
+        }
+        return digest.digest().toHexString()
+    }
+}
