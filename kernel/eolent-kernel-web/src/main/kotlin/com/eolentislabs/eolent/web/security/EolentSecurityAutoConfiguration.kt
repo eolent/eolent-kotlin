@@ -4,6 +4,8 @@ import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.audit.AuditEntryFactory
+import com.eolentislabs.eolent.kernel.audit.AuditOptions
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.audit.DeniedAuditLimiter
 import com.eolentislabs.eolent.kernel.audit.DeniedAuditRecorder
 import com.eolentislabs.eolent.kernel.audit.OutboxWriter
@@ -137,6 +139,21 @@ public class EolentSecurityAutoConfiguration {
         properties: EolentProperties,
     ): EventEnvelopeFactory =
         EventEnvelopeFactory(modules, ids, clock, EventOptions(properties.events.schemaBaseUri), trace = RequestTrace.SOURCE)
+
+    /**
+     * Records the changes of audited entities in the outbox of a unit of work (hub `spec/audit.md` section 1.1). Lazy, like
+     * the event factory it needs; it records nothing while the audit module is not installed.
+     */
+    @Bean
+    @Lazy
+    @ConditionalOnMissingBean
+    public fun eolentAuditTrail(
+        modules: ModuleSet,
+        events: EventEnvelopeFactory,
+        ids: IdGenerator,
+        clock: Clock,
+        options: ObjectProvider<AuditOptions>,
+    ): AuditTrail = AuditTrail(modules, AuditEntryFactory(events, ids, clock, options.getIfAvailable { AuditOptions() }))
 
     /**
      * The audit hooks, when the application has an outbox to write to and the audit module, which declares the audit

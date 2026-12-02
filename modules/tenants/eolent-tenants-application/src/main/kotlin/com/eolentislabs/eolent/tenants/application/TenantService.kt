@@ -1,5 +1,8 @@
 package com.eolentislabs.eolent.tenants.application
 
+import com.eolentislabs.eolent.kernel.audit.AuditChanges
+import com.eolentislabs.eolent.kernel.audit.AuditKind
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.ErrorType
 import com.eolentislabs.eolent.kernel.errors.ModuleException
@@ -20,6 +23,8 @@ import com.eolentislabs.eolent.tenants.contracts.TenantUpdatedData
 import com.eolentislabs.eolent.tenants.domain.PendingAdministrator
 import com.eolentislabs.eolent.tenants.domain.ReleasedSlug
 import com.eolentislabs.eolent.tenants.domain.Tenant
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -46,6 +51,8 @@ public class TenantService(
     private val reserved: ReservedSlugs,
     private val cache: TenantCacheInvalidator,
     private val options: TenantsOptions = TenantsOptions(),
+    /** Records the audit entries of the changes (host entries: a tenant belongs to no tenant); null records none. */
+    private val audit: AuditTrail? = null,
 ) {
     /**
      * Creates a tenant, with the id [id] when given (a deployment that keeps a fixed one) or a new UUIDv7. With an
@@ -81,6 +88,7 @@ public class TenantService(
                         ),
                         tenant,
                     )
+                    audit(outbox, AuditKind.CREATE, tenant, null)
                     tenant
                 }
             }
@@ -107,6 +115,7 @@ public class TenantService(
                     val tenant = stores.tenants.get(id) ?: throw NotFoundException()
                     precondition(tenant)
                     TenantValidation.check(change)
+                    val before = shown(tenant)
                     val now = now(clock)
                     val previous = tenant.slug
                     val version = tenant.version
@@ -123,6 +132,7 @@ public class TenantService(
                     if (renamed || reslugged) {
                         save(tenant, version, now)
                         publish(outbox, TenantEvents.UPDATED, TenantUpdatedData(tenant.id, tenant.slug, tenant.name), tenant)
+                        audit(outbox, AuditKind.UPDATE, tenant, before)
                         oldSlug = previous
                     }
                     tenant
@@ -150,6 +160,7 @@ public class TenantService(
                 changed = false
                 val tenant = stores.tenants.get(id) ?: throw NotFoundException()
                 if (tenant.status != status) {
+                    val before = shown(tenant)
                     val now = now(clock)
                     val version = tenant.version
                     tenant.status = status
@@ -157,6 +168,7 @@ public class TenantService(
                     save(tenant, version, now)
                     val event = if (status == TenantStatus.SUSPENDED) TenantEvents.SUSPENDED else TenantEvents.REACTIVATED
                     publish(outbox, event, TenantStatusData(tenant.id), tenant)
+                    audit(outbox, AuditKind.UPDATE, tenant, before)
                     changed = true
                 }
                 tenant
@@ -174,6 +186,28 @@ public class TenantService(
         tenant.version = newVersion()
         if (!stores.tenants.update(tenant, expectedVersion)) throw ConcurrencyConflictException()
     }
+
+    // The audit entry of a change, with the change set of the tenant as the API shows it, less its version and updatedAt
+    // (they change with every change and are noise in the log). suspendedAt stays: it is the tenant's own data, set by a
+    // suspension and cleared by a reactivation, and the log should say when a tenant was suspended.
+    private fun audit(
+        outbox: Outbox,
+        kind: AuditKind,
+        tenant: Tenant,
+        before: ObjectNode?,
+    ) {
+        audit?.recordChange(outbox, MODULE, ENTITY, kind, tenant.id.toString(), AuditChanges.between(before, shown(tenant)))
+    }
+
+    private fun shown(tenant: Tenant): ObjectNode =
+        JsonNodeFactory.instance
+            .objectNode()
+            .put("id", tenant.id.toString())
+            .put("slug", tenant.slug)
+            .put("name", tenant.name)
+            .put("status", statusName(tenant.status))
+            .put("suspendedAt", tenant.suspendedAt?.toString())
+            .put("createdAt", tenant.createdAt.toString())
 
     private fun publish(
         outbox: Outbox,
@@ -212,6 +246,9 @@ public class TenantService(
         }
 
     public companion object {
+        private const val MODULE = "tenants"
+        private const val ENTITY = "Tenant"
+
         /** A slug that another tenant has, or gave up less than the cooldown ago. */
         public val SLUG_TAKEN: ErrorType = ErrorType(ErrorCode.module("Tenants", "Tenants", "SlugTaken"), 409)
 

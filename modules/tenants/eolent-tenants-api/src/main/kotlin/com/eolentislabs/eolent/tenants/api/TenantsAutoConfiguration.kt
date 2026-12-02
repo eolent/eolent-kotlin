@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.tenants.api
 import com.eolentislabs.eolent.data.EolentSchema
 import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
@@ -52,8 +53,9 @@ public data class TenantsProperties(
 }
 
 /**
- * The tenants module: its tables, the tenant directory that tenant resolution reads (it replaces any other), the use
- * cases and the operations. The tenants of `eolent.tenants.seed` are created at startup when they are missing.
+ * The tenants module: its tables, the tenant directory that tenant resolution reads (unless the host declares a
+ * `TenantDirectory` of its own), the use cases and the operations. The tenants of `eolent.tenants.seed` are created at
+ * startup when they are missing.
  */
 @AutoConfiguration(after = [EolentUnitOfWorkAutoConfiguration::class])
 @EnableConfigurationProperties(TenantsProperties::class)
@@ -99,6 +101,7 @@ public class TenantsAutoConfiguration {
         tenancy: ObjectProvider<TenancyOptions>,
         directory: ObjectProvider<CachedTenantDirectory>,
         options: TenantsOptions,
+        audit: ObjectProvider<AuditTrail>,
     ): TenantService {
         val reserved =
             tenancy
@@ -114,6 +117,7 @@ public class TenantsAutoConfiguration {
             ReservedSlugs { it in reserved },
             directory.ifAvailable ?: TenantCacheInvalidator.NONE,
             options,
+            audit.ifAvailable,
         )
     }
 

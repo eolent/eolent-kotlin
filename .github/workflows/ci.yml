@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
       # The data contracts run in the data job below, one per database of the matrix.
-      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test
+      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test
       - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
         run: ./gradlew checkLicense
       - name: Software bill of materials
@@ -54,6 +54,7 @@ jobs:
           check() { cmp -s "hub/$1" "$2" || { echo "::error file=$2::$2 differs from $1 at hub commit $ref"; status=1; }; }
           check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
+          check spec/audit-entry.schema.json modules/audit/eolent-audit-infrastructure/src/main/resources/com/eolentislabs/eolent/audit/infrastructure/audit-entry.schema.json
           check spec/examples/localization.module.json kernel/eolent-kernel-web/src/test/resources/META-INF/eolent/modules/localization/module.json
           check spec/examples/localization.module.json samples/conformance-host/src/main/resources/META-INF/eolent/modules/localization/module.json
           for example in hub/spec/examples/*.module.json; do
@@ -161,4 +162,4 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - name: Shared data contracts on a real ${{ matrix.image }} (Docker, Testcontainers)
-        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test -Peolent.db=${{ matrix.image }}
+        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test -Peolent.db=${{ matrix.image }}

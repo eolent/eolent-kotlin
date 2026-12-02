@@ -21,10 +21,19 @@ import kotlin.reflect.full.primaryConstructor
 public annotation class ApiRequired
 
 /**
+ * Marks an optional property that is never written as null: it is left out instead (`@JsonInclude(NON_NULL)`). The
+ * description shows it as optional and not null.
+ */
+@Target(AnnotationTarget.VALUE_PARAMETER)
+@Retention(AnnotationRetention.RUNTIME)
+@MustBeDocumented
+public annotation class ApiNotNull
+
+/**
  * Gives the schema of a Kotlin class the required properties a client sees: every constructor parameter without a default
  * value is required (it is always written, `null` included), one with a default is optional, as in the description of
  * the C# implementation that the frontend kit is generated from. [ApiRequired] makes a nullable parameter required and
- * not null.
+ * not null, [ApiNotNull] only not null.
  */
 public class KotlinRequiredProperties : ModelConverter {
     /**
@@ -46,10 +55,13 @@ public class KotlinRequiredProperties : ModelConverter {
         // A class Kotlin reflection cannot read (a synthetic or a Java-only one) keeps what the generator made.
         val parameters = parametersOf(raw)?.filter { it.name in properties } ?: return schema
         val apiRequired = parameters.filter { it.findAnnotation<ApiRequired>() != null }.mapNotNull { it.name }.toSet()
+        val apiNotNull = parameters.filter { it.findAnnotation<ApiNotNull>() != null }.mapNotNull { it.name }.toSet()
         val required = parameters.filter { !it.isOptional }.mapNotNull { it.name }.toSet() + apiRequired
         target.required = required.sorted().ifEmpty { null }
-        val name = schema?.`$ref`?.substringAfterLast('/')
-        if (name != null && apiRequired.isNotEmpty()) notNull[name] = apiRequired
+        // A reference names the component; a schema resolved in place (a response declared by an annotation) is named
+        // after its class, as springdoc names the component.
+        val name = schema?.`$ref`?.substringAfterLast('/') ?: target.name ?: raw.simpleName
+        if ((apiRequired + apiNotNull).isNotEmpty()) notNull[name] = apiRequired + apiNotNull
         return schema
     }
 
