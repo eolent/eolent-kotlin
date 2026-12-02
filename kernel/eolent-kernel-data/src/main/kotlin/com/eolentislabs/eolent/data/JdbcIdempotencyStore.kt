@@ -16,10 +16,10 @@ import java.util.UUID
  * subject (the caller in its tenant, which the web layer puts into the subject), and the unique index on subject and key
  * is what makes two concurrent requests with the same key safe: only one commit wins.
  *
- * A claim is held for the request until its [UnitOfWork] commits, which saves it in the same transaction as the work: a
- * request that did not commit leaves no claim. The loser of a race gets [IdempotencyConflictException] from its commit
- * and is answered from the winner. [complete] then stores the response, and [release] removes a claim whose request did
- * not end in a success, each in a statement of its own.
+ * A claim is held for the request until its unit of work ([JpaUnitOfWork]) commits, which saves it in the same
+ * transaction as the work: a request that did not commit leaves no claim. The loser of a race gets
+ * [IdempotencyConflictException] from its commit and is answered from the winner. [complete] then stores the response,
+ * and [release] removes a claim whose request did not end in a success, each in a statement of its own.
  *
  * The claim lives with the request's thread from [claim] until [complete] or [release] (the web layer always calls one of
  * them, or answers from the winner after a lost commit, which leaves nothing behind). A new [claim] starts afresh.

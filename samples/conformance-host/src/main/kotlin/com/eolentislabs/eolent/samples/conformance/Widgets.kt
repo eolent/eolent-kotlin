@@ -1,7 +1,6 @@
 package com.eolentislabs.eolent.samples.conformance
 
 import com.eolentislabs.eolent.data.TenantScopedEntity
-import com.eolentislabs.eolent.data.UnitOfWork
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
@@ -10,6 +9,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.web.api.EolentList

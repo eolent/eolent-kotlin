@@ -2,13 +2,13 @@ package com.eolentislabs.eolent.data.contract
 
 import com.eolentislabs.eolent.data.OutboxDispatchLoop
 import com.eolentislabs.eolent.data.OutboxSignal
-import com.eolentislabs.eolent.data.UnitOfWork
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
 import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.kernel.outbox.OutboxOptions
 import com.eolentislabs.eolent.kernel.outbox.OutboxStore
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired

@@ -39,7 +39,10 @@ import org.springframework.web.method.HandlerMethod
  * - the `Idempotency-Key` and the required `If-Match` headers where it declares them
  * - for a list ([EolentList]), the parameters and the `x-eolent-filterable`, `x-eolent-sortable` and
  *   `x-eolent-searchable` extensions
- * - the problem details answers it adds to the framework-wide ones (`400`, and `412`, `422`, `428` where they apply)
+ * - the problem details answers where they can occur: `400` for input, a list or a tenant, `401` for a caller, `403` for
+ *   a permission, a feature or a tenant, `404` for a path parameter, `412` and `428` for `If-Match`, `422` and `503` for
+ *   `Idempotency-Key` (the statuses the C# implementation describes, so the frontend kit sees the same)
+ * - `application/json` as the media type of its success bodies
  */
 public class EolentOperationCustomizer(
     private val registry: OperationRegistry,
@@ -57,9 +60,11 @@ public class EolentOperationCustomizer(
         operation.security = if (requirements.needsCaller) listOf(SecurityRequirement().addList(BEARER, emptyList())) else emptyList()
         // Read before the headers are added: a 400 comes from the operation's own query and body, or a malformed key.
         val input = !operation.parameters.isNullOrEmpty() || operation.requestBody != null
+        val pathParameter = operation.parameters.orEmpty().any { it.`in` == "path" }
         headers(operation, requirements)
         handlerMethod.getMethodAnnotation(EolentList::class.java)?.let { list(operation, it) }
-        problems(operation, requirements, input || handlerMethod.hasMethodAnnotation(EolentList::class.java))
+        json(operation)
+        problems(operation, requirements, input || handlerMethod.hasMethodAnnotation(EolentList::class.java), pathParameter)
         return operation
     }
 
@@ -125,20 +130,25 @@ public class EolentOperationCustomizer(
         )
     }
 
+    // Spring writes the success bodies as JSON; springdoc cannot know it and says */*.
+    private fun json(operation: Operation) {
+        operation.responses?.forEach { (status, response) ->
+            val content = response.content ?: return@forEach
+            if (status.startsWith("2") && content.containsKey(ANY)) {
+                val media = content.remove(ANY)
+                content.addMediaType(JSON, media)
+            }
+        }
+    }
+
     private fun problems(
         operation: Operation,
         requirements: OperationRequirements,
         input: Boolean,
+        pathParameter: Boolean,
     ) {
         val responses = operation.responses ?: ApiResponses().also { operation.responses = it }
-        val statuses =
-            buildList {
-                // A malformed Idempotency-Key is a 400 as well; a missing or stale If-Match is 428 or 412, below.
-                if (input || requirements.idempotent) add("400")
-                if (requirements.idempotent) add("422")
-                if (requirements.ifMatch) addAll(listOf("412", "428"))
-            }
-        for (status in statuses) {
+        for (status in problemStatuses(requirements, input || pathParameter, pathParameter)) {
             if (responses.containsKey(status)) continue
             responses.addApiResponse(
                 status,
@@ -146,6 +156,25 @@ public class EolentOperationCustomizer(
                     .description("Problem details")
                     .content(Content().addMediaType(PROBLEM_JSON, MediaType().schema(Schema<Any>().`$ref`(PROBLEM_REF)))),
             )
+        }
+    }
+
+    private fun problemStatuses(
+        requirements: OperationRequirements,
+        input: Boolean,
+        pathParameter: Boolean,
+    ): List<String> {
+        val tenantScoped = requirements.tenancy == Tenancy.TENANT_SCOPED
+        // A malformed Idempotency-Key is a 400 as well, and so is a missing tenant.
+        val badRequest = input || requirements.idempotent || tenantScoped
+        val gated = requirements.permission != null || requirements.feature != null
+        return buildList {
+            if (badRequest) add("400")
+            if (requirements.needsCaller) add("401")
+            if (gated || tenantScoped) add("403")
+            if (pathParameter) add("404")
+            if (requirements.ifMatch) addAll(listOf("412", "428"))
+            if (requirements.idempotent) addAll(listOf("422", "503"))
         }
     }
 
@@ -162,15 +191,28 @@ public class EolentOperationCustomizer(
         const val PROBLEM = "Problem"
         const val PROBLEM_REF = "#/components/schemas/Problem"
         const val PROBLEM_JSON = "application/problem+json"
+        private const val JSON = "application/json"
+        private const val ANY = "*/*"
         private const val MAX_KEY_LENGTH = 255
         private val RANGES = listOf("gte", "gt", "lte", "lt")
     }
 }
 
 /** The parts of the description that every operation shares: the `bearerAuth` scheme and the `Problem` schema. */
-public class EolentOpenApiCustomizer : GlobalOpenApiCustomizer {
+public class EolentOpenApiCustomizer(
+    private val kotlin: KotlinRequiredProperties? = null,
+) : GlobalOpenApiCustomizer {
     override fun customise(openApi: OpenAPI) {
         val components = openApi.components ?: Components().also { openApi.components = it }
+        // ApiRequired: required and not null, whatever the Kotlin type says.
+        kotlin?.notNull?.forEach { (name, properties) ->
+            val schema = components.schemas?.get(name) ?: return@forEach
+            for (property in properties) {
+                val target = schema.properties?.get(property) ?: continue
+                target.types?.let { types -> target.types = types.filter { it != "null" }.toSet() }
+                target.nullable = null
+            }
+        }
         components.addSecuritySchemes(EolentOperationCustomizer.BEARER, SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer"))
         components.addSchemas(EolentOperationCustomizer.PROBLEM, problem())
     }

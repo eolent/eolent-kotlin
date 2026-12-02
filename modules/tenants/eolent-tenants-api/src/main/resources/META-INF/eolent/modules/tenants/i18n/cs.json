@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "Identifikátor je již obsazen",
+  "Tenants.Tenants.SlugTaken.Detail": "Tenant s identifikátorem {slug} již existuje, nebo se ho právě vzdal."
+}

@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
       # The data contracts run in the data job below, one per database of the matrix.
-      - run: ./gradlew build -x :kernel:eolent-kernel-data:test
+      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test
       - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
         run: ./gradlew checkLicense
       - name: Software bill of materials
@@ -124,6 +124,16 @@ jobs:
           EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures.json" \
           EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
           node --test conformance/tests/*.test.mjs
+      # The platform operations the host describes against the description the React kit generates its client from
+      # (eolent-react at the commit in react-ref.txt; hub ADR 0014, decision 3). tools/platform-openapi/pending.txt lists
+      # the operations not built yet.
+      - name: Compare the platform operations with the React kit
+        if: matrix.db == 'postgres:18'
+        run: |
+          ref=$(tr -d '[:space:]' < react-ref.txt)
+          curl -sf "https://raw.githubusercontent.com/eolent/eolent-react/$ref/packages/api-client/openapi/platform.v1.json" -o "$RUNNER_TEMP/platform.v1.json"
+          curl -sf http://localhost:8080/openapi/v1.json -o "$RUNNER_TEMP/host.json"
+          node tools/platform-openapi/compare.mjs "$RUNNER_TEMP/platform.v1.json" "$RUNNER_TEMP/host.json" tools/platform-openapi/pending.txt
       - name: Host log
         if: failure()
         run: cat "$RUNNER_TEMP/host.log"
@@ -151,4 +161,4 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - name: Shared data contracts on a real ${{ matrix.image }} (Docker, Testcontainers)
-        run: ./gradlew :kernel:eolent-kernel-data:test -Peolent.db=${{ matrix.image }}
+        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test -Peolent.db=${{ matrix.image }}

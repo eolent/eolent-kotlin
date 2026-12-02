@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.web.EolentProperties
 import com.eolentislabs.eolent.web.ProblemWriter
 import com.eolentislabs.eolent.web.openapi.EolentOpenApiCustomizer
 import com.eolentislabs.eolent.web.openapi.EolentOperationCustomizer
+import com.eolentislabs.eolent.web.openapi.KotlinRequiredProperties
 import com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration
 import com.eolentislabs.eolent.web.security.OperationRegistry
 import org.springdoc.core.utils.SpringDocUtils
@@ -40,7 +41,11 @@ public class EolentApiAutoConfiguration {
     public fun eolentOperationCustomizer(registry: OperationRegistry): EolentOperationCustomizer = EolentOperationCustomizer(registry)
 
     @Bean
-    public fun eolentOpenApiCustomizer(): EolentOpenApiCustomizer = EolentOpenApiCustomizer()
+    public fun eolentOpenApiCustomizer(kotlin: KotlinRequiredProperties): EolentOpenApiCustomizer = EolentOpenApiCustomizer(kotlin)
+
+    /** Required properties from Kotlin constructors (springdoc picks up every ModelConverter bean). */
+    @Bean
+    public fun eolentKotlinRequiredProperties(): KotlinRequiredProperties = KotlinRequiredProperties()
 
     @Bean
     @ConditionalOnMissingBean

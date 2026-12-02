@@ -21,10 +21,17 @@ kernel/eolent-kernel        the kernel: no web and no persistence framework
 kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, request checks, API conventions, OpenAPI at /openapi/v1.json (auto-configured)
 kernel/eolent-kernel-data   Hibernate and JDBC: tenant partitioning that fails closed (TenantScopedEntity), UnitOfWork with the outbox in its transaction, the outbox store, writer and dispatch loop, unique violations; its tests are the shared data contracts
 kernel/eolent-kernel-data-postgresql, -data-mysql   the kernel's tables per vendor (db/eolent/<vendor>, own Flyway history eolent_schema_history) and Flyway's vendor support; the PostgreSQL one brings the driver, the MySQL one never does
+modules/tenants/            the tenants module (hub ADR 0004 layers: eolent-tenants-domain, -contracts, -application, -infrastructure, -api, and the artifact eolent-tenants)
+tools/platform-openapi      not published: compares the host's /openapi/v1.json with eolent-react's platform.v1.json (pending.txt: operations not built yet)
+react-ref.txt               the eolent-react commit whose platform.v1.json the comparison uses
 samples/conformance-host    not published: the smallest host, in memory, that the hub's conformance suite runs against in CI
 ```
 
-Planned (K4 to K6 of the plan): `kernel/eolent-kernel-testing`, `kernel/eolent-architecture`, and `modules/<module>/eolent-<module>-{domain,application,contracts,infrastructure,api}` following hub ADR 0004.
+Planned (K5 to K6 of the plan): the identity, audit and localization modules, `kernel/eolent-kernel-testing` and `kernel/eolent-architecture`.
+
+## Platform modules
+
+A module lives in `modules/<module>/` as the layers of hub ADR 0004. Dependencies point inward: `-domain` and `-contracts` use only the kernel; `-application` uses its domain and contracts and the kernel's ports (`UnitOfWork`, never the data layer); `-infrastructure` implements the application's store ports (JDBC on `eolent-kernel-data`, joined to the unit of work's transaction) and ships its tables as plain SQL per vendor at `db/eolent-modules/<module>/{postgresql,mysql}`, migrated with a history of its own (a `ModuleSchema("<module>")` bean); `-api` has the controllers, the auto-configuration and the manifest with its messages at `META-INF/eolent/modules/<module>/`. Another module is used through its `-contracts` only. A module's operations must match the React kit's description (CI: `tools/platform-openapi`): Kotlin constructor parameters without a default are required, `@ApiRequired` marks a nullable body property the client must send.
 
 ## Modules on the classpath
 

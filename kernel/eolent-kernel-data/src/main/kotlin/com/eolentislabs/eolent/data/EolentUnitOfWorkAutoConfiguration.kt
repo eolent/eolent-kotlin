@@ -12,6 +12,7 @@ import com.eolentislabs.eolent.kernel.outbox.OutboxCollector
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.kernel.outbox.OutboxOptions
 import com.eolentislabs.eolent.kernel.outbox.OutboxStore
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
@@ -62,12 +63,15 @@ public class EolentUnitOfWorkAutoConfiguration {
         dataSource: DataSource,
         properties: EolentDataProperties,
         entityManagerFactory: ObjectProvider<EntityManagerFactory>,
+        modules: ObjectProvider<ModuleSchema>,
     ): EolentSchema {
         // Not dead code: asking for the entity manager factory creates it first, and Spring Boot makes that factory depend
         // on its Flyway initializer, so the application's own migrations run before the kernel's. Flyway refuses a first
         // migration of a schema that already has tables; the kernel's history is baselined instead, so this order works.
         entityManagerFactory.ifAvailable
-        return EolentSchema(dataSource, SqlVendor.of(dataSource)).also { if (properties.migrate) it.migrate() }
+        return EolentSchema(dataSource, SqlVendor.of(dataSource), modules.orderedStream().toList()).also {
+            if (properties.migrate) it.migrate()
+        }
     }
 
     @Bean
@@ -134,7 +138,7 @@ public class EolentUnitOfWorkAutoConfiguration {
         val idGenerator = ids.getIfAvailable { UuidV7Generator(time) }
         // Resolved now, so a factory whose events are misconfigured fails the startup, not the first unit of work.
         val factory = events.ifAvailable
-        return UnitOfWork(
+        return JpaUnitOfWork(
             transactions,
             SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory),
             table,

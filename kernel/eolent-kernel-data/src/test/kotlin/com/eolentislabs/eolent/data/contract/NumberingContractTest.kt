@@ -1,8 +1,8 @@
 package com.eolentislabs.eolent.data.contract
 
-import com.eolentislabs.eolent.data.UnitOfWork
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
 import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.BeforeEach
