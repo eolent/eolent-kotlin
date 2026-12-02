@@ -1,7 +1,6 @@
 package com.eolentislabs.eolent.samples.conformance
 
 import com.eolentislabs.eolent.data.TenantScopedEntity
-import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.audit.AuditChanges
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
@@ -11,10 +10,8 @@ import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
-import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
-import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
 import com.eolentislabs.eolent.web.api.ListFilter
@@ -23,7 +20,6 @@ import com.eolentislabs.eolent.web.api.ListRequest
 import com.eolentislabs.eolent.web.api.Versions
 import com.eolentislabs.eolent.web.api.page
 import com.eolentislabs.eolent.web.security.EolentOperation
-import com.eolentislabs.eolent.web.security.TenantFeatures
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
@@ -32,7 +28,6 @@ import jakarta.persistence.Table
 import jakarta.persistence.Version
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
-import org.springframework.beans.factory.ObjectProvider
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -199,33 +194,5 @@ class WidgetsController(
         const val CREATED = 201
         const val MAX_NAME = 200
         const val POSITION = 3
-    }
-}
-
-/** `GET /api/v1/me/access` (spec/permissions.md section 4): what the caller may do in the resolved tenant. */
-@RestController
-class AccessController(
-    private val access: AccessEvaluator,
-    private val modules: ModuleSet,
-    private val tenants: TenantDirectory,
-    private val tenantFeatures: ObjectProvider<TenantFeatures>,
-) {
-    @GetMapping("/api/v1/me/access")
-    @EolentOperation("identityMeAccessGet", authenticated = true)
-    fun me(response: HttpServletResponse): Map<String, Any?> {
-        val tenantId = TenantContext.requireTenantId()
-        val caller = checkNotNull(TenantContext.currentCaller)
-        response.setHeader("Cache-Control", "private, no-store")
-        return mapOf(
-            "tenantId" to tenantId.toString(),
-            "tenantName" to tenants.findById(tenantId)?.name,
-            // What the request checks apply in this tenant: a switched host principal's too, and the tenant's overrides.
-            "permissions" to access.effectivePermissions(caller, tenantId).map { it.toString() }.sorted(),
-            "features" to
-                modules.features
-                    .effective(tenantFeatures.getIfAvailable { TenantFeatures.NONE }.overrides(tenantId))
-                    .map { (name, value) -> name.toString() to value.toString() }
-                    .toMap(),
-        )
     }
 }

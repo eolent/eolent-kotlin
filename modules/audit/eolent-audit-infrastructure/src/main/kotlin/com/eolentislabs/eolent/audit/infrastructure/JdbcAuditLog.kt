@@ -14,6 +14,7 @@ import com.networknt.schema.SchemaRegistry
 import com.networknt.schema.SpecificationVersion
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.util.Optional
 import java.util.UUID
 
 /**
@@ -46,22 +47,33 @@ public class JdbcAuditLog(
                     record.traceId,
                     record.json,
                 )
-        // A plain insert, and the primary key decides: a redelivery of the event (the same id in the same log) is
-        // ignored, the same id in another tenant's log is refused. Deciding on the key holds when two deliveries race,
-        // which a lookup before the insert would not. The consumer writes outside any transaction, so a refused insert
-        // spoils nothing.
+        // The id is claimed first, in the table of the ids of both logs, and its primary key decides: the same id
+        // claimed for the same log is a redelivery, for another log a clash, refused. Deciding on the key holds when two
+        // deliveries race, which a lookup before the insert would not. The consumer writes outside any transaction:
+        // a delivery that stopped between the claim and the entry is completed by the redelivery, which finds its own
+        // claim and writes the entry; a second write of the entry is ignored.
+        claim(record)
         try {
             jdbc.sql("insert into $table ($columns) values ($marks)").params(values).update()
         } catch (failure: DataIntegrityViolationException) {
             if (UniqueViolations.read(failure) == null) throw failure
-            if (host) return
+        }
+    }
+
+    private fun claim(record: AuditRecord) {
+        try {
+            jdbc
+                .sql("insert into $IDS_TABLE (id, tenant_id) values (?, ?)")
+                .params(listOf(vendor.uuid(record.id), vendor.uuid(record.tenantId)))
+                .update()
+        } catch (failure: DataIntegrityViolationException) {
+            if (UniqueViolations.read(failure) == null) throw failure
             val owner =
                 jdbc
-                    .sql("select tenant_id from $TABLE where id = ?")
+                    .sql("select tenant_id from $IDS_TABLE where id = ?")
                     .params(listOf(vendor.uuid(record.id)))
-                    .query { rs, _ -> vendor.uuid(rs, "tenant_id") }
-                    .optional()
-            // No row of the tenants' log: the id is a host entry's.
+                    .query { rs, _ -> Optional.ofNullable(vendor.uuid(rs, "tenant_id")) }
+                    .single()
             require(owner.orElse(null) == record.tenantId) { "The audit entry ${record.id} is in another tenant's log." }
         }
     }
@@ -144,6 +156,7 @@ public class JdbcAuditLog(
     private companion object {
         const val TABLE = "eolent_audit_entry"
         const val HOST_TABLE = "eolent_audit_host_entry"
+        const val IDS_TABLE = "eolent_audit_entry_id"
         const val COLUMNS =
             "id, occurred_at, actor_type, actor_id, on_behalf_of_id, kind, outcome, operation, resource_type, resource_id, trace_id, entry"
         val FILTER_COLUMNS =

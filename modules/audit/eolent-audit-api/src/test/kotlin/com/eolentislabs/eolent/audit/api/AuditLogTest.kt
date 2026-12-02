@@ -45,6 +45,7 @@ private val TENANT_A = TenantInfo(UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6
 private val TENANT_B = TenantInfo(UUID.fromString("c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f"), "beta", TenantStatus.ACTIVE, "Beta")
 private val USER_A = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), TENANT_A.id)
 private val USER_B = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000b"), TENANT_B.id)
+private val OPERATOR = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-00000000000c"), null)
 private val READ = setOf(PermissionName("Audit.AuditLogs.Read"))
 
 private fun JsonNode.elements(): List<JsonNode> = (0 until size()).map { get(it) }
@@ -114,6 +115,7 @@ class AuditLogTest
         private val tokens: OwnTokenIssuer,
         private val jdbc: JdbcTemplate,
         private val consumer: AuditConsumer,
+        private val dataSource: javax.sql.DataSource,
         events: EventEnvelopeFactory,
         ids: IdGenerator,
     ) {
@@ -124,6 +126,7 @@ class AuditLogTest
         fun clear() {
             jdbc.update("delete from eolent_audit_entry")
             jdbc.update("delete from eolent_audit_host_entry")
+            jdbc.update("delete from eolent_audit_entry_id")
         }
 
         private fun change(
@@ -200,6 +203,52 @@ class AuditLogTest
         }
 
         @Test
+        fun `a host entry and a tenant's entry never share an id, whichever came first`() {
+            val tenantEntry = deliver(change())
+            val hostClash =
+                change(OPERATOR).let { h ->
+                    h.copy(id = tenantEntry.id, data = h.data.deepCopy().put("id", tenantEntry.id.toString()))
+                }
+            val first = assertFailsWith<IllegalArgumentException> { deliver(hostClash) }
+            assertTrue(first.message.orEmpty().contains("another tenant's log"), first.message)
+            val hostEntry = deliver(change(OPERATOR))
+            deliver(hostEntry)
+            assertEquals(1, jdbc.queryForObject("select count(*) from eolent_audit_host_entry", Int::class.java))
+            val tenantClash = change().let { t -> t.copy(id = hostEntry.id, data = t.data.deepCopy().put("id", hostEntry.id.toString())) }
+            assertFailsWith<IllegalArgumentException> { deliver(tenantClash) }
+            assertEquals(1, jdbc.queryForObject("select count(*) from eolent_audit_entry", Int::class.java))
+        }
+
+        @Test
+        fun `a host entry and a tenant's entry racing with one id land in one log only`() {
+            repeat(10) {
+                val tenantEntry = change()
+                val hostEntry =
+                    change(OPERATOR).let { h -> h.copy(id = tenantEntry.id, data = h.data.deepCopy().put("id", tenantEntry.id.toString())) }
+                val start = java.util.concurrent.CountDownLatch(1)
+                val threads =
+                    listOf(tenantEntry, hostEntry).map { envelope ->
+                        Thread.ofVirtual().start {
+                            start.await()
+                            runCatching { deliver(envelope) }
+                        }
+                    }
+                start.countDown()
+                threads.forEach { it.join() }
+                val logs =
+                    listOf("eolent_audit_entry", "eolent_audit_host_entry").sumOf { table ->
+                        jdbc
+                            .queryForObject(
+                                "select count(*) from $table where id = ?",
+                                Int::class.java,
+                                idParameter(tenantEntry.id),
+                            )!!
+                    }
+                assertEquals(1, logs, "the id is in both logs")
+            }
+        }
+
+        @Test
         fun `another tenant cannot see an entry, and a foreign, missing or malformed id is the same 404`() {
             val event = deliver(change())
             assertEquals(404, get("/api/v1/audit-logs/${event.id}", USER_B).first)
@@ -254,6 +303,12 @@ class AuditLogTest
                 assertEquals(405, status, "$method answered $status")
             }
         }
+
+        // The id as the database binds it: a UUID on PostgreSQL, its 16 bytes on MySQL.
+        private fun idParameter(id: UUID): Any =
+            com.eolentislabs.eolent.data.SqlVendor
+                .of(dataSource)
+                .uuid(id)!!
 
         companion object {
             @JvmStatic

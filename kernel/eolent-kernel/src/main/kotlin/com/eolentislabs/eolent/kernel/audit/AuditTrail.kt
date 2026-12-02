@@ -32,10 +32,10 @@ public class AuditTrail(
         action: String? = null,
     ) {
         val manifest = requireNotNull(modules.find(module)) { "The module \"$module\" is not installed." }
-        if (modules.find(AUDIT_MODULE) == null) return
         val declared =
             requireNotNull(manifest.entities.find { it.name == entity }) { "The module \"$module\" declares no entity \"$entity\"." }
-        if (!declared.auditing) return
+        // Checked first: a misspelt entity is a programming error whether or not the audit module is installed.
+        if (!declared.auditing || modules.find(AUDIT_MODULE) == null) return
         val tenantId = if (declared.tenancy == ManifestTenancy.TENANT_SCOPED) TenantContext.requireTenantId() else null
         outbox.add(factory.createChange(kind, "${manifest.pascalName}.$entity", resourceId, tenantId, changes, action))
     }
