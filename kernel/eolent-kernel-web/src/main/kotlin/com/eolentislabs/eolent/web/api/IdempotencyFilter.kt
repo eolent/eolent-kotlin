@@ -35,6 +35,9 @@ import java.time.Duration
  * claim exist together or not at all. Only a success is stored; after an error the key is released, so a repeated
  * request runs again.
  *
+ * When a success cannot be stored, the client still gets it, but the key protects the work only until its claim
+ * expires ([com.eolentislabs.eolent.kernel.idempotency.IdempotencyLimits.CLAIM_LIFETIME]); a repeat after that runs again.
+ *
  * A request that loses the race for its key gets [com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException]
  * from the unit of work, and this filter answers it from the winner. An application's own `@ExceptionHandler` runs
  * before that: one that handles `Exception` broadly must let this exception through (rethrow it).
@@ -88,8 +91,15 @@ public class IdempotencyFilter(
                 val winner = store.find(subject, key) ?: return unavailable(request, response)
                 return replay(store, request, response, subject, key, hash, winner)
             }
-            // Any other failure: the claim of a request that did not succeed is released, and the failure goes on unchanged.
-            store.release(subject, key)
+            // Any other failure: the claim of a request that did not succeed is released, and the failure goes on unchanged;
+            // a failure of the release is kept with it, never in its place.
+            try {
+                store.release(subject, key)
+            } catch (
+                @Suppress("TooGenericExceptionCaught") releaseFailure: RuntimeException,
+            ) {
+                exception.addSuppressed(releaseFailure)
+            }
             throw exception
         }
         try {
@@ -98,7 +108,8 @@ public class IdempotencyFilter(
             @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
         ) {
             // The work is committed and its response is known: failing to store it must not turn the success into an
-            // error. The claim then expires unanswered, and a repeat meanwhile gets 503.
+            // error. The claim stays unanswered: a repeat within the wait gets 503, and once the claim expires
+            // (IdempotencyLimits.CLAIM_LIFETIME) the key no longer protects the work, and a repeat runs it again.
             log.log(System.Logger.Level.WARNING, "The response of an idempotent request could not be stored", failure)
         }
         captured.copyBodyToResponse()
