@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
 
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@Import(ShopController::class)
+@Import(ShopController::class, TeapotAdvice::class)
 open class TestApplication {
     /** A filter that fails, so the servlet container answers with its error page. */
     @org.springframework.context.annotation.Bean
@@ -49,6 +49,22 @@ open class TestApplication {
 /** Writing it as JSON fails: its one property throws. */
 class Unwritable {
     val value: String get() = error("cannot be read")
+}
+
+/** An exception the application maps itself, with its own @ExceptionHandler. */
+class TeapotException : RuntimeException()
+
+/** An exception class that declares its status. */
+@org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CONFLICT)
+class DeclaredConflict : RuntimeException("declared")
+
+@org.springframework.web.bind.annotation.RestControllerAdvice
+class TeapotAdvice {
+    @org.springframework.web.bind.annotation.ExceptionHandler(TeapotException::class)
+    fun teapot(): org.springframework.http.ResponseEntity<String> =
+        org.springframework.http.ResponseEntity
+            .status(418)
+            .body("teapot")
 }
 
 @RestController
@@ -69,6 +85,10 @@ class ShopController(
             )
 
             "missing" -> throw NotFoundException()
+
+            "teapot" -> throw TeapotException()
+
+            "declared" -> throw DeclaredConflict()
 
             "boom" -> error("SELECT * FROM secret_table failed at /srv/app/Repository.kt:42")
 
@@ -192,6 +212,19 @@ class ProblemDetailsTest {
         assertProblem(response, 500, "Eolent.Internal")
         val text = response.body.toString()
         assertFalse("SELECT" in text || "secret" in text || "Repository" in text, text)
+    }
+
+    @Test
+    fun `the application's own exception handlers run first, and a declared status keeps its status`() {
+        val teapot =
+            client
+                .get()
+                .uri("/api/v1/orders/teapot")
+                .exchange()
+                .returnResult(String::class.java)
+        assertEquals(418, teapot.status.value())
+        assertEquals("teapot", teapot.responseBody)
+        assertProblem(get("/api/v1/orders/declared"), 409, "Eolent.BadRequest")
     }
 
     @Test

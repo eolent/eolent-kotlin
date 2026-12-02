@@ -26,6 +26,7 @@ import org.springframework.core.Ordered
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.servlet.HandlerExceptionResolver
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
+import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver
 import java.time.Clock
 
 /**
@@ -92,14 +93,18 @@ public class EolentWebAutoConfiguration {
         defaults: DefaultCultures,
     ): ProblemWriter = ProblemWriter(localizer, defaults)
 
+    // Not a bean of its own: the DispatcherServlet would then use it directly, ahead of the application's @ExceptionHandler
+    // methods. It takes part only through the list of Spring MVC's resolvers, at the place chosen below.
     @Bean
-    public fun eolentProblemExceptionResolver(writer: ProblemWriter): ProblemExceptionResolver = ProblemExceptionResolver(writer)
-
-    @Bean
-    public fun eolentProblemResolverRegistration(resolver: ProblemExceptionResolver): WebMvcConfigurer =
+    public fun eolentProblemResolverRegistration(writer: ProblemWriter): WebMvcConfigurer =
         object : WebMvcConfigurer {
+            private val resolver = ProblemExceptionResolver(writer)
+
+            // Right after the resolver of @ExceptionHandler methods, so an application's own handlers still run first, and
+            // before Spring's other resolvers, whose responses are not problem details.
             override fun extendHandlerExceptionResolvers(resolvers: MutableList<HandlerExceptionResolver>) {
-                resolvers.add(0, resolver)
+                val handlers = resolvers.indexOfFirst { it is ExceptionHandlerExceptionResolver }
+                resolvers.add(handlers + 1, resolver)
             }
         }
 
