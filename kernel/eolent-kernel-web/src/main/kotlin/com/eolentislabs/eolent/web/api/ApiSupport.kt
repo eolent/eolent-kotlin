@@ -33,7 +33,10 @@ public class ListRequestResolver(
                 "${parameter.method} takes a ListRequest but is not marked @EolentList."
             }
         val request = ListQueryParser.parse(webRequest.parameterMap.mapValues { it.value.toList() }, spec)
-        val cursor = webRequest.getParameterValues("cursor")?.singleOrNull()?.takeIf { it.isNotEmpty() } ?: return request
+        // A repeated cursor is refused, not resolved to the first page; an empty one means the first page.
+        val values = webRequest.getParameterValues("cursor").orEmpty()
+        if (values.size > 1) throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("cursor"))
+        val cursor = values.singleOrNull()?.takeIf { it.isNotEmpty() } ?: return request
         if (cursor.length >
             MAX_CURSOR_LENGTH
         ) {

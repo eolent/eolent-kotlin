@@ -210,7 +210,8 @@ class WidgetsController(
         if (body?.get("race") == true) {
             // Another request with the same key committed first: its response is stored, and this commit loses.
             val key = request.getHeader("Idempotency-Key")
-            val subject = TenantContext.currentCaller!!.id.toString()
+            response.setHeader("ETag", "\"loser\"")
+            val subject = "${TenantContext.currentCaller!!.id}@${TenantContext.currentTenantId}"
             val claim = idempotency.find(subject, key)!!
             idempotency.complete(
                 subject,

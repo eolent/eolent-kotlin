@@ -91,6 +91,9 @@ class ApiConventionsTest {
         assertEquals(400, status)
         assertEquals(listOf("sort", "filter[owner]"), body.get("errors").values().map { it.get("parameter").stringValue() })
         val cursor = get("/api/v1/widgets?limit=1").second.get("nextCursor").stringValue()
+        val (twice, repeated) = get("/api/v1/widgets?limit=1&cursor=$cursor&cursor=$cursor")
+        assertEquals(400, twice)
+        assertEquals("cursor", repeated.at("/errors/0/parameter").stringValue())
         val (reordered, problem) = get("/api/v1/widgets?limit=1&sort=-name&cursor=$cursor")
         assertEquals(400, reordered)
         assertEquals("cursor", problem.at("/errors/0/parameter").stringValue())
@@ -131,5 +134,6 @@ class ApiConventionsTest {
         assertEquals(201, lost.status.value())
         assertEquals("""{"winner":true}""", lost.responseBody)
         assertEquals("/api/v1/widgets/winner", lost.responseHeaders.getFirst("Location"))
+        assertNull(lost.responseHeaders.getFirst("ETag"), "the losing handler's ETag does not survive the replay")
     }
 }

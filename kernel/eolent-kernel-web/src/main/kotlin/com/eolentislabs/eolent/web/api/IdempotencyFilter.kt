@@ -68,7 +68,8 @@ public class IdempotencyFilter(
                 Problem.validation(ValidationItem(PlatformErrors.Items.INVALID, ProblemLocation.Parameter(HEADER))),
             )
         }
-        val subject = caller.id.toString()
+        // A key belongs to the caller in the tenant: a host principal that switches tenants has a set of keys in each.
+        val subject = "${caller.id}@${TenantContext.currentTenantId ?: "host"}"
         val body = request.inputStream.readAllBytes()
         val hash = IdempotencyKeys.requestHash(request.method, request.requestURI, request.queryString, body)
         val existing = store.find(subject, key)
@@ -154,8 +155,9 @@ public class IdempotencyFilter(
     ) {
         response.status = stored.status
         stored.contentType?.let { response.contentType = it }
-        stored.location?.let { response.setHeader("Location", it) }
-        stored.etag?.let { response.setHeader("ETag", it) }
+        // Set or removed: a request that lost the race may have set its own before it failed.
+        response.setHeader("Location", stored.location)
+        response.setHeader("ETag", stored.etag)
         response.outputStream.write(stored.body)
     }
 
