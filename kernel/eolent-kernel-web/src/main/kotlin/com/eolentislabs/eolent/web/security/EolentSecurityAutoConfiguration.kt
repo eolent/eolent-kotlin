@@ -125,7 +125,7 @@ public class EolentSecurityAutoConfiguration {
     /**
      * Builds the envelopes of the events the modules publish, with the request's trace (hub `spec/events.md`). Lazy: it
      * checks the events' schemas when it is created, which only an application that publishes events (it has an outbox)
-     * needs to pass.
+     * needs to pass. The data layer's unit of work resolves it at startup on purpose, so such an application fails then.
      */
     @Bean
     @Lazy

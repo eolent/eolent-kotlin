@@ -26,7 +26,6 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The shared data contract of the outbox table: delivery, retries, dead events and pruning, on every database. */
@@ -136,7 +135,10 @@ class OutboxContractTest
             assertEquals(1, dispatcher.pruneDelivered())
             val left = jdbc.queryForList("select id from eolent_outbox").size
             assertEquals(3, left)
-            assertNull(runCatching { column(old, "id") }.getOrNull())
+            assertEquals(
+                0,
+                jdbc.queryForObject("select count(*) from eolent_outbox where id = ?", Int::class.java, ContractDatabase.bind(old)),
+            )
             listOf(recent, waiting, dead).forEach { assertNotNull(column(it, "id")) }
         }
 

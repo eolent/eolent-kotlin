@@ -63,8 +63,9 @@ public class EolentUnitOfWorkAutoConfiguration {
         properties: EolentDataProperties,
         entityManagerFactory: ObjectProvider<EntityManagerFactory>,
     ): EolentSchema {
-        // After the application's own migrations: Spring Boot runs them before the entity manager factory starts, and
-        // Flyway refuses a first migration of a schema that already has tables (the kernel's history is baselined instead).
+        // Not dead code: asking for the entity manager factory creates it first, and Spring Boot makes that factory depend
+        // on its Flyway initializer, so the application's own migrations run before the kernel's. Flyway refuses a first
+        // migration of a schema that already has tables; the kernel's history is baselined instead, so this order works.
         entityManagerFactory.ifAvailable
         return EolentSchema(dataSource, SqlVendor.of(dataSource)).also { if (properties.migrate) it.migrate() }
     }
