@@ -104,7 +104,7 @@ public class ProblemWriter(
         body.put("traceId", trace.traceId)
         for ((name, value) in problem.arguments) {
             // The named arguments are extension properties (spec/localization.md section 4); none may shadow a standard member.
-            if (name !in STANDARD) body.set(name, mapper.valueToTree(value))
+            if (name !in STANDARD) argument(problem, name, value)?.let { body.set(name, it) }
         }
         if (problem.items.isNotEmpty()) {
             val errors = body.putArray("errors")
@@ -121,6 +121,24 @@ public class ProblemWriter(
         }
         return body
     }
+
+    // An argument that cannot be written as JSON is left out, so the error response is still written. Its string form is
+    // not used instead: it could show internals the module did not mean to expose.
+    private fun argument(
+        problem: Problem,
+        name: String,
+        value: Any?,
+    ): tools.jackson.databind.JsonNode? =
+        try {
+            mapper.valueToTree(value)
+        } catch (exception: tools.jackson.core.JacksonException) {
+            logger.log(
+                System.Logger.Level.WARNING,
+                "The argument $name of ${problem.type.code} cannot be written as JSON and is left out",
+                exception,
+            )
+            null
+        }
 
     // A PermissionNotHeld item's detail is the permission's name (spec/permissions.md section 2), which is never
     // translated; a validation item's detail is the localized message of its code.

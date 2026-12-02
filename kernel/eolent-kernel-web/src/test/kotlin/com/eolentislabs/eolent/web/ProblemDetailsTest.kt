@@ -46,6 +46,11 @@ open class TestApplication {
         )
 }
 
+/** Writing it as JSON fails: its one property throws. */
+class Unwritable {
+    val value: String get() = error("cannot be read")
+}
+
 @RestController
 class ShopController(
     private val modules: ModuleSet,
@@ -56,8 +61,17 @@ class ShopController(
     ): Map<String, String> =
         when (id) {
             "closed" -> throw ModuleException(modules.errors.type(ErrorCode("Shop.Orders.Closed")), "closed", mapOf("number" to "A-1"))
+
+            "unwritable" -> throw ModuleException(
+                modules.errors.type(ErrorCode("Shop.Orders.Closed")),
+                "closed",
+                mapOf("number" to "A-2", "order" to Unwritable()),
+            )
+
             "missing" -> throw NotFoundException()
+
             "boom" -> error("SELECT * FROM secret_table failed at /srv/app/Repository.kt:42")
+
             else -> mapOf("id" to id)
         }
 
@@ -146,6 +160,14 @@ class ProblemDetailsTest {
         assertProblem(czech, 409, "Shop.Orders.Closed")
         assertEquals("Objednávka A-1 je uzavřená.", czech.body.get("detail").stringValue())
         assertEquals("cs", czech.headers.getFirst("Content-Language"))
+    }
+
+    @Test
+    fun `an argument that cannot be written as JSON is left out, and the response is still written`() {
+        val response = get("/api/v1/orders/unwritable")
+        assertProblem(response, 409, "Shop.Orders.Closed")
+        assertEquals("A-2", response.body.get("number").stringValue())
+        assertNull(response.body.get("order"))
     }
 
     @Test
