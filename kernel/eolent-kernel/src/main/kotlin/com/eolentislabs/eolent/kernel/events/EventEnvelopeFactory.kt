@@ -21,7 +21,8 @@ import java.util.UUID
 public data class EventOptions(
     /**
      * Resolves a relative `dataSchema` of a manifest event into the absolute URI the envelope carries (hub
-     * `spec/events.md` section 2). Required when any module declares a relative `dataSchema` on a published event.
+     * `spec/events.md` section 2). Required when any module declares a relative `dataSchema` on a published event. Its
+     * path ends with `/`, so resolving keeps its last segment (`https://x.example/eolent/`, not `https://x.example/eolent`).
      */
     val schemaBaseUri: URI? = null,
 )
@@ -142,6 +143,13 @@ public class EventEnvelopeFactory(
             val problems = mutableListOf<String>()
             if (options.schemaBaseUri != null && !options.schemaBaseUri.isAbsolute) {
                 problems += "the schema base URI \"${options.schemaBaseUri}\" is not absolute"
+            }
+            if (options.schemaBaseUri != null &&
+                !options.schemaBaseUri.path
+                    .orEmpty()
+                    .endsWith("/")
+            ) {
+                problems += "the schema base URI \"${options.schemaBaseUri}\" does not end with /, so resolving would drop its last segment"
             }
             for (manifest in modules.manifests) {
                 for (event in manifest.events.filter { it.direction == ManifestEvent.Direction.PUBLISHES }) {

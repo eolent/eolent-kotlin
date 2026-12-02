@@ -153,6 +153,12 @@ class EventEnvelopeFactoryTest {
             listOf("the schema base URI \"schemas/\" is not absolute"),
             EventEnvelopeFactory.problems(modules, EventOptions(URI("schemas/"))),
         )
+        assertTrue(
+            EventEnvelopeFactory
+                .problems(modules, EventOptions(URI("https://x.example/eolent")))
+                .single()
+                .endsWith("does not end with /, so resolving would drop its last segment"),
+        )
     }
 
     @Test

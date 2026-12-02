@@ -69,7 +69,6 @@ public class OutboxDispatcher(
             }
             store.markDelivered(message.id, clock.instant())
         } catch (exception: Exception) {
-            if (exception is InterruptedException) Thread.currentThread().interrupt()
             val attempts = message.attempts + 1
             val dead = attempts >= options.maxAttempts
             if (dead) {
@@ -87,6 +86,8 @@ public class OutboxDispatcher(
                 )
             }
             store.markFailed(message.id, attempts, describe(exception), clock.instant() + backoff(attempts), dead)
+            // Restored only after the store update, which a blocking store could not make on an interrupted thread.
+            if (exception is InterruptedException) Thread.currentThread().interrupt()
         }
     }
 

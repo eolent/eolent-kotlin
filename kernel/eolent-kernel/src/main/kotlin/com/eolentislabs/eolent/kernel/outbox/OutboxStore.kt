@@ -117,12 +117,13 @@ public interface EventDeliveryScope {
 private const val DEFAULT_MAX_RETRY_MINUTES = 5L
 private const val DEFAULT_RETAIN_DAYS = 7L
 
-/** Settings of the outbox dispatcher and pruning. */
+/**
+ * Settings of the outbox dispatcher and pruning. How often rounds run belongs to the loop that runs them, which the
+ * application provides.
+ */
 public data class OutboxOptions(
     /** Messages read per round. */
     val batchSize: Int = 50,
-    /** How long the dispatcher waits for a signal before it looks again. */
-    val pollInterval: Duration = Duration.ofSeconds(1),
     /** A message that failed this many times is marked dead and left for an operator. */
     val maxAttempts: Int = 10,
     /** The wait after the first failure; it doubles with every failure. */
@@ -133,8 +134,6 @@ public data class OutboxOptions(
     val retainDelivered: Duration = Duration.ofDays(DEFAULT_RETAIN_DAYS),
     /** How many delivered messages one delete removes. */
     val pruneBatchSize: Int = 500,
-    /** How long pruning waits between rounds. */
-    val pruneInterval: Duration = Duration.ofHours(1),
 ) {
     init {
         require(batchSize > 0 && maxAttempts > 0 && pruneBatchSize > 0) { "Batch sizes and the attempt limit are positive." }
