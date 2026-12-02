@@ -72,7 +72,9 @@ public interface IdempotencyStore {
 
     /**
      * Claims the key for the request with [requestHash]. The claim is saved by the next commit of the unit of work, with
-     * the changes of the request; nothing is saved if the request does not commit.
+     * the changes of the request; nothing is saved if the request does not commit. A store that sees at once that
+     * another request holds the key (one without transactions) throws [IdempotencyConflictException] here instead, and
+     * the request is answered from the other one.
      */
     public fun claim(
         subject: String,

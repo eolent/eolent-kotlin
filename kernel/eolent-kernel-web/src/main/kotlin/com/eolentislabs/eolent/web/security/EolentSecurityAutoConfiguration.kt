@@ -77,7 +77,9 @@ public class EolentSecurityAutoConfiguration {
     public fun eolentAccessEvaluator(
         modules: ModuleSet,
         grants: ObjectProvider<RoleGrants>,
-    ): AccessEvaluator = AccessEvaluator(modules.permissions, grants.getIfAvailable { NO_GRANTS })
+        properties: EolentProperties,
+    ): AccessEvaluator =
+        AccessEvaluator(modules.permissions, grants.getIfAvailable { NO_GRANTS }, properties.access.hostPrincipalsMayHoldTenantPermissions)
 
     /** The handlers marked with [EolentOperation] are checked against the manifests at startup. */
     @Bean

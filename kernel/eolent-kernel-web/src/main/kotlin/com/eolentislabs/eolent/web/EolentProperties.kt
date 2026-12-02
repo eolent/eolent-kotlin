@@ -11,7 +11,17 @@ public data class EolentProperties(
     val jwt: Jwt = Jwt(),
     val events: Events = Events(),
     val list: ListSettings = ListSettings(),
+    val access: Access = Access(),
 ) {
+    /** Permission checks (hub `spec/permissions.md`). */
+    public data class Access(
+        /**
+         * Lets host-level roles name tenant permissions, which count while the host principal acts within a tenant
+         * (off by default). For operators that read a tenant's data, and for the conformance fixtures' operator.
+         */
+        val hostPrincipalsMayHoldTenantPermissions: Boolean = false,
+    )
+
     /** List operations (hub `spec/api-conventions.md` section 5). */
     public data class ListSettings(
         /**

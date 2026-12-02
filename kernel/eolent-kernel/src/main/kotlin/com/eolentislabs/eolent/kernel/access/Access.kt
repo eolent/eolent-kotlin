@@ -34,10 +34,15 @@ public interface RoleGrants {
  * Effective permissions and permission checks (hub `spec/permissions.md` sections 1 and 2): exact match, no hierarchy,
  * administrators computed from [catalog] at check time, an agent bounded by the user it acts for, host permissions
  * only for host principals, and only declared permissions counted.
+ *
+ * [hostTenantPermissions] (off by default) lets a host principal's host-level roles name tenant permissions, which
+ * then count while it acts within a tenant, so an operator that may switch tenants can read a tenant's data there. Only
+ * host-level roles count: a grant stored for a tenant never reaches a host principal.
  */
 public class AccessEvaluator(
     private val catalog: PermissionCatalog,
     private val grants: RoleGrants,
+    private val hostTenantPermissions: Boolean = false,
 ) {
     /**
      * What [caller] holds when it acts in [tenantId] (null: no tenant, host principals only). This is the access
@@ -48,7 +53,7 @@ public class AccessEvaluator(
         tenantId: UUID?,
     ): Set<PermissionName> =
         when (caller.kind) {
-            PrincipalKind.HOST -> host(caller.id)
+            PrincipalKind.HOST -> host(caller.id, tenantId)
             PrincipalKind.USER -> user(caller, requireOwnTenant(caller, tenantId))
             PrincipalKind.AGENT -> agent(caller, requireOwnTenant(caller, tenantId))
         }
@@ -72,9 +77,14 @@ public class AccessEvaluator(
         if (!holds(caller, tenantId, permission)) throw PlatformException(PlatformErrors.FORBIDDEN)
     }
 
-    private fun host(principalId: UUID): Set<PermissionName> {
+    private fun host(
+        principalId: UUID,
+        tenantId: UUID?,
+    ): Set<PermissionName> {
         val granted = if (grants.isHostAdministrator(principalId)) catalog.hostPermissions else grants.hostGrants(principalId)
-        return declared(granted, PermissionScope.HOST)
+        val host = declared(granted, PermissionScope.HOST)
+        if (!hostTenantPermissions || tenantId == null) return host
+        return (host + declared(grants.hostGrants(principalId), PermissionScope.TENANT)).toSortedSet()
     }
 
     private fun user(

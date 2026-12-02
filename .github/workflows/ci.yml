@@ -54,6 +54,8 @@ jobs:
           check() { cmp -s "hub/$1" "$2" || { echo "::error file=$2::$2 differs from $1 at hub commit $ref"; status=1; }; }
           check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
+          check spec/examples/localization.module.json kernel/eolent-kernel-web/src/test/resources/META-INF/eolent/modules/localization/module.json
+          check spec/examples/localization.module.json samples/conformance-host/src/main/resources/META-INF/eolent/modules/localization/module.json
           for example in hub/spec/examples/*.module.json; do
             check "spec/examples/$(basename "$example")" "kernel/eolent-kernel/src/test/resources/hub-examples/$(basename "$example")"
           done
@@ -67,6 +69,44 @@ jobs:
             [ -f "hub/spec/examples/$(basename "$copy")" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }
           done
           exit $status
+
+  conformance:
+    name: conformance (sample)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: ./gradlew :samples:conformance-host:bootJar
+      # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts. It is a
+      # development host: its signing key and its data are public.
+      - name: Start the sample host
+        run: |
+          EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" nohup java -jar samples/conformance-host/build/libs/conformance-host-*.jar > "$RUNNER_TEMP/host.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/host.log"; exit 1
+      # The hub's suite at the commit in hub-ref.txt, with every principal required.
+      - name: Run the hub conformance suite
+        run: |
+          ref=$(tr -d '[:space:]' < hub-ref.txt)
+          git init -q hub
+          git -C hub fetch -q --depth 1 https://github.com/eolent/eolent.git "$ref"
+          git -C hub checkout -q FETCH_HEAD
+          set -a; . "$RUNNER_TEMP/tokens.env"; set +a
+          cd hub
+          EOLENT_BASE_URL=http://localhost:8080 \
+          EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures.json" \
+          EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
+          node --test conformance/tests/*.test.mjs
+      - name: Host log
+        if: failure()
+        run: cat "$RUNNER_TEMP/host.log"
 
   wrapper:
     name: Gradle wrapper

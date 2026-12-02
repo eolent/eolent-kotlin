@@ -136,4 +136,15 @@ class ApiConventionsTest {
         assertEquals("/api/v1/widgets/winner", lost.responseHeaders.getFirst("Location"))
         assertNull(lost.responseHeaders.getFirst("ETag"), "the losing handler's ETag does not survive the replay")
     }
+
+    @Test
+    fun `a claim refused by the store is answered from the winner, and the handler does not run`() {
+        store.winnerOfNextClaim =
+            com.eolentislabs.eolent.kernel.idempotency
+                .IdempotencyResponse(201, "application/json", "/api/v1/widgets/first", null, "{\"first\":true}".toByteArray())
+        val lost = create(UUID.randomUUID().toString(), """{ "name": "second" }""")
+        assertEquals(201, lost.status.value())
+        assertEquals("""{"first":true}""", lost.responseBody)
+        assertEquals("/api/v1/widgets/first", lost.responseHeaders.getFirst("Location"))
+    }
 }

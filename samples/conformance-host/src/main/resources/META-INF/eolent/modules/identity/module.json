@@ -1,0 +1,10 @@
+{
+  "manifestVersion": "0.2",
+  "name": "identity",
+  "version": "0.1.0",
+  "displayName": "Identity",
+  "description": "The conformance sample's access endpoint (spec/permissions.md section 4).",
+  "operations": [
+    { "operationId": "identityMeAccessGet", "method": "GET", "path": "/api/v1/me/access" }
+  ]
+}

@@ -91,7 +91,8 @@ open class SecuredApplication {
                 if (principalId ==
                     HOST_SWITCH
                 ) {
-                    setOf(PermissionName("Tenants.Tenants.Switch"))
+                    // A tenant permission in a host-level role counts only with eolent.access.host-principals-may-hold-tenant-permissions.
+                    setOf(PermissionName("Tenants.Tenants.Switch"), PermissionName("Widgets.Widgets.Read"))
                 } else {
                     emptySet()
                 }
@@ -123,6 +124,9 @@ class MemoryIdempotencyStore : com.eolentislabs.eolent.kernel.idempotency.Idempo
     /** Makes the next complete fail, as a database error would. */
     @Volatile var failNextComplete: Boolean = false
 
+    /** Makes the next claim find the key taken by a request that finished with this response, as a store without transactions would. */
+    @Volatile var winnerOfNextClaim: com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse? = null
+
     private val records =
         java.util.concurrent
             .ConcurrentHashMap<Pair<String, String>, com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord>()
@@ -137,6 +141,14 @@ class MemoryIdempotencyStore : com.eolentislabs.eolent.kernel.idempotency.Idempo
         key: String,
         requestHash: String,
     ) {
+        winnerOfNextClaim?.let { winner ->
+            winnerOfNextClaim = null
+            records[subject to key] =
+                com.eolentislabs.eolent.kernel.idempotency
+                    .IdempotencyRecord(requestHash, winner)
+            throw com.eolentislabs.eolent.kernel.idempotency
+                .IdempotencyConflictException()
+        }
         records[subject to key] =
             com.eolentislabs.eolent.kernel.idempotency
                 .IdempotencyRecord(requestHash, null)
@@ -414,7 +426,8 @@ class RequestChecksTest {
 
     @Test
     fun `a host principal in a tenant holds its host permissions only, not the tenant's`() {
-        // spec/permissions.md section 4: a host's permissions in a tenant are the host permissions it holds.
+        // spec/permissions.md section 4: a host's permissions in a tenant are the host permissions it holds; its
+        // host-level role names Widgets.Widgets.Read, which does not count while the option is off.
         val answer = get("/api/v1/widgets", token(HOST_SWITCH), "X-Eolent-Tenant" to TENANT_A.id.toString())
         assertEquals("Eolent.Forbidden", answer.code)
     }
@@ -422,5 +435,50 @@ class RequestChecksTest {
     @Test
     fun `a host principal with no tenant calling a tenant-scoped operation gets TenantRequired`() {
         assertEquals("Eolent.TenantRequired", get("/api/v1/widgets-me", token(HOST_SWITCH)).code)
+    }
+}
+
+/** The option that lets host-level roles hold tenant permissions, which count within the resolved tenant only. */
+@SpringBootTest(
+    classes = [SecuredApplication::class],
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = [
+        "eolent.jwt.secret=$SECRET",
+        "eolent.events.schema-base-uri=https://raw.githubusercontent.com/eolent/eolent/main/spec/examples/",
+        "eolent.access.host-principals-may-hold-tenant-permissions=true",
+    ],
+)
+@AutoConfigureRestTestClient
+class HostTenantPermissionsTest {
+    @Autowired
+    private lateinit var client: RestTestClient
+
+    private fun status(
+        path: String,
+        vararg headers: Pair<String, String>,
+    ): Int {
+        val claims =
+            JWTClaimsSet
+                .Builder()
+                .subject(HOST_SWITCH.toString())
+                .expirationTime(Date.from(Instant.now().plusSeconds(300)))
+                .build()
+        val token = SignedJWT(JWSHeader(JWSAlgorithm.HS256), claims).apply { sign(MACSigner(SECRET.toByteArray())) }.serialize()
+        return client
+            .get()
+            .uri(path)
+            .headers { h ->
+                h.setBearerAuth(token)
+                headers.forEach { (name, value) -> h.add(name, value) }
+            }.exchange()
+            .returnResult(String::class.java)
+            .status
+            .value()
+    }
+
+    @Test
+    fun `a host principal reads within the tenant it switched into, and still needs a tenant`() {
+        assertEquals(200, status("/api/v1/widgets", "X-Eolent-Tenant" to TENANT_A.id.toString()))
+        assertEquals(400, status("/api/v1/widgets"))
     }
 }
