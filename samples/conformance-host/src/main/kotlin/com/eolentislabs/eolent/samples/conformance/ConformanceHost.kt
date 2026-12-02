@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.samples.conformance
 
+import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
+import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.security.Caller
@@ -37,37 +39,23 @@ object Seed {
         )
 
     val OPERATOR: Set<PermissionName> = setOf("Tenants.Tenants.Switch", "Widgets.Widgets.Read").map(::PermissionName).toSet()
-
-    val WIDGETS: Set<PermissionName> =
-        setOf("Widgets.Widgets", "Widgets.Widgets.Read", "Widgets.Widgets.Create", "Widgets.Widgets.Update", "Audit.AuditLogs.Read")
-            .map(::PermissionName)
-            .toSet()
 }
 
 @SpringBootApplication(proxyBeanMethods = false)
 open class ConformanceHost {
     /**
-     * The users of each tenant hold every widget permission; the limited user and the plain host principal hold none.
-     * The switching operator's host-level role also names the widget read permission, so it can read a tenant's widgets
-     * once it acts within the tenant (eolent.access.host-principals-may-hold-tenant-permissions).
+     * The tenants' users hold what the identity module gives them (eolent.identity.seed). Host roles are not built yet,
+     * so the host principals' grants are still given here: the switching operator's host-level role names the switch and
+     * the widget read permission, so it can read a tenant's widgets once it acts within the tenant
+     * (eolent.access.host-principals-may-hold-tenant-permissions); the plain host principal holds none.
      */
     @Bean
-    fun grants(): RoleGrants =
-        object : RoleGrants {
-            override fun tenantGrants(
-                tenantId: UUID,
-                principalId: UUID,
-            ) = if (principalId == Seed.TENANT_A.id || principalId == Seed.TENANT_B.id) Seed.WIDGETS else emptySet()
-
-            override fun isTenantAdministrator(
-                tenantId: UUID,
-                userId: UUID,
-            ) = false
-
+    fun grants(stores: IdentityStores): RoleGrants {
+        val identity = IdentityRoleGrants(stores.assignments)
+        return object : RoleGrants by identity {
             override fun hostGrants(principalId: UUID) = if (principalId == Seed.HOST_SWITCH.id) Seed.OPERATOR else emptySet()
-
-            override fun isHostAdministrator(principalId: UUID) = false
         }
+    }
 
     /** Writes each principal's token to the file the CI job reads (EOLENT_SAMPLE_TOKENS_FILE), as KEY=value lines. */
     @Bean

@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.identity.application.RoleGrantStore
 import com.eolentislabs.eolent.identity.application.RolePage
 import com.eolentislabs.eolent.identity.application.RolePosition
 import com.eolentislabs.eolent.identity.application.RoleStore
+import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import com.eolentislabs.eolent.identity.domain.Role
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -193,13 +194,73 @@ public class JdbcRoleAssignmentStore(
     private val jdbc: JdbcClient,
     private val vendor: SqlVendor,
 ) : RoleAssignmentStore {
+    private fun tenant(): Any? = vendor.uuid(TenantContext.requireTenantId())
+
     override fun countOf(roleId: UUID): Int =
         jdbc
             .sql("select count(*) from eolent_identity_role_assignment where tenant_id = ? and role_id = ?")
-            .params(listOf(vendor.uuid(TenantContext.requireTenantId()), vendor.uuid(roleId)))
+            .params(listOf(tenant(), vendor.uuid(roleId)))
             .query(Int::class.java)
             .single()
 
+    override fun countHolders(
+        roleId: UUID,
+        statuses: Set<PrincipalStatus>,
+    ): Int {
+        if (statuses.isEmpty()) return 0
+        val marks = statuses.joinToString(", ") { "?" }
+        return jdbc
+            .sql(
+                "select count(*) from eolent_identity_role_assignment a join eolent_identity_principal p " +
+                    "on p.id = a.principal_id and p.tenant_id = a.tenant_id " +
+                    "where a.tenant_id = ? and a.role_id = ? and p.status in ($marks)",
+            ).params(listOf(tenant(), vendor.uuid(roleId)) + statuses.map { it.apiName })
+            .query(Int::class.java)
+            .single()
+    }
+
+    override fun roleIdsOf(principalIds: Collection<UUID>): Map<UUID, List<UUID>> {
+        if (principalIds.isEmpty()) return emptyMap()
+        val marks = principalIds.joinToString(", ") { "?" }
+        return jdbc
+            .sql("select principal_id, role_id from eolent_identity_role_assignment where tenant_id = ? and principal_id in ($marks)")
+            .params(listOf(tenant()) + principalIds.map(vendor::uuid))
+            .query { rs, _ -> checkNotNull(vendor.uuid(rs, "principal_id")) to checkNotNull(vendor.uuid(rs, "role_id")) }
+            .list()
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, roles) -> roles.sorted() }
+    }
+
+    override fun add(
+        principalId: UUID,
+        roleId: UUID,
+        at: Instant,
+    ): Boolean {
+        if (roleId in roleIdsOf(listOf(principalId))[principalId].orEmpty()) return false
+        try {
+            jdbc
+                .sql("insert into eolent_identity_role_assignment (principal_id, role_id, tenant_id, created_at) values (?, ?, ?, ?)")
+                .params(listOf(vendor.uuid(principalId), vendor.uuid(roleId), tenant(), vendor.instant(at)))
+                .update()
+        } catch (failure: DataIntegrityViolationException) {
+            // Another change gave the role first: the change is repeated from a fresh read.
+            if (UniqueViolations.read(failure) == null) throw failure
+            throw ConcurrencyConflictException()
+        }
+        return true
+    }
+
+    override fun remove(
+        principalId: UUID,
+        roleId: UUID,
+    ): Boolean =
+        jdbc
+            .sql("delete from eolent_identity_role_assignment where tenant_id = ? and principal_id = ? and role_id = ?")
+            .params(listOf(tenant(), vendor.uuid(principalId), vendor.uuid(roleId)))
+            .update() > 0
+
+    // A disabled user holds nothing. A principal with no user row (an agent) is not disabled: its grants count, and the
+    // kernel bounds an agent by the user it acts for.
     override fun permissionsOf(
         tenantId: UUID,
         principalId: UUID,
@@ -208,8 +269,8 @@ public class JdbcRoleAssignmentStore(
             .sql(
                 "select distinct g.permission from eolent_identity_role_assignment a " +
                     "join eolent_identity_role_grant g on g.role_id = a.role_id and g.tenant_id = a.tenant_id " +
-                    "where a.tenant_id = ? and a.principal_id = ?",
-            ).params(listOf(vendor.uuid(tenantId), vendor.uuid(principalId)))
+                    "where a.tenant_id = ? and a.principal_id = ? and $NOT_DISABLED",
+            ).params(listOf(vendor.uuid(tenantId), vendor.uuid(principalId), PrincipalStatus.DISABLED.apiName))
             .query { rs, _ -> rs.getString(1) }
             .list()
             .toSet()
@@ -222,8 +283,13 @@ public class JdbcRoleAssignmentStore(
             .sql(
                 "select count(*) from eolent_identity_role_assignment a join eolent_identity_role r " +
                     "on r.id = a.role_id and r.tenant_id = a.tenant_id " +
-                    "where a.tenant_id = ? and a.principal_id = ? and r.is_administrator = ?",
-            ).params(listOf(vendor.uuid(tenantId), vendor.uuid(principalId), true))
+                    "where a.tenant_id = ? and a.principal_id = ? and r.is_administrator = ? and $NOT_DISABLED",
+            ).params(listOf(vendor.uuid(tenantId), vendor.uuid(principalId), true, PrincipalStatus.DISABLED.apiName))
             .query(Int::class.java)
             .single() > 0
+
+    private companion object {
+        const val NOT_DISABLED =
+            "not exists (select 1 from eolent_identity_principal p where p.tenant_id = a.tenant_id and p.id = a.principal_id and p.status = ?)"
+    }
 }

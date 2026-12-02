@@ -158,6 +158,24 @@
   ],
   "events": [
     {
+      "name": "identity.user.invited",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "A user was invited."
+    },
+    {
+      "name": "identity.user.disabled",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "A user was disabled."
+    },
+    {
+      "name": "identity.user.enabled",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "A user was enabled again."
+    },
+    {
       "name": "identity.role.created",
       "direction": "publishes",
       "entity": "Role",
@@ -174,6 +192,18 @@
       "direction": "publishes",
       "entity": "Role",
       "description": "The permissions of a role changed."
+    },
+    {
+      "name": "identity.role.assigned",
+      "direction": "publishes",
+      "entity": "RoleAssignment",
+      "description": "A role was given to a user."
+    },
+    {
+      "name": "identity.role.unassigned",
+      "direction": "publishes",
+      "entity": "RoleAssignment",
+      "description": "A role was taken from a user."
     },
     {
       "name": "tenants.tenant.created",
@@ -260,6 +290,86 @@
       "permission": "Identity.Roles.Grant",
       "tenancy": "tenantScoped",
       "entity": "Role"
+    },
+    {
+      "operationId": "identityTenantAdministratorsInvite",
+      "method": "POST",
+      "path": "/api/v1/tenants/{tenantId}/administrators",
+      "description": "Invite the administrator of a tenant (when it has none, or another one): the one act of a host operator that writes tenant data. It is audited as an action of the tenant.",
+      "permission": "Identity.TenantAdministrators.Invite",
+      "tenancy": "none"
+    },
+    {
+      "operationId": "identityUsersList",
+      "method": "GET",
+      "path": "/api/v1/users",
+      "description": "The users of the current tenant, newest first; filter[status]=invited, active or disabled; q searches e-mail address and display name.",
+      "permission": "Identity.Users.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersInvite",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "description": "Invite a user: the person signs in at the identity provider with this e-mail address and is bound to the invitation.",
+      "permission": "Identity.Users.Invite",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersGet",
+      "method": "GET",
+      "path": "/api/v1/users/{userId}",
+      "description": "One user of the current tenant, with the ids of the roles it holds.",
+      "permission": "Identity.Users.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/users/{userId}",
+      "description": "Change a user's display name (JSON Merge Patch).",
+      "permission": "Identity.Users.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersDisable",
+      "method": "POST",
+      "path": "/api/v1/users/{userId}/actions/disable",
+      "description": "Disable a user: it can no longer sign in. The last administrator of the tenant cannot be disabled. Disabling a disabled user changes nothing.",
+      "permission": "Identity.Users.Disable",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersEnable",
+      "method": "POST",
+      "path": "/api/v1/users/{userId}/actions/enable",
+      "description": "Enable a disabled user again. Enabling an enabled user changes nothing.",
+      "permission": "Identity.Users.Disable",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersRolesUnassign",
+      "method": "DELETE",
+      "path": "/api/v1/users/{userId}/roles/{roleId}",
+      "description": "Take a role from a user. The last administrator keeps the administrator role.",
+      "permission": "Identity.Users.AssignRoles",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersRolesAssign",
+      "method": "PUT",
+      "path": "/api/v1/users/{userId}/roles/{roleId}",
+      "description": "Give a role to a user. A user that holds the role already is left as it is.",
+      "permission": "Identity.Users.AssignRoles",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
     }
   ],
   "errors": [

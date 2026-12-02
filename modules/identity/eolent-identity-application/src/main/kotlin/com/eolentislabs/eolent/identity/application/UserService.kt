@@ -1,0 +1,206 @@
+package com.eolentislabs.eolent.identity.application
+
+import com.eolentislabs.eolent.identity.contracts.IdentityEvents
+import com.eolentislabs.eolent.identity.contracts.UserEventData
+import com.eolentislabs.eolent.identity.domain.Principal
+import com.eolentislabs.eolent.identity.domain.PrincipalStatus
+import com.eolentislabs.eolent.kernel.access.PermissionName
+import com.eolentislabs.eolent.kernel.audit.AuditKind
+import com.eolentislabs.eolent.kernel.errors.ErrorCode
+import com.eolentislabs.eolent.kernel.errors.ErrorType
+import com.eolentislabs.eolent.kernel.errors.ModuleException
+import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import java.util.UUID
+
+/** The request to invite a user. */
+public data class InviteUser(
+    val email: String?,
+    val displayName: String? = null,
+    val roleIds: List<UUID>? = null,
+)
+
+/**
+ * The changes of the users of the current tenant (hub `spec/permissions.md` section 2): each validates, changes and
+ * commits through the [UnitOfWork], with its event and its audit entry. Giving roles follows hub ADR 0011: a caller gives
+ * only roles whose every permission it holds ([held], its effective permissions in the tenant).
+ */
+public class UserService(
+    private val stores: IdentityStores,
+    private val unitOfWork: UnitOfWork,
+    private val ids: IdGenerator,
+    private val rules: UserRules,
+) {
+    /**
+     * Invites a user: an `invited` user with the address, holding the roles named. The roles' permissions are checked
+     * against the caller before an unknown role id is reported, so the refusal does not depend on an unknown id named
+     * beside a role the caller may not give.
+     */
+    public fun invite(
+        request: InviteUser,
+        held: Set<PermissionName>,
+    ): Principal {
+        UserValidation.invite(request)
+        val email = Principal.normalizeEmail(checkNotNull(request.email))
+        return emailDecides(email) {
+            unitOfWork.run { outbox ->
+                if (stores.principals.findByEmail(email) != null) throw rules.emailTaken(email)
+                val wanted = request.roleIds.orEmpty().distinct()
+                val roles = wanted.mapNotNull(stores.roles::get)
+                rules.requireHeld(held, roles)
+                if (roles.size != wanted.size) {
+                    throw ValidationException(
+                        listOf(ValidationItem(PlatformErrors.Items.UNKNOWN_VALUE, ProblemLocation.Pointer("/roleIds"))),
+                    )
+                }
+                val now = rules.now()
+                val principal =
+                    Principal(
+                        ids.next(),
+                        TenantContext.requireTenantId(),
+                        email,
+                        UserValidation.clean(request.displayName),
+                        PrincipalStatus.INVITED,
+                        Principal.SOURCE_INVITED,
+                        null,
+                        null,
+                        null,
+                        now,
+                        now,
+                        UserRules.newVersion(),
+                    )
+                stores.principals.add(principal)
+                roles.forEach { stores.assignments.add(principal.id, it.id, now) }
+                outbox.publish(IdentityEvents.USER_INVITED, UserEventData(principal.id), principal.id.toString())
+                roles.forEach { rules.assigned(outbox, principal, it.id) }
+                rules.record(outbox, AuditKind.CREATE, principal, null, roles.map { it.id }.sorted())
+                principal
+            }
+        }
+    }
+
+    /** Changes a user's display name (null leaves it, the empty text clears it); [precondition] checks the loaded user first. */
+    public fun update(
+        id: UUID,
+        displayName: String?,
+        precondition: (Principal) -> Unit = {},
+    ): Principal =
+        unitOfWork.runRetryingConflicts { outbox ->
+            val user = stores.principals.get(id) ?: throw NotFoundException()
+            precondition(user)
+            UserValidation.displayName(displayName)
+            val name = UserValidation.clean(displayName)
+            if (displayName != null && name != user.displayName) {
+                val before = rules.shown(user)
+                user.displayName = name
+                rules.save(user)
+                rules.record(outbox, AuditKind.UPDATE, user, before)
+            }
+            user
+        }
+
+    /**
+     * Disables a user: it holds no permission any more. The last administrator who can act is not disabled. Disabling a
+     * disabled user changes nothing. The check and the change are one serializable transaction, so two requests that
+     * disable two different administrators cannot both pass it.
+     */
+    public fun disable(id: UUID): Principal =
+        unitOfWork.runSerializable { outbox ->
+            val user = stores.principals.get(id) ?: throw NotFoundException()
+            if (user.status != PrincipalStatus.DISABLED) {
+                rules.ensureAnotherAdministrator(user)
+                setStatus(outbox, user, PrincipalStatus.DISABLED, IdentityEvents.USER_DISABLED)
+            }
+            user
+        }
+
+    /** Enables a disabled user again: active when it has signed in before, invited otherwise. */
+    public fun enable(id: UUID): Principal =
+        unitOfWork.runRetryingConflicts { outbox ->
+            val user = stores.principals.get(id) ?: throw NotFoundException()
+            if (user.status == PrincipalStatus.DISABLED) {
+                val status = if (user.subject == null) PrincipalStatus.INVITED else PrincipalStatus.ACTIVE
+                setStatus(outbox, user, status, IdentityEvents.USER_ENABLED)
+            }
+            user
+        }
+
+    private fun setStatus(
+        outbox: com.eolentislabs.eolent.kernel.outbox.Outbox,
+        user: Principal,
+        status: PrincipalStatus,
+        event: String,
+    ) {
+        val before = rules.shown(user)
+        user.status = status
+        rules.save(user)
+        outbox.publish(event, UserEventData(user.id), user.id.toString())
+        rules.record(outbox, AuditKind.UPDATE, user, before)
+    }
+
+    // A unique index that decided a race is the same conflict the check reports.
+    private fun <T> emailDecides(
+        email: String,
+        work: () -> T,
+    ): T =
+        try {
+            work()
+        } catch (violation: UniqueViolationException) {
+            if (violation.constraintName == PrincipalStore.EMAIL_CONSTRAINT) throw rules.emailTaken(email)
+            throw violation
+        }
+
+    public companion object {
+        /** An address another user of the tenant has. */
+        public val EMAIL_TAKEN: ErrorType = ErrorType(ErrorCode.module("Identity", "Users", "EmailTaken"), 409)
+
+        /** The change would leave the tenant without an administrator who can act. */
+        public val LAST_ADMINISTRATOR: ErrorType = ErrorType(ErrorCode.module("Identity", "Roles", "LastAdministrator"), 409)
+
+        internal fun lastAdministrator() = ModuleException(LAST_ADMINISTRATOR)
+    }
+}
+
+/** The checks of the user requests that need no data; every violation is reported at once. */
+internal object UserValidation {
+    // An address: something, one @, a host with a dot; no spaces. The identity provider verifies it for real.
+    private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    private const val MAX_ROLES = 50
+
+    fun invite(request: InviteUser) {
+        val items = mutableListOf<ValidationItem>()
+        val email = request.email?.trim()
+        when {
+            email.isNullOrEmpty() -> items += item(PlatformErrors.Items.REQUIRED, "/email")
+            email.length > Principal.EMAIL_LENGTH -> items += item(PlatformErrors.Items.TOO_LONG, "/email")
+            !EMAIL.matches(email) -> items += item(PlatformErrors.Items.INVALID, "/email")
+        }
+        if ((request.displayName?.trim()?.length ?: 0) >
+            Principal.DISPLAY_NAME_LENGTH
+        ) {
+            items += item(PlatformErrors.Items.TOO_LONG, "/displayName")
+        }
+        if ((request.roleIds?.size ?: 0) > MAX_ROLES) items += item(PlatformErrors.Items.INVALID, "/roleIds")
+        if (items.isNotEmpty()) throw ValidationException(items)
+    }
+
+    fun displayName(name: String?) {
+        if ((name?.trim()?.length ?: 0) > Principal.DISPLAY_NAME_LENGTH) {
+            throw ValidationException(listOf(item(PlatformErrors.Items.TOO_LONG, "/displayName")))
+        }
+    }
+
+    fun clean(text: String?): String? = text?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun item(
+        code: ErrorCode,
+        pointer: String,
+    ) = ValidationItem(code, ProblemLocation.Pointer(pointer))
+}
