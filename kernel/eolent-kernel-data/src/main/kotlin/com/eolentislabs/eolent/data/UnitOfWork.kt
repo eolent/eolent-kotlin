@@ -2,6 +2,8 @@ package com.eolentislabs.eolent.data
 
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.PlatformException
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
+import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
@@ -9,6 +11,7 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
 import org.hibernate.StaleStateException
+import org.hibernate.engine.spi.SessionImplementor
 import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
@@ -62,13 +65,25 @@ public class UnitOfWork(
     private val clock: Clock,
     private val signal: OutboxSignal? = null,
     private val options: UnitOfWorkOptions = UnitOfWorkOptions(),
+    /** Gives numbers to the entities that wait for one ([RequiresNumber]); null when the application numbers nothing. */
+    private val sequences: JdbcSequences? = null,
+    /** Saves the claim of the request's `Idempotency-Key` with the work; null when there is no such store. */
+    private val idempotency: JdbcIdempotencyStore? = null,
 ) {
     private val readCommitted = TransactionTemplate(transactions)
     private val serializable =
         TransactionTemplate(transactions).apply { isolationLevel = TransactionDefinition.ISOLATION_SERIALIZABLE }
 
     /** Runs [work] once and commits it with its events, at the database's default isolation. */
-    public fun <T> run(work: (Outbox) -> T): T = attempt(readCommitted, work)
+    public fun <T> run(work: (Outbox) -> T): T =
+        try {
+            attempt(readCommitted, work)
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+        ) {
+            idempotency?.discardPending()
+            throw failure
+        }
 
     /**
      * Runs [work] in a serializable transaction, and again from the start when the database reports that it lost against
@@ -107,9 +122,12 @@ public class UnitOfWork(
             } catch (
                 @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
             ) {
-                // Only the failures `lost` names are repeated; every other one goes on unchanged.
-                if (!lost(failure)) throw failure
-                if (attempt >= options.maxAttempts) throw exhausted(failure)
+                // Only the failures `lost` names are repeated; every other one goes on unchanged, and the request's
+                // claim of an idempotency key is not saved any more.
+                if (!lost(failure) || attempt >= options.maxAttempts) {
+                    idempotency?.discardPending()
+                    throw if (lost(failure)) exhausted(failure) else failure
+                }
                 Thread.sleep(delayAfter(attempt))
                 attempt++
             }
@@ -125,10 +143,12 @@ public class UnitOfWork(
         }
         val outbox = outboxes()
         var written = false
+        var claims = emptyList<JdbcIdempotencyStore.Claim>()
         try {
             val result =
                 template.execute {
                     val result = work(outbox)
+                    number()
                     // The changes first: a lost race or a unique violation shows here, and the numbers of the save exist
                     // before the deferred events are built.
                     entityManager.flush()
@@ -137,13 +157,19 @@ public class UnitOfWork(
                         outbox.pending.map { OutboxMessage.of(it, now) } + outbox.deferred.map { OutboxMessage.of(it.build(), now) }
                     table.insert(messages)
                     written = messages.isNotEmpty()
+                    // Last, so the request that loses the race for its key waits here for the winner's commit, and its
+                    // whole work is rolled back with the refused claim.
+                    claims = idempotency?.saveClaims().orEmpty()
                     Box(result)
                 }
+            idempotency?.saved(claims)
             if (written) signal?.notifyWritten()
             return checkNotNull(result).value
         } catch (
             @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
         ) {
+            // The claims were rolled back with the commit: a repeated attempt saves them again.
+            if (claims.isNotEmpty()) idempotency?.restore(claims)
             // Every failure goes on, typed where the data layer knows what it means.
             throw typed(failure, serializableAttempt = template === serializable)
         } finally {
@@ -156,11 +182,23 @@ public class UnitOfWork(
         val value: T,
     )
 
+    // Every entity that waits for a number gets the next counter of its sequence, in this transaction. The sequences are
+    // locked in the order of their keys, so two saves that number from the same two series cannot deadlock.
+    private fun number() {
+        val session = entityManager.unwrap(SessionImplementor::class.java)
+        val managed: Collection<Any> = session.persistenceContextInternal.entitiesByKey.values
+        val waiting = managed.filterIsInstance<RequiresNumber>().filter { it.numberSequenceKey != null }
+        if (waiting.isEmpty()) return
+        val counters = checkNotNull(sequences) { "An entity waits for a number, but the application has no sequences (JdbcSequences)." }
+        for (entity in waiting.sortedBy { it.numberSequenceKey }) entity.assignNumber(counters.next(checkNotNull(entity.numberSequenceKey)))
+    }
+
     private fun typed(
         failure: RuntimeException,
         serializableAttempt: Boolean,
     ): RuntimeException {
         val causes = generateSequence<Throwable>(failure) { it.cause }.toList()
+        causes.firstOrNull { it is IdempotencyConflictException }?.let { return it as IdempotencyConflictException }
         causes.firstOrNull { it is TenantRequiredException }?.let { return it as TenantRequiredException }
         if (causes.any { it is ConcurrencyConflictException }) return failure
         UniqueViolations.read(failure)?.let { return it }

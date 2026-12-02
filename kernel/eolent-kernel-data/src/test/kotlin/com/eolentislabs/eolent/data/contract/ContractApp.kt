@@ -113,6 +113,17 @@ object ContractDatabase {
         registry.add("spring.jpa.properties.hibernate.session_factory.statement_inspector") { StatementCapture::class.java.name }
     }
 
+    /** An instant as raw JDBC binds it: MySQL keeps instants as datetime(6) in UTC. */
+    fun instant(instant: Instant): Any =
+        if (isMySql) {
+            java.time.LocalDateTime.ofInstant(
+                instant,
+                java.time.ZoneOffset.UTC,
+            )
+        } else {
+            java.time.OffsetDateTime.ofInstant(instant, java.time.ZoneOffset.UTC)
+        }
+
     /** A UUID as raw JDBC binds it: MySQL keeps UUIDs as binary(16), so the driver needs the bytes. */
     fun bind(uuid: UUID): Any =
         if (isMySql) {
@@ -132,5 +143,31 @@ class StatementCapture : StatementInspector {
 
     companion object {
         val statements: MutableList<String> = CopyOnWriteArrayList()
+    }
+}
+
+/** A document numbered from a gap-free series when it is saved. */
+@Entity
+@Table(name = "contract_invoice")
+open class ContractInvoice(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 100) open var series: String = "",
+) : TenantScopedEntity(),
+    com.eolentislabs.eolent.kernel.numbering.RequiresNumber {
+    @field:Column(length = 50)
+    open var number: String? = null
+
+    // Null unless a new invoice asks for a number: an invoice loaded from the database never does.
+    @field:jakarta.persistence.Transient
+    private var waitingFor: String? = null
+
+    /** A new invoice that waits for the next number of its series. */
+    fun numbered(): ContractInvoice = apply { waitingFor = series }
+
+    override val numberSequenceKey: String? get() = waitingFor
+
+    override fun assignNumber(counter: Long) {
+        number = "INV-$counter"
+        waitingFor = null
     }
 }

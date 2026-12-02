@@ -99,6 +99,25 @@ public class EolentUnitOfWorkAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public fun eolentSequences(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): JdbcSequences = JdbcSequences(JdbcClient.create(dataSource), schema.vendor)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentIdempotencyStore(
+        dataSource: DataSource,
+        schema: EolentSchema,
+        ids: ObjectProvider<IdGenerator>,
+        clock: ObjectProvider<Clock>,
+    ): JdbcIdempotencyStore {
+        val time = clock.getIfAvailable { Clock.systemUTC() }
+        return JdbcIdempotencyStore(JdbcClient.create(dataSource), schema.vendor, ids.getIfAvailable { UuidV7Generator(time) }, time)
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public fun eolentUnitOfWork(
         transactions: PlatformTransactionManager,
         entityManagerFactory: EntityManagerFactory,
@@ -108,6 +127,8 @@ public class EolentUnitOfWorkAutoConfiguration {
         clock: ObjectProvider<Clock>,
         signal: OutboxSignal,
         options: ObjectProvider<UnitOfWorkOptions>,
+        sequences: JdbcSequences,
+        idempotency: JdbcIdempotencyStore,
     ): UnitOfWork {
         val time = clock.getIfAvailable { Clock.systemUTC() }
         val idGenerator = ids.getIfAvailable { UuidV7Generator(time) }
@@ -121,6 +142,8 @@ public class EolentUnitOfWorkAutoConfiguration {
             time,
             signal,
             options.getIfAvailable { UnitOfWorkOptions() },
+            sequences,
+            idempotency,
         )
     }
 
@@ -150,15 +173,25 @@ public class EolentUnitOfWorkAutoConfiguration {
         options: ObjectProvider<OutboxOptions>,
         properties: EolentDataProperties,
         clock: ObjectProvider<Clock>,
-    ): OutboxDispatchLoop =
-        OutboxDispatchLoop(
+        idempotency: JdbcIdempotencyStore,
+    ): OutboxDispatchLoop {
+        val time = clock.getIfAvailable { Clock.systemUTC() }
+        return OutboxDispatchLoop(
             dispatcher,
             options.getIfAvailable { OutboxOptions() }.batchSize,
             signal,
             properties.outbox.pollInterval,
             properties.outbox.pruneInterval,
-            clock.getIfAvailable { Clock.systemUTC() },
-        )
+            time,
+        ) {
+            // Expired keys, a batch at a time until a batch deletes fewer than its size.
+            while (idempotency.pruneExpired(time.instant(), PRUNE_BATCH) >= PRUNE_BATCH) continue
+        }
+    }
+
+    private companion object {
+        const val PRUNE_BATCH = 500
+    }
 
     /** The outbox of an application without an event factory (no module set): events cannot be published. */
     private object NoEvents : Outbox {
