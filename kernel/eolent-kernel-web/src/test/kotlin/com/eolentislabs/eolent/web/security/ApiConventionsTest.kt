@@ -114,6 +114,17 @@ class ApiConventionsTest {
         assertEquals(400, create("", "{}").status.value())
     }
 
+    @Autowired
+    private lateinit var store: MemoryIdempotencyStore
+
+    @Test
+    fun `a success whose response cannot be stored is still answered as a success`() {
+        store.failNextComplete = true
+        val answer = create(UUID.randomUUID().toString(), """{ "name": "kept" }""")
+        assertEquals(201, answer.status.value())
+        assertEquals("kept", mapper.readTree(answer.responseBody).get("name").stringValue())
+    }
+
     @Test
     fun `a request that loses the race for its key is answered from the winner, not with a failure`() {
         val lost = create(UUID.randomUUID().toString(), """{ "race": true }""")

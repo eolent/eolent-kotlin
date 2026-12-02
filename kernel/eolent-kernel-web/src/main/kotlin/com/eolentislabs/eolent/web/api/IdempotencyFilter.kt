@@ -34,6 +34,10 @@ import java.time.Duration
  * The claim on the key is saved with the work of the request (the store joins the unit of work), so the work and the
  * claim exist together or not at all. Only a success is stored; after an error the key is released, so a repeated
  * request runs again.
+ *
+ * A request that loses the race for its key gets [com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException]
+ * from the unit of work, and this filter answers it from the winner. An application's own `@ExceptionHandler` runs
+ * before that: one that handles `Exception` broadly must let this exception through (rethrow it).
  */
 public class IdempotencyFilter(
     /** The store, looked up when a request needs it; none means no operation is idempotent (checked at startup). */
@@ -87,7 +91,15 @@ public class IdempotencyFilter(
             store.release(subject, key)
             throw exception
         }
-        complete(store, subject, key, captured)
+        try {
+            complete(store, subject, key, captured)
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+        ) {
+            // The work is committed and its response is known: failing to store it must not turn the success into an
+            // error. The claim then expires unanswered, and a repeat meanwhile gets 503.
+            log.log(System.Logger.Level.WARNING, "The response of an idempotent request could not be stored", failure)
+        }
         captured.copyBodyToResponse()
     }
 

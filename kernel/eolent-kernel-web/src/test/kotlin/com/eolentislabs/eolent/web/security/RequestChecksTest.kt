@@ -120,6 +120,9 @@ open class SecuredApplication {
 
 /** An idempotency store in memory; a real one claims within the unit of work. */
 class MemoryIdempotencyStore : com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore {
+    /** Makes the next complete fail, as a database error would. */
+    @Volatile var failNextComplete: Boolean = false
+
     private val records =
         java.util.concurrent
             .ConcurrentHashMap<Pair<String, String>, com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord>()
@@ -144,6 +147,10 @@ class MemoryIdempotencyStore : com.eolentislabs.eolent.kernel.idempotency.Idempo
         key: String,
         response: com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse,
     ): Boolean {
+        if (failNextComplete) {
+            failNextComplete = false
+            error("the store is down")
+        }
         val claimed = records[subject to key] ?: return false
         records[subject to key] =
             com.eolentislabs.eolent.kernel.idempotency
