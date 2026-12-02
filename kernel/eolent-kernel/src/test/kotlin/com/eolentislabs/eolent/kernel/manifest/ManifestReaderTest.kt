@@ -202,9 +202,15 @@ class ManifestReaderTest {
         assertEquals(ManifestValue.Number("0.25".toBigDecimal()), manifest.settings[0].default)
         assertEquals(ManifestValue.Integer(30), manifest.settings[1].default)
         assertProblem(
-            "fits 64 bits",
+            "does not fit 64 bits",
             manifest(""""settings": [{ "name": "Billing.Invoices.Big", "valueType": "integer", "default": 99999999999999999999 }]"""),
         )
+        val big =
+            ManifestReader.read(
+                manifest(""""settings": [{ "name": "Billing.Invoices.Huge", "valueType": "number", "default": 99999999999999999999 }]"""),
+                "test",
+            )
+        assertEquals(ManifestValue.Number("99999999999999999999".toBigDecimal()), big.settings.single().default)
     }
 
     @Test

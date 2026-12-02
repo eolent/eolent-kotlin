@@ -272,7 +272,11 @@ private fun mismatch(
     default: ManifestValue,
     valueType: String,
 ): String =
-    "$kind \"$name\" has a default of kind ${default::class.simpleName} that does not match its valueType \"${valueType.lowercase()}\""
+    if (valueType == "INTEGER" && default is ManifestValue.Number && default.value.stripTrailingZeros().scale() <= 0) {
+        "$kind \"$name\" has the default ${default.value.toPlainString()}, a whole number that does not fit 64 bits"
+    } else {
+        "$kind \"$name\" has a default of kind ${default::class.simpleName} that does not match its valueType \"${valueType.lowercase()}\""
+    }
 
 /** Whether following the parents from [start] comes back to [start]. Stops at an undeclared parent or a repeat. */
 private fun isOnCycle(

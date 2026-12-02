@@ -138,7 +138,7 @@ private class ManifestMapping(
             valueType = FeatureValueType.valueOf(node.text("valueType").uppercase()),
             displayName = node.textOrNull("displayName"),
             description = node.textOrNull("description"),
-            default = node.get("default")?.let { value(it, "feature \"${node.text("name")}\" default") },
+            default = node.get("default")?.let { value(it) },
         )
 
     private fun setting(node: JsonNode) =
@@ -147,7 +147,7 @@ private class ManifestMapping(
             valueType = ManifestSetting.ValueType.valueOf(node.text("valueType").uppercase()),
             displayName = node.textOrNull("displayName"),
             description = node.textOrNull("description"),
-            default = node.get("default")?.let { value(it, "setting \"${node.text("name")}\" default") },
+            default = node.get("default")?.let { value(it) },
             scope = ManifestSetting.Scope.valueOf((node.textOrNull("scope") ?: "global").uppercase()),
         )
 
@@ -167,15 +167,25 @@ private class ManifestMapping(
                 },
         )
 
-    private fun value(
-        node: JsonNode,
-        what: String,
-    ): ManifestValue? =
+    // A whole number that fits 64 bits is an Integer; any other number is a Number, which a `number` setting accepts
+    // and the checks refuse for an `integer` one, naming the 64-bit limit when that is why.
+    private fun value(node: JsonNode): ManifestValue =
         when {
-            node.isBoolean -> ManifestValue.Bool(node.booleanValue())
-            node.isString -> ManifestValue.Text(node.stringValue())
-            node.isNumber && isWhole(node) -> long(node, what)?.let(ManifestValue::Integer)
-            else -> ManifestValue.Number(node.decimalValue())
+            node.isBoolean -> {
+                ManifestValue.Bool(node.booleanValue())
+            }
+
+            node.isString -> {
+                ManifestValue.Text(node.stringValue())
+            }
+
+            else -> {
+                node.decimalValue().let {
+                    runCatching { ManifestValue.Integer(it.longValueExact()) }.getOrElse { _ ->
+                        ManifestValue.Number(it)
+                    }
+                }
+            }
         }
 
     private fun long(
@@ -186,8 +196,6 @@ private class ManifestMapping(
         return runCatching { value.longValueExact() }.getOrNull()
             ?: null.also { problems += "$what $value is not a whole number that fits 64 bits" }
     }
-
-    private fun isWhole(node: JsonNode): Boolean = node.decimalValue().stripTrailingZeros().scale() <= 0
 }
 
 private fun permission(node: JsonNode) =
