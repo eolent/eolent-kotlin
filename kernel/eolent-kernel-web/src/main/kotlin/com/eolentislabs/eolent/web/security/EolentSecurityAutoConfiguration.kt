@@ -39,6 +39,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimValidator
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtValidators
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
+import org.springframework.web.ErrorResponse
 import org.springframework.web.method.HandlerMethod
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
 import org.springframework.web.util.ServletRequestPathUtils
@@ -153,7 +154,7 @@ public class EolentSecurityAutoConfiguration {
         )
     }
 
-    private companion object {
+    internal companion object {
         const val MIN_SECRET_BYTES = 32
 
         val NO_TENANTS: TenantDirectory =
@@ -192,14 +193,19 @@ public class EolentSecurityAutoConfiguration {
             return try {
                 if (!parsed) ServletRequestPathUtils.parseAndCache(request)
                 (mapping.getHandler(request)?.handler as? HandlerMethod)?.let(registry::requirementsOf)
-            } catch (_: Exception) {
-                null
+            } catch (exception: Exception) {
+                // A routing error (405, 415 and the like) has no operation, and Spring MVC answers it; any other failure
+                // fails closed, so a route is never served unchecked because its lookup broke.
+                if (exception is ErrorResponse) null else throw exception
             } finally {
                 if (!parsed) ServletRequestPathUtils.clearParsedRequestPath(request)
             }
         }
 
         fun jwtDecoder(jwt: EolentProperties.Jwt): JwtDecoder? {
+            require(jwt.secret == null || (jwt.jwkSetUri == null && jwt.issuerUri == null)) {
+                "eolent.jwt: set the identity provider's keys (jwk-set-uri or issuer-uri) or a secret, not both."
+            }
             val decoder =
                 when {
                     jwt.jwkSetUri != null -> NimbusJwtDecoder.withJwkSetUri(jwt.jwkSetUri).build()

@@ -182,7 +182,9 @@ public class EolentRequestFilter(
     private fun canSwitchTenants(caller: Caller): Boolean =
         caller.isHost && SWITCH in checks.permissions && checks.access.holds(caller, null, SWITCH)
 
-    // Operator access to a tenant is never allowed to go unrecorded: the request fails when the entry cannot be saved.
+    // Operator access to a tenant is never allowed to go unrecorded: the request fails when the entry cannot be saved. It
+    // is recorded once the switching permission has passed and the tenant is resolved, before the operation's own
+    // checks (spec/audit.md section 1): the entry records the switch, not the outcome of the request.
     @Suppress("TooGenericExceptionCaught")
     private fun acceptedSwitch(
         caller: Caller?,

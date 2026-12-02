@@ -22,9 +22,11 @@ public data class EolentProperties(
     )
 
     /**
-     * How bearer tokens are verified. Either the identity provider's keys ([jwkSetUri], or [issuerUri] to discover
-     * them), or [secret], a shared HS256 key for tokens this application signs itself (development and own tokens).
-     * With none of them, every token is refused.
+     * How bearer tokens are verified: by the identity provider's keys ([jwkSetUri], or [issuerUri] to discover them) or
+     * by [secret], a shared HS256 key for tokens this application signs itself (development and own tokens), never by
+     * both. With none of them, every token is refused. The signature, the expiry and, with [issuerUri], the issuer are
+     * always checked; the audience only when [audience] is set, so a deployment whose identity provider issues tokens
+     * for other applications too sets it.
      */
     public data class Jwt(
         val issuerUri: String? = null,
@@ -32,7 +34,11 @@ public data class EolentProperties(
         val secret: String? = null,
         /** When set, a token must name it in `aud`. */
         val audience: String? = null,
-    )
+    ) {
+        // The shared key never appears in a log of the configuration.
+        override fun toString(): String =
+            "Jwt(issuerUri=$issuerUri, jwkSetUri=$jwkSetUri, secret=${if (secret == null) "null" else "****"}, audience=$audience)"
+    }
 
     /** The event envelope (hub `spec/events.md`). */
     public data class Events(
