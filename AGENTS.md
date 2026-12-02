@@ -17,10 +17,15 @@ build-logic/                convention plugins: eolent.kotlin-base (toolchain, w
 allowed-licenses.json       licences ADR 0005 allows; read by ./gradlew checkLicense
 hub-ref.txt                 the hub commit this code is checked against; copies of hub files (the manifest schema, the example manifests) match it, and CI compares them
 kernel/eolent-kernel        the kernel: no web and no persistence framework
+kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, request tracing (auto-configured)
 tools/db-smoke              not published: proves each database of the CI matrix starts and takes a Flyway migration
 ```
 
-Planned (K2 to K6 of the plan): `kernel/eolent-kernel-web`, `kernel/eolent-kernel-data`, `-data-postgresql`, `-data-mysql`, `kernel/eolent-kernel-testing`, `kernel/eolent-architecture`, `modules/<module>/eolent-<module>-{domain,application,contracts,infrastructure,api}` following hub ADR 0004, and `samples/conformance-host`.
+Planned (K3 to K6 of the plan): `kernel/eolent-kernel-data`, `-data-postgresql`, `-data-mysql`, `kernel/eolent-kernel-testing`, `kernel/eolent-architecture`, `modules/<module>/eolent-<module>-{domain,application,contracts,infrastructure,api}` following hub ADR 0004, and `samples/conformance-host`.
+
+## Modules on the classpath
+
+A module's jar carries its manifest at `META-INF/eolent/modules/<name>/module.json`. The resource files that its `localization.resources` lists are read relative to the manifest, so `i18n/en.json` sits at `META-INF/eolent/modules/<name>/i18n/en.json`. `eolent-kernel-web` finds every module there at startup and checks them as one set.
 
 ## Build and test
 

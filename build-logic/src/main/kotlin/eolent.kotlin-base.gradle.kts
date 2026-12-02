@@ -13,7 +13,8 @@ kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_25
         allWarningsAsErrors = true
-        freeCompilerArgs.addAll("-Xjsr305=strict")
+        // -java-parameters: Spring binds request parameters and constructor arguments by name.
+        freeCompilerArgs.addAll("-Xjsr305=strict", "-java-parameters")
     }
 }
 

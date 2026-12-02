@@ -1,0 +1,51 @@
+package com.eolentislabs.eolent.web
+
+import com.eolentislabs.eolent.kernel.events.TraceContext
+import com.eolentislabs.eolent.kernel.events.TraceContextSource
+import jakarta.servlet.FilterChain
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.web.filter.OncePerRequestFilter
+
+/**
+ * The W3C trace context of the current request: the request's own `traceparent` when it sends a valid one, otherwise a
+ * new trace. It is the `traceId` of error responses (hub `spec/error-format.md` section 1), the audit `traceId` and the
+ * `traceparent` of the events the request causes. A [ScopedValue], like the tenant context.
+ */
+public object RequestTrace {
+    private val TRACE: ScopedValue<TraceContext> = ScopedValue.newInstance()
+
+    /** The trace of this request, or null outside one. */
+    public val current: TraceContext? get() = if (TRACE.isBound) TRACE.get() else null
+
+    /** The trace a request with these headers belongs to. */
+    public fun of(
+        traceparent: String?,
+        tracestate: String?,
+    ): TraceContext =
+        traceparent
+            ?.trim()
+            ?.takeIf(TraceContext::isValidTraceparent)
+            ?.let { TraceContext(it, tracestate?.takeIf { state -> state.isNotBlank() }) } ?: TraceContext.newTrace()
+
+    /** Runs [block] with [trace] as the current trace. */
+    public fun <T> run(
+        trace: TraceContext,
+        block: () -> T,
+    ): T = ScopedValue.where(TRACE, trace).call<T, Exception> { block() }
+
+    /** The source the event factory reads: the trace of the current request. */
+    public val SOURCE: TraceContextSource = TraceContextSource { current }
+}
+
+/** Binds [RequestTrace] for the whole request, before any other filter of Eolent. */
+public class RequestTraceFilter : OncePerRequestFilter() {
+    override fun doFilterInternal(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        chain: FilterChain,
+    ) {
+        val trace = RequestTrace.of(request.getHeader("traceparent"), request.getHeader("tracestate"))
+        RequestTrace.run(trace) { chain.doFilter(request, response) }
+    }
+}
