@@ -23,7 +23,8 @@ public fun interface OutboxWriter {
  * actor per minute, across all tenants; further attempts are counted. When the window has ended, the actor's next denied
  * attempt first gets one summary of the old window (the tenant, kind and operation of the last attempt that was not
  * recorded, and how many were not), then starts a new window. There is no timer: a count that no later attempt closes is
- * lost, which the specification allows. Thread-safe.
+ * lost, which the specification allows. That includes an actor that makes no attempt for 15 minutes: its window is then
+ * forgotten, count and all, so idle actors do not keep memory. Thread-safe.
  */
 public class DeniedAuditLimiter(
     private val options: AuditOptions = AuditOptions(),
