@@ -60,6 +60,9 @@ jobs:
           for messages in hub/spec/examples/i18n/*.json hub/spec/examples/i18n/*/*.json; do
             check "${messages#hub/}" "kernel/eolent-kernel/src/test/resources/hub-examples/${messages#hub/spec/examples/}"
           done
+          for copy in $(find kernel/eolent-kernel/src/test/resources/hub-examples/i18n -name '*.json'); do
+            [ -f "hub/spec/examples/${copy#kernel/eolent-kernel/src/test/resources/hub-examples/}" ] || { echo "::error file=$copy::$copy is not a message file at hub commit $ref"; status=1; }
+          done
           for copy in kernel/eolent-kernel/src/test/resources/hub-examples/*.module.json; do
             [ -f "hub/spec/examples/$(basename "$copy")" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }
           done

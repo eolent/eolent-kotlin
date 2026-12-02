@@ -1,5 +1,8 @@
 package com.eolentislabs.eolent.kernel.localization
 
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.settings.SettingContext
 import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.Settings
@@ -151,12 +154,17 @@ public class MessageLocalizer(
      * The messages for the frontend (hub `spec/localization.md` section 6): the culture [requested] resolves to (a file
      * of it or of its parent tags, else [deploymentDefault]) and every key with the fallback applied except the tenant
      * step. The texts are not formatted: the frontend formats them with its own arguments.
+     *
+     * @throws ValidationException `400 Eolent.Validation` with an `Eolent.Validation.Invalid` item for the path parameter
+     *   `culture` when [requested] is not a BCP 47 tag.
      */
     public fun all(
         requested: String,
         deploymentDefault: String = LocalizationContext.ENGLISH,
     ): Pair<String, Map<String, String>> {
-        require(Cultures.isValidTag(requested)) { "\"$requested\" is not a BCP 47 culture." }
+        if (!Cultures.isValidTag(requested)) {
+            throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("culture"))
+        }
         val resolved = Cultures.match(requested, cultures) ?: deploymentDefault
         val context = LocalizationContext(resolved, null, deploymentDefault)
         val messages =
@@ -185,7 +193,8 @@ public class MessageLocalizer(
         message: String,
         arguments: Map<String, Any?>,
     ): String? {
-        val missing = MessageSyntax.arguments(message) - arguments.keys
+        // A null value counts as missing: ICU would show it as the placeholder {name}, which the specification forbids.
+        val missing = MessageSyntax.arguments(message).filter { arguments[it] == null }
         if (missing.isNotEmpty()) {
             if (reported.add(
                     culture.lowercase() to key,

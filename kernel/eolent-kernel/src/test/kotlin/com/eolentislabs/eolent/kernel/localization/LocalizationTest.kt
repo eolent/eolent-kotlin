@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.kernel.localization
 
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
 import com.eolentislabs.eolent.kernel.manifest.ModuleManifest
@@ -79,6 +81,7 @@ class LocalizationTest {
             localizer.localize("Identity.Users.EmailTaken.Detail", arguments = mapOf("email" to "jana@example.com"))?.text,
         )
         assertNull(localizer.localize("Identity.Users.EmailTaken.Detail"))
+        assertNull(localizer.localize("Identity.Users.EmailTaken.Detail", arguments = mapOf("email" to null)), "null counts as missing")
         assertEquals(LocalizedText("Identity.Unknown", MessageLocalizer.UNTRANSLATED), localizer.localizeOrKey("Identity.Unknown"))
     }
 
@@ -123,7 +126,9 @@ class LocalizationTest {
         assertEquals("Tenant slug already in use", messages["Tenants.Tenants.SlugTaken.Title"])
         assertEquals(localizer.keys, messages.keys)
         assertEquals("en", localizer.all("de").first)
-        assertFailsWith<IllegalArgumentException> { localizer.all("not a tag") }
+        val invalid = assertFailsWith<ValidationException> { localizer.all("not a tag") }.items.single()
+        assertEquals(PlatformErrors.Items.INVALID, invalid.code)
+        assertEquals(ProblemLocation.Parameter("culture"), invalid.location)
     }
 
     @Test
