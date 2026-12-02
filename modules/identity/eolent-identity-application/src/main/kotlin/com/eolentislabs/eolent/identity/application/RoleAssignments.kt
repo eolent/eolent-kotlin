@@ -130,7 +130,9 @@ public class RoleAssignments(
 
     /**
      * A user of the development seed, in the current tenant: an active user with the given id, holding the administrator
-     * role or a role of its own with [permissions]. Idempotent. Never for a request: the host refuses it in production.
+     * role or a role of its own with exactly [permissions]. The configuration is the truth at every start: a permission
+     * it no longer lists is taken from the seed role, and the user holds the one of the two roles it names now (other
+     * roles given to it through the API stay). Idempotent. Never for a request: the host refuses it in production.
      */
     public fun seed(
         principalId: UUID,
@@ -156,13 +158,11 @@ public class RoleAssignments(
                         now,
                         UserRules.newVersion(),
                     ).also(stores.principals::add)
-            val roleId =
-                if (administrator) {
-                    roles.ensureAdministratorRole(outbox).id
-                } else {
-                    seedRole("seed:$principalId", permissions).id
-                }
-            if (roleId !in roleIdsOf(user)) stores.assignments.add(user.id, roleId, now)
+            val admin = roles.ensureAdministratorRole(outbox).id
+            val own = seedRole("seed:$principalId", if (administrator) emptyList() else permissions).id
+            val (wanted, other) = if (administrator) admin to own else own to admin
+            if (wanted !in roleIdsOf(user)) stores.assignments.add(user.id, wanted, now)
+            stores.assignments.remove(user.id, other)
         }
     }
 
@@ -185,6 +185,7 @@ public class RoleAssignments(
                     .also(stores.roles::add)
         val current = stores.grants.permissionsOf(listOf(role.id))[role.id].orEmpty()
         permissions.distinct().filter { it !in current }.forEach { stores.grants.add(role.id, it, now) }
+        current.filter { it !in permissions }.forEach { stores.grants.remove(role.id, it) }
         return role
     }
 

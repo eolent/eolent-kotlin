@@ -41,6 +41,7 @@ class UsersApiTest
         private val jdbc: JdbcTemplate,
         private val dispatcher: OutboxDispatcher,
         private val tenants: TenantService,
+        private val assignments: com.eolentislabs.eolent.identity.application.RoleAssignments,
         private val dataSource: DataSource,
     ) {
         private val mapper = JsonMapper.builder().build()
@@ -128,6 +129,34 @@ class UsersApiTest
             assertEquals(listOf(administratorRole()), roleIds(ADMIN.id.toString()))
             val access = call("GET", "/api/v1/me/access", caller = ADMIN).body!!
             assertTrue("Identity.Users.AssignRoles" in access.get("permissions").items().map { it.stringValue() })
+        }
+
+        @Test
+        fun `the seed makes the configuration the truth at every start`() {
+            val id = UUID.randomUUID()
+            val seeded = Caller(com.eolentislabs.eolent.kernel.security.PrincipalKind.USER, id, TENANT)
+
+            fun seed(
+                administrator: Boolean,
+                vararg permissions: String,
+            ) = com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(TENANT) {
+                assignments.seed(id, "seeded@example.com", administrator, permissions.toList())
+            }
+
+            fun held() =
+                call("GET", "/api/v1/me/access", caller = seeded)
+                    .body!!
+                    .get("permissions")
+                    .items()
+                    .map { it.stringValue() }
+            seed(false, "Identity.Roles.Read", "Identity.Users.Read")
+            assertEquals(listOf("Identity.Roles.Read", "Identity.Users.Read"), held())
+            seed(false, "Identity.Users.Read")
+            assertEquals(listOf("Identity.Users.Read"), held(), "a permission the configuration dropped is taken")
+            seed(true)
+            assertTrue("Identity.Users.AssignRoles" in held())
+            seed(false, "Identity.Roles.Read")
+            assertEquals(listOf("Identity.Roles.Read"), held(), "no longer an administrator")
         }
 
         @Test
