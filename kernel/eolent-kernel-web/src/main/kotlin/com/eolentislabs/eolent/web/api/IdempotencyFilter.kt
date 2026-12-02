@@ -73,7 +73,9 @@ public class IdempotencyFilter(
         }
         // A key belongs to the caller in the tenant: a host principal that switches tenants has a set of keys in each.
         val subject = "${caller.id}@${TenantContext.currentTenantId ?: "host"}"
-        val body = request.inputStream.readAllBytes()
+        // Read at most one byte more than the limit, so a larger body is refused without buffering it whole.
+        val body = request.inputStream.readNBytes(MAX_BODY_BYTES + 1)
+        if (body.size > MAX_BODY_BYTES) return writer.write(request, response, Problem(PlatformErrors.PAYLOAD_TOO_LARGE))
         val hash = IdempotencyKeys.requestHash(request.method, request.requestURI, request.queryString, body)
         val existing = store.find(subject, key)
         if (existing != null) return replay(store, request, response, subject, key, hash, existing)
@@ -209,6 +211,9 @@ public class IdempotencyFilter(
 
     public companion object {
         public const val HEADER: String = "Idempotency-Key"
+
+        /** The largest request body of an idempotent request; it is hashed in memory. */
+        public const val MAX_BODY_BYTES: Int = 1024 * 1024
 
         private val POLL: Duration = Duration.ofMillis(200)
         private val DEFAULT_WAIT: Duration = Duration.ofSeconds(10)

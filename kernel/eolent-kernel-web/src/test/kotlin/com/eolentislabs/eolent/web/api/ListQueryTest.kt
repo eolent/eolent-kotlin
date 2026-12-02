@@ -103,6 +103,11 @@ class ListQueryTest {
             ),
         )
         assertEquals(listOf(PlatformErrors.Items.INVALID to parameter("limit")), problems("limit" to "ten"))
+        assertEquals(
+            listOf(PlatformErrors.Items.INVALID to parameter("limit")),
+            problems("limit" to "\u0663"),
+            "an Arabic-Indic three is not a limit",
+        )
         assertEquals(listOf(PlatformErrors.Items.OUT_OF_RANGE to parameter("limit")), problems("limit" to "0"))
         assertEquals(listOf(PlatformErrors.Items.UNKNOWN_VALUE to parameter("sort")), problems("sort" to "name,name"))
         assertEquals(listOf(PlatformErrors.Items.UNKNOWN_VALUE to parameter("q")), problems("q" to "x", list = plainSpec))

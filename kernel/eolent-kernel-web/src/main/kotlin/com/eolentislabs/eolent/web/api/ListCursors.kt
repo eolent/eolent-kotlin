@@ -95,7 +95,7 @@ public class ListCursors(
             val position =
                 json
                     .get("p")
-                    ?.takeIf { it.isArray }
+                    ?.takeIf { node -> node.isArray && node.values().all { it.isString } }
                     ?.values()
                     ?.map { it.stringValue() }
             val scope = json.get("s")?.stringValue()

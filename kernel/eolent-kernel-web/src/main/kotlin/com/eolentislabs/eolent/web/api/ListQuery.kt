@@ -156,9 +156,9 @@ public object ListQueryParser {
         problems: MutableList<ValidationItem>,
     ): Int {
         if (text == null) return DEFAULT_LIMIT
-        val value = text.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }?.toIntOrNull()
+        val value = text.takeIf { it.isNotEmpty() && it.all(::isAsciiDigit) }?.toIntOrNull()
         return when {
-            value == null && text.isNotEmpty() && text.all(Char::isDigit) -> outOfRange("limit", problems)
+            value == null && text.isNotEmpty() && text.all(::isAsciiDigit) -> outOfRange("limit", problems)
             value == null -> invalid("limit", problems, DEFAULT_LIMIT)
             value !in 1..MAX_LIMIT -> outOfRange("limit", problems)
             else -> value
@@ -269,3 +269,6 @@ private fun outOfRange(
     problems += item(PlatformErrors.Items.OUT_OF_RANGE, parameter)
     return ListQueryParser.DEFAULT_LIMIT
 }
+
+// Only 0 to 9: Char.isDigit would also accept digits of other scripts, which no number parser here reads.
+private fun isAsciiDigit(c: Char): Boolean = c in '0'..'9'
