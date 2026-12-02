@@ -28,3 +28,36 @@ class JwtConfigurationTest {
         assertTrue("****" in text, text)
     }
 }
+
+class AudienceTest {
+    private val secret = "a test key of at least thirty-two bytes for HS256"
+
+    private fun token(audience: String?): String {
+        val claims =
+            com.nimbusds.jwt.JWTClaimsSet
+                .Builder()
+                .subject("5f7b9d13-4c6e-4a8f-9bad-2e3f40516273")
+                .expirationTime(java.util.Date(System.currentTimeMillis() + 300_000))
+                .apply { audience?.let { audience(it) } }
+                .build()
+        return com.nimbusds.jwt
+            .SignedJWT(com.nimbusds.jose.JWSHeader(com.nimbusds.jose.JWSAlgorithm.HS256), claims)
+            .apply {
+                sign(
+                    com.nimbusds.jose.crypto
+                        .MACSigner(secret.toByteArray()),
+                )
+            }.serialize()
+    }
+
+    @Test
+    fun `with an audience configured, a token without aud or for another audience is refused, not a failure`() {
+        val authenticator =
+            JwtBearerAuthenticator(
+                assertNotNull(EolentSecurityAutoConfiguration.jwtDecoder(EolentProperties.Jwt(secret = secret, audience = "eolent"))),
+            )
+        assertNotNull(authenticator.authenticate(token("eolent")))
+        assertNull(authenticator.authenticate(token(null)))
+        assertNull(authenticator.authenticate(token("other")))
+    }
+}

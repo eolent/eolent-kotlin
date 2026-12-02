@@ -60,6 +60,14 @@ class OperationRegistryTest {
         // A mapping with no method answers every method, the manifest's included.
         assertTrue(registry.problems(mapOf(handler("unmarked", null, "/api/v1/parts"))).single().contains("is not marked @EolentOperation"))
         assertTrue(registry.problems(mapOf(handler("marked", null, "/api/v1/parts"))).single().contains("but partsPartsList is GET"))
+        // While no marked handler serves the operation, an unmarked pattern that matches its path would answer it.
+        assertTrue(registry.problems(mapOf(handler("unmarked", RequestMethod.GET, "/api/v1/{anything}"))).single().contains("not marked"))
+        assertEquals(
+            emptyList(),
+            registry.problems(
+                mapOf(handler("marked", RequestMethod.GET, "/api/v1/parts"), handler("unmarked", RequestMethod.GET, "/api/v1/{anything}")),
+            ),
+        )
         assertTrue(
             registry
                 .problems(

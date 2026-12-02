@@ -34,8 +34,11 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
 import org.springframework.core.Ordered
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
+import org.springframework.security.oauth2.core.OAuth2Error
+import org.springframework.security.oauth2.core.OAuth2TokenValidator
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
-import org.springframework.security.oauth2.jwt.JwtClaimValidator
+import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtValidators
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
@@ -216,11 +219,21 @@ public class EolentSecurityAutoConfiguration {
             val validators =
                 listOfNotNull(
                     if (jwt.issuerUri != null) JwtValidators.createDefaultWithIssuer(jwt.issuerUri) else JwtValidators.createDefault(),
-                    jwt.audience?.let { audience -> JwtClaimValidator<List<*>>("aud") { audience in it } },
+                    jwt.audience?.let(::audienceValidator),
                 )
             decoder.setJwtValidator(DelegatingOAuth2TokenValidator(validators))
             return decoder
         }
+
+        // A token without `aud`, or with another audience, is refused like any invalid token.
+        fun audienceValidator(audience: String): OAuth2TokenValidator<Jwt> =
+            OAuth2TokenValidator { token ->
+                if (audience in token.audience.orEmpty()) {
+                    OAuth2TokenValidatorResult.success()
+                } else {
+                    OAuth2TokenValidatorResult.failure(OAuth2Error("invalid_token", "The token is not for this audience.", null))
+                }
+            }
 
         fun secretDecoder(secret: String): NimbusJwtDecoder {
             val key = secret.toByteArray()

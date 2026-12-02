@@ -66,10 +66,17 @@ public fun interface BearerAuthenticator {
 public class JwtBearerAuthenticator(
     private val decoder: JwtDecoder,
 ) : BearerAuthenticator {
+    // Any failure to decode or check the token refuses it (401); none may turn into a 500 or let the request through.
+    @Suppress("TooGenericExceptionCaught")
     override fun authenticate(token: String): Caller? =
         try {
             EolentClaims.callerOf(decoder.decode(token).claims)
         } catch (_: JwtException) {
             null
+        } catch (exception: RuntimeException) {
+            log.log(System.Logger.Level.WARNING, "A bearer token could not be checked; it is refused", exception)
+            null
         }
+
+    private val log: System.Logger = System.getLogger(JwtBearerAuthenticator::class.java.name)
 }

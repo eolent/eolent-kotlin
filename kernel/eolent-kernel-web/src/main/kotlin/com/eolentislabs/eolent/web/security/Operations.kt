@@ -6,8 +6,10 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestOperation
 import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.tenancy.Tenancy
+import org.springframework.http.server.PathContainer
 import org.springframework.web.method.HandlerMethod
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo
+import org.springframework.web.util.pattern.PathPatternParser
 
 /**
  * Marks a handler method as the operation [id] of a module manifest. Its permission, feature and tenancy come from the
@@ -58,25 +60,59 @@ public class OperationRegistry(
      * or path is not the manifest's, and one that answers a manifest operation's method and path without the mark. Empty
      * when there are none. A manifest operation with no handler is not a problem here: it answers 404.
      */
-    public fun problems(handlers: Map<RequestMappingInfo, HandlerMethod>): List<String> =
-        handlers.mapNotNull { (info, method) ->
-            val methods = info.methodsCondition.methods.map { it.name }
-            val paths = info.patternValues
-            val annotation =
-                method.getMethodAnnotation(EolentOperation::class.java)
-                    // A handler that answers a manifest operation must say so: unmarked, it would run with no checks.
-                    ?: return@mapNotNull byId.values
-                        // A mapping with no method answers every method.
-                        .firstOrNull { (methods.isEmpty() || it.method in methods) && it.path in paths }
-                        ?.let {
-                            "$method answers ${it.method} ${it.path}, the operation ${it.operationId}, but is not marked @EolentOperation"
-                        }
-            val operation =
-                byId[annotation.id] ?: return@mapNotNull "$method is the operation ${annotation.id}, which no installed module declares"
-            when {
-                methods != listOf(operation.method) -> "$method answers $methods, but ${operation.operationId} is ${operation.method}"
-                operation.path !in paths -> "$method answers $paths, but ${operation.operationId} is ${operation.path}"
-                else -> null
+    public fun problems(handlers: Map<RequestMappingInfo, HandlerMethod>): List<String> {
+        val marked = handlers.filterValues { it.hasMethodAnnotation(EolentOperation::class.java) }
+        val unmarked = handlers - marked.keys
+        val served = marked.values.mapNotNull { it.getMethodAnnotation(EolentOperation::class.java)?.id }.toSet()
+        return marked.mapNotNull { (info, method) -> markedProblem(info, method) } +
+            unmarked.mapNotNull { (info, method) -> unmarkedProblem(info, method, served) }
+    }
+
+    private fun markedProblem(
+        info: RequestMappingInfo,
+        method: HandlerMethod,
+    ): String? {
+        val annotation = method.getMethodAnnotation(EolentOperation::class.java) ?: return null
+        val operation = byId[annotation.id] ?: return "$method is the operation ${annotation.id}, which no installed module declares"
+        val methods = info.methodsCondition.methods.map { it.name }
+        return when {
+            methods != listOf(operation.method) -> {
+                "$method answers $methods, but ${operation.operationId} is ${operation.method}"
+            }
+
+            operation.path !in info.patternValues -> {
+                "$method answers ${info.patternValues}, but ${operation.operationId} is ${operation.path}"
+            }
+
+            else -> {
+                null
             }
         }
+    }
+
+    // An unmarked handler must not answer a manifest operation: unmarked, it would run with no checks. It answers one when
+    // its mapping is the operation's own, or, while no marked handler serves the operation, when its pattern matches the
+    // operation's path (a /widgets/{id} handler answers /widgets/export).
+    private fun unmarkedProblem(
+        info: RequestMappingInfo,
+        method: HandlerMethod,
+        served: Set<String>,
+    ): String? {
+        val methods = info.methodsCondition.methods.map { it.name }
+        val patterns = info.patternValues.map(PathPatternParser.defaultInstance::parse)
+        val answered =
+            byId.values.firstOrNull { operation ->
+                // A mapping with no method answers every method.
+                val sameMethod = methods.isEmpty() || operation.method in methods
+                val samePath = operation.path in info.patternValues
+                val matchesPath =
+                    operation.operationId !in served && patterns.any { it.matches(PathContainer.parsePath(sample(operation.path))) }
+                sameMethod && (samePath || matchesPath)
+            } ?: return null
+        return "$method answers ${answered.method} ${answered.path}, the operation ${answered.operationId}, " +
+            "but is not marked @EolentOperation"
+    }
+
+    // A request path for an operation path: each {variable} becomes a value, so a pattern can be matched against it.
+    private fun sample(path: String): String = path.replace(Regex("\\{[^}]+}"), "eolent-sample")
 }
