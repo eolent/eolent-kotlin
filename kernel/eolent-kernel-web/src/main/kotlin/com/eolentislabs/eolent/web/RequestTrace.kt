@@ -46,6 +46,45 @@ public object RequestTrace {
             ?: request.getAttribute(ATTRIBUTE) as? TraceContext
             ?: of(request.getHeader("traceparent"), request.getHeader("tracestate"))
 
+    /**
+     * Runs [block] on a new virtual thread, after the request's answer, with the trace of [request] bound: a scoped value
+     * is not inherited by a thread started this way, so the trace is captured here and bound again there. Tenant and
+     * caller are not bound; the block takes them as values.
+     *
+     * At most [BACKGROUND_LIMIT] blocks run at once, so a burst of refusals cannot open as many concurrent writes. Beyond
+     * that the block is dropped and the drop logged: these are best-effort audit entries (hub `spec/audit.md` section 1).
+     */
+    public fun inBackground(
+        request: jakarta.servlet.http.HttpServletRequest,
+        block: () -> Unit,
+    ) {
+        val trace = of(request)
+        if (!BACKGROUND.tryAcquire()) {
+            LOG.log(System.Logger.Level.WARNING, "A best-effort audit entry was dropped: $BACKGROUND_LIMIT are already being written")
+            return
+        }
+        try {
+            Thread.ofVirtual().start {
+                try {
+                    run(trace, block)
+                } finally {
+                    BACKGROUND.release()
+                }
+            }
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+        ) {
+            // The thread did not start: its permit is given back, so the limit stays exact.
+            BACKGROUND.release()
+            throw failure
+        }
+    }
+
+    /** How many background blocks run at once. */
+    public const val BACKGROUND_LIMIT: Int = 64
+    private val BACKGROUND = java.util.concurrent.Semaphore(BACKGROUND_LIMIT)
+    private val LOG: System.Logger = System.getLogger(RequestTrace::class.java.name)
+
     /** The source the event factory reads: the trace of the current request. */
     public val SOURCE: TraceContextSource = TraceContextSource { current }
 }

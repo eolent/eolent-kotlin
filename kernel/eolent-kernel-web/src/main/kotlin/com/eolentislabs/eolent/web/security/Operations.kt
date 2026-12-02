@@ -22,6 +22,8 @@ import org.springframework.web.util.pattern.PathPatternParser
 public annotation class EolentOperation(
     val id: String,
     val authenticated: Boolean = false,
+    /** The operation accepts `Idempotency-Key` (hub `spec/api-conventions.md` section 7). */
+    val idempotent: Boolean = false,
 )
 
 /** What an operation requires, from its manifest entry (hub `spec/api-conventions.md` section 6). */
@@ -31,6 +33,8 @@ public class OperationRequirements(
     public val permission: PermissionName?,
     public val feature: FeatureName?,
     authenticated: Boolean,
+    /** The operation accepts `Idempotency-Key`. */
+    public val idempotent: Boolean = false,
 ) {
     /** True when the operation answers `401` without a caller. */
     public val needsCaller: Boolean = authenticated || permission != null || feature != null
@@ -40,6 +44,10 @@ public class OperationRequirements(
 public class OperationRegistry(
     modules: ModuleSet,
 ) {
+    /** The ids of the operations marked idempotent among [handlers]. */
+    public fun idempotent(handlers: Collection<HandlerMethod>): List<String> =
+        handlers.mapNotNull { method -> method.getMethodAnnotation(EolentOperation::class.java)?.takeIf { it.idempotent }?.id }
+
     private val byId: Map<String, ManifestOperation> = modules.manifests.flatMap { it.operations }.associateBy { it.operationId }
 
     init {
@@ -58,6 +66,7 @@ public class OperationRegistry(
             operation.permission?.let(::PermissionName),
             operation.feature?.let(::FeatureName),
             annotation.authenticated,
+            annotation.idempotent,
         )
     }
 

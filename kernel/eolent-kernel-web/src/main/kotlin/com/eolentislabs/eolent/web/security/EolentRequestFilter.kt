@@ -26,6 +26,7 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantResolver
 import com.eolentislabs.eolent.kernel.tenancy.TenantSignals
 import com.eolentislabs.eolent.web.Problem
 import com.eolentislabs.eolent.web.ProblemWriter
+import com.eolentislabs.eolent.web.RequestTrace
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -80,6 +81,7 @@ public class EolentRequestFilter(
         chain: FilterChain,
     ) {
         val operation = checks.operations(request)
+        operation?.let { request.setAttribute(OPERATION, it) }
         val authentication = authenticate(request)
         val caller = (authentication as? Authentication.Valid)?.caller
         // An invalid token counts as no caller, as in other bearer schemes: it is refused where the operation needs a caller,
@@ -124,7 +126,10 @@ public class EolentRequestFilter(
                 demand(operation, caller, tenantId)
             } catch (refusal: EolentException) {
                 writer.write(request, response, Problem.of(refusal))
-                record(DeniedAttempt(caller, tenantId, operation.operationId, request.method, request.requestURI))
+                // Best effort (spec/audit.md section 1): recorded off the request's thread, so a refusal is answered at
+                // once, also in a burst, and the recorder's write never delays or changes it.
+                val attempt = DeniedAttempt(caller, tenantId, operation.operationId, request.method, request.requestURI)
+                RequestTrace.inBackground(request) { record(attempt) }
                 return
             }
         }
@@ -211,7 +216,7 @@ public class EolentRequestFilter(
         val auditor = checks.audit.tenantSwitches ?: return
         val header = request.getHeader(TenantResolver.HEADER_NAME)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val named = NamedTenant(header, TenantResolver.hostLabel(request.serverName, checks.tenancy))
-        Thread.ofVirtual().start { auditor.recordRefused(caller, named, operation?.operationId) }
+        RequestTrace.inBackground(request) { auditor.recordRefused(caller, named, operation?.operationId) }
     }
 
     private fun record(attempt: DeniedAttempt) {
@@ -225,8 +230,13 @@ public class EolentRequestFilter(
             Problem(PlatformErrors.ALL.single { it.code.value == error.code })
         }
 
-    private companion object {
-        const val BEARER = "Bearer "
-        val SWITCH = PermissionName("Tenants.Tenants.Switch")
+    public companion object {
+        private const val BEARER = "Bearer "
+        private val SWITCH = PermissionName("Tenants.Tenants.Switch")
+        private val OPERATION: String = OperationRequirements::class.java.name
+
+        /** The operation of [request], as the filter found it, for the filters that run inside it. */
+        public fun operationOf(request: HttpServletRequest): OperationRequirements? =
+            request.getAttribute(OPERATION) as? OperationRequirements
     }
 }

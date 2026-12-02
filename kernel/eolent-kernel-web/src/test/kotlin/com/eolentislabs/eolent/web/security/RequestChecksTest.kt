@@ -10,11 +10,17 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
+import com.eolentislabs.eolent.web.api.EolentList
+import com.eolentislabs.eolent.web.api.ListCursors
+import com.eolentislabs.eolent.web.api.ListFilter
+import com.eolentislabs.eolent.web.api.ListRequest
+import com.eolentislabs.eolent.web.api.page
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.MACSigner
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
+import jakarta.servlet.http.HttpServletResponse
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -27,6 +33,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.test.web.servlet.client.RestTestClient
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -34,6 +41,7 @@ import java.time.Instant
 import java.util.Date
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -105,6 +113,57 @@ open class SecuredApplication {
 
     @Bean
     open fun outbox(): RecordingOutbox = RecordingOutbox()
+
+    @Bean
+    open fun idempotencyStore(): MemoryIdempotencyStore = MemoryIdempotencyStore()
+}
+
+/** An idempotency store in memory; a real one claims within the unit of work. */
+class MemoryIdempotencyStore : com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore {
+    /** Makes the next complete fail, as a database error would. */
+    @Volatile var failNextComplete: Boolean = false
+
+    private val records =
+        java.util.concurrent
+            .ConcurrentHashMap<Pair<String, String>, com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord>()
+
+    override fun find(
+        subject: String,
+        key: String,
+    ) = records[subject to key]
+
+    override fun claim(
+        subject: String,
+        key: String,
+        requestHash: String,
+    ) {
+        records[subject to key] =
+            com.eolentislabs.eolent.kernel.idempotency
+                .IdempotencyRecord(requestHash, null)
+    }
+
+    override fun complete(
+        subject: String,
+        key: String,
+        response: com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse,
+    ): Boolean {
+        if (failNextComplete) {
+            failNextComplete = false
+            error("the store is down")
+        }
+        val claimed = records[subject to key] ?: return false
+        records[subject to key] =
+            com.eolentislabs.eolent.kernel.idempotency
+                .IdempotencyRecord(claimed.requestHash, response)
+        return true
+    }
+
+    override fun release(
+        subject: String,
+        key: String,
+    ) {
+        records.remove(subject to key)
+    }
 }
 
 class RecordingOutbox : OutboxWriter {
@@ -116,18 +175,64 @@ class RecordingOutbox : OutboxWriter {
 }
 
 @RestController
-class WidgetsController {
+class WidgetsController(
+    private val cursors: ListCursors,
+    private val idempotency: MemoryIdempotencyStore,
+) {
+    private val names = (1..5).map { "widget $it" }
+    private val created = AtomicInteger()
+
     @GetMapping("/api/v1/widgets")
     @EolentOperation("widgetsWidgetsList")
-    fun list(): Map<String, Any?> =
-        mapOf(
+    @EolentList(sortable = ["name"], defaultSort = "name", filters = [ListFilter("name")])
+    fun list(request: ListRequest): Map<String, Any?> {
+        val matching = names.filter { name -> request.equal["name"]?.contains(name) ?: true }
+        val after = request.after.firstOrNull()
+        val rest = matching.filter { after == null || it > after }
+        val total = if (request.includeTotal) matching.size.toLong() else null
+        val page = cursors.page(rest.take(request.limit), request, rest.size > request.limit, { listOf(it) }, total)
+        return mapOf(
             "tenant" to TenantContext.currentTenantId?.toString(),
             "caller" to TenantContext.currentCaller?.id?.toString(),
+            "items" to page.items,
+            "nextCursor" to page.nextCursor,
+            "totalCount" to page.totalCount,
         )
+    }
 
     @PostMapping("/api/v1/widgets")
-    @EolentOperation("widgetsWidgetsCreate")
-    fun create(): Map<String, String> = mapOf("created" to "yes")
+    @EolentOperation("widgetsWidgetsCreate", idempotent = true)
+    fun create(
+        @RequestBody(required = false) body: Map<String, Any?>?,
+        request: jakarta.servlet.http.HttpServletRequest,
+        response: HttpServletResponse,
+    ): Map<String, Any?> {
+        if (body?.get("race") == true) {
+            // Another request with the same key committed first: its response is stored, and this commit loses.
+            val key = request.getHeader("Idempotency-Key")
+            response.setHeader("ETag", "\"loser\"")
+            val subject = "${TenantContext.currentCaller!!.id}@${TenantContext.currentTenantId}"
+            val claim = idempotency.find(subject, key)!!
+            idempotency.complete(
+                subject,
+                key,
+                com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse(
+                    201,
+                    "application/json",
+                    "/api/v1/widgets/winner",
+                    null,
+                    "{\"winner\":true}".toByteArray(),
+                ),
+            )
+            check(idempotency.find(subject, key)!!.requestHash == claim.requestHash)
+            throw com.eolentislabs.eolent.kernel.idempotency
+                .IdempotencyConflictException()
+        }
+        val number = created.incrementAndGet()
+        response.status = 201
+        response.setHeader("Location", "/api/v1/widgets/$number")
+        return mapOf("number" to number, "name" to body?.get("name"))
+    }
 
     @GetMapping("/api/v1/widgets/export")
     @EolentOperation("widgetsWidgetsExport")
@@ -247,15 +352,22 @@ class RequestChecksTest {
 
     @Test
     fun `a caller without the permission gets 403, which never names it, and the attempt is audited`() {
-        val answer = call("POST", "/api/v1/widgets", token(LIMITED_A, TENANT_A.id))
+        val traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        val answer = call("POST", "/api/v1/widgets", token(LIMITED_A, TENANT_A.id), "traceparent" to traceparent)
         assertEquals(403, answer.status)
         assertEquals("Eolent.Forbidden", answer.code)
         assertTrue("Widgets" !in answer.body.toString(), answer.body.toString())
+        // Recorded after the answer, off the request's thread (best effort, spec/audit.md section 1).
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (outbox.written.isEmpty() && System.nanoTime() < deadline) Thread.sleep(20)
         val entry = outbox.written.single().data
         assertEquals("denied", entry.get("outcome").stringValue())
         assertEquals("create", entry.get("kind").stringValue())
         assertEquals("widgetsWidgetsCreate", entry.get("operation").stringValue())
         assertEquals(TENANT_A.id.toString(), entry.get("tenantId").stringValue())
+        // Recorded on another thread, still with the request's trace: the entry and the 403 correlate.
+        assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", entry.get("traceId").stringValue())
+        assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", answer.body.get("traceId").stringValue())
     }
 
     @Test

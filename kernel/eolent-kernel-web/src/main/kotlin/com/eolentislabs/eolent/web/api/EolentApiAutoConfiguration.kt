@@ -1,0 +1,97 @@
+package com.eolentislabs.eolent.web.api
+
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
+import com.eolentislabs.eolent.web.EolentProperties
+import com.eolentislabs.eolent.web.ProblemWriter
+import com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration
+import com.eolentislabs.eolent.web.security.OperationRegistry
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.beans.factory.SmartInitializingSingleton
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
+import org.springframework.boot.web.servlet.FilterRegistrationBean
+import org.springframework.context.annotation.Bean
+import org.springframework.core.Ordered
+import org.springframework.web.method.support.HandlerMethodArgumentResolver
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+import java.time.Clock
+import java.util.Base64
+
+/** The API conventions: list requests and their cursors, and `Idempotency-Key`. */
+@AutoConfiguration(after = [EolentSecurityAutoConfiguration::class])
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+public class EolentApiAutoConfiguration {
+    private val log: System.Logger = System.getLogger(EolentApiAutoConfiguration::class.java.name)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentListCursors(
+        properties: EolentProperties,
+        clock: Clock,
+    ): ListCursors {
+        val configured = properties.list.cursorKey?.let { Base64.getDecoder().decode(it) }
+        if (configured == null) {
+            log.log(
+                System.Logger.Level.WARNING,
+                "eolent.list.cursor-key is not set: list cursors use a random key and end with a restart and across instances",
+            )
+        }
+        return ListCursors(configured ?: ListCursors.randomKey(), clock, properties.list.cursorLifetime)
+    }
+
+    @Bean
+    public fun eolentListRequestResolver(cursors: ListCursors): WebMvcConfigurer =
+        object : WebMvcConfigurer {
+            override fun addArgumentResolvers(resolvers: MutableList<HandlerMethodArgumentResolver>) {
+                resolvers.add(ListRequestResolver(cursors))
+            }
+        }
+
+    /** `Idempotency-Key`, with the application's store (the data layer provides one), found when a request needs it. */
+    @Bean
+    public fun eolentIdempotencyFilter(
+        store: ObjectProvider<IdempotencyStore>,
+        writer: ProblemWriter,
+    ): FilterRegistrationBean<IdempotencyFilter> {
+        // Inside the request checks (order + 1), so it runs with the request's caller and tenant.
+        return FilterRegistrationBean(IdempotencyFilter({ store.ifAvailable }, writer)).apply { order = Ordered.HIGHEST_PRECEDENCE + 2 }
+    }
+
+    /** An operation marked idempotent needs a store: without one its key would protect nothing. */
+    @Bean
+    public fun eolentIdempotencyCheck(
+        registry: OperationRegistry,
+        @Qualifier("requestMappingHandlerMapping") mapping: RequestMappingHandlerMapping,
+        store: ObjectProvider<IdempotencyStore>,
+    ): SmartInitializingSingleton =
+        SmartInitializingSingleton {
+            val handlers = mapping.handlerMethods.values
+            val idempotent = registry.idempotent(handlers)
+            check(idempotent.isEmpty() || store.ifAvailable != null) {
+                "The operations $idempotent accept Idempotency-Key, but there is no IdempotencyStore (the data layer provides one)."
+            }
+            // A key belongs to a caller: an operation that runs without one cannot be idempotent.
+            val anonymous = handlers.mapNotNull(registry::requirementsOf).filter { it.idempotent && !it.needsCaller }.map { it.operationId }
+            check(
+                anonymous.isEmpty(),
+            ) { "The operations $anonymous accept Idempotency-Key but need no caller, to whom the key would belong." }
+            val lists =
+                handlers.flatMap { method ->
+                    method
+                        .getMethodAnnotation(EolentList::class.java)
+                        ?.let { spec ->
+                            ListQueryParser.problems(spec).map { "$method: $it" }
+                        }.orEmpty()
+                }
+            val undeclared =
+                handlers.filter { method ->
+                    method.methodParameters.any { it.parameterType == ListRequest::class.java } &&
+                        !method.hasMethodAnnotation(EolentList::class.java)
+                }
+            check(undeclared.isEmpty()) { "These handlers take a ListRequest but are not marked @EolentList: $undeclared" }
+            check(lists.isEmpty()) { "The list declarations are not valid:\n" + lists.joinToString("\n") { "  - $it" } }
+        }
+}

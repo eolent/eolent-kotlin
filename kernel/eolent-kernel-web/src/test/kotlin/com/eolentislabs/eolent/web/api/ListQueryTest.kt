@@ -1,0 +1,172 @@
+package com.eolentislabs.eolent.web.api
+
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class ListQueryTest {
+    @Suppress("unused")
+    @EolentList(
+        filters = [
+            ListFilter("status"),
+            ListFilter("createdAt", ListFilterType.DATE_TIME, range = true),
+            ListFilter("ownerId", ListFilterType.UUID),
+            ListFilter("actor.id", ListFilterType.UUID),
+            ListFilter("count", ListFilterType.INTEGER),
+        ],
+        sortable = ["name", "createdAt"],
+        defaultSort = "-createdAt",
+        searchable = true,
+    )
+    fun declared() = Unit
+
+    @Suppress("unused")
+    @EolentList(sortable = ["name"], defaultSort = "name")
+    fun plain() = Unit
+
+    private val spec = javaClass.getMethod("declared").getAnnotation(EolentList::class.java)
+    private val plainSpec = javaClass.getMethod("plain").getAnnotation(EolentList::class.java)
+
+    private fun parse(
+        vararg parameters: Pair<String, String>,
+        list: EolentList = spec,
+    ) = ListQueryParser.parse(parameters.groupBy({ it.first }, { it.second }), list)
+
+    private fun problems(
+        vararg parameters: Pair<String, String>,
+        list: EolentList = spec,
+    ) = assertFailsWith<ValidationException> { parse(*parameters, list = list) }.items.map { it.code to it.location }
+
+    private fun parameter(name: String) = ProblemLocation.Parameter(name)
+
+    @Test
+    fun `the defaults are a page of 50 in the declared order, without a total`() {
+        val request = parse()
+        assertEquals(50, request.limit)
+        assertEquals(listOf(ListSort("createdAt", true)), request.sort)
+        assertEquals(false, request.includeTotal)
+    }
+
+    @Test
+    fun `sort, limit, total, search and filters are read and typed`() {
+        val owner = UUID.randomUUID()
+        val request =
+            parse(
+                "limit" to "200",
+                "sort" to "name,-createdAt",
+                "includeTotal" to "true",
+                "q" to "blue",
+                "filter[status]" to "open,closed",
+                "filter[createdAt][gte]" to "2026-12-01T00:00:00Z",
+                "filter[ownerId]" to owner.toString(),
+                "filter[actor.id]" to owner.toString(),
+            )
+        assertEquals(200, request.limit)
+        assertEquals(listOf(ListSort("name", false), ListSort("createdAt", true)), request.sort)
+        assertEquals(listOf<Any>("open", "closed"), request.equal["status"])
+        assertEquals(listOf<Any>(owner), request.equal["ownerId"])
+        assertEquals(listOf(ListRange("createdAt", "gte", Instant.parse("2026-12-01T00:00:00Z"))), request.ranges)
+        assertEquals("blue", request.search)
+        assertEquals(true, request.includeTotal)
+    }
+
+    @Test
+    fun `every bad parameter is reported, and nothing undeclared is silently ignored`() {
+        assertEquals(
+            listOf(
+                PlatformErrors.Items.OUT_OF_RANGE to parameter("limit"),
+                PlatformErrors.Items.UNKNOWN_VALUE to parameter("sort"),
+                PlatformErrors.Items.INVALID to parameter("includeTotal"),
+                PlatformErrors.Items.UNKNOWN_VALUE to parameter("filter[passwordHash]"),
+                PlatformErrors.Items.UNKNOWN_VALUE to parameter("filter[status][gte]"),
+                PlatformErrors.Items.INVALID to parameter("filter[createdAt][lt]"),
+                PlatformErrors.Items.INVALID to parameter("filter[ownerId]"),
+            ),
+            problems(
+                "limit" to "201",
+                "sort" to "passwordHash",
+                "includeTotal" to "yes",
+                "filter[passwordHash]" to "x",
+                "filter[status][gte]" to "a",
+                "filter[createdAt][lt]" to "yesterday",
+                "filter[ownerId]" to "alpha",
+            ),
+        )
+        assertEquals(listOf(PlatformErrors.Items.INVALID to parameter("limit")), problems("limit" to "ten"))
+        assertEquals(listOf<Any>(-3L), parse("filter[count]" to "-3").equal["count"])
+        assertEquals(listOf(PlatformErrors.Items.INVALID to parameter("filter[count]")), problems("filter[count]" to "+3"))
+        assertEquals(listOf(PlatformErrors.Items.INVALID to parameter("filter[count]")), problems("filter[count]" to "\u0663"))
+        assertEquals(
+            listOf(PlatformErrors.Items.INVALID to parameter("limit")),
+            problems("limit" to "\u0663"),
+            "an Arabic-Indic three is not a limit",
+        )
+        assertEquals(listOf(PlatformErrors.Items.OUT_OF_RANGE to parameter("limit")), problems("limit" to "0"))
+        assertEquals(listOf(PlatformErrors.Items.UNKNOWN_VALUE to parameter("sort")), problems("sort" to "name,name"))
+        assertEquals(listOf(PlatformErrors.Items.UNKNOWN_VALUE to parameter("q")), problems("q" to "x", list = plainSpec))
+        assertEquals(listOf(PlatformErrors.Items.UNKNOWN_VALUE to parameter("filter")), problems("filter" to "x"))
+    }
+
+    private var now = Instant.parse("2026-12-02T10:00:00Z")
+    private val clock =
+        object : Clock() {
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+
+            override fun withZone(zone: ZoneId?): Clock = this
+
+            override fun instant(): Instant = now
+        }
+
+    private fun invalidCursor(block: () -> Unit) {
+        val item = assertFailsWith<ValidationException> { block() }.items.single()
+        assertEquals(PlatformErrors.Items.INVALID to parameter("cursor"), item.code to item.location)
+    }
+
+    @Test
+    fun `a cursor is opaque, carries its position, and works only for its own request, tenant and time`() {
+        val cursors = ListCursors(ListCursors.randomKey(), clock, Duration.ofHours(1))
+        val tenant = UUID.randomUUID()
+        val request = parse("sort" to "name", "filter[status]" to "open")
+        val cursor = cursors.encode(listOf("Blue", "42"), request, tenant)
+        assertTrue("Blue" !in cursor && "status" !in cursor, cursor)
+        assertNotEquals(cursor, cursors.encode(listOf("Blue", "42"), request, tenant), "a cursor is encrypted with a new nonce each time")
+        assertEquals(listOf("Blue", "42"), cursors.decode(cursor, request, tenant))
+        assertEquals(listOf("Blue", "42"), cursors.decode(cursor, request.copy(limit = 10), tenant), "the page size may change")
+
+        invalidCursor { cursors.decode(cursor, parse("sort" to "-name", "filter[status]" to "open"), tenant) }
+        invalidCursor { cursors.decode(cursor, parse("sort" to "name"), tenant) }
+        invalidCursor { cursors.decode(cursor, request, UUID.randomUUID()) }
+        invalidCursor { cursors.decode(cursor.dropLast(2) + "AA", request, tenant) }
+        invalidCursor { cursors.decode("not a cursor", request, tenant) }
+        invalidCursor { ListCursors(ListCursors.randomKey(), clock).decode(cursor, request, tenant) }
+        now += Duration.ofHours(2)
+        invalidCursor { cursors.decode(cursor, request, tenant) }
+    }
+
+    @Test
+    fun `scopes of different requests never collide, and a declaration is checked at startup`() {
+        val joined = parse("filter[status]" to "a,b")
+        val split = parse("filter[status]" to "a", "q" to "b")
+        assertNotEquals(joined.cursorScope, split.cursorScope)
+        assertNotEquals(parse("q" to "x|q:y").cursorScope, parse("q" to "x", "filter[status]" to "y").cursorScope)
+        assertEquals(emptyList(), ListQueryParser.problems(spec))
+        assertEquals(1, ListQueryParser.problems(badSpec).size)
+    }
+
+    @Suppress("unused")
+    @EolentList(sortable = ["name"], defaultSort = "-createdAt")
+    fun bad() = Unit
+
+    private val badSpec = javaClass.getMethod("bad").getAnnotation(EolentList::class.java)
+}

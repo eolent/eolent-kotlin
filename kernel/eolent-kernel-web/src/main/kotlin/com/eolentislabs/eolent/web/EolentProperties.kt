@@ -10,7 +10,22 @@ public data class EolentProperties(
     val tenancy: Tenancy = Tenancy(),
     val jwt: Jwt = Jwt(),
     val events: Events = Events(),
+    val list: ListSettings = ListSettings(),
 ) {
+    /** List operations (hub `spec/api-conventions.md` section 5). */
+    public data class ListSettings(
+        /**
+         * The AES-256 key of the cursors, 32 bytes in Base64, the same on every instance. Unset, each start uses a new
+         * random key: cursors then end with a restart and do not work across instances.
+         */
+        val cursorKey: String? = null,
+        /** How long a cursor is valid. */
+        val cursorLifetime: java.time.Duration = java.time.Duration.ofHours(1),
+    ) {
+        override fun toString(): String =
+            "ListSettings(cursorKey=${if (cursorKey == null) "null" else "****"}, cursorLifetime=$cursorLifetime)"
+    }
+
     /** Tenant resolution (hub `spec/tenancy.md` section 2). */
     public data class Tenancy(
         /** `<label>.<baseDomain>` selects a tenant by slug; unset turns host-name resolution off. */

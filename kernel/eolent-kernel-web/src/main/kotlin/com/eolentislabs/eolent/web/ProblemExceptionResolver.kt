@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.kernel.errors.PermissionNotHeldException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.servlet.http.HttpServletRequest
@@ -46,7 +47,9 @@ public class ProblemExceptionResolver(
         response: HttpServletResponse,
         handler: Any?,
         exception: Exception,
-    ): ModelAndView {
+    ): ModelAndView? {
+        // The idempotency filter answers a lost race for a key from the winner; the exception has to reach it.
+        if (exception is IdempotencyConflictException) return null
         val problem = problemOf(exception)
         if (problem.type.status >= SERVER_ERROR) {
             // The operation or the handler, not the path: a path can carry identifiers that do not belong in a log.
@@ -91,10 +94,12 @@ public class ProblemExceptionResolver(
             else -> declaredStatus(exception)?.let(Problem::forStatus) ?: Problem(PlatformErrors.INTERNAL)
         }
 
-    // An attempt at privilege escalation is audited like a refused permission; the recorder never throws.
+    // An attempt at privilege escalation is audited like a refused permission: best effort, off the request's thread.
     private fun recordEscalation(request: HttpServletRequest) {
         val caller = TenantContext.currentCaller ?: return
-        denied()?.record(DeniedAttempt(caller, TenantContext.currentTenantId, AuditOperation.current, request.method, request.requestURI))
+        val recorder = denied() ?: return
+        val attempt = DeniedAttempt(caller, TenantContext.currentTenantId, AuditOperation.current, request.method, request.requestURI)
+        RequestTrace.inBackground(request) { recorder.record(attempt) }
     }
 
     // An exception class annotated with @ResponseStatus answers with that status and its platform code.
