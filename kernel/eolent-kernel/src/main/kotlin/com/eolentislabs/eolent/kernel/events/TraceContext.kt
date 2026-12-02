@@ -22,18 +22,17 @@ public data class TraceContext(
         private const val TRACE_ID_END = 35
         private const val TRACE_ID_BYTES = 16
         private const val SPAN_ID_BYTES = 8
-        private val FORMAT = Regex("[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
+        private val FORMAT = Regex("00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
         private val random = SecureRandom()
 
         /**
-         * True for a traceparent in the version `00` format: four lowercase hex fields, the version not `ff`, and neither id
-         * all zeros. A traceparent of a later version that adds fields is not accepted; the events this kernel writes and
-         * reads use version `00`.
+         * True for a traceparent of version `00`: four lowercase hex fields, and neither id all zeros. Other versions are
+         * not accepted; the events this kernel writes and reads use version `00`.
          */
         public fun isValidTraceparent(value: String): Boolean {
             val match = FORMAT.matchEntire(value) ?: return false
             val (traceId, parentId) = match.destructured
-            return !value.startsWith("ff") && traceId.any { it != '0' } && parentId.any { it != '0' }
+            return traceId.any { it != '0' } && parentId.any { it != '0' }
         }
 
         /** A new trace, for an event that is caused by no traced request or job, so it still carries a valid traceparent. */
