@@ -1,0 +1,19 @@
+{
+  "manifestVersion": "0.2",
+  "name": "widgets",
+  "version": "0.1.0",
+  "permissions": [
+    { "name": "Widgets.Widgets" },
+    { "name": "Widgets.Widgets.Read", "parent": "Widgets.Widgets" },
+    { "name": "Widgets.Widgets.Create", "parent": "Widgets.Widgets" }
+  ],
+  "features": [{ "name": "Widgets.Export", "valueType": "boolean", "default": false }],
+  "entities": [{ "name": "Widget" }],
+  "operations": [
+    { "operationId": "widgetsWidgetsList", "method": "GET", "path": "/api/v1/widgets", "permission": "Widgets.Widgets.Read", "entity": "Widget" },
+    { "operationId": "widgetsWidgetsCreate", "method": "POST", "path": "/api/v1/widgets", "permission": "Widgets.Widgets.Create", "entity": "Widget" },
+    { "operationId": "widgetsWidgetsExport", "method": "GET", "path": "/api/v1/widgets/export", "permission": "Widgets.Widgets.Read", "feature": "Widgets.Export" },
+    { "operationId": "widgetsStatusGet", "method": "GET", "path": "/api/v1/widgets-status", "tenancy": "none" },
+    { "operationId": "widgetsMeGet", "method": "GET", "path": "/api/v1/widgets-me" }
+  ]
+}

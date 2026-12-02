@@ -1,2 +1,3 @@
 com.eolentislabs.eolent.web.EolentKernelAutoConfiguration
 com.eolentislabs.eolent.web.EolentWebAutoConfiguration
+com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration

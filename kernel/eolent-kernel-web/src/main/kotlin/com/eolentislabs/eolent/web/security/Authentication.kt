@@ -1,0 +1,75 @@
+package com.eolentislabs.eolent.web.security
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.oauth2.jwt.JwtException
+import java.util.UUID
+
+/** The claims of an Eolent access token that the kernel reads, under the names the token issuer writes them. */
+public object EolentClaims {
+    /** The principal's id. */
+    public const val SUBJECT: String = "sub"
+
+    /** The tenant a tenant principal belongs to; absent for a host principal. */
+    public const val TENANT: String = "tenant_id"
+
+    /** `agent` for an AI agent acting for a user; absent or `user` otherwise. */
+    public const val PRINCIPAL_TYPE: String = "principal_type"
+
+    /** The user an agent acts for. */
+    public const val ON_BEHALF_OF: String = "on_behalf_of"
+
+    private val CANONICAL_UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+    /**
+     * The caller the claims describe: an agent when `principal_type` is `agent` (with `tenant_id` and `on_behalf_of`), a
+     * user when there is `tenant_id`, a host principal otherwise. Null when the claims are not a valid principal. A claim
+     * that is present but not a UUID fails closed: it never falls through to a reading with less privilege checking,
+     * such as a user token with a broken tenant claim being taken for a host principal.
+     */
+    public fun callerOf(claims: Map<String, Any?>): Caller? {
+        val id = uuid(claims[SUBJECT]) ?: return null
+        val tenantClaim = claims[TENANT]
+        val tenant = if (tenantClaim == null) null else uuid(tenantClaim) ?: return null
+        return when (claims[PRINCIPAL_TYPE]) {
+            "agent" -> {
+                val onBehalfOf = uuid(claims[ON_BEHALF_OF]) ?: return null
+                tenant?.let { Caller(PrincipalKind.AGENT, id, it, onBehalfOf) }
+            }
+
+            null, "user" -> {
+                if (tenant != null) Caller(PrincipalKind.USER, id, tenant) else Caller(PrincipalKind.HOST, id)
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
+    private fun uuid(value: Any?): UUID? = (value as? String)?.takeIf { CANONICAL_UUID.matches(it) }?.let(UUID::fromString)
+}
+
+/** Verifies a bearer token and says who it belongs to. */
+public fun interface BearerAuthenticator {
+    /** The caller of [token], or null when the token is not valid (a bad signature, expired, or not an Eolent principal). */
+    public fun authenticate(token: String): Caller?
+
+    public companion object {
+        /** No token issuer is configured: every token is refused, so nothing is accepted by mistake. */
+        public val NONE: BearerAuthenticator = BearerAuthenticator { null }
+    }
+}
+
+/** A [BearerAuthenticator] for JWT access tokens, verified by [decoder] (signature, expiry and the configured issuer). */
+public class JwtBearerAuthenticator(
+    private val decoder: JwtDecoder,
+) : BearerAuthenticator {
+    override fun authenticate(token: String): Caller? =
+        try {
+            EolentClaims.callerOf(decoder.decode(token).claims)
+        } catch (_: JwtException) {
+            null
+        }
+}

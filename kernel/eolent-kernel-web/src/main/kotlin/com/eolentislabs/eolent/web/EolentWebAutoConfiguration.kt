@@ -96,9 +96,12 @@ public class EolentWebAutoConfiguration {
     // Not a bean of its own: the DispatcherServlet would then use it directly, ahead of the application's @ExceptionHandler
     // methods. It takes part only through the list of Spring MVC's resolvers, at the place chosen below.
     @Bean
-    public fun eolentProblemResolverRegistration(writer: ProblemWriter): WebMvcConfigurer =
+    public fun eolentProblemResolverRegistration(
+        writer: ProblemWriter,
+        audit: ObjectProvider<com.eolentislabs.eolent.web.security.SecurityAudit>,
+    ): WebMvcConfigurer =
         object : WebMvcConfigurer {
-            private val resolver = ProblemExceptionResolver(writer)
+            private val resolver = ProblemExceptionResolver(writer) { audit.ifAvailable?.denied }
 
             // Right after the resolver of @ExceptionHandler methods, so an application's own handlers still run first, and
             // before Spring's other resolvers, whose responses are not problem details.

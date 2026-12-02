@@ -1,0 +1,225 @@
+package com.eolentislabs.eolent.web.security
+
+import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.access.PermissionName
+import com.eolentislabs.eolent.kernel.access.RoleGrants
+import com.eolentislabs.eolent.kernel.audit.AuditEntryFactory
+import com.eolentislabs.eolent.kernel.audit.DeniedAuditLimiter
+import com.eolentislabs.eolent.kernel.audit.DeniedAuditRecorder
+import com.eolentislabs.eolent.kernel.audit.OutboxWriter
+import com.eolentislabs.eolent.kernel.audit.TenantSwitchAuditor
+import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
+import com.eolentislabs.eolent.kernel.events.EventOptions
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.manifest.ManifestEvent
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
+import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
+import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
+import com.eolentislabs.eolent.web.EolentKernelAutoConfiguration
+import com.eolentislabs.eolent.web.EolentProperties
+import com.eolentislabs.eolent.web.EolentWebAutoConfiguration
+import com.eolentislabs.eolent.web.ProblemWriter
+import com.eolentislabs.eolent.web.RequestTrace
+import jakarta.servlet.http.HttpServletRequest
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.beans.factory.SmartInitializingSingleton
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.web.servlet.FilterRegistrationBean
+import org.springframework.context.annotation.Bean
+import org.springframework.core.Ordered
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm
+import org.springframework.security.oauth2.jwt.JwtClaimValidator
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.oauth2.jwt.JwtValidators
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
+import org.springframework.web.method.HandlerMethod
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+import org.springframework.web.util.ServletRequestPathUtils
+import java.time.Clock
+import java.util.UUID
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Authentication, tenant resolution and the checks of each operation, with their audit hooks. The ports the modules
+ * provide (the tenant directory, role grants, tenant features) fall back to empty ones, so an application without them
+ * resolves no tenant and grants nothing.
+ */
+@AutoConfiguration(after = [EolentKernelAutoConfiguration::class, EolentWebAutoConfiguration::class])
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@EnableConfigurationProperties(EolentProperties::class)
+public class EolentSecurityAutoConfiguration {
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentBearerAuthenticator(properties: EolentProperties): BearerAuthenticator =
+        jwtDecoder(properties.jwt)?.let(::JwtBearerAuthenticator) ?: BearerAuthenticator.NONE
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenancyOptions(properties: EolentProperties): TenancyOptions =
+        TenancyOptions(properties.tenancy.baseDomain, properties.tenancy.reservedLabels, properties.tenancy.fixedTenantId)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentOperationRegistry(modules: ModuleSet): OperationRegistry = OperationRegistry(modules)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentAccessEvaluator(
+        modules: ModuleSet,
+        grants: ObjectProvider<RoleGrants>,
+    ): AccessEvaluator = AccessEvaluator(modules.permissions, grants.getIfAvailable { NO_GRANTS })
+
+    /** The handlers marked with [EolentOperation] are checked against the manifests at startup. */
+    @Bean
+    public fun eolentOperationCheck(
+        registry: OperationRegistry,
+        @Qualifier("requestMappingHandlerMapping") mapping: RequestMappingHandlerMapping,
+    ): SmartInitializingSingleton =
+        SmartInitializingSingleton {
+            val problems = registry.problems(mapping.handlerMethods)
+            check(problems.isEmpty()) { "The operations do not match the manifests:\n" + problems.joinToString("\n") { "  - $it" } }
+        }
+
+    @Bean
+    public fun eolentRequestFilter(
+        registry: OperationRegistry,
+        @Qualifier("requestMappingHandlerMapping") mapping: RequestMappingHandlerMapping,
+        authenticator: BearerAuthenticator,
+        directory: ObjectProvider<TenantDirectory>,
+        tenancy: TenancyOptions,
+        modules: ModuleSet,
+        access: AccessEvaluator,
+        tenantFeatures: ObjectProvider<TenantFeatures>,
+        audit: ObjectProvider<SecurityAudit>,
+        writer: ProblemWriter,
+    ): FilterRegistrationBean<EolentRequestFilter> {
+        val checks =
+            RequestChecks(
+                operations = { request -> operationOf(request, mapping, registry) },
+                authenticator = authenticator,
+                directory = directory.getIfAvailable { NO_TENANTS },
+                tenancy = tenancy,
+                permissions = modules.permissions,
+                access = access,
+                features = modules.features,
+                tenantFeatures = tenantFeatures.getIfAvailable { TenantFeatures.NONE },
+                audit = audit.getIfAvailable { SecurityAudit() },
+            )
+        // Right after the request trace, so every answer of the checks carries the request's trace.
+        return FilterRegistrationBean(EolentRequestFilter(checks, writer)).apply { order = Ordered.HIGHEST_PRECEDENCE + 1 }
+    }
+
+    /** Events need an outbox: the factory exists when the application has one (the data layer provides it). */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(OutboxWriter::class)
+    public fun eolentEventEnvelopeFactory(
+        modules: ModuleSet,
+        ids: IdGenerator,
+        clock: Clock,
+        properties: EolentProperties,
+    ): EventEnvelopeFactory =
+        EventEnvelopeFactory(modules, ids, clock, EventOptions(properties.events.schemaBaseUri), trace = RequestTrace.SOURCE)
+
+    /** The audit hooks, when there is an outbox to write to and the audit module, which declares the audit events, is installed. */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(OutboxWriter::class, EventEnvelopeFactory::class)
+    public fun eolentSecurityAudit(
+        modules: ModuleSet,
+        events: EventEnvelopeFactory,
+        writer: OutboxWriter,
+        limiter: DeniedAuditLimiter,
+        directory: ObjectProvider<TenantDirectory>,
+        ids: IdGenerator,
+        clock: Clock,
+    ): SecurityAudit {
+        val published =
+            modules.manifests.flatMap { m ->
+                m.events.filter { it.direction == ManifestEvent.Direction.PUBLISHES }.map { it.name }
+            }
+        if (AuditEntryFactory.ENTRY_EVENT !in published || AuditEntryFactory.HOST_ENTRY_EVENT !in published) return SecurityAudit()
+        val factory = AuditEntryFactory(events, ids, clock)
+        return SecurityAudit(
+            DeniedAuditRecorder(modules, factory, limiter, writer, clock),
+            TenantSwitchAuditor(factory, writer, limiter, directory.getIfAvailable { NO_TENANTS }, clock),
+        )
+    }
+
+    private companion object {
+        const val MIN_SECRET_BYTES = 32
+
+        val NO_TENANTS: TenantDirectory =
+            object : TenantDirectory {
+                override fun findById(id: UUID): TenantInfo? = null
+
+                override fun findBySlug(slug: String): TenantInfo? = null
+            }
+
+        val NO_GRANTS: RoleGrants =
+            object : RoleGrants {
+                override fun tenantGrants(
+                    tenantId: UUID,
+                    principalId: UUID,
+                ): Set<PermissionName> = emptySet()
+
+                override fun isTenantAdministrator(
+                    tenantId: UUID,
+                    userId: UUID,
+                ): Boolean = false
+
+                override fun hostGrants(principalId: UUID): Set<PermissionName> = emptySet()
+
+                override fun isHostAdministrator(principalId: UUID): Boolean = false
+            }
+
+        // The operation of the handler that will answer the request, or null for a route that has none (Spring MVC answers
+        // those: 404, 405 and the like).
+        @Suppress("TooGenericExceptionCaught")
+        fun operationOf(
+            request: HttpServletRequest,
+            mapping: RequestMappingHandlerMapping,
+            registry: OperationRegistry,
+        ): OperationRequirements? {
+            val parsed = ServletRequestPathUtils.hasParsedRequestPath(request)
+            return try {
+                if (!parsed) ServletRequestPathUtils.parseAndCache(request)
+                (mapping.getHandler(request)?.handler as? HandlerMethod)?.let(registry::requirementsOf)
+            } catch (_: Exception) {
+                null
+            } finally {
+                if (!parsed) ServletRequestPathUtils.clearParsedRequestPath(request)
+            }
+        }
+
+        fun jwtDecoder(jwt: EolentProperties.Jwt): JwtDecoder? {
+            val decoder =
+                when {
+                    jwt.jwkSetUri != null -> NimbusJwtDecoder.withJwkSetUri(jwt.jwkSetUri).build()
+                    jwt.issuerUri != null -> NimbusJwtDecoder.withIssuerLocation(jwt.issuerUri).build()
+                    jwt.secret != null -> secretDecoder(jwt.secret)
+                    else -> return null
+                }
+            val validators =
+                listOfNotNull(
+                    if (jwt.issuerUri != null) JwtValidators.createDefaultWithIssuer(jwt.issuerUri) else JwtValidators.createDefault(),
+                    jwt.audience?.let { audience -> JwtClaimValidator<List<*>>("aud") { audience in it } },
+                )
+            decoder.setJwtValidator(DelegatingOAuth2TokenValidator(validators))
+            return decoder
+        }
+
+        fun secretDecoder(secret: String): NimbusJwtDecoder {
+            val key = secret.toByteArray()
+            require(key.size >= MIN_SECRET_BYTES) { "eolent.jwt.secret must have at least $MIN_SECRET_BYTES bytes for HS256." }
+            return NimbusJwtDecoder.withSecretKey(SecretKeySpec(key, "HmacSHA256")).macAlgorithm(MacAlgorithm.HS256).build()
+        }
+    }
+}

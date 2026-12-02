@@ -50,7 +50,11 @@ public abstract class EolentException protected constructor(
     public val type: ErrorType,
     public val detail: String? = null,
     cause: Throwable? = null,
-    /** The named arguments of the code's messages; a module lists them in the manifest's `errors` entry. */
+    /**
+     * The named arguments of the code's messages; a module lists them in the manifest's `errors` entry. A message whose
+     * argument is missing or null is not shown (no placeholder ever is), so a null for an optional argument drops the
+     * response's `detail` unless another culture's message does not use it.
+     */
     public val arguments: Map<String, Any?> = emptyMap(),
 ) : RuntimeException(detail ?: type.code.value, cause)
 
