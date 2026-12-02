@@ -128,6 +128,24 @@ class DeniedTest {
     }
 
     @Test
+    fun `the summary of a window is written even when the attempt's own entry cannot be built`() {
+        // The third id is the attempt's own entry after the summary: its build fails.
+        var calls = 0
+        val failingIds =
+            com.eolentislabs.eolent.kernel.ids.IdGenerator {
+                check(++calls != 3) { "no id" }
+                ids.next()
+            }
+        val failing = AuditEntryFactory(events, failingIds, clock)
+        val recorder = DeniedAuditRecorder(modules, failing, DeniedAuditLimiter(AuditOptions(deniedPerMinute = 1)), writer, clock)
+        repeat(2) { recorder.record(DeniedAttempt(user, tenant, null, "GET", "/x")) }
+        now += Duration.ofMinutes(1)
+        recorder.record(DeniedAttempt(user, tenant, null, "GET", "/x"))
+        assertEquals(2, written.size)
+        assertEquals(1, entry(1).get("suppressed").intValue())
+    }
+
+    @Test
     fun `a refused switch is filed under the named tenant when it exists and under none otherwise`() {
         val auditor = TenantSwitchAuditor(factory, writer, DeniedAuditLimiter(), directory, clock)
         auditor.recordRefused(host, NamedTenant(tenantId = existing.id), "shopOrdersCreate")

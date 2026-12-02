@@ -68,6 +68,22 @@ class AuditChangesTest {
     }
 
     @Test
+    fun `equal numbers of different types are no change`() {
+        val before = json("""{ "total": 1, "lines": [{ "qty": 2 }] }""")
+        val after = json("""{ "total": 1.0, "lines": [{ "qty": 2.00 }] }""").put("total", 1L)
+        assertEquals(emptyList(), AuditChanges.between(before, after))
+        assertEquals(1, AuditChanges.between(before, json("""{ "total": 1.5, "lines": [{ "qty": 2 }] }""")).size)
+    }
+
+    @Test
+    fun `an object that becomes a plain value is recorded whole, and redacted when it held a secret`() {
+        assertEquals(
+            """[{"path":"/address","old":{"street":"A"},"new":"Brno"},{"path":"/login","redacted":true}]""",
+            changes("""{ "address": { "street": "A" }, "login": { "password": "p" } }""", """{ "address": "Brno", "login": "none" }"""),
+        )
+    }
+
+    @Test
     fun `paths are JSON Pointers and a delete has no change set`() {
         assertEquals("""[{"path":"/a~1b~0c","new":1}]""", changes(null, """{ "a/b~c": 1 }"""))
         assertEquals("[]", changes("""{ "a": 1 }""", null))

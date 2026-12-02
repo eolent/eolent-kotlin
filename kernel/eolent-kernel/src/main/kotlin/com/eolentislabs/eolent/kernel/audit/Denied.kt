@@ -211,7 +211,9 @@ public class TenantSwitchAuditor(
     }
 }
 
-// The summary of the window that ended comes first, then the attempt's own entry when the limit lets it through.
+// The summary of the window that ended comes first, then the attempt's own entry when the limit lets it through. The
+// limiter has already closed the window, so a summary is written even when the attempt's own entry cannot be built;
+// that failure is then thrown for the caller to log.
 private fun writeDecision(
     factory: AuditEntryFactory,
     writer: OutboxWriter,
@@ -220,6 +222,8 @@ private fun writeDecision(
 ) {
     val envelopes = mutableListOf<EventEnvelope>()
     decision.summary?.let { envelopes += factory.createDenied(it.caller, it.tenantId, it.kind, it.operation, null, it.count) }
-    if (decision.record) envelopes += entry()
+    val own = if (decision.record) runCatching(entry) else null
+    own?.getOrNull()?.let { envelopes += it }
     if (envelopes.isNotEmpty()) writer.write(envelopes)
+    own?.exceptionOrNull()?.let { throw it }
 }

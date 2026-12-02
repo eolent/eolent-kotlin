@@ -44,7 +44,7 @@ public object AuditChanges {
         changes: MutableList<AuditChange>,
     ) {
         val names = (before.propertyNames() + after.propertyNames()).distinct()
-        for (name in names.filter { before.get(it) != after.get(it) }) {
+        for (name in names.filterNot { same(before.get(it), after.get(it)) }) {
             val old: JsonNode? = before.get(name)
             val new: JsonNode? = after.get(name)
             val path = "$prefix/${escape(name)}"
@@ -94,6 +94,19 @@ public object AuditChanges {
                 false
             }
         }
+
+    // Jackson's equality tells number types apart (an int 1 and a long 1 differ); a change set compares values, so equal
+    // numbers of different types, such as 1 and 1.0, are the same value at any depth.
+    private val SAME_VALUE =
+        Comparator<JsonNode> { a, b ->
+            val equal = a == b || (a.isNumber && b.isNumber && a.decimalValue().compareTo(b.decimalValue()) == 0)
+            if (equal) 0 else 1
+        }
+
+    private fun same(
+        old: JsonNode?,
+        new: JsonNode?,
+    ): Boolean = if (old == null || new == null) old == new else old.equals(SAME_VALUE, new)
 
     // RFC 6901: "~" is "~0" and "/" is "~1".
     private fun escape(name: String): String = name.replace("~", "~0").replace("/", "~1")
