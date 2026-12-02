@@ -23,6 +23,7 @@ class ListQueryTest {
             ListFilter("createdAt", ListFilterType.DATE_TIME, range = true),
             ListFilter("ownerId", ListFilterType.UUID),
             ListFilter("actor.id", ListFilterType.UUID),
+            ListFilter("count", ListFilterType.INTEGER),
         ],
         sortable = ["name", "createdAt"],
         defaultSort = "-createdAt",
@@ -103,6 +104,9 @@ class ListQueryTest {
             ),
         )
         assertEquals(listOf(PlatformErrors.Items.INVALID to parameter("limit")), problems("limit" to "ten"))
+        assertEquals(listOf<Any>(-3L), parse("filter[count]" to "-3").equal["count"])
+        assertEquals(listOf(PlatformErrors.Items.INVALID to parameter("filter[count]")), problems("filter[count]" to "+3"))
+        assertEquals(listOf(PlatformErrors.Items.INVALID to parameter("filter[count]")), problems("filter[count]" to "\u0663"))
         assertEquals(
             listOf(PlatformErrors.Items.INVALID to parameter("limit")),
             problems("limit" to "\u0663"),

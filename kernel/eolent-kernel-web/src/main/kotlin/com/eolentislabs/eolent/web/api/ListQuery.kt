@@ -233,11 +233,29 @@ public object ListQueryParser {
         type: ListFilterType,
     ): Any? =
         when (type) {
-            ListFilterType.TEXT -> text
-            ListFilterType.UUID -> runCatching { UUID.fromString(text) }.getOrNull()?.takeIf { it.toString() == text.lowercase() }
-            ListFilterType.DATE_TIME -> dateTime(text)
-            ListFilterType.INTEGER -> text.toLongOrNull()
-            ListFilterType.BOOLEAN -> text.toBooleanStrictOrNull()
+            ListFilterType.TEXT -> {
+                text
+            }
+
+            ListFilterType.UUID -> {
+                runCatching { UUID.fromString(text) }.getOrNull()?.takeIf { it.toString() == text.lowercase() }
+            }
+
+            ListFilterType.DATE_TIME -> {
+                dateTime(text)
+            }
+
+            // An optional minus and ASCII digits: toLongOrNull alone takes other scripts' digits and a leading plus.
+            ListFilterType.INTEGER -> {
+                text
+                    .takeIf { t ->
+                        t.removePrefix("-").let { it.isNotEmpty() && it.all(::isAsciiDigit) }
+                    }?.toLongOrNull()
+            }
+
+            ListFilterType.BOOLEAN -> {
+                text.toBooleanStrictOrNull()
+            }
         }
 }
 
