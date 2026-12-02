@@ -54,16 +54,24 @@ public class OperationRegistry(
     }
 
     /**
-     * The problems of the handler methods marked with [EolentOperation]: an id that no manifest declares, or a method or
-     * path other than the manifest's. Empty when there are none.
+     * The problems of the handler methods: one marked with [EolentOperation] whose id no manifest declares, or whose method
+     * or path is not the manifest's, and one that answers a manifest operation's method and path without the mark. Empty
+     * when there are none. A manifest operation with no handler is not a problem here: it answers 404.
      */
     public fun problems(handlers: Map<RequestMappingInfo, HandlerMethod>): List<String> =
         handlers.mapNotNull { (info, method) ->
-            val annotation = method.getMethodAnnotation(EolentOperation::class.java) ?: return@mapNotNull null
-            val operation =
-                byId[annotation.id] ?: return@mapNotNull "$method is the operation ${annotation.id}, which no installed module declares"
             val methods = info.methodsCondition.methods.map { it.name }
             val paths = info.patternValues
+            val annotation =
+                method.getMethodAnnotation(EolentOperation::class.java)
+                    // A handler that answers a manifest operation must say so: unmarked, it would run with no checks.
+                    ?: return@mapNotNull byId.values
+                        .firstOrNull { it.method in methods && it.path in paths }
+                        ?.let {
+                            "$method answers ${it.method} ${it.path}, the operation ${it.operationId}, but is not marked @EolentOperation"
+                        }
+            val operation =
+                byId[annotation.id] ?: return@mapNotNull "$method is the operation ${annotation.id}, which no installed module declares"
             when {
                 methods != listOf(operation.method) -> "$method answers $methods, but ${operation.operationId} is ${operation.method}"
                 operation.path !in paths -> "$method answers $paths, but ${operation.operationId} is ${operation.path}"

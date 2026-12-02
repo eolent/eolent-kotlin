@@ -241,6 +241,8 @@ class RequestChecksTest {
         assertEquals(200, get("/api/v1/widgets-status").status)
         assertNull(get("/api/v1/widgets-status", token(USER_A, TENANT_A.id)).body.get("tenant").stringValue())
         assertEquals(200, get("/api/v1/widgets-me", token(LIMITED_A, TENANT_A.id)).status)
+        // An invalid token counts as no caller: a public operation answers as without it.
+        assertEquals(200, get("/api/v1/widgets-status", "not.a.jwt").status)
     }
 
     @Test

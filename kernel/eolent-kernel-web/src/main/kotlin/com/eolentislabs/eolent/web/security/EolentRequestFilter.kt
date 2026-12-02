@@ -82,7 +82,9 @@ public class EolentRequestFilter(
         val operation = checks.operations(request)
         val authentication = authenticate(request)
         val caller = (authentication as? Authentication.Valid)?.caller
-        if (authentication == Authentication.Invalid || (caller == null && operation?.needsCaller == true)) {
+        // An invalid token counts as no caller, as in other bearer schemes: it is refused where the operation needs a caller,
+        // and a public operation answers as it would without it.
+        if (caller == null && operation?.needsCaller == true) {
             return writer.write(request, response, Problem(PlatformErrors.UNAUTHENTICATED))
         }
         val tenancy = operation?.tenancy ?: Tenancy.NONE
