@@ -72,7 +72,7 @@ public data class ModuleManifest(
 
 public data class ManifestDependency(
     val name: String,
-    /** A [com.eolentislabs.eolent.kernel.versioning.VersionRange] as text; checked when the module set is built. */
+    /** A [com.eolentislabs.eolent.kernel.versioning.VersionRange] as text: the reader checks it parses; the module set checks it holds. */
     val versionRange: String? = null,
 )
 

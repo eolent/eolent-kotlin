@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.kernel.manifest
 import com.eolentislabs.eolent.kernel.access.FeatureValueType
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.HttpStatuses
+import com.eolentislabs.eolent.kernel.versioning.VersionRange
 
 /**
  * The rules for one manifest that JSON Schema cannot express. The same rules as the hub's `scripts/manifest-checks.mjs`,
@@ -61,6 +62,12 @@ internal object ManifestChecks {
             if (error.status !in MODULE_STATUSES) {
                 problems += "error code \"${error.code}\" has status ${error.status}; a module code is 409 or 422, " +
                     "every other status uses its platform code (spec/error-format.md section 2)"
+            }
+        }
+        for (dependency in manifest.dependencies) {
+            val range = dependency.versionRange ?: continue
+            if (VersionRange.parseOrNull(range) == null) {
+                problems += "dependency \"${dependency.name}\" has version range \"$range\", which is not a version range"
             }
         }
         for (event in manifest.events.filter { it.direction == ManifestEvent.Direction.PUBLISHES }) {

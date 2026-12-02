@@ -156,6 +156,11 @@ class ManifestReaderTest {
     }
 
     @Test
+    fun `a dependency range that does not parse is a manifest problem`() {
+        assertProblem("which is not a version range", manifest(""""dependencies": [{ "name": "tenants", "versionRange": "^1.0.0" }]"""))
+    }
+
+    @Test
     fun `a module error code is 409 or 422`() {
         ManifestReader.read(manifest(""""errors": [{ "code": "Billing.Invoices.Locked", "status": 422 }]"""), "test")
         assertProblem("409 or 422", manifest(""""errors": [{ "code": "Billing.Invoices.Missing", "status": 404 }]"""))
