@@ -20,9 +20,10 @@ hub-ref.txt                 the hub commit this code is checked against; copies 
 kernel/eolent-kernel        the kernel: no web and no persistence framework
 kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, request checks, API conventions, OpenAPI at /openapi/v1.json (auto-configured)
 tools/db-smoke              not published: proves each database of the CI matrix starts and takes a Flyway migration
+samples/conformance-host    not published: the smallest host, in memory, that the hub's conformance suite runs against in CI
 ```
 
-Planned (K3 to K6 of the plan): `kernel/eolent-kernel-data`, `-data-postgresql`, `-data-mysql`, `kernel/eolent-kernel-testing`, `kernel/eolent-architecture`, `modules/<module>/eolent-<module>-{domain,application,contracts,infrastructure,api}` following hub ADR 0004, and `samples/conformance-host`.
+Planned (K3 to K6 of the plan): `kernel/eolent-kernel-data`, `-data-postgresql`, `-data-mysql`, `kernel/eolent-kernel-testing`, `kernel/eolent-architecture`, and `modules/<module>/eolent-<module>-{domain,application,contracts,infrastructure,api}` following hub ADR 0004.
 
 ## Modules on the classpath
 
@@ -38,6 +39,20 @@ Needs JDK 25 (the Gradle toolchain asks for it) and Docker for the database test
 ./gradlew :tools:db-smoke:test -Peolent.db=mysql:9.7   # one database of the matrix: postgres:17, postgres:18, mysql:8.4, mysql:9.7
 ./gradlew checkLicense                            # ADR 0005 licence check of the published artifacts
 ```
+
+## The conformance gate
+
+`samples/conformance-host` is a development host: the `widgets` entity of the hub's fixtures held in memory, the tenants `alpha` and `beta`, the fixture principals and their grants, and tokens signed with a public HS256 key (`OwnTokenIssuer`). With `EOLENT_SAMPLE_TOKENS_FILE=path` it writes each principal's token as a `NAME=token` line. The CI job **conformance (sample)** starts it and runs the hub's suite at the commit in `hub-ref.txt` with `EOLENT_REQUIRE_ALL_PRINCIPALS=1` and `samples/conformance-host/conformance-fixtures.json`. It claims `concurrency`, `idempotency` and `localization`; `audit` follows with the data layer (K4). Run it locally:
+
+```bash
+./gradlew :samples:conformance-host:bootJar
+EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env java -jar samples/conformance-host/build/libs/conformance-host-*.jar
+# in a checkout of the hub at hub-ref.txt:
+set -a; . /tmp/tokens.env; set +a
+EOLENT_BASE_URL=http://localhost:8080 EOLENT_FIXTURES=<this repo>/samples/conformance-host/conformance-fixtures.json EOLENT_REQUIRE_ALL_PRINCIPALS=1 node --test conformance/tests/*.test.mjs
+```
+
+The fixtures' switching operator reads a tenant's widgets once it acts within the tenant, so its host-level role names `Widgets.Widgets.Read`. That counts only with `eolent.access.host-principals-may-hold-tenant-permissions=true` (off by default; the sample turns it on), and only within the resolved tenant; a grant stored for a tenant never reaches a host principal.
 
 ## Rules
 
