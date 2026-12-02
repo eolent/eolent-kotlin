@@ -1,0 +1,63 @@
+package com.eolentislabs.eolent.kernel.audit
+
+import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+
+/**
+ * Records the changes of audited entities in the outbox of the current unit of work (hub `spec/audit.md` section 1), so
+ * an entry is committed with its change or not at all. The data layer records creates, updates, deletes and restores;
+ * module code records custom actions with [recordAction]. Nothing is recorded for an entity whose manifest turns
+ * `auditing` off.
+ */
+public class AuditTrail(
+    private val modules: ModuleSet,
+    private val factory: AuditEntryFactory,
+) {
+    /**
+     * Adds the entry of a change of [entity] in [module] to [outbox]. The tenant of the entry is the current tenant for a
+     * tenant-scoped entity and none otherwise.
+     *
+     * @throws IllegalArgumentException the module or entity is not declared.
+     * @throws com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException the entity is tenant-scoped and there is no tenant.
+     */
+    public fun recordChange(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        kind: AuditKind,
+        resourceId: String?,
+        changes: List<AuditChange> = emptyList(),
+        action: String? = null,
+    ) {
+        val manifest = requireNotNull(modules.find(module)) { "The module \"$module\" is not installed." }
+        val declared =
+            requireNotNull(manifest.entities.find { it.name == entity }) { "The module \"$module\" declares no entity \"$entity\"." }
+        if (!declared.auditing) return
+        val tenantId = if (declared.tenancy == ManifestTenancy.TENANT_SCOPED) TenantContext.requireTenantId() else null
+        outbox.add(factory.createChange(kind, "${manifest.pascalName}.$entity", resourceId, tenantId, changes, action))
+    }
+
+    /**
+     * Adds the entry of [action] on [entity]: a custom action by the name in its path (`deactivate`), or the
+     * `operationId` of another mutating operation that changes no field of the entity itself.
+     */
+    public fun recordAction(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        resourceId: String?,
+        action: String,
+    ) {
+        require(action.length in 1..MAX_ACTION && action.all { (it.isLetterOrDigit() && it.code < ASCII) || it == '-' }) {
+            "\"$action\" is not an action name: ASCII letters, digits and hyphens, at most $MAX_ACTION characters."
+        }
+        recordChange(outbox, module, entity, AuditKind.ACTION, resourceId, action = action)
+    }
+
+    private companion object {
+        const val MAX_ACTION = 100
+        const val ASCII = 128
+    }
+}
