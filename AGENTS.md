@@ -19,11 +19,12 @@ license-ignored-packages.json  the Jakarta EE API jars accepted one by one in hu
 hub-ref.txt                 the hub commit this code is checked against; copies of hub files (the manifest schema, the example manifests) match it, and CI compares them
 kernel/eolent-kernel        the kernel: no web and no persistence framework
 kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, request checks, API conventions, OpenAPI at /openapi/v1.json (auto-configured)
-kernel/eolent-kernel-data   Hibernate: tenant partitioning that fails closed (TenantScopedEntity), unique violations; its tests are the shared data contracts
+kernel/eolent-kernel-data   Hibernate and JDBC: tenant partitioning that fails closed (TenantScopedEntity), UnitOfWork with the outbox in its transaction, the outbox store, writer and dispatch loop, unique violations; its tests are the shared data contracts
+kernel/eolent-kernel-data-postgresql, -data-mysql   the kernel's tables per vendor (db/eolent/<vendor>, own Flyway history eolent_schema_history) and Flyway's vendor support; the PostgreSQL one brings the driver, the MySQL one never does
 samples/conformance-host    not published: the smallest host, in memory, that the hub's conformance suite runs against in CI
 ```
 
-Planned (K4 to K6 of the plan): `kernel/eolent-kernel-data-postgresql`, `-data-mysql`, `kernel/eolent-kernel-testing`, `kernel/eolent-architecture`, and `modules/<module>/eolent-<module>-{domain,application,contracts,infrastructure,api}` following hub ADR 0004.
+Planned (K4 to K6 of the plan): `kernel/eolent-kernel-testing`, `kernel/eolent-architecture`, and `modules/<module>/eolent-<module>-{domain,application,contracts,infrastructure,api}` following hub ADR 0004.
 
 ## Modules on the classpath
 
@@ -62,6 +63,7 @@ The fixtures' switching operator reads a tenant's widgets once it acts within th
 - PostgreSQL and MySQL are both tier 1: every data change is tested on both, with real databases in Testcontainers. No H2.
 - Tenancy: a tenant-scoped entity extends `TenantScopedEntity`. Hibernate's `@TenantId` confines only the SQL Hibernate generates; native SQL and JDBC add the tenant condition themselves. The tenant Hibernate binds is never null (it writes `tenant_id = coalesce(?, tenant_id)`): with no tenant it gets a value that `TenantIdType` refuses to bind, so the statement fails with `TenantRequiredException`. Hibernate takes the tenant when the session opens, so a transaction runs in the tenant of the scope that began it.
 - On MySQL, UUIDs are `BINARY(16)`, instants are `DATETIME(6)` in UTC, and framework tables use `utf8mb4_0900_bin`.
+- Changes and their events commit through `UnitOfWork` (`run`, `runSerializable`, `runRetryingConflicts`), which begins its own transaction and types the failures: `ConcurrencyConflictException` (412), `UniqueViolationException`, `TenantRequiredException`. Plain JDBC binds UUIDs and instants through `SqlVendor`.
 - A new dependency: check its licence against hub ADR 0005, put its version in `gradle/libs.versions.toml` (unless the Spring Boot BOM manages it), and add a row to the ADR's table in the hub. A MySQL JDBC driver is never a dependency of a published artifact (test scope or the application's own choice only).
 - Every commit is signed off (`git commit -s`); see [CONTRIBUTING.md](CONTRIBUTING.md).
 - This is a public repository: only public project material goes in. Plans and decisions live outside it.

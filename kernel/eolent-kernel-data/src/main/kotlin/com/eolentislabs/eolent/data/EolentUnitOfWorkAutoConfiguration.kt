@@ -1,0 +1,189 @@
+package com.eolentislabs.eolent.data
+
+import com.eolentislabs.eolent.kernel.audit.OutboxWriter
+import com.eolentislabs.eolent.kernel.events.EventEnvelope
+import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.outbox.DeferredEvent
+import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.outbox.OutboxCollector
+import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
+import com.eolentislabs.eolent.kernel.outbox.OutboxOptions
+import com.eolentislabs.eolent.kernel.outbox.OutboxStore
+import jakarta.persistence.EntityManagerFactory
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.orm.jpa.SharedEntityManagerCreator
+import org.springframework.transaction.PlatformTransactionManager
+import java.time.Clock
+import java.time.Duration
+import java.util.UUID
+import javax.sql.DataSource
+
+/** Settings of the data layer (`eolent.data.*`). */
+@ConfigurationProperties("eolent.data")
+public data class EolentDataProperties(
+    /** Migrate the kernel's own tables (`eolent_outbox`, ...) at startup, with their own Flyway history. */
+    val migrate: Boolean = true,
+    val outbox: Outbox = Outbox(),
+) {
+    public data class Outbox(
+        /** Run the dispatch loop in this process. */
+        val dispatch: Boolean = true,
+        /** How long the loop waits for a commit before it looks for due events anyway (retries, other instances). */
+        val pollInterval: Duration = Duration.ofSeconds(1),
+        /** How often delivered events older than the retention are pruned. */
+        val pruneInterval: Duration = Duration.ofHours(1),
+    )
+}
+
+/**
+ * The unit of work and the outbox on the application's database: the kernel's tables ([EolentSchema]), the outbox table
+ * and store, the [OutboxWriter] of audit entries, [UnitOfWork], and the dispatch loop that delivers committed events to
+ * every [EventSubscriber] bean. Each bean backs off when the application declares its own.
+ */
+@AutoConfiguration(after = [HibernateJpaAutoConfiguration::class])
+@ConditionalOnBean(DataSource::class, EntityManagerFactory::class, PlatformTransactionManager::class)
+@EnableConfigurationProperties(EolentDataProperties::class)
+public class EolentUnitOfWorkAutoConfiguration {
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentSchema(
+        dataSource: DataSource,
+        properties: EolentDataProperties,
+        entityManagerFactory: ObjectProvider<EntityManagerFactory>,
+    ): EolentSchema {
+        // Not dead code: asking for the entity manager factory creates it first, and Spring Boot makes that factory depend
+        // on its Flyway initializer, so the application's own migrations run before the kernel's. Flyway refuses a first
+        // migration of a schema that already has tables; the kernel's history is baselined instead, so this order works.
+        entityManagerFactory.ifAvailable
+        return EolentSchema(dataSource, SqlVendor.of(dataSource)).also { if (properties.migrate) it.migrate() }
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentOutboxTable(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): OutboxTable = OutboxTable(JdbcClient.create(dataSource), schema.vendor)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentOutboxSignal(): OutboxSignal = OutboxSignal()
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentOutboxStore(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): OutboxStore = JdbcOutboxStore(JdbcClient.create(dataSource), schema.vendor)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentOutboxWriter(
+        transactions: PlatformTransactionManager,
+        table: OutboxTable,
+        clock: ObjectProvider<Clock>,
+        signal: OutboxSignal,
+    ): OutboxWriter = JdbcOutboxWriter(transactions, table, clock.getIfAvailable { Clock.systemUTC() }, signal)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentUnitOfWork(
+        transactions: PlatformTransactionManager,
+        entityManagerFactory: EntityManagerFactory,
+        table: OutboxTable,
+        events: ObjectProvider<EventEnvelopeFactory>,
+        ids: ObjectProvider<IdGenerator>,
+        clock: ObjectProvider<Clock>,
+        signal: OutboxSignal,
+        options: ObjectProvider<UnitOfWorkOptions>,
+    ): UnitOfWork {
+        val time = clock.getIfAvailable { Clock.systemUTC() }
+        val idGenerator = ids.getIfAvailable { UuidV7Generator(time) }
+        // Resolved now, so a factory whose events are misconfigured fails the startup, not the first unit of work.
+        val factory = events.ifAvailable
+        return UnitOfWork(
+            transactions,
+            SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory),
+            table,
+            { factory?.let { OutboxCollector(it, idGenerator) } ?: NoEvents },
+            time,
+            signal,
+            options.getIfAvailable { UnitOfWorkOptions() },
+        )
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentOutboxDispatcher(
+        store: OutboxStore,
+        subscribers: ObjectProvider<EventSubscriber>,
+        options: ObjectProvider<OutboxOptions>,
+        clock: ObjectProvider<Clock>,
+    ): OutboxDispatcher =
+        OutboxDispatcher(
+            store,
+            subscribers.orderedStream().toList(),
+            options.getIfAvailable {
+                OutboxOptions()
+            },
+            clock.getIfAvailable { Clock.systemUTC() },
+        )
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "eolent.data.outbox", name = ["dispatch"], havingValue = "true", matchIfMissing = true)
+    public fun eolentOutboxDispatchLoop(
+        dispatcher: OutboxDispatcher,
+        signal: OutboxSignal,
+        options: ObjectProvider<OutboxOptions>,
+        properties: EolentDataProperties,
+        clock: ObjectProvider<Clock>,
+    ): OutboxDispatchLoop =
+        OutboxDispatchLoop(
+            dispatcher,
+            options.getIfAvailable { OutboxOptions() }.batchSize,
+            signal,
+            properties.outbox.pollInterval,
+            properties.outbox.pruneInterval,
+            clock.getIfAvailable { Clock.systemUTC() },
+        )
+
+    /** The outbox of an application without an event factory (no module set): events cannot be published. */
+    private object NoEvents : Outbox {
+        override val pending: List<EventEnvelope> = emptyList()
+        override val deferred: List<DeferredEvent> = emptyList()
+
+        override fun add(envelope: EventEnvelope): Unit = refuse()
+
+        override fun publish(
+            type: String,
+            data: Any,
+            subject: String?,
+        ): EventEnvelope = refuse()
+
+        override fun publishAfterNumbering(
+            type: String,
+            subject: String?,
+            data: () -> Any,
+        ): UUID = refuse()
+
+        override fun clear() {
+            // Nothing is ever recorded.
+        }
+
+        private fun refuse(): Nothing =
+            throw IllegalStateException("There is no EventEnvelopeFactory bean: add eolent-kernel-web, or declare one, to publish events.")
+    }
+}
