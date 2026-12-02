@@ -7,9 +7,11 @@ import tools.jackson.databind.node.ObjectNode
  * Computes change sets (hub `spec/audit.md` section 5) from the API representation of a resource before and after a
  * change. The data layer turns entities into these trees; this object only compares them.
  *
- * A property is recorded as redacted, never with its value, when its name is secret ([AuditRedaction.isSecret]) or when
- * its value contains a secret property at any depth, so a nested password is never recorded either. Two objects are
- * compared property by property, with paths such as `/address/street`; any other value is compared as a whole.
+ * A property is recorded as redacted, never with its value, when its name is secret ([AuditRedaction.isSecret]). When an
+ * update changes two objects, they are compared property by property, with paths such as `/credentials/username`, so
+ * only the secret properties inside are redacted and the others are recorded. A value that is recorded whole (a
+ * property of a create, an array, or a value whose type changes) is redacted whole when it contains a secret property
+ * at any depth, so a nested password is never recorded either way.
  */
 public object AuditChanges {
     /**

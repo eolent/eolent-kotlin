@@ -68,6 +68,22 @@ class AuditChangesTest {
     }
 
     @Test
+    fun `an update inside an object redacts only its secret properties`() {
+        assertEquals(
+            """[{"path":"/credentials/username","old":"jana","new":"jn"},{"path":"/credentials/password","redacted":true}]""",
+            changes(
+                """{ "credentials": { "username": "jana", "password": "a" } }""",
+                """{ "credentials": { "username": "jn", "password": "b" } }""",
+            ),
+        )
+        // On a create the same object is one value, recorded whole, so it is redacted whole.
+        assertEquals(
+            """[{"path":"/credentials","redacted":true}]""",
+            changes(null, """{ "credentials": { "username": "jana", "password": "a" } }"""),
+        )
+    }
+
+    @Test
     fun `equal numbers of different types are no change`() {
         val before = json("""{ "total": 1, "lines": [{ "qty": 2 }] }""")
         val after = json("""{ "total": 1.0, "lines": [{ "qty": 2.00 }] }""").put("total", 1L)
