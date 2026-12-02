@@ -43,11 +43,13 @@ Needs JDK 25 (the Gradle toolchain asks for it) and Docker for the database test
 
 ## The conformance gate
 
-`samples/conformance-host` is a development host: the `widgets` entity of the hub's fixtures held in memory, the tenants `alpha` and `beta`, the fixture principals and their grants, and tokens signed with a public HS256 key (`OwnTokenIssuer`). With `EOLENT_SAMPLE_TOKENS_FILE=path` it writes each principal's token as a `NAME=token` line. The CI job **conformance (sample)** starts it and runs the hub's suite at the commit in `hub-ref.txt` with `EOLENT_REQUIRE_ALL_PRINCIPALS=1` and `samples/conformance-host/conformance-fixtures.json`. It claims `concurrency`, `idempotency` and `localization`; `audit` follows with the data layer (K4). Run it locally:
+`samples/conformance-host` is a development host: the `widgets` entity of the hub's fixtures in a database (a `TenantScopedEntity` behind `UnitOfWork`, `Idempotency-Key` through the JDBC store), the tenants `alpha` and `beta`, the fixture principals and their grants, and tokens signed with a public HS256 key (`OwnTokenIssuer`). It runs on PostgreSQL by default; `EOLENT_DB_URL` points it at another database (`EOLENT_DB_USER` and `EOLENT_DB_PASSWORD` are `eolent` by default). With `EOLENT_SAMPLE_TOKENS_FILE=path` it writes each principal's token as a `NAME=token` line. The CI job **conformance (sample, <database>)** starts it on PostgreSQL 18 and on MySQL 9.7 and runs the hub's suite at the commit in `hub-ref.txt` with `EOLENT_REQUIRE_ALL_PRINCIPALS=1` and `samples/conformance-host/conformance-fixtures.json`. It claims `concurrency`, `idempotency` and `localization`; `audit` follows with the platform modules (K5). Run it locally:
 
 ```bash
+docker run -d --name eolent-db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 postgres:18
 ./gradlew :samples:conformance-host:bootJar
-EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env java -jar samples/conformance-host/build/libs/conformance-host-*.jar
+EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env java -jar samples/conformance-host/build/libs/conformance-host-0.1.0-SNAPSHOT.jar
+# on MySQL instead: EOLENT_DB_URL='jdbc:mysql://localhost:3306/eolent?allowPublicKeyRetrieval=true&useSSL=false'
 # in a checkout of the hub at hub-ref.txt:
 set -a; . /tmp/tokens.env; set +a
 EOLENT_BASE_URL=http://localhost:8080 EOLENT_FIXTURES=<this repo>/samples/conformance-host/conformance-fixtures.json EOLENT_REQUIRE_ALL_PRINCIPALS=1 node --test conformance/tests/*.test.mjs

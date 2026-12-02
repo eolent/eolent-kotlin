@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.samples.conformance
 
+import com.eolentislabs.eolent.data.TenantScopedEntity
+import com.eolentislabs.eolent.data.UnitOfWork
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
@@ -19,6 +21,12 @@ import com.eolentislabs.eolent.web.api.Versions
 import com.eolentislabs.eolent.web.api.page
 import com.eolentislabs.eolent.web.security.EolentOperation
 import com.eolentislabs.eolent.web.security.TenantFeatures
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EntityManager
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import jakarta.persistence.Version
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.ObjectProvider
@@ -32,7 +40,6 @@ import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /** A widget, as the API represents it (hub spec/api-conventions.md section 4). */
 data class Widget(
@@ -43,18 +50,33 @@ data class Widget(
     val updatedAt: Instant,
 )
 
-/** The widgets, in memory, one collection per tenant: a widget of another tenant does not exist for the caller. */
+/** A widget as it is stored: tenant-scoped, with the version the API shows as its ETag and a lock for lost updates. */
+@Entity
+@Table(name = "widget")
+open class WidgetRow(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 200) open var name: String = "",
+    @field:Column(nullable = false, length = 64) open var etag: String = "",
+    @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
+    @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
+) : TenantScopedEntity() {
+    // Two changes from one ETag: the second commit finds the row changed and is refused (412).
+    @field:Version
+    @field:Column(name = "lock_version", nullable = false)
+    open var lockVersion: Long = 0
+
+    fun toWidget(): Widget = Widget(id, name, etag, createdAt, updatedAt)
+}
+
+/** The widgets of the current tenant, in the database: a widget of another tenant does not exist for the caller. */
 @RestController
 class WidgetsController(
     private val ids: IdGenerator,
     private val clock: Clock,
     private val cursors: ListCursors,
+    private val unitOfWork: UnitOfWork,
+    private val em: EntityManager,
 ) {
-    private val byTenant = ConcurrentHashMap<UUID, ConcurrentHashMap<UUID, Widget>>()
-
-    private fun widgets(): ConcurrentHashMap<UUID, Widget> =
-        byTenant.computeIfAbsent(TenantContext.requireTenantId()) { ConcurrentHashMap() }
-
     private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
     @GetMapping("/api/v1/widgets")
@@ -68,7 +90,9 @@ class WidgetsController(
                     if (key.descending) by.reversed() else by
                 }.reduce { a, b -> a.then(b) }
                 .then(compareBy { it.id })
-        val matching = widgets().values.filter { w -> request.equal["name"]?.contains(w.name) ?: true }.sortedWith(order)
+        // A sample: the tenant's widgets are few, so they are read whole and ordered here.
+        val all = unitOfWork.run { em.createQuery("select w from WidgetRow w", WidgetRow::class.java).resultList.map { it.toWidget() } }
+        val matching = all.filter { w -> request.equal["name"]?.contains(w.name) ?: true }.sortedWith(order)
         // The position is the sort values of the last widget of the previous page, so the next page goes on from there
         // even when that widget has since changed or no longer matches.
         val anchor =
@@ -89,8 +113,7 @@ class WidgetsController(
     ): Widget {
         val name = name(body)
         val now = now()
-        val widget = Widget(ids.next(), name, UUID.randomUUID().toString(), now, now)
-        widgets()[widget.id] = widget
+        val widget = unitOfWork.run { WidgetRow(ids.next(), name, UUID.randomUUID().toString(), now, now).also(em::persist).toWidget() }
         response.status = CREATED
         response.setHeader("Location", "/api/v1/widgets/${widget.id}")
         Versions.setETag(response, widget.version)
@@ -103,7 +126,7 @@ class WidgetsController(
         @PathVariable widgetId: String,
         response: HttpServletResponse,
     ): Widget {
-        val widget = find(widgetId)
+        val widget = unitOfWork.run { find(widgetId).toWidget() }
         Versions.setETag(response, widget.version)
         return widget
     }
@@ -116,22 +139,21 @@ class WidgetsController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): Widget {
-        val current = find(widgetId)
-        Versions.requireIfMatch(request, current.version)
         val changed =
-            current.copy(
-                name = if ("name" in patch) name(patch) else current.name,
-                version = UUID.randomUUID().toString(),
-                updatedAt = now(),
-            )
-        // The version is checked again as the value is replaced, so two changes from one version cannot both win.
-        if (!widgets().replace(current.id, current, changed)) Versions.requireIfMatch(request, find(widgetId).version)
+            unitOfWork.run {
+                val row = find(widgetId)
+                Versions.requireIfMatch(request, row.etag)
+                if ("name" in patch) row.name = name(patch)
+                row.etag = UUID.randomUUID().toString()
+                row.updatedAt = now()
+                row.toWidget()
+            }
         Versions.setETag(response, changed.version)
         return changed
     }
 
-    private fun find(id: String): Widget =
-        runCatching { UUID.fromString(id) }.getOrNull()?.let { widgets()[it] } ?: throw NotFoundException()
+    private fun find(id: String): WidgetRow =
+        runCatching { UUID.fromString(id) }.getOrNull()?.let { em.find(WidgetRow::class.java, it) } ?: throw NotFoundException()
 
     private fun name(body: Map<String, Any?>): String {
         val name = body["name"]
