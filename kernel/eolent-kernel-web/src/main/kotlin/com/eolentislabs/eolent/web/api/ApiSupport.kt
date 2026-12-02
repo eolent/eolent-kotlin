@@ -37,11 +37,8 @@ public class ListRequestResolver(
         val values = webRequest.getParameterValues("cursor").orEmpty()
         if (values.size > 1) throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("cursor"))
         val cursor = values.singleOrNull()?.takeIf { it.isNotEmpty() } ?: return request
-        if (cursor.length >
-            MAX_CURSOR_LENGTH
-        ) {
-            throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("cursor"))
-        }
+        val tooLong = cursor.length > MAX_CURSOR_LENGTH
+        if (tooLong) throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("cursor"))
         return request.copy(after = cursors.decode(cursor, request, TenantContext.currentTenantId))
     }
 

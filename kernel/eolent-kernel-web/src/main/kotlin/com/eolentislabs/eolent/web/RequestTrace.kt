@@ -46,6 +46,19 @@ public object RequestTrace {
             ?: request.getAttribute(ATTRIBUTE) as? TraceContext
             ?: of(request.getHeader("traceparent"), request.getHeader("tracestate"))
 
+    /**
+     * Runs [block] on a new virtual thread, after the request's answer, with the trace of [request] bound: a scoped value
+     * is not inherited by a thread started this way, so the trace is captured here and bound again there. Tenant and
+     * caller are not bound; the block takes them as values.
+     */
+    public fun inBackground(
+        request: jakarta.servlet.http.HttpServletRequest,
+        block: () -> Unit,
+    ) {
+        val trace = of(request)
+        Thread.ofVirtual().start { run(trace, block) }
+    }
+
     /** The source the event factory reads: the trace of the current request. */
     public val SOURCE: TraceContextSource = TraceContextSource { current }
 }

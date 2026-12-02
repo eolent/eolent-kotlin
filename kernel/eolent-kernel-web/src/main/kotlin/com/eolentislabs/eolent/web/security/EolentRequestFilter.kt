@@ -26,6 +26,7 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantResolver
 import com.eolentislabs.eolent.kernel.tenancy.TenantSignals
 import com.eolentislabs.eolent.web.Problem
 import com.eolentislabs.eolent.web.ProblemWriter
+import com.eolentislabs.eolent.web.RequestTrace
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -128,7 +129,7 @@ public class EolentRequestFilter(
                 // Best effort (spec/audit.md section 1): recorded off the request's thread, so a refusal is answered at
                 // once, also in a burst, and the recorder's write never delays or changes it.
                 val attempt = DeniedAttempt(caller, tenantId, operation.operationId, request.method, request.requestURI)
-                Thread.ofVirtual().start { record(attempt) }
+                RequestTrace.inBackground(request) { record(attempt) }
                 return
             }
         }
@@ -215,7 +216,7 @@ public class EolentRequestFilter(
         val auditor = checks.audit.tenantSwitches ?: return
         val header = request.getHeader(TenantResolver.HEADER_NAME)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val named = NamedTenant(header, TenantResolver.hostLabel(request.serverName, checks.tenancy))
-        Thread.ofVirtual().start { auditor.recordRefused(caller, named, operation?.operationId) }
+        RequestTrace.inBackground(request) { auditor.recordRefused(caller, named, operation?.operationId) }
     }
 
     private fun record(attempt: DeniedAttempt) {

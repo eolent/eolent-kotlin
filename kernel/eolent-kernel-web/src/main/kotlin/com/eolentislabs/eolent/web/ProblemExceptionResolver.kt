@@ -99,7 +99,7 @@ public class ProblemExceptionResolver(
         val caller = TenantContext.currentCaller ?: return
         val recorder = denied() ?: return
         val attempt = DeniedAttempt(caller, TenantContext.currentTenantId, AuditOperation.current, request.method, request.requestURI)
-        Thread.ofVirtual().start { recorder.record(attempt) }
+        RequestTrace.inBackground(request) { recorder.record(attempt) }
     }
 
     // An exception class annotated with @ResponseStatus answers with that status and its platform code.

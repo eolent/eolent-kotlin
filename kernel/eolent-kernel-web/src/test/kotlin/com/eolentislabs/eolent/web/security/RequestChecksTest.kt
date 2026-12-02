@@ -352,7 +352,8 @@ class RequestChecksTest {
 
     @Test
     fun `a caller without the permission gets 403, which never names it, and the attempt is audited`() {
-        val answer = call("POST", "/api/v1/widgets", token(LIMITED_A, TENANT_A.id))
+        val traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        val answer = call("POST", "/api/v1/widgets", token(LIMITED_A, TENANT_A.id), "traceparent" to traceparent)
         assertEquals(403, answer.status)
         assertEquals("Eolent.Forbidden", answer.code)
         assertTrue("Widgets" !in answer.body.toString(), answer.body.toString())
@@ -364,6 +365,9 @@ class RequestChecksTest {
         assertEquals("create", entry.get("kind").stringValue())
         assertEquals("widgetsWidgetsCreate", entry.get("operation").stringValue())
         assertEquals(TENANT_A.id.toString(), entry.get("tenantId").stringValue())
+        // Recorded on another thread, still with the request's trace: the entry and the 403 correlate.
+        assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", entry.get("traceId").stringValue())
+        assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", answer.body.get("traceId").stringValue())
     }
 
     @Test
