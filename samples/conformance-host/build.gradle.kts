@@ -1,4 +1,5 @@
-// Not published: the host the hub's conformance suite runs against in CI (job "conformance (sample)"). The suite is its test.
+// Not published: the host the hub's conformance suite runs against in CI (job "conformance (sample, <database>)"). The
+// suite is its test.
 plugins {
     id("eolent.kotlin-base")
     alias(libs.plugins.spring.boot)
@@ -6,5 +7,12 @@ plugins {
 
 dependencies {
     implementation(project(":kernel:eolent-kernel-web"))
+    implementation(project(":kernel:eolent-kernel-data-postgresql"))
+    implementation(project(":kernel:eolent-kernel-data-mysql"))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    // The application's own choice of MySQL driver (GPLv2 with the Universal FOSS Exception, hub ADR 0014 decision 5):
+    // this sample is an application, never a published artifact.
+    runtimeOnly("com.mysql:mysql-connector-j")
 }

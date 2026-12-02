@@ -2,10 +2,6 @@ package com.eolentislabs.eolent.samples.conformance
 
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
-import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
-import com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord
-import com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse
-import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
@@ -20,7 +16,6 @@ import org.springframework.context.annotation.Bean
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /** The tenants and principals of conformance/fixtures: the same ids as the hub's example fixtures. */
 object Seed {
@@ -83,9 +78,6 @@ open class ConformanceHost {
             override fun isHostAdministrator(principalId: UUID) = false
         }
 
-    @Bean
-    fun idempotency(): IdempotencyStore = MemoryIdempotencyStore()
-
     /** Writes each principal's token to the file the CI job reads (EOLENT_SAMPLE_TOKENS_FILE), as KEY=value lines. */
     @Bean
     fun tokensFile(
@@ -100,45 +92,6 @@ open class ConformanceHost {
                 )
             }
         }
-}
-
-/**
- * An idempotency store in memory. A real store saves the claim with the unit of work and detects a lost race at the
- * commit; this sample has no transactions, so its claim exists at once and a second claim of a key is refused.
- */
-class MemoryIdempotencyStore : IdempotencyStore {
-    private val records = ConcurrentHashMap<Pair<String, String>, IdempotencyRecord>()
-
-    override fun find(
-        subject: String,
-        key: String,
-    ) = records[subject to key]
-
-    override fun claim(
-        subject: String,
-        key: String,
-        requestHash: String,
-    ) {
-        // Atomic: of two requests with one key, the second is refused here and answered from the first.
-        if (records.putIfAbsent(subject to key, IdempotencyRecord(requestHash, null)) != null) throw IdempotencyConflictException()
-    }
-
-    override fun complete(
-        subject: String,
-        key: String,
-        response: IdempotencyResponse,
-    ): Boolean {
-        val claimed = records[subject to key] ?: return false
-        records[subject to key] = IdempotencyRecord(claimed.requestHash, response)
-        return true
-    }
-
-    override fun release(
-        subject: String,
-        key: String,
-    ) {
-        records.remove(subject to key)
-    }
 }
 
 fun main(args: Array<String>) {

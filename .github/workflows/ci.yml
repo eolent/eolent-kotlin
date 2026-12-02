@@ -71,8 +71,14 @@ jobs:
           exit $status
 
   conformance:
-    name: conformance (sample)
+    name: conformance (sample, ${{ matrix.db }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The sample host on each database family of this implementation (KOTLIN-SPRING-PLAN, K4c; both lines of each
+        # family run the shared data contracts in the data job).
+        db: ["postgres:18", "mysql:9.7"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -83,12 +89,26 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
+      # The sample's database: public development credentials.
+      - name: Start ${{ matrix.db }}
+        run: |
+          if [[ "${{ matrix.db }}" == postgres:* ]]; then
+            docker run -d --name db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 "${{ matrix.db }}"
+            echo "EOLENT_DB_URL=jdbc:postgresql://localhost:5432/eolent" >> "$GITHUB_ENV"
+            ready() { docker exec db pg_isready -U eolent -d eolent -h 127.0.0.1; }
+          else
+            docker run -d --name db -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=eolent -e MYSQL_USER=eolent -e MYSQL_PASSWORD=eolent -p 3306:3306 "${{ matrix.db }}"
+            echo "EOLENT_DB_URL=jdbc:mysql://localhost:3306/eolent?allowPublicKeyRetrieval=true&useSSL=false" >> "$GITHUB_ENV"
+            ready() { docker exec db mysql -ueolent -peolent -h 127.0.0.1 -e "select 1" eolent; }
+          fi
+          for i in $(seq 1 60); do ready > /dev/null 2>&1 && exit 0; sleep 2; done
+          docker logs db; exit 1
       - run: ./gradlew :samples:conformance-host:bootJar
       # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts. It is a
       # development host: its signing key and its data are public.
       - name: Start the sample host
         run: |
-          EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" nohup java -jar samples/conformance-host/build/libs/conformance-host-*.jar > "$RUNNER_TEMP/host.log" 2>&1 &
+          EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" nohup java -jar samples/conformance-host/build/libs/conformance-host-*[0-9T].jar > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       # The hub's suite at the commit in hub-ref.txt, with every principal required.
