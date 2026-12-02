@@ -93,6 +93,8 @@ public class AuditLogController(
         request: ListRequest,
         response: HttpServletResponse,
     ): ListPage<JsonNode> {
+        // Never cached, whatever the answer: the problem of a refused list is no-store as well.
+        noStore(response)
         val tenant = TenantContext.requireTenantId()
         val sort = request.sort.singleOrNull() ?: throw invalid("sort")
         // A time is filtered by a range only: an exact instant would silently match nothing.
@@ -105,7 +107,6 @@ public class AuditLogController(
         val after = request.after.takeIf { it.isNotEmpty() }?.let(::position)
         val total = if (request.includeTotal) reader.count(tenant, filter) else null
         val page = reader.page(tenant, filter, request.limit, after, ascending = !sort.descending)
-        noStore(response)
         val items = page.items.map(mapper::readTree)
         val positions = page.items.indices.associateBy({ items[it] }, { page.positions[it] })
         return cursors.page(
@@ -124,10 +125,11 @@ public class AuditLogController(
         @PathVariable id: String,
         response: HttpServletResponse,
     ): JsonNode {
+        // Never cached, whatever the answer: a 404 is no-store as well.
+        noStore(response)
         val entryId =
             runCatching { UUID.fromString(id) }.getOrNull()?.takeIf { it.toString() == id.lowercase() } ?: throw NotFoundException()
         val entry = reader.get(TenantContext.requireTenantId(), entryId) ?: throw NotFoundException()
-        noStore(response)
         return mapper.readTree(entry)
     }
 

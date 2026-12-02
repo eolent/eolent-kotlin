@@ -187,8 +187,9 @@ public class TenantService(
         if (!stores.tenants.update(tenant, expectedVersion)) throw ConcurrencyConflictException()
     }
 
-    // The audit entry of a change, with the change set of the tenant as the API shows it, less its version and the time
-    // of the change (they change with every change and are noise in the log).
+    // The audit entry of a change, with the change set of the tenant as the API shows it, less its version and updatedAt
+    // (they change with every change and are noise in the log). suspendedAt stays: it is the tenant's own data, set by a
+    // suspension and cleared by a reactivation, and the log should say when a tenant was suspended.
     private fun audit(
         outbox: Outbox,
         kind: AuditKind,

@@ -183,9 +183,11 @@ class AuditLogTest
         fun `an entry that is not valid, or not its event's, is refused and never written`() {
             val event = change()
             val broken = event.copy(data = event.data.deepCopy().put("kind", "nonsense"))
-            assertFailsWith<IllegalArgumentException> { deliver(broken) }
+            val invalid = assertFailsWith<IllegalArgumentException> { deliver(broken) }
+            assertTrue(invalid.message.orEmpty().contains("/kind"), "not the schema's refusal of the kind: ${invalid.message}")
             val otherId = event.copy(id = UUID.randomUUID())
-            assertFailsWith<IllegalArgumentException> { deliver(otherId) }
+            val mismatch = assertFailsWith<IllegalArgumentException> { deliver(otherId) }
+            assertTrue(mismatch.message.orEmpty().contains("the entry id is not the event id"), mismatch.message)
             assertEquals(0, jdbc.queryForObject("select count(*) from eolent_audit_entry", Int::class.java))
         }
 
@@ -193,7 +195,8 @@ class AuditLogTest
         fun `an id in another tenant's log is refused`() {
             val event = deliver(change())
             val stolen = change(USER_B).let { b -> b.copy(id = event.id, data = b.data.deepCopy().put("id", event.id.toString())) }
-            assertFailsWith<IllegalArgumentException> { deliver(stolen) }
+            val clash = assertFailsWith<IllegalArgumentException> { deliver(stolen) }
+            assertTrue(clash.message.orEmpty().contains("another tenant's log"), clash.message)
         }
 
         @Test
@@ -247,7 +250,8 @@ class AuditLogTest
                         .returnResult(String::class.java)
                         .status
                         .value()
-                assertTrue(status == 404 || status == 405, "$method answered $status")
+                // The path has no handler for the method: Spring answers 405 Method Not Allowed (the hub accepts 404 too).
+                assertEquals(405, status, "$method answered $status")
             }
         }
 

@@ -8,9 +8,11 @@ import com.eolentislabs.eolent.audit.application.AuditPosition
 import com.eolentislabs.eolent.audit.application.AuditStore
 import com.eolentislabs.eolent.audit.domain.AuditRecord
 import com.eolentislabs.eolent.data.SqlVendor
+import com.eolentislabs.eolent.data.UniqueViolations
 import com.networknt.schema.Schema
 import com.networknt.schema.SchemaRegistry
 import com.networknt.schema.SpecificationVersion
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.util.UUID
 
@@ -28,11 +30,6 @@ public class JdbcAuditLog(
         val table = if (host) HOST_TABLE else TABLE
         val columns = (if (host) "" else "tenant_id, ") + COLUMNS
         val marks = List(columns.split(",").size) { "?" }.joinToString(", ")
-        val ignore =
-            when (vendor) {
-                SqlVendor.POSTGRESQL -> " on conflict (id) do nothing"
-                SqlVendor.MYSQL -> " on duplicate key update id = id"
-            }
         val values =
             listOfNotNull(if (host) null else vendor.uuid(record.tenantId)) +
                 listOf(
@@ -49,22 +46,24 @@ public class JdbcAuditLog(
                     record.traceId,
                     record.json,
                 )
-        if (!host) {
-            // A redelivery is ignored; the same id in another tenant's log is not. Looked up first: MySQL counts a
-            // duplicate that the insert ignored as a row found, so the insert's count cannot tell.
+        // A plain insert, and the primary key decides: a redelivery of the event (the same id in the same log) is
+        // ignored, the same id in another tenant's log is refused. Deciding on the key holds when two deliveries race,
+        // which a lookup before the insert would not. The consumer writes outside any transaction, so a refused insert
+        // spoils nothing.
+        try {
+            jdbc.sql("insert into $table ($columns) values ($marks)").params(values).update()
+        } catch (failure: DataIntegrityViolationException) {
+            if (UniqueViolations.read(failure) == null) throw failure
+            if (host) return
             val owner =
                 jdbc
                     .sql("select tenant_id from $TABLE where id = ?")
                     .params(listOf(vendor.uuid(record.id)))
                     .query { rs, _ -> vendor.uuid(rs, "tenant_id") }
                     .optional()
-            if (owner.isPresent) {
-                require(owner.get() == record.tenantId) { "The audit entry ${record.id} is in another tenant's log." }
-                return
-            }
+            // No row of the tenants' log: the id is a host entry's.
+            require(owner.orElse(null) == record.tenantId) { "The audit entry ${record.id} is in another tenant's log." }
         }
-        // Two deliveries of one event at once: the second insert is ignored.
-        jdbc.sql("insert into $table ($columns) values ($marks)$ignore").params(values).update()
     }
 
     override fun get(
