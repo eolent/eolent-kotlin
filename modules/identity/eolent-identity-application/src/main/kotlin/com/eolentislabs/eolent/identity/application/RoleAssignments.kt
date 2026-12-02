@@ -63,7 +63,7 @@ public class RoleAssignments(
         roleId: UUID,
         held: Set<PermissionName>,
     ) {
-        unitOfWork.runSerializable { outbox ->
+        rules.serializable(unitOfWork) { outbox ->
             val user = stores.principals.get(userId) ?: throw NotFoundException()
             val role = stores.roles.get(roleId) ?: throw NotFoundException()
             if (role.isAdministrator) rules.requireHeld(held, listOf(role))

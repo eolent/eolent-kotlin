@@ -116,7 +116,7 @@ public class UserService(
         id: UUID,
         held: Set<PermissionName>,
     ): Principal =
-        unitOfWork.runSerializable { outbox ->
+        rules.serializable(unitOfWork) { outbox ->
             val user = stores.principals.get(id) ?: throw NotFoundException()
             rules.requireMayChangeAdministrator(held, user)
             if (user.status != PrincipalStatus.DISABLED) {

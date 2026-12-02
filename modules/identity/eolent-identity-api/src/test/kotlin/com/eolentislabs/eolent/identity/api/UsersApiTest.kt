@@ -255,6 +255,30 @@ class UsersApiTest
         }
 
         @Test
+        fun `two concurrent changes of one user both answer, and neither is a lost race`() {
+            repeat(5) { round ->
+                val readers = role("Racers $round", "Identity.Roles.Read")
+                val id = invite("racer$round@example.com", readers).body!!.get("id").stringValue()
+                val start = java.util.concurrent.CountDownLatch(1)
+                val statuses = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+                val requests =
+                    listOf("POST" to "/api/v1/users/$id/actions/disable", "DELETE" to "/api/v1/users/$id/roles/$readers")
+                val threads =
+                    requests.map { (method, path) ->
+                        Thread.ofVirtual().start {
+                            start.await()
+                            statuses += call(method, path).status
+                        }
+                    }
+                start.countDown()
+                threads.forEach { it.join() }
+                assertEquals(setOf(200, 204), statuses.toSet(), "round $round: $statuses")
+                assertEquals("disabled", user(id).get("status").stringValue())
+                assertEquals(emptyList(), roleIds(id))
+            }
+        }
+
+        @Test
         fun `the last administrator who can act is neither disabled nor demoted`() {
             val admin = administratorRole()
             val self = ADMIN.id.toString()

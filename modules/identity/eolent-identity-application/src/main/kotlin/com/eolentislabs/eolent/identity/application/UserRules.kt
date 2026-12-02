@@ -12,8 +12,11 @@ import com.eolentislabs.eolent.kernel.audit.AuditChanges
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.ModuleException
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
 import java.time.Clock
@@ -68,6 +71,29 @@ public class UserRules(
         val activeAfter = active - if (leaving.status == PrincipalStatus.ACTIVE) 1 else 0
         val holdersAfter = holders - if (leaving.status != PrincipalStatus.DISABLED) 1 else 0
         if ((active > 0 && activeAfter == 0) || holdersAfter == 0) throw UserService.lastAdministrator()
+    }
+
+    /**
+     * Runs [work] serializable, as the rule of the last administrator needs, and again from a fresh read when it lost a
+     * race: on the serializable check, or on a user's version (a concurrent change of the same user). These operations
+     * have no precondition, so a lost race is never their answer: `503 Eolent.Unavailable` when it does not end.
+     */
+    public fun <T> serializable(
+        unitOfWork: UnitOfWork,
+        work: (Outbox) -> T,
+    ): T {
+        repeat(MAX_ATTEMPTS - 1) {
+            try {
+                return unitOfWork.runSerializable(work)
+            } catch (_: ConcurrencyConflictException) {
+                // Lost: the next attempt reads afresh.
+            }
+        }
+        return try {
+            unitOfWork.runSerializable(work)
+        } catch (lost: ConcurrencyConflictException) {
+            throw PlatformException(PlatformErrors.UNAVAILABLE, "The change lost a race in every attempt.", lost)
+        }
     }
 
     /** Saves a changed user with a new version; a concurrent change of it is a lost race, repeated from a fresh read. */
@@ -132,6 +158,7 @@ public class UserRules(
     internal companion object {
         const val MODULE = "identity"
         const val ENTITY = "Principal"
+        const val MAX_ATTEMPTS = 5
 
         fun newVersion(): String = UUID.randomUUID().toString().replace("-", "")
     }
