@@ -59,7 +59,10 @@ public class ListCursors(
         json.put("s", payload.scope)
         payload.tenant?.let { json.put("t", it) }
         json.put("e", payload.expires)
-        return encoder.encodeToString(nonce + cipher.doFinal(mapper.writeValueAsBytes(json)))
+        val cursor = encoder.encodeToString(nonce + cipher.doFinal(mapper.writeValueAsBytes(json)))
+        // Refused here rather than when it comes back: a page never hands out a cursor its next request would reject.
+        require(cursor.length <= MAX_LENGTH) { "The position is too long for a cursor; keep the sort values of a position short." }
+        return cursor
     }
 
     /**
@@ -117,6 +120,9 @@ public class ListCursors(
 
     public companion object {
         public const val KEY_BYTES: Int = 32
+
+        /** The longest cursor that is written or read. */
+        public const val MAX_LENGTH: Int = 4096
         private const val NONCE_BYTES = 12
         private const val TAG_BITS = 128
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

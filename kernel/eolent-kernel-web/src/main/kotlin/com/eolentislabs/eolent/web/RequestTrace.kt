@@ -63,12 +63,20 @@ public object RequestTrace {
             LOG.log(System.Logger.Level.WARNING, "A best-effort audit entry was dropped: $BACKGROUND_LIMIT are already being written")
             return
         }
-        Thread.ofVirtual().start {
-            try {
-                run(trace, block)
-            } finally {
-                BACKGROUND.release()
+        try {
+            Thread.ofVirtual().start {
+                try {
+                    run(trace, block)
+                } finally {
+                    BACKGROUND.release()
+                }
             }
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+        ) {
+            // The thread did not start: its permit is given back, so the limit stays exact.
+            BACKGROUND.release()
+            throw failure
         }
     }
 
