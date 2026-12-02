@@ -66,6 +66,7 @@ class LocalizationTest {
             localizer.localize("Tenants.Tenants.SlugTaken.Title", czech),
         )
         assertEquals("Nenalezeno", localizer.localize("Eolent.NotFound.Title", LocalizationContext("cs-CZ"))?.text)
+        assertEquals(LocalizedText("Uživatelé", "cs"), localizer.localize("Identity.Users", LocalizationContext("CS-cz")))
         // The tenant default comes before the deployment default.
         assertEquals("cs", localizer.localize("Identity.Users", LocalizationContext(null, "cs", "en"))?.culture)
         assertEquals("cs", localizer.localize("Identity.Users", LocalizationContext(null, null, "cs"))?.culture)
@@ -160,6 +161,8 @@ class LocalizationTest {
                 )
             }
         assertEquals(4, failure.problems.size, failure.problems.toString())
+        // ICU's parser accepts any type name; the format it builds does not.
+        assertFailsWith<ResourceException> { ResourceFile.read("""{ "Shop.A": "{n, nosuchtype}" }""", "en", "en.json") }
         assertFailsWith<ResourceException> { ResourceFile.read("[]", "en", "en.json") }
         assertFailsWith<ResourceException> { ResourceFile.read("""{ "Shop.A": "a", "Shop.A": "b" }""", "en", "en.json") }
         assertEquals(setOf("count", "name"), MessageSyntax.arguments("{name} has {count, plural, one {# item} other {# items}}"))

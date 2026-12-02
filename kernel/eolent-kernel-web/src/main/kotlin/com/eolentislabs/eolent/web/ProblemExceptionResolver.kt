@@ -64,9 +64,14 @@ public class ProblemExceptionResolver(
     private fun inputProblem(exception: Exception): Problem? =
         when (exception) {
             is HttpMessageNotReadableException -> Problem.validation(ValidationItem(PlatformErrors.Items.MALFORMED))
+
             is MissingServletRequestParameterException -> parameter(PlatformErrors.Items.REQUIRED, exception.parameterName)
+
+            // spec/error-format.md section 4: `parameter` names "the offending query parameter or header".
             is MissingRequestHeaderException -> parameter(PlatformErrors.Items.REQUIRED, exception.headerName)
+
             is MethodArgumentTypeMismatchException -> parameter(PlatformErrors.Items.INVALID, exception.name)
+
             else -> null
         }
 

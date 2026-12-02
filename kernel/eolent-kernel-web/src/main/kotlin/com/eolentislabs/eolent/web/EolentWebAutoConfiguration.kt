@@ -129,11 +129,13 @@ public class ProblemErrorController(
         response: HttpServletResponse,
     ) {
         val status = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE) as? Int ?: INTERNAL
-        writer.write(request, response, Problem.forStatus(if (status < CLIENT_ERROR) INTERNAL else status))
+        // Only an error status has a platform code; anything else the container reports here is a failure of its own.
+        writer.write(request, response, Problem.forStatus(if (status in CLIENT_ERROR..LAST_ERROR) status else INTERNAL))
     }
 
     private companion object {
         const val CLIENT_ERROR = 400
         const val INTERNAL = 500
+        const val LAST_ERROR = 599
     }
 }
