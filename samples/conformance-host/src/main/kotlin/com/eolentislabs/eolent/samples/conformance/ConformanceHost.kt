@@ -39,7 +39,9 @@ object Seed {
     val OPERATOR: Set<PermissionName> = setOf("Tenants.Tenants.Switch", "Widgets.Widgets.Read").map(::PermissionName).toSet()
 
     val WIDGETS: Set<PermissionName> =
-        setOf("Widgets.Widgets", "Widgets.Widgets.Read", "Widgets.Widgets.Create", "Widgets.Widgets.Update").map(::PermissionName).toSet()
+        setOf("Widgets.Widgets", "Widgets.Widgets.Read", "Widgets.Widgets.Create", "Widgets.Widgets.Update", "Audit.AuditLogs.Read")
+            .map(::PermissionName)
+            .toSet()
 }
 
 @SpringBootApplication(proxyBeanMethods = false)

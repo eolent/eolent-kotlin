@@ -2,6 +2,9 @@ package com.eolentislabs.eolent.samples.conformance
 
 import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.audit.AuditChanges
+import com.eolentislabs.eolent.kernel.audit.AuditKind
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
@@ -36,6 +39,8 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -76,12 +81,15 @@ class WidgetsController(
     private val cursors: ListCursors,
     private val unitOfWork: UnitOfWork,
     private val em: EntityManager,
+    private val audit: AuditTrail,
 ) {
     private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
     @GetMapping("/api/v1/widgets")
     @EolentOperation("widgetsWidgetsList")
-    @EolentList(sortable = ["name", "createdAt"], defaultSort = "name", filters = [ListFilter("name")])
+    // The default order is immutable: a widget renamed while a client pages under it does not
+    // move to a later page and appear twice (the hub's suite renames widgets while it pages).
+    @EolentList(sortable = ["name", "createdAt"], defaultSort = "createdAt", filters = [ListFilter("name")])
     fun list(request: ListRequest): ListPage<Widget> {
         val order =
             request.sort
@@ -113,7 +121,12 @@ class WidgetsController(
     ): Widget {
         val name = name(body)
         val now = now()
-        val widget = unitOfWork.run { WidgetRow(ids.next(), name, UUID.randomUUID().toString(), now, now).also(em::persist).toWidget() }
+        val widget =
+            unitOfWork.run { outbox ->
+                val row = WidgetRow(ids.next(), name, UUID.randomUUID().toString(), now, now).also(em::persist)
+                audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), AuditChanges.between(null, shown(row)))
+                row.toWidget()
+            }
         response.status = CREATED
         response.setHeader("Location", "/api/v1/widgets/${widget.id}")
         Versions.setETag(response, widget.version)
@@ -140,17 +153,28 @@ class WidgetsController(
         response: HttpServletResponse,
     ): Widget {
         val changed =
-            unitOfWork.run {
+            unitOfWork.run { outbox ->
                 val row = find(widgetId)
                 Versions.requireIfMatch(request, row.etag)
+                val before = shown(row)
                 if ("name" in patch) row.name = name(patch)
                 row.etag = UUID.randomUUID().toString()
                 row.updatedAt = now()
+                audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, row.id.toString(), AuditChanges.between(before, shown(row)))
                 row.toWidget()
             }
         Versions.setETag(response, changed.version)
         return changed
     }
+
+    // The change set of a widget: what the API shows, less the version and the time of the change, which every change
+    // changes.
+    private fun shown(row: WidgetRow): ObjectNode =
+        JsonNodeFactory.instance
+            .objectNode()
+            .put("id", row.id.toString())
+            .put("name", row.name)
+            .put("createdAt", row.createdAt.toString())
 
     private fun find(id: String): WidgetRow =
         runCatching { UUID.fromString(id) }.getOrNull()?.let { em.find(WidgetRow::class.java, it) } ?: throw NotFoundException()
@@ -170,6 +194,8 @@ class WidgetsController(
     }
 
     private companion object {
+        const val MODULE = "widgets"
+        const val ENTITY = "Widget"
         const val CREATED = 201
         const val MAX_NAME = 200
         const val POSITION = 3
