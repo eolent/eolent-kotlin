@@ -80,7 +80,8 @@ public class RoleAssignments(
 
     /**
      * The first administrator of the current tenant, in the caller's unit of work: a user with the address who holds
-     * the administrator role; a user the tenant knows by the address gets the role. Idempotent, as the event that leads
+     * the administrator role; a user the tenant knows by the address gets the role, and is enabled again when it was
+     * disabled. Idempotent, as the event that leads
      * here is delivered at least once. Not bound by the grantor's rule: no tenant caller gives it.
      */
     public fun stageAdministrator(
@@ -110,11 +111,19 @@ public class RoleAssignments(
                     outbox.publish(IdentityEvents.USER_INVITED, UserEventData(it.id), it.id.toString())
                     rules.record(outbox, AuditKind.CREATE, it, null, emptyList())
                 }
-        if (admin.id !in roleIdsOf(user)) {
+        val holds = admin.id in roleIdsOf(user)
+        // The invitation is what gives the tenant an administrator who can act: a disabled user with the address is
+        // enabled again (invited, or active when it has signed in before), with its own event.
+        val disabled = user.status == PrincipalStatus.DISABLED
+        if (!holds || disabled) {
             val before = rules.shown(user)
+            if (disabled) user.status = if (user.subject == null) PrincipalStatus.INVITED else PrincipalStatus.ACTIVE
             rules.save(user)
-            stores.assignments.add(user.id, admin.id, now)
-            rules.assigned(outbox, user, admin.id)
+            if (disabled) outbox.publish(IdentityEvents.USER_ENABLED, UserEventData(user.id), user.id.toString())
+            if (!holds) {
+                stores.assignments.add(user.id, admin.id, now)
+                rules.assigned(outbox, user, admin.id)
+            }
             rules.record(outbox, AuditKind.UPDATE, user, before)
         }
     }
