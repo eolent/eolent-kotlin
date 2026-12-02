@@ -4,6 +4,8 @@
     { "moduleLicense": "MIT License" },
     { "moduleLicense": "BSD 2-Clause License" },
     { "moduleLicense": "BSD 3-Clause License" },
+    { "moduleLicense": "The 3-Clause BSD License" },
+    { "moduleLicense": "Eclipse Distribution License - v 1.0" },
     { "moduleLicense": "PostgreSQL License" },
     { "moduleLicense": "Unicode-3.0" },
     { "moduleLicense": null, "moduleName": "org.jetbrains:annotations" }
