@@ -50,10 +50,21 @@ public class JdbcAuditLog(
         // ignored, the same id in another tenant's log is refused. Deciding on the key holds when two deliveries race,
         // which a lookup before the insert would not. The consumer writes outside any transaction, so a refused insert
         // spoils nothing.
+        // The two logs are two tables, so the key of one does not see the other: an id in the other log is the same
+        // clash, looked up before the insert.
+        val other = if (host) TABLE else HOST_TABLE
+        val inOtherLog =
+            jdbc
+                .sql("select count(*) from $other where id = ?")
+                .params(listOf(vendor.uuid(record.id)))
+                .query(Int::class.java)
+                .single()
+        require(inOtherLog == 0) { "The audit entry ${record.id} is in another tenant's log." }
         try {
             jdbc.sql("insert into $table ($columns) values ($marks)").params(values).update()
         } catch (failure: DataIntegrityViolationException) {
             if (UniqueViolations.read(failure) == null) throw failure
+            // A redelivery of a host entry; the same id in a tenant's log is checked below.
             if (host) return
             val owner =
                 jdbc
@@ -61,7 +72,6 @@ public class JdbcAuditLog(
                     .params(listOf(vendor.uuid(record.id)))
                     .query { rs, _ -> vendor.uuid(rs, "tenant_id") }
                     .optional()
-            // No row of the tenants' log: the id is a host entry's.
             require(owner.orElse(null) == record.tenantId) { "The audit entry ${record.id} is in another tenant's log." }
         }
     }

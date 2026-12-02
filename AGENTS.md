@@ -22,13 +22,14 @@ kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, reque
 kernel/eolent-kernel-data   Hibernate and JDBC: tenant partitioning that fails closed (TenantScopedEntity), UnitOfWork with the outbox in its transaction, the outbox store, writer and dispatch loop, unique violations; its tests are the shared data contracts
 kernel/eolent-kernel-data-postgresql, -data-mysql   the kernel's tables per vendor (db/eolent/<vendor>, own Flyway history eolent_schema_history) and Flyway's vendor support; the PostgreSQL one brings the driver, the MySQL one never does
 modules/audit/              the audit module: the log written from the audit events (a copy of the hub's audit-entry.schema.json checks each entry), read through auditAuditLogsList and auditAuditLogsGet
+modules/identity/           the identity module: the roles of a tenant, their grants (only permissions the caller holds) and the administrator role each new tenant gets; its RoleGrants is the access check's source unless the host brings its own
 modules/tenants/            the tenants module (hub ADR 0004 layers: eolent-tenants-domain, -contracts, -application, -infrastructure, -api, and the artifact eolent-tenants)
 tools/platform-openapi      not published: compares the host's /openapi/v1.json with eolent-react's platform.v1.json (pending.txt: operations not built yet)
 react-ref.txt               the eolent-react commit whose platform.v1.json the comparison uses
 samples/conformance-host    not published: the smallest host, in memory, that the hub's conformance suite runs against in CI
 ```
 
-Planned (K5 to K6 of the plan): the identity and localization modules, `kernel/eolent-kernel-testing` and `kernel/eolent-architecture`.
+Planned (K5 to K6 of the plan): the identity module's users and invitations, the localization module, `kernel/eolent-kernel-testing` and `kernel/eolent-architecture`.
 
 ## Platform modules
 
@@ -43,7 +44,7 @@ A module's jar carries its manifest at `META-INF/eolent/modules/<name>/module.js
 Needs JDK 25 (the Gradle toolchain asks for it) and Docker for the database tests.
 
 ```bash
-./gradlew build -x :kernel:eolent-kernel-data:test   # compile (warnings are errors), unit tests, ktlint, detekt
+./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test   # compile (warnings are errors), unit tests, ktlint, detekt
 ./gradlew spotlessApply                              # format
 ./gradlew :kernel:eolent-kernel-data:test -Peolent.db=mysql:9.7   # the shared data contracts on one database of the matrix: postgres:17, postgres:18, mysql:8.4, mysql:9.7
 ./gradlew checkLicense                            # ADR 0005 licence check of the published artifacts

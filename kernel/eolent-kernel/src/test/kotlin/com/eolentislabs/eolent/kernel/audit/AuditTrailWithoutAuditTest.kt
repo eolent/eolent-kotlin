@@ -38,5 +38,6 @@ class AuditTrailWithoutAuditTest {
     fun `a module that is not installed is still a programming error`() {
         val outbox = OutboxCollector(events, ids)
         assertFailsWith<IllegalArgumentException> { trail.recordChange(outbox, "nowhere", "Order", AuditKind.CREATE, "o-1") }
+        assertFailsWith<IllegalArgumentException> { trail.recordChange(outbox, "shop", "Ordr", AuditKind.CREATE, "o-1") }
     }
 }

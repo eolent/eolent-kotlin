@@ -45,6 +45,7 @@ private val TENANT_A = TenantInfo(UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6
 private val TENANT_B = TenantInfo(UUID.fromString("c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f"), "beta", TenantStatus.ACTIVE, "Beta")
 private val USER_A = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), TENANT_A.id)
 private val USER_B = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000b"), TENANT_B.id)
+private val OPERATOR = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-00000000000c"), null)
 private val READ = setOf(PermissionName("Audit.AuditLogs.Read"))
 
 private fun JsonNode.elements(): List<JsonNode> = (0 until size()).map { get(it) }
@@ -197,6 +198,23 @@ class AuditLogTest
             val stolen = change(USER_B).let { b -> b.copy(id = event.id, data = b.data.deepCopy().put("id", event.id.toString())) }
             val clash = assertFailsWith<IllegalArgumentException> { deliver(stolen) }
             assertTrue(clash.message.orEmpty().contains("another tenant's log"), clash.message)
+        }
+
+        @Test
+        fun `a host entry and a tenant's entry never share an id, whichever came first`() {
+            val tenantEntry = deliver(change())
+            val hostClash =
+                change(OPERATOR).let { h ->
+                    h.copy(id = tenantEntry.id, data = h.data.deepCopy().put("id", tenantEntry.id.toString()))
+                }
+            val first = assertFailsWith<IllegalArgumentException> { deliver(hostClash) }
+            assertTrue(first.message.orEmpty().contains("another tenant's log"), first.message)
+            val hostEntry = deliver(change(OPERATOR))
+            deliver(hostEntry)
+            assertEquals(1, jdbc.queryForObject("select count(*) from eolent_audit_host_entry", Int::class.java))
+            val tenantClash = change().let { t -> t.copy(id = hostEntry.id, data = t.data.deepCopy().put("id", hostEntry.id.toString())) }
+            assertFailsWith<IllegalArgumentException> { deliver(tenantClash) }
+            assertEquals(1, jdbc.queryForObject("select count(*) from eolent_audit_entry", Int::class.java))
         }
 
         @Test
