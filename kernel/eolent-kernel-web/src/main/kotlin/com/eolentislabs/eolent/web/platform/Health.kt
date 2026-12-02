@@ -9,6 +9,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -53,6 +54,7 @@ public class HealthController(
     private val log: System.Logger = System.getLogger(HealthController::class.java.name)
     private var current: CompletableFuture<Set<String>>? = null
     private var expires: Instant = Instant.MIN
+    private val attempts = ConcurrentHashMap<ReadinessCheck, CompletableFuture<String?>>()
 
     @GetMapping("/health/live")
     public fun live(response: HttpServletResponse): Map<String, String> {
@@ -91,12 +93,19 @@ public class HealthController(
         expires = clock.instant() + cacheDuration
     }
 
+    // At most one attempt of each check at a time: one that still runs from an earlier run (a check that hangs, a driver
+    // with no socket timeout) is waited for again instead of started anew, so a hung check holds one thread, not one per
+    // run. Runs are one at a time (pending), so no lock is needed here.
+    private fun attempt(check: ReadinessCheck): CompletableFuture<String?> =
+        attempts[check]?.takeUnless { it.isDone }
+            ?: CompletableFuture.supplyAsync({ check.check() }, { Thread.ofVirtual().start(it) }).also { attempts[check] = it }
+
     // Every check started at once and waited for against one deadline, so a run takes about the time limit however many
     // checks stall. One that throws, times out or answers outside the list counts as "not ready".
     @Suppress("TooGenericExceptionCaught")
     private fun run(): Set<String> {
         val deadline = System.nanoTime() + timeout.toNanos()
-        val started = checks.map { check -> CompletableFuture.supplyAsync({ check.check() }, { Thread.ofVirtual().start(it) }) }
+        val started = checks.map(::attempt)
         return started
             .mapNotNull { future ->
                 try {

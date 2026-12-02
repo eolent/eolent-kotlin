@@ -11,14 +11,23 @@ import kotlin.test.assertTrue
 class HealthControllerTest {
     @Test
     fun `stalled checks are waited for together, not one after another`() {
-        val stalled = ReadinessCheck { Thread.sleep(5_000).let { null } }
-        val health = HealthController(listOf(stalled, stalled, stalled), Clock.systemUTC(), timeout = Duration.ofMillis(300))
+        val stalled = List(3) { ReadinessCheck { Thread.sleep(5_000).let { null } } }
+        val health = HealthController(stalled, Clock.systemUTC(), timeout = Duration.ofMillis(300))
         val started = System.nanoTime()
         val answer = health.ready(MockHttpServletResponse())
         val took = Duration.ofNanos(System.nanoTime() - started)
         assertEquals(503, answer.statusCode.value())
         assertEquals(listOf(ReadinessReasons.NOT_READY), answer.body!!["reasons"])
         assertTrue(took < Duration.ofMillis(800), "three stalled checks took $took")
+    }
+
+    @Test
+    fun `a check that hangs holds one attempt, not one per run`() {
+        val attempts = AtomicInteger()
+        val hung = ReadinessCheck { attempts.incrementAndGet().let { Thread.sleep(5_000) }.let { null } }
+        val health = HealthController(listOf(hung), Clock.systemUTC(), cacheDuration = Duration.ZERO, timeout = Duration.ofMillis(50))
+        repeat(3) { assertEquals(503, health.ready(MockHttpServletResponse()).statusCode.value()) }
+        assertEquals(1, attempts.get(), "each run waits for the attempt still in flight")
     }
 
     @Test
