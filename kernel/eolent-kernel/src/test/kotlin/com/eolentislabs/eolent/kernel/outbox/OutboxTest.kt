@@ -163,6 +163,18 @@ class OutboxTest {
     }
 
     @Test
+    fun `a round started inside a tenant or caller scope is refused before any message is read`() {
+        val store = MemoryStore()
+        store.add(factory.create("shop.catalog.changed", emptyMap<String, Any>()))
+        val dispatcher = OutboxDispatcher(store, emptyList(), clock = clock)
+        assertFailsWith<IllegalStateException> { TenantContext.inTenant(tenant) { dispatcher.dispatchDue() } }
+        val row = store.rows.values.single()
+        assertEquals(0, row.message.attempts)
+        assertNull(row.delivered)
+        assertEquals(1, dispatcher.dispatchDue())
+    }
+
+    @Test
     fun `a subscriber of an event without a tenant has none`() {
         val event = factory.create("shop.catalog.changed", emptyMap<String, Any>())
         assertNull(EventDeliveryScope.TENANT.run(event) { TenantContext.currentTenantId })

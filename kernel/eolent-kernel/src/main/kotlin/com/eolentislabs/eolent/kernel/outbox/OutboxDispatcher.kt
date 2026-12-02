@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.kernel.outbox
 
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import java.time.Clock
 import java.time.Duration
 
@@ -10,7 +11,8 @@ import java.time.Duration
  * never dropped (hub `spec/events.md` section 5, `spec/audit.md` section 1.1).
  *
  * One call of [dispatchDue] is one round; the application runs the rounds (a scheduled task woken after each commit).
- * Rounds must not overlap within one instance.
+ * Rounds must not overlap within one instance, and run outside any tenant or caller scope (a scheduler thread, not a
+ * request thread): each delivery binds the event's own tenant.
  */
 public class OutboxDispatcher(
     private val store: OutboxStore,
@@ -28,6 +30,12 @@ public class OutboxDispatcher(
      * @return how many messages were handled, delivered or failed.
      */
     public fun dispatchDue(): Int {
+        // Each delivery sets the event's own tenant, which a ScopedValue cannot do inside a binding of another tenant or a
+        // caller. Refused here, before any message is read, so a round started from a request fails at once instead of
+        // using up the attempts of every message it reads.
+        check(TenantContext.currentTenantId == null && TenantContext.currentCaller == null) {
+            "The outbox dispatcher runs as system work, outside any tenant or caller scope; start its rounds from a scheduler thread."
+        }
         val due = store.due(options.batchSize, clock.instant())
         due.forEach(::deliver)
         return due.size
