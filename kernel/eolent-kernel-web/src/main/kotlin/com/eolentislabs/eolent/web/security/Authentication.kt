@@ -31,8 +31,8 @@ public object EolentClaims {
      */
     public fun callerOf(claims: Map<String, Any?>): Caller? {
         val id = uuid(claims[SUBJECT]) ?: return null
-        val tenantClaim = claims[TENANT]
-        val tenant = if (tenantClaim == null) null else uuid(tenantClaim) ?: return null
+        // Present means present: a tenant_id that is there but null is malformed, not absent.
+        val tenant = if (TENANT !in claims) null else uuid(claims[TENANT]) ?: return null
         return when (claims[PRINCIPAL_TYPE]) {
             "agent" -> {
                 val onBehalfOf = uuid(claims[ON_BEHALF_OF]) ?: return null

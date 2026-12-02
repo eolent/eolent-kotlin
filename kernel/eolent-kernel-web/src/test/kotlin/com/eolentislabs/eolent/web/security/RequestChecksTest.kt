@@ -301,6 +301,13 @@ class RequestChecksTest {
     }
 
     @Test
+    fun `a host principal in a tenant holds its host permissions only, not the tenant's`() {
+        // spec/permissions.md section 4: a host's permissions in a tenant are the host permissions it holds.
+        val answer = get("/api/v1/widgets", token(HOST_SWITCH), "X-Eolent-Tenant" to TENANT_A.id.toString())
+        assertEquals("Eolent.Forbidden", answer.code)
+    }
+
+    @Test
     fun `a host principal with no tenant calling a tenant-scoped operation gets TenantRequired`() {
         assertEquals("Eolent.TenantRequired", get("/api/v1/widgets-me", token(HOST_SWITCH)).code)
     }
