@@ -30,6 +30,12 @@ public object ReadinessReasons {
     public val ALL: Set<String> = setOf(NOT_READY, DATABASE_UNAVAILABLE, MIGRATIONS_PENDING)
 }
 
+/** How long the answer of `/health/ready` is kept: an anonymous caller does not make a check run per request. */
+private val DEFAULT_CACHE: Duration = Duration.ofSeconds(2)
+
+/** The longest a readiness check may run: a database that accepts a connection and then stalls gives a 503, not a hang. */
+private val DEFAULT_TIMEOUT: Duration = Duration.ofSeconds(5)
+
 /**
  * The health of a host: `GET /health/live` (the process answers: 200) and `GET /health/ready` (every [ReadinessCheck]
  * is satisfied: 200, otherwise 503 with the reasons). They are infrastructure, outside `/api/v1`: no authentication, no
@@ -41,8 +47,8 @@ public object ReadinessReasons {
 public class HealthController(
     private val checks: List<ReadinessCheck>,
     private val clock: Clock,
-    private val cacheDuration: Duration = Duration.ofSeconds(2),
-    private val timeout: Duration = Duration.ofSeconds(5),
+    private val cacheDuration: Duration = DEFAULT_CACHE,
+    private val timeout: Duration = DEFAULT_TIMEOUT,
 ) {
     private val log: System.Logger = System.getLogger(HealthController::class.java.name)
     private var current: CompletableFuture<Set<String>>? = null
