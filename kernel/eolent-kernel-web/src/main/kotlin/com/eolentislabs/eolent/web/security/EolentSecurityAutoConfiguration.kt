@@ -26,7 +26,6 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.autoconfigure.AutoConfiguration
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -120,37 +119,34 @@ public class EolentSecurityAutoConfiguration {
         return FilterRegistrationBean(EolentRequestFilter(checks, writer)).apply { order = Ordered.HIGHEST_PRECEDENCE + 1 }
     }
 
-    /** Events need an outbox: the factory exists when the application has one (the data layer provides it). */
+    /**
+     * The audit hooks, when the application has an outbox to write to and the audit module, which declares the audit
+     * events, is installed; otherwise none. The outbox is looked up when this bean is created, not by a condition, so an
+     * outbox from a module that is configured later (the data layer) is found too.
+     */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnBean(OutboxWriter::class)
-    public fun eolentEventEnvelopeFactory(
-        modules: ModuleSet,
-        ids: IdGenerator,
-        clock: Clock,
-        properties: EolentProperties,
-    ): EventEnvelopeFactory =
-        EventEnvelopeFactory(modules, ids, clock, EventOptions(properties.events.schemaBaseUri), trace = RequestTrace.SOURCE)
-
-    /** The audit hooks, when there is an outbox to write to and the audit module, which declares the audit events, is installed. */
-    @Bean
-    @ConditionalOnMissingBean
-    @ConditionalOnBean(OutboxWriter::class, EventEnvelopeFactory::class)
     public fun eolentSecurityAudit(
         modules: ModuleSet,
-        events: EventEnvelopeFactory,
-        writer: OutboxWriter,
+        outbox: ObjectProvider<OutboxWriter>,
+        events: ObjectProvider<EventEnvelopeFactory>,
         limiter: DeniedAuditLimiter,
         directory: ObjectProvider<TenantDirectory>,
         ids: IdGenerator,
         clock: Clock,
+        properties: EolentProperties,
     ): SecurityAudit {
+        val writer = outbox.ifAvailable ?: return SecurityAudit()
         val published =
             modules.manifests.flatMap { m ->
                 m.events.filter { it.direction == ManifestEvent.Direction.PUBLISHES }.map { it.name }
             }
         if (AuditEntryFactory.ENTRY_EVENT !in published || AuditEntryFactory.HOST_ENTRY_EVENT !in published) return SecurityAudit()
-        val factory = AuditEntryFactory(events, ids, clock)
+        val envelopes =
+            events.getIfAvailable {
+                EventEnvelopeFactory(modules, ids, clock, EventOptions(properties.events.schemaBaseUri), trace = RequestTrace.SOURCE)
+            }
+        val factory = AuditEntryFactory(envelopes, ids, clock)
         return SecurityAudit(
             DeniedAuditRecorder(modules, factory, limiter, writer, clock),
             TenantSwitchAuditor(factory, writer, limiter, directory.getIfAvailable { NO_TENANTS }, clock),
