@@ -50,9 +50,14 @@ public interface OutboxStore {
         at: Instant,
     )
 
-    /** A delivery failed with [reason]. The message is due again at [retryAt], or never when [dead]. */
+    /**
+     * A delivery failed with [reason]. The store saves [attempts] as the message's [OutboxMessage.attempts]: the dispatcher
+     * counts them and decides the retry time and whether the message is dead. The message is due again at [retryAt], or
+     * never when [dead].
+     */
     public fun markFailed(
         id: UUID,
+        attempts: Int,
         reason: String,
         retryAt: Instant,
         dead: Boolean,

@@ -230,12 +230,13 @@ class OutboxTest {
 
         override fun markFailed(
             id: UUID,
+            attempts: Int,
             reason: String,
             retryAt: Instant,
             dead: Boolean,
         ) {
             val row = rows.getValue(id)
-            row.message = row.message.copy(attempts = row.message.attempts + 1)
+            row.message = row.message.copy(attempts = attempts)
             row.retryAt = retryAt
             row.dead = dead
             row.reason = reason

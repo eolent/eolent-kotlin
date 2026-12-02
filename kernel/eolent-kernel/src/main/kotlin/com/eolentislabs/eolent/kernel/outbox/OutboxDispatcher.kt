@@ -86,7 +86,7 @@ public class OutboxDispatcher(
                     exception,
                 )
             }
-            store.markFailed(message.id, describe(exception), clock.instant() + backoff(attempts), dead)
+            store.markFailed(message.id, attempts, describe(exception), clock.instant() + backoff(attempts), dead)
         }
     }
 
