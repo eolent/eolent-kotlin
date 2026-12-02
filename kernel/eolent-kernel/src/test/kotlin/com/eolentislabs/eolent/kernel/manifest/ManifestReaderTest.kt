@@ -211,6 +211,10 @@ class ManifestReaderTest {
                 "test",
             )
         assertEquals(ManifestValue.Number("99999999999999999999".toBigDecimal()), big.settings.single().default)
+        assertProblem(
+            "feature \"Billing.Invoices.Seats\" has the default 99999999999999999999, which does not fit 64 bits",
+            manifest(""""features": [{ "name": "Billing.Invoices.Seats", "valueType": "integer", "default": 99999999999999999999 }]"""),
+        )
     }
 
     @Test

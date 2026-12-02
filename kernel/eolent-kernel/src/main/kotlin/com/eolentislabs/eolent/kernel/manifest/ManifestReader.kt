@@ -138,8 +138,27 @@ private class ManifestMapping(
             valueType = FeatureValueType.valueOf(node.text("valueType").uppercase()),
             displayName = node.textOrNull("displayName"),
             description = node.textOrNull("description"),
-            default = node.get("default")?.let { value(it) },
+            default = node.get("default")?.let { featureDefault(node.text("name"), it) },
         )
+
+    // The schema allows a boolean, an integer or a string here; an integer beyond 64 bits is the one value it accepts
+    // that a feature cannot hold, so it becomes a problem and the default is left out (the manifest is refused anyway).
+    private fun featureDefault(
+        name: String,
+        node: JsonNode,
+    ): ManifestValue? =
+        when (val value = value(node)) {
+            is ManifestValue.Number -> {
+                null.also {
+                    problems +=
+                        "feature \"$name\" has the default ${value.value.toPlainString()}, which does not fit 64 bits"
+                }
+            }
+
+            else -> {
+                value
+            }
+        }
 
     private fun setting(node: JsonNode) =
         ManifestSetting(
