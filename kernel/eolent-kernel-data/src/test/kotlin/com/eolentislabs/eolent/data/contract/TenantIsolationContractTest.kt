@@ -3,10 +3,10 @@ package com.eolentislabs.eolent.data.contract
 import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.data.UniqueViolations
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
-import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.persistence.EntityManager
+import org.hibernate.PropertyValueException
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -147,21 +147,40 @@ class TenantIsolationContractTest
             assertEquals(0, rows())
         }
 
+        // Hibernate's own tenant check refuses the row before any SQL is sent, so no other failure (a primary key that
+        // collides, a constraint) can stand in for it.
+        private fun assertForeignTenantRefused(block: () -> Unit) {
+            StatementCapture.statements.clear()
+            val failure = runCatching(block).exceptionOrNull()
+            assertNotNull(failure, "expected the tenant check to refuse the row")
+            val check = generateSequence(failure) { it.cause }.filterIsInstance<PropertyValueException>().firstOrNull()
+            assertNotNull(check, "not Hibernate's tenant check: $failure")
+            assertTrue(check.message.orEmpty().contains("tenant id differs from current tenant id"), check.message)
+            assertTrue(StatementCapture.statements.none { it.trimStart().startsWith("insert") }, "an insert was sent")
+        }
+
         @Test
         fun `a row cannot be created for another tenant`() {
-            val failure = runCatching { TenantContext.inTenant(tenantA) { tx.execute { em.persist(note().claimTenant(tenantB)) } } }
-            assertTrue(failure.isFailure)
+            assertForeignTenantRefused { TenantContext.inTenant(tenantA) { tx.execute { em.persist(note().claimTenant(tenantB)) } } }
             assertEquals(0, rows())
         }
 
         @Test
-        fun `merging another tenant's detached row does not change it`() {
+        fun `merging another tenant's detached row is refused and leaves the row as it was`() {
             val id = create(tenantA)
             val detached = TenantContext.inTenant(tenantA) { tx.execute { em.find(ContractNote::class.java, id) }!! }
             detached.title = "stolen"
-            runCatching { TenantContext.inTenant(tenantB) { tx.execute { em.merge(detached) } } }
-            assertEquals(1, rows("title = 'title'"))
-            assertEquals(0, rows("title = 'stolen'"))
+            assertForeignTenantRefused { TenantContext.inTenant(tenantB) { tx.execute { em.merge(detached) } } }
+            assertEquals(
+                1,
+                jdbc.queryForObject(
+                    "select count(*) from contract_note where id = ? and tenant_id = ? and title = 'title'",
+                    Int::class.java,
+                    ContractDatabase.bind(id),
+                    ContractDatabase.bind(tenantA),
+                ),
+            )
+            assertEquals(1, rows())
         }
 
         @Test
@@ -180,7 +199,6 @@ class TenantIsolationContractTest
             assertNotNull(violation, "not read as a unique violation: $failure")
             assertEquals("uq_contract_note_tenant_code", violation.constraintName)
             assertNull(UniqueViolations.read(IllegalStateException("other")))
-            assertEquals(null, UniqueViolationException(null).constraintName)
         }
 
         @Test
