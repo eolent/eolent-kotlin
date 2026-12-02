@@ -66,7 +66,17 @@ internal object ResourceChecks {
     ): List<String> =
         buildList {
             if (defaultCulture !in listed) add("the defaultCulture file $defaultCulture.json is not listed in resources")
-            if (files.none { it.culture == defaultCulture }) add("the defaultCulture file $defaultCulture.json is missing")
+            // spec/localization.md section 3: the defaultCulture and the file name use the same spelling, compared exactly.
+            if (files.none { it.culture == defaultCulture }) {
+                val spelled = files.firstOrNull { it.culture.equals(defaultCulture, ignoreCase = true) }
+                add(
+                    if (spelled == null) {
+                        "the defaultCulture file $defaultCulture.json is missing"
+                    } else {
+                        "the defaultCulture is \"$defaultCulture\" but its file is ${spelled.culture}.json; the spelling must be the same"
+                    },
+                )
+            }
             files.map { it.culture }.filter { it !in listed }.forEach { add("the file $it.json is not listed in resources") }
             files
                 .groupBy { it.culture.lowercase() }

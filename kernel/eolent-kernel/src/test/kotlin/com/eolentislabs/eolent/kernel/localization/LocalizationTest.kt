@@ -190,6 +190,8 @@ class LocalizationTest {
         assertTrue(problems(badArgument).any { "uses the argument \"who\"" in it })
         val twice = problems(english, ResourceFile.read("""{ "Identity.Menu": "I" }""", "EN", "EN.json"))
         assertTrue(twice.any { "two files for the culture en" in it }, twice.toString())
+        val spelled = problems(ResourceFile.read("""{ "Identity.Menu": "I" }""", "EN", "EN.json"))
+        assertTrue(spelled.any { "its file is EN.json; the spelling must be the same" in it }, spelled.toString())
         val unlisted = ResourceFile.read("""{ "Identity.Menu": "I" }""", "de", "de.json")
         assertTrue(problems(english, unlisted).any { "de.json is not listed" in it })
     }
