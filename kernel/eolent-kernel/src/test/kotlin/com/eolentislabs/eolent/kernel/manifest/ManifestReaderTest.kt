@@ -146,6 +146,16 @@ class ManifestReaderTest {
     }
 
     @Test
+    fun `a version the schema accepts but SemVer refuses is a manifest problem`() {
+        for (version in listOf("1.0.0-01", "99999999999999999999.0.0")) {
+            assertProblem(
+                "version \"$version\" is not a Semantic Versioning 2.0.0 version",
+                """{ "manifestVersion": "0.2", "name": "billing", "version": "$version" }""",
+            )
+        }
+    }
+
+    @Test
     fun `a module error code is 409 or 422`() {
         ManifestReader.read(manifest(""""errors": [{ "code": "Billing.Invoices.Locked", "status": 422 }]"""), "test")
         assertProblem("409 or 422", manifest(""""errors": [{ "code": "Billing.Invoices.Missing", "status": 404 }]"""))

@@ -108,7 +108,7 @@ private class ManifestMapping(
         ModuleManifest(
             manifestVersion = node.text("manifestVersion"),
             name = node.text("name"),
-            version = SemanticVersion.parse(node.text("version")),
+            version = version(node.text("version")),
             displayName = node.textOrNull("displayName"),
             description = node.textOrNull("description"),
             dependencies = node.list("dependencies") { ManifestDependency(it.text("name"), it.textOrNull("versionRange")) },
@@ -123,6 +123,14 @@ private class ManifestMapping(
             ui = node.get("ui")?.let(::ui),
             localization = node.get("localization")?.let { ManifestLocalization(it.text("defaultCulture"), it.texts("resources")) },
         )
+
+    // The schema's pattern is looser than SemVer 2.0.0 (it allows `1.0.0-01`, and numbers beyond a Long), so a version
+    // it accepts can still be refused here. The placeholder is never returned: the problem stops the manifest.
+    private fun version(text: String): SemanticVersion =
+        SemanticVersion.parseOrNull(text)
+            ?: SemanticVersion.parse("0.0.0").also {
+                problems += "version \"$text\" is not a Semantic Versioning 2.0.0 version whose numbers fit 64 bits"
+            }
 
     private fun feature(node: JsonNode) =
         ManifestFeature(
