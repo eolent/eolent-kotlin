@@ -26,6 +26,23 @@ import java.util.Base64
 public class EolentApiAutoConfiguration {
     private val log: System.Logger = System.getLogger(EolentApiAutoConfiguration::class.java.name)
 
+    init {
+        // A ListRequest is read from the query string by Eolent; the description lists its parameters, not the object.
+        org.springdoc.core.utils.SpringDocUtils
+            .getConfig()
+            .addRequestWrapperToIgnore(ListRequest::class.java)
+    }
+
+    @Bean
+    public fun eolentOperationCustomizer(registry: OperationRegistry): com.eolentislabs.eolent.web.openapi.EolentOperationCustomizer =
+        com.eolentislabs.eolent.web.openapi
+            .EolentOperationCustomizer(registry)
+
+    @Bean
+    public fun eolentOpenApiCustomizer(): com.eolentislabs.eolent.web.openapi.EolentOpenApiCustomizer =
+        com.eolentislabs.eolent.web.openapi
+            .EolentOpenApiCustomizer()
+
     @Bean
     @ConditionalOnMissingBean
     public fun eolentListCursors(

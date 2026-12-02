@@ -24,17 +24,27 @@ public annotation class EolentOperation(
     val authenticated: Boolean = false,
     /** The operation accepts `Idempotency-Key` (hub `spec/api-conventions.md` section 7). */
     val idempotent: Boolean = false,
+    /**
+     * The operation changes a versioned resource and requires `If-Match` (hub `spec/api-conventions.md` section 7): its
+     * description declares the header as required, with the `412` and `428` answers. The handler checks it with
+     * [com.eolentislabs.eolent.web.api.Versions.requireIfMatch].
+     */
+    val ifMatch: Boolean = false,
 )
 
 /** What an operation requires, from its manifest entry (hub `spec/api-conventions.md` section 6). */
 public class OperationRequirements(
     public val operationId: String,
+    /** The manifest name of the module that declares the operation: its tag in the description. */
+    public val module: String,
     public val tenancy: Tenancy,
     public val permission: PermissionName?,
     public val feature: FeatureName?,
     authenticated: Boolean,
     /** The operation accepts `Idempotency-Key`. */
     public val idempotent: Boolean = false,
+    /** The operation requires `If-Match`. */
+    public val ifMatch: Boolean = false,
 ) {
     /** True when the operation answers `401` without a caller. */
     public val needsCaller: Boolean = authenticated || permission != null || feature != null
@@ -49,6 +59,7 @@ public class OperationRegistry(
         handlers.mapNotNull { method -> method.getMethodAnnotation(EolentOperation::class.java)?.takeIf { it.idempotent }?.id }
 
     private val byId: Map<String, ManifestOperation> = modules.manifests.flatMap { it.operations }.associateBy { it.operationId }
+    private val moduleOf: Map<String, String> = modules.manifests.flatMap { m -> m.operations.map { it.operationId to m.name } }.toMap()
 
     init {
         // The manifest checks of the kernel refuse this already; repeated here so the request filter never meets it.
@@ -62,11 +73,13 @@ public class OperationRegistry(
         val operation = checkNotNull(byId[annotation.id]) { "No installed module declares the operation ${annotation.id}." }
         return OperationRequirements(
             operation.operationId,
+            moduleOf.getValue(operation.operationId),
             if (operation.tenancy == ManifestTenancy.NONE) Tenancy.NONE else Tenancy.TENANT_SCOPED,
             operation.permission?.let(::PermissionName),
             operation.feature?.let(::FeatureName),
             annotation.authenticated,
             annotation.idempotent,
+            annotation.ifMatch,
         )
     }
 
