@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":kernel:eolent-kernel-web"))
     implementation(project(":kernel:eolent-kernel-data-postgresql"))
     implementation(project(":kernel:eolent-kernel-data-mysql"))
+    implementation(project(":modules:tenants:eolent-tenants"))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-flyway")

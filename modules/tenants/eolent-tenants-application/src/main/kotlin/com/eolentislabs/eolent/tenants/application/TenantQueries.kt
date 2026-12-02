@@ -1,0 +1,94 @@
+package com.eolentislabs.eolent.tenants.application
+
+import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
+import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
+import com.eolentislabs.eolent.tenants.contracts.TenantLookup
+import com.eolentislabs.eolent.tenants.contracts.TenantSummary
+import com.eolentislabs.eolent.tenants.domain.Tenant
+import java.time.Clock
+import java.util.UUID
+
+/**
+ * The reads of the tenants module, and what it offers other modules ([TenantLookup], [TenantAdministratorHandover]).
+ * Reads go to the stores directly, so another module may look a tenant up inside its own unit of work.
+ */
+public class TenantQueries(
+    private val stores: TenantStores,
+    private val unitOfWork: UnitOfWork,
+    private val clock: Clock,
+    private val options: TenantsOptions = TenantsOptions(),
+) : TenantLookup,
+    TenantAdministratorHandover {
+    /** One tenant; `404` when there is none. */
+    public fun getRequired(id: UUID): Tenant = stores.tenants.get(id) ?: throw NotFoundException()
+
+    /** A page of the list, newest first. */
+    public fun list(
+        limit: Int,
+        after: TenantPosition?,
+        status: TenantStatus?,
+        text: String?,
+    ): TenantPage = stores.tenants.list(limit, after, status, text)
+
+    /** How many tenants match [status] (all when null) and [text]. */
+    public fun count(
+        status: TenantStatus?,
+        text: String?,
+    ): Int = stores.tenants.count(status, text)
+
+    override fun get(id: UUID): TenantSummary? = stores.tenants.get(id)?.let(::summary)
+
+    override fun getMany(ids: Collection<UUID>): List<TenantSummary> {
+        require(ids.size <= TenantLookup.MAX_ITEMS) { "At most ${TenantLookup.MAX_ITEMS} ids." }
+        return stores.tenants.getMany(ids).map(::summary)
+    }
+
+    override fun find(tenantId: UUID): String? =
+        stores.pending
+            .get(tenantId)
+            ?.takeIf { it.createdAt + options.pendingAdministratorLifetime > clock.instant() }
+            ?.email
+
+    override fun complete(tenantId: UUID) {
+        unitOfWork.run { stores.pending.remove(tenantId) }
+    }
+
+    private fun summary(tenant: Tenant) = TenantSummary(tenant.id, tenant.slug, tenant.name, tenant.status == TenantStatus.SUSPENDED)
+}
+
+/** Creates the tenants a deployment must have, at startup, when they are missing. */
+public class TenantProvisioner(
+    private val service: TenantService,
+    private val tenants: TenantStore,
+) {
+    /** Creates [seed] unless a tenant with its slug (and id, when given) exists; a clash of the two is an error. */
+    public fun ensure(seed: TenantSeed): UUID {
+        find(seed)?.let { return it }
+        val administrator = seed.administratorEmail?.takeIf { it.isNotBlank() }?.let(::AdministratorRequest)
+        return try {
+            service.create(CreateTenant(seed.slug, seed.name, administrator), seed.id).id
+        } catch (
+            @Suppress("TooGenericExceptionCaught") race: RuntimeException,
+        ) {
+            // Another instance created it first: read again, in a new unit of work.
+            find(seed) ?: throw race
+        }
+    }
+
+    private fun find(seed: TenantSeed): UUID? {
+        val bySlug = tenants.findBySlug(seed.slug)
+        if (bySlug != null) {
+            check(seed.id == null || bySlug.id == seed.id) {
+                "A tenant with the slug \"${seed.slug}\" exists with another id (${bySlug.id}) than the configured ${seed.id}."
+            }
+            return bySlug.id
+        }
+        val byId = seed.id?.let(tenants::get) ?: return null
+        check(byId.slug == seed.slug) {
+            "A tenant with the id ${seed.id} exists with another slug (\"${byId.slug}\") than the configured \"${seed.slug}\"."
+        }
+        return byId.id
+    }
+}

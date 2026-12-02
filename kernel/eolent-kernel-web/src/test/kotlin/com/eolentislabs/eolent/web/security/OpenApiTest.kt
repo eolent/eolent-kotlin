@@ -95,8 +95,15 @@ class OpenApiTest {
         assertTrue("Idempotency-Key" in parameters(create))
         assertTrue(create.at("/responses").has("422"))
         assertNull(create.at("/responses").get("428"), "no If-Match is declared without ifMatch")
-        // An operation with no query, body or key adds no 400 of its own.
-        assertNull(operation("/api/v1/widgets-me", "get").at("/responses").get("400"))
+        assertTrue(create.at("/responses").has("503"), "a key still being processed is 503")
+        // The problem statuses of the C# implementation: a tenant-scoped operation can miss its tenant (400), one that
+        // needs a caller can lack it (401); without a path parameter nothing is 404.
+        val me = operation("/api/v1/widgets-me", "get").at("/responses")
+        assertTrue(me.has("400") && me.has("401") && me.has("403"), me.toString())
+        assertNull(me.get("404"))
+        assertTrue(
+            create.at("/responses/201/content").has("application/json") || create.at("/responses/200/content").has("application/json"),
+        )
     }
 
     @Test

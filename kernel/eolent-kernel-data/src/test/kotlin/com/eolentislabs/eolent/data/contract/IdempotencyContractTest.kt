@@ -1,10 +1,10 @@
 package com.eolentislabs.eolent.data.contract
 
 import com.eolentislabs.eolent.data.JdbcIdempotencyStore
-import com.eolentislabs.eolent.data.UnitOfWork
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.BeforeEach

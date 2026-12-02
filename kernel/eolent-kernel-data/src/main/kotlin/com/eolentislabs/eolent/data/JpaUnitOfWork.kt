@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
@@ -24,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom
 private val DEFAULT_INITIAL_DELAY: Duration = Duration.ofMillis(20)
 private val DEFAULT_MAX_DELAY: Duration = Duration.ofMillis(500)
 
-/** How [UnitOfWork] repeats an attempt that lost a race. */
+/** How [JpaUnitOfWork] repeats an attempt that lost a race. */
 public data class UnitOfWorkOptions(
     /**
      * The most attempts, the first included, of [UnitOfWork.runSerializable] and [UnitOfWork.runRetryingConflicts].
@@ -44,7 +45,7 @@ public data class UnitOfWorkOptions(
 }
 
 /**
- * The unit of work (hub `spec/events.md` section 5): the changes of a use case and the events it publishes are committed
+ * The [UnitOfWork] on JPA and JDBC (hub `spec/events.md` section 5): the changes of a use case and the events it publishes are committed
  * in one transaction, so both exist or neither does, and the events are delivered after the commit.
  *
  * The work gets the [Outbox] of the attempt; it loads, changes and saves through JPA (Spring Data repositories join the
@@ -57,7 +58,7 @@ public data class UnitOfWorkOptions(
  * A unit of work begins its own transaction: it refuses to run inside one, where its commit would not be its own. The
  * transaction runs in the tenant of the scope that calls it (Hibernate takes the tenant when the session opens).
  */
-public class UnitOfWork(
+public class JpaUnitOfWork(
     transactions: PlatformTransactionManager,
     private val entityManager: EntityManager,
     private val table: OutboxTable,
@@ -69,13 +70,13 @@ public class UnitOfWork(
     private val sequences: JdbcSequences? = null,
     /** Saves the claim of the request's `Idempotency-Key` with the work; null when there is no such store. */
     private val idempotency: JdbcIdempotencyStore? = null,
-) {
+) : UnitOfWork {
     private val readCommitted = TransactionTemplate(transactions)
     private val serializable =
         TransactionTemplate(transactions).apply { isolationLevel = TransactionDefinition.ISOLATION_SERIALIZABLE }
 
     /** Runs [work] once and commits it with its events, at the database's default isolation. */
-    public fun <T> run(work: (Outbox) -> T): T =
+    override fun <T> run(work: (Outbox) -> T): T =
         try {
             attempt(readCommitted, work)
         } catch (
@@ -91,7 +92,7 @@ public class UnitOfWork(
      * [UnitOfWorkOptions.maxAttempts] times. The work must be repeatable: it loads what it needs in every attempt. When the
      * attempts are used up it throws [ConcurrencyConflictException].
      */
-    public fun <T> runSerializable(work: (Outbox) -> T): T =
+    override fun <T> runSerializable(work: (Outbox) -> T): T =
         repeating(
             lost = { it is ConcurrencyConflictException && it.cause?.let(SqlVendor::isSerializationFailure) == true },
             exhausted = { it },
@@ -104,7 +105,7 @@ public class UnitOfWork(
      * the work itself (`Versions.requireIfMatch`) is not a lost race and ends the call at once. A
      * [ConcurrencyConflictException] the work throws itself is a lost race too, and is repeated.
      */
-    public fun <T> runRetryingConflicts(work: (Outbox) -> T): T =
+    override fun <T> runRetryingConflicts(work: (Outbox) -> T): T =
         repeating(
             lost = { it is ConcurrencyConflictException },
             exhausted = { PlatformException(PlatformErrors.UNAVAILABLE, "The change lost a race in every attempt.", it) },

@@ -4,7 +4,6 @@ import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
-import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
@@ -45,16 +44,6 @@ object Seed {
 
 @SpringBootApplication(proxyBeanMethods = false)
 open class ConformanceHost {
-    @Bean
-    fun tenants(): TenantDirectory =
-        object : TenantDirectory {
-            private val all = listOf(Seed.ALPHA, Seed.BETA)
-
-            override fun findById(id: UUID) = all.firstOrNull { it.id == id }
-
-            override fun findBySlug(slug: String) = all.firstOrNull { it.slug == slug }
-        }
-
     /**
      * The users of each tenant hold every widget permission; the limited user and the plain host principal hold none.
      * The switching operator's host-level role also names the widget read permission, so it can read a tenant's widgets
