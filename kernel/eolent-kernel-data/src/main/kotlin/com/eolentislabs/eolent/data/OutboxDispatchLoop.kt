@@ -8,7 +8,7 @@ import java.time.Duration
 /**
  * Runs the rounds of the [OutboxDispatcher] on a virtual thread of its own, as system work (no tenant, no caller): a
  * round right after a commit wrote events ([OutboxSignal]), otherwise every [pollInterval], and pruning of delivered
- * events every [pruneInterval]. A full batch is followed at once by the next round. A failing round (the database is
+ * events (and [alsoPrune]) every [pruneInterval]. A full batch is followed at once by the next round. A failing round (the database is
  * away) is logged and tried again after the poll interval.
  */
 public class OutboxDispatchLoop(
@@ -18,6 +18,8 @@ public class OutboxDispatchLoop(
     private val pollInterval: Duration = Duration.ofSeconds(1),
     private val pruneInterval: Duration = Duration.ofHours(1),
     private val clock: Clock = Clock.systemUTC(),
+    /** More housekeeping run with every pruning, for example the expired idempotency keys. */
+    private val alsoPrune: () -> Unit = {},
 ) : SmartLifecycle {
     private val logger: System.Logger = System.getLogger(OutboxDispatchLoop::class.java.name)
 
@@ -48,6 +50,7 @@ public class OutboxDispatchLoop(
             try {
                 if (!clock.instant().isBefore(nextPrune)) {
                     dispatcher.pruneDelivered()
+                    alsoPrune()
                     nextPrune = clock.instant() + pruneInterval
                 }
                 if (dispatcher.dispatchDue() >= batchSize) continue

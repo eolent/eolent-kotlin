@@ -45,6 +45,7 @@ class TenantIsolationContractTest
             jdbc.update("delete from contract_note")
             jdbc.update("delete from contract_label")
             jdbc.update("delete from contract_counter")
+            jdbc.update("delete from contract_invoice")
             jdbc.update("delete from eolent_outbox")
             StatementCapture.statements.clear()
         }

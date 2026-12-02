@@ -50,7 +50,15 @@ class UnitOfWorkContractTest
 
         @BeforeEach
         fun clear() {
-            for (table in listOf("contract_note", "contract_label", "contract_counter", "eolent_outbox")) jdbc.update("delete from $table")
+            for (table in listOf(
+                "contract_note",
+                "contract_label",
+                "contract_counter",
+                "contract_invoice",
+                "eolent_outbox",
+            )) {
+                jdbc.update("delete from $table")
+            }
         }
 
         private fun count(
