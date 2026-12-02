@@ -49,7 +49,8 @@ public class DeniedAuditLimiter(
         var last: Suppressed? = null,
     )
 
-    private val states = HashMap<UUID, State>()
+    // Keyed by the kind of principal as well as its id, so principals of different kinds never share a window.
+    private val states = HashMap<Pair<PrincipalKind, UUID>, State>()
     private var nextSweep = Instant.MIN
 
     /** Counts an attempt by [caller] at [now] and says what to publish. */
@@ -63,12 +64,13 @@ public class DeniedAuditLimiter(
     ): Decision {
         sweep(now)
         var summary: Suppressed? = null
-        var state = states[caller.id]
+        val key = caller.kind to caller.id
+        var state = states[key]
         if (state != null && now >= state.windowStart + WINDOW) {
             summary = state.last
             state = null
         }
-        if (state == null) state = State(now).also { states[caller.id] = it }
+        if (state == null) state = State(now).also { states[key] = it }
         if (state.recorded < options.deniedPerMinute) {
             state.recorded++
             return Decision(true, summary)

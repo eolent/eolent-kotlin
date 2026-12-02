@@ -63,8 +63,9 @@ public class AuditEntryFactory(
 
     /**
      * The audit event of a denied attempt (hub `spec/audit.md` section 1): [caller] lacked the permission of the operation,
-     * its feature was off, or a host principal named a tenant without the switching permission. [tenantId] is the
-     * resolved tenant, or null for an operation that has none. The resource names the entity but never an id: whether an
+     * its feature was off, or a host principal named a tenant without the switching permission. [tenantId] is taken as
+     * given, not checked against the current tenant: it is the tenant the resolver resolved, null for an operation that
+     * has none, or for a refused switch the named tenant when it exists. The resource names the entity but never an id: whether an
      * id is visible to the tenant is not looked up for a refused request. With [suppressed] it is the summary of a
      * rate-limit window: no resource, `suppressed` set.
      */

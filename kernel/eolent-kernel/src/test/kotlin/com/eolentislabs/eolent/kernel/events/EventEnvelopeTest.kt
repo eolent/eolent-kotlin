@@ -95,5 +95,12 @@ class EventEnvelopeTest {
         assertFalse(TraceContext.isValidTraceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01"))
         assertFalse(TraceContext.isValidTraceparent("00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01"))
         assertTrue(TraceContext.isValidTraceparent(TraceContext.newTrace().traceparent))
+        // A later version parses as 00 and may carry more fields; 00 itself may not, and ff is never valid.
+        assertTrue(TraceContext.isValidTraceparent("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"))
+        assertTrue(TraceContext.isValidTraceparent("cc-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-future"))
+        assertFalse(TraceContext.isValidTraceparent("cc-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01future"))
+        assertFalse(TraceContext.isValidTraceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-x"))
+        assertFalse(TraceContext.isValidTraceparent("ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"))
+        assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", TraceContext("cc-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-x").traceId)
     }
 }
