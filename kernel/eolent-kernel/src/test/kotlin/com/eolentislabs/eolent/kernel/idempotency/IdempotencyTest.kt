@@ -48,6 +48,11 @@ class IdempotencyTest {
         assertFailsWith<IllegalArgumentException> {
             IdempotencyResponse(201, null, "/" + "x".repeat(IdempotencyLimits.MAX_HEADER_LENGTH), null, ByteArray(0))
         }
+        // The caller asks first, so nothing throws after the work is committed.
+        assertTrue(IdempotencyResponse.isStorable(201, "application/json", "/a", "\"v1\"", 10))
+        assertFalse(IdempotencyResponse.isStorable(201, null, null, "x".repeat(IdempotencyLimits.MAX_HEADER_LENGTH + 1), 0))
+        assertFalse(IdempotencyResponse.isStorable(201, null, null, null, IdempotencyLimits.MAX_STORED_BODY_BYTES + 1))
+        assertFalse(IdempotencyResponse.isStorable(409, null, null, null, 0))
     }
 
     @Test

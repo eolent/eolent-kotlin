@@ -3,7 +3,14 @@ package com.eolentislabs.eolent.kernel.idempotency
 import java.security.MessageDigest
 import java.time.Duration
 
-/** The stored result of a request that carried an `Idempotency-Key`: what a repeated request gets back. */
+/**
+ * The stored result of a request that carried an `Idempotency-Key`: what a repeated request gets back.
+ *
+ * Only a response for which [isStorable] is true can be built. The work of the request is already committed when its
+ * response is known, so the caller checks [isStorable] first and, when it is false (an error, a body over the size limit,
+ * or a header over the length limit), releases the key ([IdempotencyStore.release]) instead of storing: a repeated
+ * request then runs again, and the client still gets the response of the work that succeeded.
+ */
 public class IdempotencyResponse(
     public val status: Int,
     public val contentType: String?,
@@ -17,17 +24,28 @@ public class IdempotencyResponse(
     public val body: ByteArray get() = bytes.copyOf()
 
     init {
-        require(status in SUCCESS) { "Only a successful response is stored; errors are not." }
-        require(bytes.size <= IdempotencyLimits.MAX_STORED_BODY_BYTES) {
-            "A body over ${IdempotencyLimits.MAX_STORED_BODY_BYTES} bytes is not stored."
-        }
-        require(listOfNotNull(contentType, location, etag).all { it.length <= IdempotencyLimits.MAX_HEADER_LENGTH }) {
-            "A stored header has at most ${IdempotencyLimits.MAX_HEADER_LENGTH} characters."
+        require(isStorable(status, contentType, location, etag, bytes.size)) {
+            "Only a successful response within the limits is stored; check isStorable first and release the key otherwise."
         }
     }
 
-    private companion object {
-        val SUCCESS = 200..299
+    public companion object {
+        private val SUCCESS = 200..299
+
+        /**
+         * True when a response can be stored: a success, a body of at most [IdempotencyLimits.MAX_STORED_BODY_BYTES]
+         * bytes, and headers of at most [IdempotencyLimits.MAX_HEADER_LENGTH] characters.
+         */
+        public fun isStorable(
+            status: Int,
+            contentType: String?,
+            location: String?,
+            etag: String?,
+            bodySize: Int,
+        ): Boolean =
+            status in SUCCESS &&
+                bodySize <= IdempotencyLimits.MAX_STORED_BODY_BYTES &&
+                listOfNotNull(contentType, location, etag).all { it.length <= IdempotencyLimits.MAX_HEADER_LENGTH }
     }
 }
 
@@ -97,7 +115,7 @@ public object IdempotencyLimits {
     /** The longest key. */
     public const val MAX_KEY_LENGTH: Int = 255
 
-    /** The largest response body that is stored. A larger response is not stored: the key is released. */
+    /** The largest response body that is stored; a larger response is not stored and the key is released. */
     public const val MAX_STORED_BODY_BYTES: Int = 256 * 1024
 
     /** The longest stored `Content-Type`, `Location` or `ETag`, so a stored response stays within a known size. */
