@@ -223,6 +223,46 @@ class UnitOfWorkContractTest
         }
 
         @Test
+        fun `a deadlock at the default isolation is 503 Unavailable for the writer the database ends, never 412`() {
+            val first = create()
+            val second = create()
+            val bothLocked = CyclicBarrier(2)
+
+            // Each writer locks one row, then waits for the other's: the database ends one of them.
+            fun writer(
+                lockFirst: UUID,
+                thenLock: UUID,
+            ): () -> Unit =
+                {
+                    inTenant {
+                        unitOfWork.run {
+                            em
+                                .createQuery(
+                                    "update ContractNote n set n.title = 'a' where n.id = :id",
+                                ).setParameter("id", lockFirst)
+                                .executeUpdate()
+                            bothLocked.await(30, TimeUnit.SECONDS)
+                            em
+                                .createQuery(
+                                    "update ContractNote n set n.title = 'b' where n.id = :id",
+                                ).setParameter("id", thenLock)
+                                .executeUpdate()
+                        }
+                    }
+                }
+            val outcomes =
+                Executors.newVirtualThreadPerTaskExecutor().use { pool ->
+                    listOf(pool.submit(writer(first, second)), pool.submit(writer(second, first))).map {
+                        runCatching { it.get(2, TimeUnit.MINUTES) }.exceptionOrNull()?.cause
+                    }
+                }
+            val failures = outcomes.filterNotNull()
+            assertEquals(1, failures.size, "exactly one writer is ended: $outcomes")
+            val failure = failures.single()
+            assertTrue(failure is PlatformException && failure.type == PlatformErrors.UNAVAILABLE, "not 503: $failure")
+        }
+
+        @Test
         fun `a unique violation comes out typed, with the constraint`() {
             inTenant { unitOfWork.run { em.persist(note("SAME")) } }
             val failure = assertFailsWith<UniqueViolationException> { inTenant { unitOfWork.run { em.persist(note("SAME")) } } }

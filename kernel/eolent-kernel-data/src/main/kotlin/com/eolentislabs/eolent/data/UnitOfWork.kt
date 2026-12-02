@@ -87,7 +87,7 @@ public class UnitOfWork(
 
     /**
      * Runs [work] in a serializable transaction, and again from the start when the database reports that it lost against
-     * a concurrent one (PostgreSQL `40001`, MySQL deadlock `1213` or lock wait timeout `1205`), up to
+     * a concurrent one (PostgreSQL `40001` or deadlock `40P01`, MySQL deadlock `1213` or lock wait timeout `1205`), up to
      * [UnitOfWorkOptions.maxAttempts] times. The work must be repeatable: it loads what it needs in every attempt. When the
      * attempts are used up it throws [ConcurrencyConflictException].
      */
@@ -101,7 +101,8 @@ public class UnitOfWork(
      * For an operation without a precondition (last write wins): runs [work] as [run] does, and again from a fresh read
      * after every [ConcurrencyConflictException], up to [UnitOfWorkOptions.maxAttempts] times; then `503
      * Eolent.Unavailable`, because a `412` is not an answer the operation's contract has. A stale `If-Match` checked by
-     * the work itself (`Versions.requireIfMatch`) is not a lost race and ends the call at once.
+     * the work itself (`Versions.requireIfMatch`) is not a lost race and ends the call at once. A
+     * [ConcurrencyConflictException] the work throws itself is a lost race too, and is repeated.
      */
     public fun <T> runRetryingConflicts(work: (Outbox) -> T): T =
         repeating(
@@ -170,7 +171,7 @@ public class UnitOfWork(
             // The claims were rolled back with the commit: a repeated attempt saves them again.
             if (claims.isNotEmpty()) idempotency?.restore(claims)
             // Every failure goes on, typed where the data layer knows what it means.
-            throw typed(failure)
+            throw typed(failure, serializableAttempt = template === serializable)
         } finally {
             outbox.clear()
         }
@@ -192,7 +193,10 @@ public class UnitOfWork(
         for (entity in waiting.sortedBy { it.numberSequenceKey }) entity.assignNumber(counters.next(checkNotNull(entity.numberSequenceKey)))
     }
 
-    private fun typed(failure: RuntimeException): RuntimeException {
+    private fun typed(
+        failure: RuntimeException,
+        serializableAttempt: Boolean,
+    ): RuntimeException {
         val causes = generateSequence<Throwable>(failure) { it.cause }.toList()
         causes.firstOrNull { it is IdempotencyConflictException }?.let { return it as IdempotencyConflictException }
         causes.firstOrNull { it is TenantRequiredException }?.let { return it as TenantRequiredException }
@@ -204,7 +208,11 @@ public class UnitOfWork(
             }
         if (stale) return ConcurrencyConflictException("A row changed or was deleted after it was read.", failure)
         if (SqlVendor.isSerializationFailure(failure)) {
-            return ConcurrencyConflictException("The transaction lost against a concurrent one.", failure)
+            // Only a serializable attempt loses a race this way (and runSerializable repeats it). At the default isolation a
+            // deadlock or a lock wait timeout is no precondition of the request: it is transient, so 503 asks the client
+            // to try again, never 412.
+            if (serializableAttempt) return ConcurrencyConflictException("The transaction lost against a concurrent one.", failure)
+            return PlatformException(PlatformErrors.UNAVAILABLE, "The database ended the transaction to break a lock wait.", failure)
         }
         return failure
     }

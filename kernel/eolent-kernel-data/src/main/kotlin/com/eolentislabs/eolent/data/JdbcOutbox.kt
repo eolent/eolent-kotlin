@@ -119,7 +119,8 @@ public class JdbcOutboxStore(
 
 /**
  * Writes events in a transaction of their own, apart from any unit of work: an audit entry that has no change to commit
- * with (a denied attempt, a tenant switch) is saved even when the request's own transaction rolls back.
+ * with (a denied attempt, a tenant switch) is saved even when the request's own transaction rolls back. Called while a
+ * transaction is open, it needs a second connection of the pool for its own, so a pool of one connection would wait.
  */
 public class JdbcOutboxWriter(
     transactions: PlatformTransactionManager,
