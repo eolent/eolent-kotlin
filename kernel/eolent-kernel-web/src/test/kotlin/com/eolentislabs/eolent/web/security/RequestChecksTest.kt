@@ -356,6 +356,9 @@ class RequestChecksTest {
         assertEquals(403, answer.status)
         assertEquals("Eolent.Forbidden", answer.code)
         assertTrue("Widgets" !in answer.body.toString(), answer.body.toString())
+        // Recorded after the answer, off the request's thread (best effort, spec/audit.md section 1).
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (outbox.written.isEmpty() && System.nanoTime() < deadline) Thread.sleep(20)
         val entry = outbox.written.single().data
         assertEquals("denied", entry.get("outcome").stringValue())
         assertEquals("create", entry.get("kind").stringValue())

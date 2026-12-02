@@ -56,9 +56,8 @@ public class ProblemExceptionResolver(
             val where = AuditOperation.current ?: handler?.toString() ?: "no handler"
             logger.log(System.Logger.Level.ERROR, "${request.method} $where failed with ${problem.type.code}", exception)
         }
-        // Recorded before the answer, which completes the response; the recorder never throws.
-        if (exception is PermissionNotHeldException) recordEscalation(request)
         writer.write(request, response, problem)
+        if (exception is PermissionNotHeldException) recordEscalation(request)
         return ModelAndView()
     }
 
@@ -95,10 +94,12 @@ public class ProblemExceptionResolver(
             else -> declaredStatus(exception)?.let(Problem::forStatus) ?: Problem(PlatformErrors.INTERNAL)
         }
 
-    // An attempt at privilege escalation is audited like a refused permission; the recorder never throws.
+    // An attempt at privilege escalation is audited like a refused permission: best effort, off the request's thread.
     private fun recordEscalation(request: HttpServletRequest) {
         val caller = TenantContext.currentCaller ?: return
-        denied()?.record(DeniedAttempt(caller, TenantContext.currentTenantId, AuditOperation.current, request.method, request.requestURI))
+        val recorder = denied() ?: return
+        val attempt = DeniedAttempt(caller, TenantContext.currentTenantId, AuditOperation.current, request.method, request.requestURI)
+        Thread.ofVirtual().start { recorder.record(attempt) }
     }
 
     // An exception class annotated with @ResponseStatus answers with that status and its platform code.

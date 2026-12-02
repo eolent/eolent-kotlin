@@ -124,10 +124,11 @@ public class EolentRequestFilter(
             try {
                 demand(operation, caller, tenantId)
             } catch (refusal: EolentException) {
-                // Recorded before the answer: writing the problem completes the response, and the entry must not come
-                // after the caller has seen the refusal. The recorder never throws, so it cannot change the answer.
-                record(DeniedAttempt(caller, tenantId, operation.operationId, request.method, request.requestURI))
                 writer.write(request, response, Problem.of(refusal))
+                // Best effort (spec/audit.md section 1): recorded off the request's thread, so a refusal is answered at
+                // once, also in a burst, and the recorder's write never delays or changes it.
+                val attempt = DeniedAttempt(caller, tenantId, operation.operationId, request.method, request.requestURI)
+                Thread.ofVirtual().start { record(attempt) }
                 return
             }
         }
