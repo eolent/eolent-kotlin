@@ -84,16 +84,19 @@ public enum class SqlVendor(
             }
         }
 
-        // PostgreSQL 40001 and MySQL 1213 (deadlock, also SQLSTATE 40001): the transaction lost against a concurrent one.
+        // PostgreSQL 40001 (serialization failure) and 40P01 (deadlock), MySQL 1213 (deadlock, also SQLSTATE 40001): the
+        // transaction lost against a concurrent one.
         // MySQL 1205 (lock wait timeout) is the same loss seen later; the attempt is repeated as a whole either way.
         private const val SERIALIZATION_FAILURE = "40001"
+        private const val POSTGRES_DEADLOCK = "40P01"
         private const val MYSQL_DEADLOCK = 1213
         private const val MYSQL_LOCK_WAIT_TIMEOUT = 1205
 
         /** Whether [failure] or one of its causes says the transaction lost against a concurrent one. */
         public fun isSerializationFailure(failure: Throwable): Boolean =
             generateSequence(failure) { it.cause }.filterIsInstance<SQLException>().any {
-                it.sqlState == SERIALIZATION_FAILURE || it.errorCode == MYSQL_DEADLOCK || it.errorCode == MYSQL_LOCK_WAIT_TIMEOUT
+                it.sqlState == SERIALIZATION_FAILURE || it.sqlState == POSTGRES_DEADLOCK || it.errorCode == MYSQL_DEADLOCK ||
+                    it.errorCode == MYSQL_LOCK_WAIT_TIMEOUT
             }
     }
 }
