@@ -17,6 +17,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ManifestReaderTest {
+    private companion object {
+        val EXAMPLES = listOf("identity.module.json", "tenants.module.json", "audit.module.json", "localization.module.json")
+    }
+
     private fun example(name: String): String =
         assertNotNull(javaClass.getResourceAsStream("/hub-examples/$name"), "missing example $name").use { String(it.readAllBytes()) }
 
@@ -35,6 +39,20 @@ class ManifestReaderTest {
     ) {
         val problems = problems(json)
         assertTrue(problems.any { expected in it }, "expected a problem containing <$expected>, got $problems")
+    }
+
+    @Test
+    fun `the copied hub examples are all tested`() {
+        // CI keeps the folder equal to the hub's examples; this keeps the test below covering every file in it.
+        val folder = java.io.File(assertNotNull(javaClass.getResource("/hub-examples")).toURI())
+        assertEquals(EXAMPLES.sorted(), folder.list()!!.filter { it.endsWith(".module.json") }.sorted())
+    }
+
+    @Test
+    fun `an empty document is refused as a manifest problem`() {
+        for (json in listOf("", "   ", "null")) {
+            assertTrue(problems(json).isNotEmpty(), "<$json>")
+        }
     }
 
     @ParameterizedTest
