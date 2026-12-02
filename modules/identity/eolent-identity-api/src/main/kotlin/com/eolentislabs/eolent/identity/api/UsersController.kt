@@ -145,14 +145,14 @@ public class UsersController(
     public fun disable(
         @PathVariable userId: String,
         response: HttpServletResponse,
-    ): UserResponse = shown(users.disable(id(userId)), response)
+    ): UserResponse = shown(users.disable(id(userId), held()), response)
 
     @PostMapping("/api/v1/users/{userId}/actions/enable")
     @EolentOperation("identityUsersEnable")
     public fun enable(
         @PathVariable userId: String,
         response: HttpServletResponse,
-    ): UserResponse = shown(users.enable(id(userId)), response)
+    ): UserResponse = shown(users.enable(id(userId), held()), response)
 
     @PutMapping("/api/v1/users/{userId}/roles/{roleId}")
     @EolentOperation("identityUsersRolesAssign")

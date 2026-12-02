@@ -44,6 +44,18 @@ public class UserRules(
     }
 
     /**
+     * Disabling or enabling an administrator takes or gives back what the administrator role holds: it needs what giving
+     * that role needs (every tenant permission), so a user manager can neither demote nor restore an administrator.
+     */
+    public fun requireMayChangeAdministrator(
+        held: Set<PermissionName>,
+        user: Principal,
+    ) {
+        val admin = stores.roles.administrator() ?: return
+        if (admin.id in stores.assignments.roleIdsOf(listOf(user.id))[user.id].orEmpty()) requireHeld(held, listOf(admin))
+    }
+
+    /**
      * The tenant keeps an administrator who can act: while it has an active one, the last active one does not leave,
      * whoever else is invited (an invited administrator has not signed in and cannot act); and it never ends up with none.
      * Called before [leaving] gives up the administrator role or is disabled, in a serializable transaction.

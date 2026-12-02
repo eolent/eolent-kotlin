@@ -109,11 +109,16 @@ public class UserService(
     /**
      * Disables a user: it holds no permission any more. The last administrator who can act is not disabled. Disabling a
      * disabled user changes nothing. The check and the change are one serializable transaction, so two requests that
-     * disable two different administrators cannot both pass it.
+     * disable two different administrators cannot both pass it. Disabling an administrator needs a caller who holds every
+     * tenant permission ([held]), checked first, also when nothing changes.
      */
-    public fun disable(id: UUID): Principal =
+    public fun disable(
+        id: UUID,
+        held: Set<PermissionName>,
+    ): Principal =
         unitOfWork.runSerializable { outbox ->
             val user = stores.principals.get(id) ?: throw NotFoundException()
+            rules.requireMayChangeAdministrator(held, user)
             if (user.status != PrincipalStatus.DISABLED) {
                 rules.ensureAnotherAdministrator(user)
                 setStatus(outbox, user, PrincipalStatus.DISABLED, IdentityEvents.USER_DISABLED)
@@ -121,10 +126,17 @@ public class UserService(
             user
         }
 
-    /** Enables a disabled user again: active when it has signed in before, invited otherwise. */
-    public fun enable(id: UUID): Principal =
+    /**
+     * Enables a disabled user again: active when it has signed in before, invited otherwise. Enabling an administrator
+     * gives back what the administrator role holds, so it needs what disabling one needs.
+     */
+    public fun enable(
+        id: UUID,
+        held: Set<PermissionName>,
+    ): Principal =
         unitOfWork.runRetryingConflicts { outbox ->
             val user = stores.principals.get(id) ?: throw NotFoundException()
+            rules.requireMayChangeAdministrator(held, user)
             if (user.status == PrincipalStatus.DISABLED) {
                 val status = if (user.subject == null) PrincipalStatus.INVITED else PrincipalStatus.ACTIVE
                 setStatus(outbox, user, status, IdentityEvents.USER_ENABLED)

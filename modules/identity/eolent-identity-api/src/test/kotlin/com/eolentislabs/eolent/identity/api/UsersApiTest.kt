@@ -264,6 +264,13 @@ class UsersApiTest
             val invited = invite("gil@example.com").body!!.get("id").stringValue()
             call("PUT", "/api/v1/users/$invited/roles/$admin", caller = ADMIN)
             assertEquals("Identity.Roles.LastAdministrator", call("POST", "/api/v1/users/$self/actions/disable", caller = ADMIN).code)
+            // A user manager who does not hold every tenant permission neither disables nor enables an administrator.
+            val refused = call("POST", "/api/v1/users/$invited/actions/disable")
+            assertEquals("Eolent.PermissionNotHeld", refused.code)
+            assertEquals("invited", user(invited).get("status").stringValue(), "nothing changed")
+            assertEquals(200, call("POST", "/api/v1/users/$invited/actions/disable", caller = ADMIN).status)
+            assertEquals("Eolent.PermissionNotHeld", call("POST", "/api/v1/users/$invited/actions/enable").code)
+            assertEquals(200, call("POST", "/api/v1/users/$invited/actions/enable", caller = ADMIN).status)
             // The invited one may leave, the active one stays.
             assertEquals(204, call("DELETE", "/api/v1/users/$invited/roles/$admin", caller = ADMIN).status)
             assertEquals(listOf(admin), roleIds(self))
