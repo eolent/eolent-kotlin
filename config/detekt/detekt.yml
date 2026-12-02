@@ -4,6 +4,10 @@ style:
     # Early returns (guard clauses) are how the code follows the specification's steps one by one, for example
     # tenant resolution; counting them pushes code towards nested conditions that are harder to check against it.
     active: false
+  StringShouldBeRawString:
+    # Problem messages quote names the way the hub's checks do ("permission \"X\" has undeclared parent \"Y\""), which
+    # takes four escapes for two names; a raw string ending in a quote is harder to read than the escapes.
+    maxEscapedCharacterCount: 6
   MaxLineLength:
     # Same limit as ktlint (.editorconfig).
     maxLineLength: 140

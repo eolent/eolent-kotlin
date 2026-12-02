@@ -8,8 +8,10 @@ spotless = "8.12.0"
 detekt = "2.0.0-alpha.7"
 license-report = "3.0.1"
 cyclonedx = "3.6.1"
+json-schema-validator = "3.0.9"
 
 [libraries]
+json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
