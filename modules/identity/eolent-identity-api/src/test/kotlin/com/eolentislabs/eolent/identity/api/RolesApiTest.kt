@@ -256,6 +256,17 @@ class RolesApiTest
             assertEquals("Sales team", changed.body!!.get("name").stringValue())
             assertEquals("They sell", changed.body.get("description").stringValue())
             assertNotEquals(role.etag, changed.etag)
+            assertEquals(
+                listOf("Eolent.Validation.Invalid" to "/name", "Eolent.Validation.Invalid" to "/description"),
+                items(call("PATCH", path, mapOf("name" to 7, "description" to listOf("x")), changed.etag, patch)),
+            )
+            assertEquals(412, call("PATCH", path, mapOf("description" to 42), role.etag, patch).status, "a stale If-Match comes first")
+            val cleared = call("PATCH", path, mapOf("description" to null), changed.etag, patch)
+            assertTrue(cleared.body!!.get("description") == null || cleared.body.get("description").isNull, "null clears the description")
+            assertEquals(
+                listOf("Eolent.Validation.Required" to "/name"),
+                items(call("PATCH", path, mapOf("name" to null), cleared.etag, patch)),
+            )
         }
 
         @Test

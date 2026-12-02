@@ -11,6 +11,7 @@ import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
@@ -117,10 +118,23 @@ public class RolesController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): RoleResponse {
-        // JSON Merge Patch: an absent property is left alone; a value that is not text is invalid (the empty text fails
-        // the validation). The precondition comes first: a stale If-Match is 412 whatever the body says.
+        // JSON Merge Patch: an absent property is left alone, null clears it (the empty text, which a name fails), and a
+        // value that is not text is invalid at its pointer. The precondition comes first: a stale If-Match is 412
+        // whatever the body says.
+        val notText = listOf("name", "description").filter { patch[it] != null && patch[it] !is String }
         val change = UpdateRole(name = text(patch, "name"), description = text(patch, "description"))
-        return shown(service.update(id(roleId), change) { Versions.requireIfMatch(request, it.version) }, response)
+        val updated =
+            service.update(id(roleId), change) {
+                Versions.requireIfMatch(request, it.version)
+                if (notText.isNotEmpty()) {
+                    throw ValidationException(
+                        notText.map { name ->
+                            ValidationItem(PlatformErrors.Items.INVALID, ProblemLocation.Pointer("/$name"))
+                        },
+                    )
+                }
+            }
+        return shown(updated, response)
     }
 
     @DeleteMapping("/api/v1/roles/{roleId}")
@@ -182,7 +196,13 @@ private fun show(
 private fun text(
     patch: Map<String, Any?>,
     name: String,
-): String? = if (name !in patch) null else patch[name] as? String ?: ""
+): String? =
+    when {
+        name !in patch -> null
+
+        // JSON null clears: the empty text. A value that is not text never gets here (the update refuses it first).
+        else -> patch[name] as? String ?: ""
+    }
 
 // An id that is not a UUID names nothing: the same 404.
 private fun id(text: String): UUID =
