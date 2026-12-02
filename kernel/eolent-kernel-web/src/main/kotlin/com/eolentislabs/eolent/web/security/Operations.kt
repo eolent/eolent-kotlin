@@ -66,7 +66,8 @@ public class OperationRegistry(
                 method.getMethodAnnotation(EolentOperation::class.java)
                     // A handler that answers a manifest operation must say so: unmarked, it would run with no checks.
                     ?: return@mapNotNull byId.values
-                        .firstOrNull { it.method in methods && it.path in paths }
+                        // A mapping with no method answers every method.
+                        .firstOrNull { (methods.isEmpty() || it.method in methods) && it.path in paths }
                         ?.let {
                             "$method answers ${it.method} ${it.path}, the operation ${it.operationId}, but is not marked @EolentOperation"
                         }

@@ -38,9 +38,10 @@ class OperationRegistryTest {
 
     private fun handler(
         name: String,
-        method: RequestMethod,
+        method: RequestMethod?,
         path: String,
-    ) = RequestMappingInfo.paths(path).methods(method).build() to HandlerMethod(Handlers(), Handlers::class.java.getMethod(name))
+    ) = RequestMappingInfo.paths(path).apply { method?.let { methods(it) } }.build() to
+        HandlerMethod(Handlers(), Handlers::class.java.getMethod(name))
 
     @Test
     fun `a handler is checked against the operation it marks, and one that answers an operation unmarked is refused`() {
@@ -56,6 +57,9 @@ class OperationRegistryTest {
                 .contains("is not marked @EolentOperation"),
         )
         assertEquals(emptyList(), registry.problems(mapOf(handler("unmarked", RequestMethod.GET, "/api/v1/other"))))
+        // A mapping with no method answers every method, the manifest's included.
+        assertTrue(registry.problems(mapOf(handler("unmarked", null, "/api/v1/parts"))).single().contains("is not marked @EolentOperation"))
+        assertTrue(registry.problems(mapOf(handler("marked", null, "/api/v1/parts"))).single().contains("but partsPartsList is GET"))
         assertTrue(
             registry
                 .problems(
