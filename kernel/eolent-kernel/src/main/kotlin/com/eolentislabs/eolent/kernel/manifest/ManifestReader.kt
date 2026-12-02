@@ -1,0 +1,257 @@
+package com.eolentislabs.eolent.kernel.manifest
+
+import com.eolentislabs.eolent.kernel.access.FeatureValueType
+import com.eolentislabs.eolent.kernel.versioning.SemanticVersion
+import com.networknt.schema.Schema
+import com.networknt.schema.SchemaRegistry
+import com.networknt.schema.SpecificationVersion
+import tools.jackson.core.JacksonException
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.io.InputStream
+
+/** What the host supports, which decides which manifests it must refuse. */
+public data class ManifestOptions(
+    /**
+     * Whether the host records successful reads of entities that set `auditReads` (`spec/audit.md`). False until the
+     * audit module supports it; a manifest that sets it is then refused.
+     */
+    val supportsAuditReads: Boolean = false,
+) {
+    public companion object {
+        /** The manifest format this kernel reads. */
+        public const val SUPPORTED_MANIFEST_VERSION: String = "0.2"
+    }
+}
+
+/** A manifest that cannot be loaded, with every problem found, so all of them are fixed in one run. */
+public class ManifestException(
+    /** Names the manifest: a file, a resource or a module. */
+    public val source: String,
+    problems: List<String>,
+    cause: Throwable? = null,
+) : RuntimeException("$source: the module manifest is not valid:\n" + problems.joinToString("\n") { "  - $it" }, cause) {
+    public val problems: List<String> = problems.toList()
+
+    init {
+        require(problems.isNotEmpty()) { "A manifest error names at least one problem." }
+    }
+}
+
+/**
+ * Reads a module manifest and checks it: first against the hub's `spec/module.schema.json` (a copy at the commit in
+ * `hub-ref.txt`, compared with the hub in CI), then against the rules the schema cannot express. A manifest that fails
+ * is never returned: [ManifestException] lists every problem.
+ */
+public object ManifestReader {
+    /** The conventional file name of a module manifest. */
+    public const val FILE_NAME: String = "module.json"
+
+    private const val SCHEMA_RESOURCE = "module.schema.json"
+
+    // A key written twice is an error, not "the last one wins", so a manifest cannot hide a value from a reviewer.
+    private val mapper: JsonMapper = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()
+
+    private val schema: Schema by lazy {
+        val stream =
+            ManifestReader::class.java.getResourceAsStream(SCHEMA_RESOURCE)
+                ?: error("The manifest schema $SCHEMA_RESOURCE is missing from the kernel.")
+        stream.use { SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(it) }
+    }
+
+    /** Reads and checks the manifest in [json]; [source] names it in error messages. */
+    public fun read(
+        json: String,
+        source: String,
+        options: ManifestOptions = ManifestOptions(),
+    ): ModuleManifest {
+        require(source.isNotBlank()) { "Name the manifest's source." }
+        val node = parse(json, source)
+        val schemaProblems =
+            schema
+                .validate(
+                    node,
+                ).map { "${it.instanceLocation.toString().ifEmpty { "(root)" }}: ${it.message}" }
+                .distinct()
+        if (schemaProblems.isNotEmpty()) throw ManifestException(source, schemaProblems)
+        val mapping = mutableListOf<String>()
+        val manifest = ManifestMapping(mapping).manifest(node)
+        val problems = mapping + ManifestChecks.check(manifest, options)
+        if (problems.isNotEmpty()) throw ManifestException("$source (module \"${manifest.name}\")", problems)
+        return manifest
+    }
+
+    private fun parse(
+        json: String,
+        source: String,
+    ): JsonNode =
+        try {
+            mapper.readTree(json)
+        } catch (exception: JacksonException) {
+            throw ManifestException(source, listOf("not valid JSON: ${exception.originalMessage}"), exception)
+        }
+
+    /** Reads and checks the manifest in [stream] (UTF-8), which this closes. */
+    public fun read(
+        stream: InputStream,
+        source: String,
+        options: ManifestOptions = ManifestOptions(),
+    ): ModuleManifest = read(stream.use { String(it.readAllBytes(), Charsets.UTF_8) }, source, options)
+}
+
+/**
+ * Builds the model from a tree that the schema accepted, so each property already has its type. What the schema
+ * allows but the model cannot hold (an integer beyond a Long) goes to [problems].
+ */
+private class ManifestMapping(
+    private val problems: MutableList<String>,
+) {
+    fun manifest(node: JsonNode): ModuleManifest =
+        ModuleManifest(
+            manifestVersion = node.text("manifestVersion"),
+            name = node.text("name"),
+            version = SemanticVersion.parse(node.text("version")),
+            displayName = node.textOrNull("displayName"),
+            description = node.textOrNull("description"),
+            dependencies = node.list("dependencies") { ManifestDependency(it.text("name"), it.textOrNull("versionRange")) },
+            permissions = node.list("permissions", ::permission),
+            features = node.list("features", ::feature),
+            settings = node.list("settings", ::setting),
+            entities = node.list("entities", ::entity),
+            events = node.list("events", ::event),
+            operations = node.list("operations", ::operation),
+            agentTools = node.list("agentTools", ::agentTool),
+            errors = node.list("errors", ::error),
+            ui = node.get("ui")?.let(::ui),
+            localization = node.get("localization")?.let { ManifestLocalization(it.text("defaultCulture"), it.texts("resources")) },
+        )
+
+    private fun feature(node: JsonNode) =
+        ManifestFeature(
+            name = node.text("name"),
+            valueType = FeatureValueType.valueOf(node.text("valueType").uppercase()),
+            displayName = node.textOrNull("displayName"),
+            description = node.textOrNull("description"),
+            default = node.get("default")?.let { value(it, "feature \"${node.text("name")}\" default") },
+        )
+
+    private fun setting(node: JsonNode) =
+        ManifestSetting(
+            name = node.text("name"),
+            valueType = ManifestSetting.ValueType.valueOf(node.text("valueType").uppercase()),
+            displayName = node.textOrNull("displayName"),
+            description = node.textOrNull("description"),
+            default = node.get("default")?.let { value(it, "setting \"${node.text("name")}\" default") },
+            scope = ManifestSetting.Scope.valueOf((node.textOrNull("scope") ?: "global").uppercase()),
+        )
+
+    private fun ui(node: JsonNode) =
+        ManifestUi(
+            routes = node.list("routes") { ManifestUi.Route(it.text("path"), it.textOrNull("titleKey"), it.textOrNull("permission")) },
+            menu =
+                node.list("menu") {
+                    ManifestUi.MenuItem(
+                        key = it.text("key"),
+                        titleKey = it.text("titleKey"),
+                        route = it.textOrNull("route"),
+                        permission = it.textOrNull("permission"),
+                        order = it.get("order")?.let { order -> long(order, "ui menu item \"${it.text("key")}\" order") },
+                        parent = it.textOrNull("parent"),
+                    )
+                },
+        )
+
+    private fun value(
+        node: JsonNode,
+        what: String,
+    ): ManifestValue? =
+        when {
+            node.isBoolean -> ManifestValue.Bool(node.booleanValue())
+            node.isString -> ManifestValue.Text(node.stringValue())
+            node.isNumber && isWhole(node) -> long(node, what)?.let(ManifestValue::Integer)
+            else -> ManifestValue.Number(node.decimalValue())
+        }
+
+    private fun long(
+        node: JsonNode,
+        what: String,
+    ): Long? {
+        val value = node.decimalValue()
+        return runCatching { value.longValueExact() }.getOrNull()
+            ?: null.also { problems += "$what $value is not a whole number that fits 64 bits" }
+    }
+
+    private fun isWhole(node: JsonNode): Boolean = node.decimalValue().stripTrailingZeros().scale() <= 0
+}
+
+private fun permission(node: JsonNode) =
+    ManifestPermission(
+        name = node.text("name"),
+        displayName = node.textOrNull("displayName"),
+        description = node.textOrNull("description"),
+        parent = node.textOrNull("parent"),
+        scope = if (node.textOrNull("scope") == "host") ManifestPermission.Scope.HOST else ManifestPermission.Scope.TENANT,
+    )
+
+private fun entity(node: JsonNode) =
+    ManifestEntity(
+        name = node.text("name"),
+        description = node.textOrNull("description"),
+        tenancy = tenancy(node.textOrNull("tenancy")),
+        softDelete = node.get("softDelete")?.booleanValue() ?: false,
+        auditing = node.get("auditing")?.booleanValue() ?: true,
+        auditReads = node.get("auditReads")?.booleanValue() ?: false,
+        sensitiveProperties = node.texts("sensitiveProperties"),
+    )
+
+private fun event(node: JsonNode) =
+    ManifestEvent(
+        name = node.text("name"),
+        direction = ManifestEvent.Direction.valueOf(node.text("direction").uppercase()),
+        entity = node.textOrNull("entity"),
+        description = node.textOrNull("description"),
+        dataSchema = node.textOrNull("dataSchema"),
+    )
+
+private fun operation(node: JsonNode) =
+    ManifestOperation(
+        operationId = node.text("operationId"),
+        method = node.text("method"),
+        path = node.text("path"),
+        description = node.textOrNull("description"),
+        permission = node.textOrNull("permission"),
+        feature = node.textOrNull("feature"),
+        tenancy = tenancy(node.textOrNull("tenancy")),
+        entity = node.textOrNull("entity"),
+    )
+
+private fun agentTool(node: JsonNode) =
+    ManifestAgentTool(
+        operation = node.text("operation"),
+        description = node.text("description"),
+        risk = ManifestAgentTool.Risk.valueOf(node.text("risk").uppercase()),
+        requiresApproval = node.get("requiresApproval")?.booleanValue() ?: false,
+    )
+
+private fun error(node: JsonNode) =
+    ManifestError(
+        code = node.text("code"),
+        // The schema bounds it to 400..599, so it fits an Int; 409.0 is an integer in JSON Schema too.
+        status = node.get("status").decimalValue().intValueExact(),
+        description = node.textOrNull("description"),
+        arguments = node.texts("arguments"),
+    )
+
+private fun tenancy(text: String?): ManifestTenancy = if (text == "none") ManifestTenancy.NONE else ManifestTenancy.TENANT_SCOPED
+
+private fun JsonNode.text(name: String): String = get(name).stringValue()
+
+private fun JsonNode.textOrNull(name: String): String? = get(name)?.stringValue()
+
+private fun JsonNode.texts(name: String): List<String> = get(name)?.values()?.map { it.stringValue() }.orEmpty()
+
+private fun <T> JsonNode.list(
+    name: String,
+    item: (JsonNode) -> T,
+): List<T> = get(name)?.values()?.map(item).orEmpty()

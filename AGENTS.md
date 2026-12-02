@@ -15,7 +15,7 @@ settings.gradle.kts         the projects of the build
 gradle/libs.versions.toml   every version that the Spring Boot BOM does not manage; only here
 build-logic/                convention plugins: eolent.kotlin-base (toolchain, warnings as errors, ktlint), eolent.kotlin-library (explicit API)
 allowed-licenses.json       licences ADR 0005 allows; read by ./gradlew checkLicense
-hub-ref.txt                 the hub commit this code is checked against
+hub-ref.txt                 the hub commit this code is checked against; copies of hub files (the manifest schema, the example manifests) match it, and CI compares them
 kernel/eolent-kernel        the kernel: no web and no persistence framework
 tools/db-smoke              not published: proves each database of the CI matrix starts and takes a Flyway migration
 ```

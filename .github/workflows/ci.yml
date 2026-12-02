@@ -37,6 +37,30 @@ jobs:
           path: build/reports/cyclonedx/bom.json
           if-no-files-found: error
 
+  hub-copy:
+    name: hub copies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The manifest schema and the example manifests are copies of hub files at the commit in hub-ref.txt. A copy that
+      # differs from that commit fails here; moving to a newer hub commit changes hub-ref.txt and the copies together.
+      - name: Compare the copies with the hub at hub-ref.txt
+        run: |
+          ref=$(tr -d '[:space:]' < hub-ref.txt)
+          git init -q hub
+          git -C hub fetch -q --depth 1 https://github.com/eolent/eolent.git "$ref"
+          git -C hub checkout -q FETCH_HEAD
+          status=0
+          check() { cmp -s "hub/$1" "$2" || { echo "::error file=$2::$2 differs from $1 at hub commit $ref"; status=1; }; }
+          check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
+          for example in hub/spec/examples/*.module.json; do
+            check "spec/examples/$(basename "$example")" "kernel/eolent-kernel/src/test/resources/hub-examples/$(basename "$example")"
+          done
+          for copy in kernel/eolent-kernel/src/test/resources/hub-examples/*.module.json; do
+            [ -f "hub/spec/examples/$(basename "$copy")" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }
+          done
+          exit $status
+
   wrapper:
     name: Gradle wrapper
     runs-on: ubuntu-latest

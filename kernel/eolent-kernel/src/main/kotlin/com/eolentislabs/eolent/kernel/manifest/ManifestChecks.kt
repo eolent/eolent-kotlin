@@ -1,0 +1,273 @@
+package com.eolentislabs.eolent.kernel.manifest
+
+import com.eolentislabs.eolent.kernel.access.FeatureValueType
+import com.eolentislabs.eolent.kernel.errors.ErrorCode
+import com.eolentislabs.eolent.kernel.errors.HttpStatuses
+
+/**
+ * The rules for one manifest that JSON Schema cannot express. The same rules as the hub's `scripts/manifest-checks.mjs`,
+ * plus what an implementation adds: the PascalCase segments of ADR 0004, defaults that match their `valueType`, the
+ * event naming of `spec/events.md`, module error statuses of `spec/error-format.md` section 2, and the refusal of
+ * `auditReads` that `spec/audit.md` requires of an implementation that does not support it.
+ */
+internal object ManifestChecks {
+    private val PASCAL_SEGMENTS = Regex("^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$")
+    private val MODULE_STATUSES = setOf(HttpStatuses.CONFLICT, HttpStatuses.UNPROCESSABLE_CONTENT)
+
+    fun check(
+        manifest: ModuleManifest,
+        options: ManifestOptions,
+    ): List<String> {
+        val problems = mutableListOf<String>()
+        checkNames(manifest, problems)
+        checkDuplicates(manifest, problems)
+        checkDefaults(manifest, problems)
+        checkPermissions(manifest, problems)
+        checkOperations(manifest, problems)
+        checkAgentTools(manifest, problems)
+        checkEntitiesAndEvents(manifest, options, problems)
+        checkUi(manifest, problems)
+        return problems
+    }
+
+    private fun checkNames(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        val prefix = manifest.pascalName + "."
+        if (manifest.name == "eolent" || manifest.name.startsWith("eolent.")) {
+            problems += "module name \"${manifest.name}\" uses the reserved namespace \"eolent\""
+        }
+        val named =
+            manifest.permissions.map { "permission" to it.name } +
+                manifest.features.map { "feature" to it.name } +
+                manifest.settings.map { "setting" to it.name }
+        for ((kind, name) in named) {
+            when {
+                !name.startsWith(prefix) -> problems += "$kind \"$name\" must start with \"$prefix\""
+                !PASCAL_SEGMENTS.matches(name) -> problems += "$kind \"$name\" must be PascalCase segments separated by dots (ADR 0004)"
+            }
+        }
+        for (error in manifest.errors) {
+            when {
+                error.code == ErrorCode.PLATFORM_PREFIX || error.code.startsWith(ErrorCode.PLATFORM_PREFIX + ".") -> {
+                    problems += "error code \"${error.code}\" uses the reserved namespace \"${ErrorCode.PLATFORM_PREFIX}\""
+                }
+
+                !error.code.startsWith(prefix) -> {
+                    problems += "error code \"${error.code}\" must start with \"$prefix\""
+                }
+            }
+            if (error.status !in MODULE_STATUSES) {
+                problems += "error code \"${error.code}\" has status ${error.status}; a module code is 409 or 422, " +
+                    "every other status uses its platform code (spec/error-format.md section 2)"
+            }
+        }
+        for (event in manifest.events.filter { it.direction == ManifestEvent.Direction.PUBLISHES }) {
+            if (!event.name.startsWith(manifest.name + ".")) {
+                problems +=
+                    "event \"${event.name}\" is published by \"${manifest.name}\" and must start with \"${manifest.name}.\" (spec/events.md)"
+            }
+        }
+    }
+
+    private fun checkDuplicates(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        fun duplicates(
+            kind: String,
+            values: List<String>,
+        ) {
+            val seen = mutableSetOf<String>()
+            values.filterNot(seen::add).distinct().forEach { problems += "duplicate $kind \"$it\"" }
+        }
+        duplicates("permission", manifest.permissions.map { it.name })
+        duplicates("feature", manifest.features.map { it.name })
+        duplicates("setting", manifest.settings.map { it.name })
+        duplicates("entity", manifest.entities.map { it.name })
+        duplicates("event", manifest.events.map { "${it.name} ${it.direction.name.lowercase()}" })
+        duplicates("error code", manifest.errors.map { it.code })
+        duplicates("operationId", manifest.operations.map { it.operationId })
+        duplicates("method and path", manifest.operations.map { "${it.method} ${it.path}" })
+        duplicates("agent tool", manifest.agentTools.map { it.operation })
+    }
+
+    private fun checkDefaults(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        for (feature in manifest.features) {
+            val default = feature.default ?: continue
+            if (!matches(feature.valueType, default)) problems += mismatch("feature", feature.name, default, feature.valueType.name)
+        }
+        for (setting in manifest.settings) {
+            val default = setting.default ?: continue
+            if (!matches(setting.valueType, default)) problems += mismatch("setting", setting.name, default, setting.valueType.name)
+        }
+    }
+
+    private fun checkPermissions(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        val byName = manifest.permissions.associateBy { it.name }
+        for (permission in manifest.permissions) {
+            if (permission.parent != null && permission.parent !in byName) {
+                problems += "permission \"${permission.name}\" has undeclared parent \"${permission.parent}\""
+            }
+            // Only permissions on the cycle itself are reported, not those that merely lead into it.
+            if (isOnCycle(permission.name, byName)) problems += "permission \"${permission.name}\" has a cyclic parent chain"
+        }
+    }
+
+    private fun checkOperations(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        val permissions = manifest.permissions.map { it.name }.toSet()
+        val features = manifest.features.associateBy { it.name }
+        val entities = manifest.entities.associateBy { it.name }
+        val idPrefix = Regex("^" + Regex.escape(manifest.camelName) + "[A-Z]")
+        for (operation in manifest.operations) {
+            val id = operation.operationId
+            if (!idPrefix.containsMatchIn(id)) {
+                problems += "operationId \"$id\" must start with \"${manifest.camelName}\" followed by a capital letter"
+            }
+            if (operation.permission != null && operation.permission !in permissions) {
+                problems += "operation \"$id\" names undeclared permission \"${operation.permission}\""
+            }
+            if (operation.feature != null) {
+                val feature = features[operation.feature]
+                when {
+                    feature == null -> {
+                        problems += "operation \"$id\" names undeclared feature \"${operation.feature}\""
+                    }
+
+                    feature.valueType != FeatureValueType.BOOLEAN -> {
+                        problems += "operation \"$id\" names feature \"${operation.feature}\" that is not boolean"
+                    }
+                }
+                if (operation.tenancy !=
+                    ManifestTenancy.TENANT_SCOPED
+                ) {
+                    problems += "operation \"$id\" has a feature but is not tenantScoped"
+                }
+            }
+            if (operation.entity != null) {
+                val entity = entities[operation.entity]
+                when {
+                    entity == null -> {
+                        problems += "operation \"$id\" names undeclared entity \"${operation.entity}\""
+                    }
+
+                    entity.tenancy != operation.tenancy -> {
+                        val entityTenancy = "its entity \"${operation.entity}\" has \"${tenancyName(entity.tenancy)}\""
+                        problems += "operation \"$id\" has tenancy \"${tenancyName(operation.tenancy)}\" but $entityTenancy"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun checkAgentTools(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        val operations = manifest.operations.associateBy { it.operationId }
+        for (tool in manifest.agentTools) {
+            val operation = operations[tool.operation]
+            when {
+                operation == null -> {
+                    problems += "agent tool names undeclared operation \"${tool.operation}\""
+                }
+
+                operation.method != "GET" && tool.risk == ManifestAgentTool.Risk.LOW -> {
+                    problems += "agent tool \"${tool.operation}\" changes data and cannot have risk \"low\""
+                }
+
+                operation.method == "DELETE" && tool.risk != ManifestAgentTool.Risk.HIGH -> {
+                    problems += "agent tool \"${tool.operation}\" deletes data and must have risk \"high\""
+                }
+            }
+        }
+    }
+
+    private fun checkEntitiesAndEvents(
+        manifest: ModuleManifest,
+        options: ManifestOptions,
+        problems: MutableList<String>,
+    ) {
+        if (!options.supportsAuditReads) {
+            for (entity in manifest.entities.filter { it.auditReads }) {
+                problems += "entity \"${entity.name}\" sets auditReads, which this host does not support (spec/audit.md: a manifest " +
+                    "that sets it is refused, so data is never believed to be audited when it is not)"
+            }
+        }
+        val entities = manifest.entities.map { it.name }.toSet()
+        for (event in manifest.events) {
+            if (event.entity != null && event.entity !in entities) {
+                problems += "event \"${event.name}\" names undeclared entity \"${event.entity}\""
+            }
+        }
+    }
+
+    private fun checkUi(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        val permissions = manifest.permissions.map { it.name }.toSet()
+        for (route in manifest.ui?.routes.orEmpty()) {
+            if (route.permission != null && route.permission !in permissions) {
+                problems += "ui route \"${route.path}\" names undeclared permission \"${route.permission}\""
+            }
+        }
+        for (item in manifest.ui?.menu.orEmpty()) {
+            if (item.permission != null && item.permission !in permissions) {
+                problems += "ui menu item \"${item.key}\" names undeclared permission \"${item.permission}\""
+            }
+        }
+    }
+}
+
+private fun matches(
+    type: FeatureValueType,
+    default: ManifestValue,
+): Boolean =
+    when (type) {
+        FeatureValueType.BOOLEAN -> default is ManifestValue.Bool
+        FeatureValueType.INTEGER -> default is ManifestValue.Integer
+        FeatureValueType.STRING -> default is ManifestValue.Text
+    }
+
+private fun matches(
+    type: ManifestSetting.ValueType,
+    default: ManifestValue,
+): Boolean =
+    when (type) {
+        ManifestSetting.ValueType.BOOLEAN -> default is ManifestValue.Bool
+        ManifestSetting.ValueType.INTEGER -> default is ManifestValue.Integer
+        ManifestSetting.ValueType.NUMBER -> default is ManifestValue.Integer || default is ManifestValue.Number
+        ManifestSetting.ValueType.STRING -> default is ManifestValue.Text
+    }
+
+private fun mismatch(
+    kind: String,
+    name: String,
+    default: ManifestValue,
+    valueType: String,
+): String =
+    "$kind \"$name\" has a default of kind ${default::class.simpleName} that does not match its valueType \"${valueType.lowercase()}\""
+
+/** Whether following the parents from [start] comes back to [start]. Stops at an undeclared parent or a repeat. */
+private fun isOnCycle(
+    start: String,
+    byName: Map<String, ManifestPermission>,
+): Boolean {
+    val seen = mutableSetOf(start)
+    var ancestor = byName[start]?.parent
+    while (ancestor != null && ancestor in byName && seen.add(ancestor)) ancestor = byName.getValue(ancestor).parent
+    return ancestor == start
+}
+
+private fun tenancyName(tenancy: ManifestTenancy): String = if (tenancy == ManifestTenancy.NONE) "none" else "tenantScoped"
