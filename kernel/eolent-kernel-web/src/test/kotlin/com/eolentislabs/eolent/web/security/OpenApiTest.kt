@@ -101,9 +101,8 @@ class OpenApiTest {
         val me = operation("/api/v1/widgets-me", "get").at("/responses")
         assertTrue(me.has("400") && me.has("401") && me.has("403"), me.toString())
         assertNull(me.get("404"))
-        assertTrue(
-            create.at("/responses/201/content").has("application/json") || create.at("/responses/200/content").has("application/json"),
-        )
+        val success = create.at("/responses").propertyNames().single { it.startsWith("2") }
+        assertTrue(create.at("/responses/$success/content").has("application/json"), "the $success body of the create is application/json")
     }
 
     @Test

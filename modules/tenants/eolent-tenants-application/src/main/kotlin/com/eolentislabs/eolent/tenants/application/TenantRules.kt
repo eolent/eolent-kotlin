@@ -95,7 +95,11 @@ private const val DEFAULT_PENDING_ADMINISTRATOR_HOURS = 24L
 
 /** Settings of the tenants module (`eolent.tenants.*`). */
 public data class TenantsOptions(
-    /** How long tenant resolution may use what it read about a tenant; 0 to 60 seconds. */
+    /**
+     * How long tenant resolution may use what it read about a tenant; 0 to 60 seconds. A change made on this instance
+     * takes effect here at once; one made on another instance (a suspension, a rename) takes effect here within this
+     * time, so with several instances a suspended tenant's users may still be served for up to this long.
+     */
     val directoryCacheDuration: Duration = Duration.ofSeconds(DEFAULT_DIRECTORY_CACHE_SECONDS),
     /**
      * How long a slug that a rename gave up stays taken; at least the directory cache plus 30 seconds, so no instance

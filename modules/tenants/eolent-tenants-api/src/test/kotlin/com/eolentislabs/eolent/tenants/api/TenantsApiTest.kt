@@ -245,6 +245,20 @@ class TenantsApiTest
         }
 
         @Test
+        fun `concurrent suspends of one tenant both succeed, and the tenant is suspended once`() {
+            val id = create("gamma").body!!.get("id").stringValue()
+            val statuses =
+                java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor().use { pool ->
+                    (1..4).map { pool.submit<Int> { call("POST", "/api/v1/tenants/$id/actions/suspend").status } }.map { it.get() }
+                }
+            assertEquals(listOf(200, 200, 200, 200), statuses)
+            assertEquals(
+                1,
+                jdbc.queryForObject("select count(*) from eolent_outbox where type = 'tenants.tenant.suspended'", Int::class.java),
+            )
+        }
+
+        @Test
         fun `the list is newest first, filters by status, searches, and pages with a cursor`() {
             val ids = (1..5).map { create("tenant-$it", "Tenant $it").body!!.get("id").stringValue() }
             call("POST", "/api/v1/tenants/${ids[0]}/actions/suspend")

@@ -100,7 +100,10 @@ public class TenantService(
         var oldSlug: String? = null
         val tenant =
             committing(change.slug ?: "") {
-                unitOfWork.run { outbox ->
+                // A concurrent change between the read and the save is read afresh, where the precondition decides
+                // (a stale If-Match is then 412, as it would have been had the change come first).
+                unitOfWork.runRetryingConflicts { outbox ->
+                    oldSlug = null
                     val tenant = stores.tenants.get(id) ?: throw NotFoundException()
                     precondition(tenant)
                     TenantValidation.check(change)
@@ -140,8 +143,11 @@ public class TenantService(
         status: TenantStatus,
     ): Tenant {
         var changed = false
+        // No precondition: a concurrent change of the tenant is a lost race, and the next attempt reads it afresh (and
+        // finds the status already set when the other change was the same).
         val tenant =
-            unitOfWork.run { outbox ->
+            unitOfWork.runRetryingConflicts { outbox ->
+                changed = false
                 val tenant = stores.tenants.get(id) ?: throw NotFoundException()
                 if (tenant.status != status) {
                     val now = now(clock)

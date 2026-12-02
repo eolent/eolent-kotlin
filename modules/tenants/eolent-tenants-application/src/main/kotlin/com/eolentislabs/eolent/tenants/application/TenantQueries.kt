@@ -1,7 +1,6 @@
 package com.eolentislabs.eolent.tenants.application
 
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
-import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
@@ -12,11 +11,11 @@ import java.util.UUID
 
 /**
  * The reads of the tenants module, and what it offers other modules ([TenantLookup], [TenantAdministratorHandover]).
- * Reads go to the stores directly, so another module may look a tenant up inside its own unit of work.
+ * Everything here goes to the stores directly, so another module calls it inside its own unit of work: [complete] then
+ * commits with that unit of work's changes.
  */
 public class TenantQueries(
     private val stores: TenantStores,
-    private val unitOfWork: UnitOfWork,
     private val clock: Clock,
     private val options: TenantsOptions = TenantsOptions(),
 ) : TenantLookup,
@@ -51,8 +50,10 @@ public class TenantQueries(
             ?.takeIf { it.createdAt + options.pendingAdministratorLifetime > clock.instant() }
             ?.email
 
+    // In the caller's transaction when it has one (the identity module completes the handover in the unit of work
+    // that creates the administrator), or on its own.
     override fun complete(tenantId: UUID) {
-        unitOfWork.run { stores.pending.remove(tenantId) }
+        stores.pending.remove(tenantId)
     }
 
     private fun summary(tenant: Tenant) = TenantSummary(tenant.id, tenant.slug, tenant.name, tenant.status == TenantStatus.SUSPENDED)

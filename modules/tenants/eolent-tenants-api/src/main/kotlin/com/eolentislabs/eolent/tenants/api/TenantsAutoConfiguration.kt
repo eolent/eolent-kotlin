@@ -122,10 +122,9 @@ public class TenantsAutoConfiguration {
     @ConditionalOnMissingBean
     public fun eolentTenantQueries(
         stores: TenantStores,
-        unitOfWork: UnitOfWork,
         clock: ObjectProvider<Clock>,
         options: TenantsOptions,
-    ): TenantQueries = TenantQueries(stores, unitOfWork, clock.getIfAvailable { Clock.systemUTC() }, options)
+    ): TenantQueries = TenantQueries(stores, clock.getIfAvailable { Clock.systemUTC() }, options)
 
     @Bean
     @ConditionalOnMissingBean
