@@ -42,6 +42,12 @@ public class OperationRegistry(
 ) {
     private val byId: Map<String, ManifestOperation> = modules.manifests.flatMap { it.operations }.associateBy { it.operationId }
 
+    init {
+        // The manifest checks of the kernel refuse this already; repeated here so the request filter never meets it.
+        val gated = byId.values.filter { it.feature != null && it.tenancy == ManifestTenancy.NONE }.map { it.operationId }
+        require(gated.isEmpty()) { "A feature gate belongs on tenantScoped operations only (spec/api-conventions.md section 6): $gated" }
+    }
+
     /** The requirements of the handler [method], or null when it is not marked with [EolentOperation]. */
     public fun requirementsOf(method: HandlerMethod): OperationRequirements? {
         val annotation = method.getMethodAnnotation(EolentOperation::class.java) ?: return null
