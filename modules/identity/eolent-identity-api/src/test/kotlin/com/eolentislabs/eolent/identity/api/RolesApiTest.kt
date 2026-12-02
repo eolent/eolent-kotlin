@@ -302,6 +302,33 @@ class RolesApiTest
         }
 
         @Test
+        fun `concurrent grants of one permission both succeed and grant it once`() {
+            repeat(5) { round ->
+                val id = create("Racers $round").body!!.get("id").stringValue()
+                val start = java.util.concurrent.CountDownLatch(1)
+                val statuses = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+                val threads =
+                    (1..2).map {
+                        Thread.ofVirtual().start {
+                            start.await()
+                            statuses +=
+                                call("POST", "/api/v1/roles/$id/grants", mapOf("permissions" to listOf("Identity.Roles.Read"))).status
+                        }
+                    }
+                start.countDown()
+                threads.forEach { it.join() }
+                assertEquals(listOf(200, 200), statuses.toList(), "round $round")
+                val permissions =
+                    call("GET", "/api/v1/roles/$id")
+                        .body!!
+                        .get("permissions")
+                        .elements()
+                        .map { it.stringValue() }
+                assertEquals(listOf("Identity.Roles.Read"), permissions)
+            }
+        }
+
+        @Test
         fun `a role somebody holds is not deleted, one nobody holds is`() {
             val id = create("Temporary").body!!.get("id").stringValue()
             val vendor = SqlVendor.of(dataSource)

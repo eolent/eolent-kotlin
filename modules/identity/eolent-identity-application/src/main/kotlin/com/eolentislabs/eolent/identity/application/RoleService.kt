@@ -138,9 +138,11 @@ public class RoleService(
             val current = stores.grants.permissionsOf(listOf(role.id))[role.id].orEmpty()
             val added = given.map { it.name.toString() }.distinct().filter { it !in current }
             if (added.isNotEmpty()) {
+                // The role's new version is saved first: a concurrent change of its grants waits for this one and then
+                // loses the version check, and is repeated from a fresh read.
+                changed(outbox, role, current, current + added)
                 val now = now()
                 added.forEach { stores.grants.add(role.id, it, now) }
-                changed(outbox, role, current, current + added)
             }
             role
         }
@@ -154,7 +156,11 @@ public class RoleService(
             val role = stores.roles.get(id) ?: throw NotFoundException()
             ensureNotSystem(role)
             val current = stores.grants.permissionsOf(listOf(role.id))[role.id].orEmpty()
-            if (stores.grants.remove(role.id, permission)) changed(outbox, role, current, current - permission)
+            if (permission in current) {
+                // The version first, as in grant, so concurrent changes of the grants take turns.
+                changed(outbox, role, current, current - permission)
+                if (!stores.grants.remove(role.id, permission)) throw ConcurrencyConflictException()
+            }
         }
     }
 

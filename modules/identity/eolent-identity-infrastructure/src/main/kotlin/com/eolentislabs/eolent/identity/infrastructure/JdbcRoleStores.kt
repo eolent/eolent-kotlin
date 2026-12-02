@@ -1,13 +1,16 @@
 package com.eolentislabs.eolent.identity.infrastructure
 
 import com.eolentislabs.eolent.data.SqlVendor
+import com.eolentislabs.eolent.data.UniqueViolations
 import com.eolentislabs.eolent.identity.application.RoleAssignmentStore
 import com.eolentislabs.eolent.identity.application.RoleGrantStore
 import com.eolentislabs.eolent.identity.application.RolePage
 import com.eolentislabs.eolent.identity.application.RolePosition
 import com.eolentislabs.eolent.identity.application.RoleStore
 import com.eolentislabs.eolent.identity.domain.Role
+import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.sql.ResultSet
 import java.time.Instant
@@ -155,10 +158,16 @@ public class JdbcRoleGrantStore(
         permission: String,
         at: Instant,
     ) {
-        jdbc
-            .sql("insert into eolent_identity_role_grant (role_id, tenant_id, permission, created_at) values (?, ?, ?, ?)")
-            .params(listOf(vendor.uuid(roleId), tenant(), permission, vendor.instant(at)))
-            .update()
+        try {
+            jdbc
+                .sql("insert into eolent_identity_role_grant (role_id, tenant_id, permission, created_at) values (?, ?, ?, ?)")
+                .params(listOf(vendor.uuid(roleId), tenant(), permission, vendor.instant(at)))
+                .update()
+        } catch (failure: DataIntegrityViolationException) {
+            // The grant exists: another change of the role's grants came first. The change is repeated from a fresh read.
+            if (UniqueViolations.read(failure) == null) throw failure
+            throw ConcurrencyConflictException()
+        }
     }
 
     override fun remove(
