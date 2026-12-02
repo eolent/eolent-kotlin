@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.web.openapi
 
+import com.eolentislabs.eolent.kernel.tenancy.Tenancy
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.IdempotencyFilter
 import com.eolentislabs.eolent.web.api.ListFilter
@@ -20,6 +21,7 @@ import io.swagger.v3.oas.models.media.Schema
 import io.swagger.v3.oas.models.media.StringSchema
 import io.swagger.v3.oas.models.parameters.Parameter
 import io.swagger.v3.oas.models.responses.ApiResponse
+import io.swagger.v3.oas.models.responses.ApiResponses
 import io.swagger.v3.oas.models.security.SecurityRequirement
 import io.swagger.v3.oas.models.security.SecurityScheme
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer
@@ -49,13 +51,15 @@ public class EolentOperationCustomizer(
         val requirements = registry.requirementsOf(handlerMethod) ?: return operation
         operation.operationId = requirements.operationId
         operation.tags = listOf(requirements.module)
-        operation.addExtension("x-eolent-tenancy", if (requirements.tenancy.name == "NONE") "none" else "tenantScoped")
+        operation.addExtension("x-eolent-tenancy", if (requirements.tenancy == Tenancy.NONE) "none" else "tenantScoped")
         requirements.permission?.let { operation.addExtension("x-eolent-permission", it.toString()) }
         requirements.feature?.let { operation.addExtension("x-eolent-feature", it.toString()) }
         operation.security = if (requirements.needsCaller) listOf(SecurityRequirement().addList(BEARER, emptyList())) else emptyList()
+        // Read before the headers are added: a 400 comes from the operation's own query and body, or a malformed key.
+        val input = !operation.parameters.isNullOrEmpty() || operation.requestBody != null
         headers(operation, requirements)
         handlerMethod.getMethodAnnotation(EolentList::class.java)?.let { list(operation, it) }
-        problems(operation, requirements, handlerMethod.hasMethodAnnotation(EolentList::class.java))
+        problems(operation, requirements, input || handlerMethod.hasMethodAnnotation(EolentList::class.java))
         return operation
     }
 
@@ -124,17 +128,19 @@ public class EolentOperationCustomizer(
     private fun problems(
         operation: Operation,
         requirements: OperationRequirements,
-        list: Boolean,
+        input: Boolean,
     ) {
+        val responses = operation.responses ?: ApiResponses().also { operation.responses = it }
         val statuses =
             buildList {
-                if (list || !operation.parameters.isNullOrEmpty() || operation.requestBody != null) add("400")
+                // A malformed Idempotency-Key is a 400 as well; a missing or stale If-Match is 428 or 412, below.
+                if (input || requirements.idempotent) add("400")
                 if (requirements.idempotent) add("422")
                 if (requirements.ifMatch) addAll(listOf("412", "428"))
             }
         for (status in statuses) {
-            if (operation.responses?.containsKey(status) == true) continue
-            operation.responses?.addApiResponse(
+            if (responses.containsKey(status)) continue
+            responses.addApiResponse(
                 status,
                 ApiResponse()
                     .description("Problem details")

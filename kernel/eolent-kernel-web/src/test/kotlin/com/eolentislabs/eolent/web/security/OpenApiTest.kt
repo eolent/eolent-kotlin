@@ -95,6 +95,8 @@ class OpenApiTest {
         assertTrue("Idempotency-Key" in parameters(create))
         assertTrue(create.at("/responses").has("422"))
         assertNull(create.at("/responses").get("428"), "no If-Match is declared without ifMatch")
+        // An operation with no query, body or key adds no 400 of its own.
+        assertNull(operation("/api/v1/widgets-me", "get").at("/responses").get("400"))
     }
 
     @Test
