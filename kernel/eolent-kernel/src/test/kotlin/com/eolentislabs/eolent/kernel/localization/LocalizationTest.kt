@@ -45,6 +45,10 @@ class LocalizationTest {
         assertEquals("cs", localizer.chooseCulture("CS"))
         assertNull(localizer.chooseCulture("de, *"))
         assertNull(localizer.chooseCulture(null))
+        // A malformed quality leaves the entry out instead of ranking it first.
+        assertEquals("en", localizer.chooseCulture("cs;q=high, en;q=0.5"))
+        assertEquals("en", localizer.chooseCulture("cs;q=1.5, en;q=0.5"))
+        assertEquals("cs", localizer.chooseCulture("en;q=0.100, cs;q=1.000"))
         assertEquals(listOf("zh-Hant-TW", "zh-Hant", "zh"), Cultures.withParents("zh-Hant-TW"))
         assertTrue(Cultures.isValidTag("pt-BR"))
         assertTrue(!Cultures.isValidTag("e") && !Cultures.isValidTag("en_US") && !Cultures.isValidTag("en--x"))
@@ -63,6 +67,9 @@ class LocalizationTest {
         // The tenant default comes before the deployment default.
         assertEquals("cs", localizer.localize("Identity.Users", LocalizationContext(null, "cs", "en"))?.culture)
         assertEquals("cs", localizer.localize("Identity.Users", LocalizationContext(null, null, "cs"))?.culture)
+        // A culture named by two steps keeps the place of the first: the tenant's en comes before the deployment's cs.
+        assertEquals("en", localizer.localize("Identity.Users", LocalizationContext(null, "EN", "cs"))?.culture)
+        assertEquals("cs", localizer.localize("Identity.Users", LocalizationContext("cs", "en", "cs"))?.culture)
     }
 
     @Test
@@ -176,6 +183,8 @@ class LocalizationTest {
                 "en.json",
             )
         assertTrue(problems(badArgument).any { "uses the argument \"who\"" in it })
+        val twice = problems(english, ResourceFile.read("""{ "Identity.Menu": "I" }""", "EN", "EN.json"))
+        assertTrue(twice.any { "two files for the culture en" in it }, twice.toString())
         val unlisted = ResourceFile.read("""{ "Identity.Menu": "I" }""", "de", "de.json")
         assertTrue(problems(english, unlisted).any { "de.json is not listed" in it })
     }

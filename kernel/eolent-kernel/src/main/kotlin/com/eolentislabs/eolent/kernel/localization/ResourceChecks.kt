@@ -69,10 +69,10 @@ internal object ResourceChecks {
             if (files.none { it.culture == defaultCulture }) add("the defaultCulture file $defaultCulture.json is missing")
             files.map { it.culture }.filter { it !in listed }.forEach { add("the file $it.json is not listed in resources") }
             files
-                .groupBy { it.culture }
+                .groupBy { it.culture.lowercase() }
                 .filterValues { it.size > 1 }
-                .keys
-                .forEach { add("two files for the culture $it") }
+                .values
+                .forEach { same -> add("two files for the culture ${same.first().culture}") }
         }
 
     private fun checkKeys(

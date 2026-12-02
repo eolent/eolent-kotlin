@@ -37,23 +37,24 @@ public object Cultures {
         available: Collection<String>,
     ): String? = parse(acceptLanguage).firstNotNullOfOrNull { match(it, available) }
 
-    /** The tags of an `Accept-Language` header by quality; `*`, quality 0 and tags that are not well formed are left out. */
+    /**
+     * The tags of an `Accept-Language` header by quality; `*`, quality 0, tags that are not well formed and entries whose
+     * quality is not a valid `q` value (RFC 9110 section 12.4.2: 0 to 1, at most three decimals) are left out.
+     */
     internal fun parse(header: String?): List<String> {
         if (header.isNullOrBlank()) return emptyList()
         return header
             .split(',')
             .mapNotNull { entry ->
                 val pieces = entry.split(';').map { it.trim() }
-                val quality =
-                    pieces
-                        .drop(1)
-                        .lastOrNull { it.startsWith("q=", ignoreCase = true) }
-                        ?.substring(2)
-                        ?.toDoubleOrNull() ?: 1.0
-                pieces[0].takeIf { it != "*" && quality > 0 && isValidTag(it) }?.let { it to quality }
+                val q = pieces.drop(1).lastOrNull { it.startsWith("q=", ignoreCase = true) }
+                val quality = if (q == null) 1.0 else q.substring(2).takeIf { QUALITY.matches(it) }?.toDouble()
+                pieces[0].takeIf { quality != null && quality > 0 && it != "*" && isValidTag(it) }?.let { it to quality!! }
             }.sortedByDescending { it.second } // stable: equal qualities keep the header order
             .map { it.first }
     }
+
+    private val QUALITY = Regex("0(\\.[0-9]{0,3})?|1(\\.0{0,3})?")
 
     private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
 }

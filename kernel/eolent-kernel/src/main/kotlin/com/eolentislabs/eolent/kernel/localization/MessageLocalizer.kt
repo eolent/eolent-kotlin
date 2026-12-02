@@ -87,6 +87,9 @@ public class MessageLocalizer(
     private val defaultCultureOfKey = mutableMapOf<String, String>()
     private val formats = ConcurrentHashMap<Pair<String, String>, MessageFormat>()
 
+    // Each broken message is reported once, not on every request that meets it.
+    private val reported: MutableSet<Pair<String, String>> = ConcurrentHashMap.newKeySet()
+
     init {
         val prefixes = modules.groupBy { it.prefix }.filterValues { it.size > 1 }.keys
         require(prefixes.isEmpty()) { "Two message sets share the prefix ${prefixes.joinToString()}." }
@@ -184,7 +187,15 @@ public class MessageLocalizer(
     ): String? {
         val missing = MessageSyntax.arguments(message) - arguments.keys
         if (missing.isNotEmpty()) {
-            logger.log(System.Logger.Level.WARNING, "The message $key ($culture) needs the arguments $missing, which were not supplied")
+            if (reported.add(
+                    culture.lowercase() to key,
+                )
+            ) {
+                logger.log(
+                    System.Logger.Level.WARNING,
+                    "The message $key ($culture) needs the arguments $missing, which were not supplied",
+                )
+            }
             return null
         }
         val format = formats.computeIfAbsent(culture.lowercase() to key) { MessageFormat(message, ULocale.forLanguageTag(culture)) }
@@ -192,7 +203,12 @@ public class MessageLocalizer(
             // An ICU MessageFormat is not thread-safe.
             synchronized(format) { format.format(arguments) }
         } catch (exception: IllegalArgumentException) {
-            logger.log(System.Logger.Level.WARNING, "The message $key ($culture) could not be formatted", exception)
+            if (reported.add(
+                    culture.lowercase() to key,
+                )
+            ) {
+                logger.log(System.Logger.Level.WARNING, "The message $key ($culture) could not be formatted", exception)
+            }
             null
         }
     }
