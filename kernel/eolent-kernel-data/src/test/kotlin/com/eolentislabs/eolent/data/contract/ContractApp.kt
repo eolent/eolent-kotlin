@@ -2,6 +2,10 @@ package com.eolentislabs.eolent.data.contract
 
 import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.data.UniqueViolations
+import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
+import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.manifest.ManifestReader
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
@@ -10,19 +14,54 @@ import jakarta.persistence.Version
 import org.hibernate.resource.jdbc.spi.StatementInspector
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
+import org.springframework.context.annotation.Bean
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.testcontainers.containers.JdbcDatabaseContainer
 import org.testcontainers.mysql.MySQLContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.nio.ByteBuffer
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** The application of the data contracts: Boot's auto-configuration with Eolent's, on one real database. */
-@SpringBootConfiguration
+@SpringBootConfiguration(proxyBeanMethods = false)
 @EnableAutoConfiguration
-class ContractApp
+open class ContractApp {
+    /** The events of the contract module, as the web layer would provide them. */
+    @Bean
+    open fun contractEvents(): EventEnvelopeFactory =
+        EventEnvelopeFactory(CONTRACT_MODULES, UuidV7Generator(Clock.systemUTC()), Clock.systemUTC())
+
+    companion object {
+        const val NOTE_CREATED = "contract.note.created"
+
+        val CONTRACT_MODULES: ModuleSet =
+            ModuleSet.of(
+                listOf(
+                    ManifestReader.read(
+                        """
+                        {
+                          "manifestVersion": "0.2", "name": "contract", "version": "1.0.0",
+                          "entities": [{ "name": "Note" }],
+                          "events": [{ "name": "$NOTE_CREATED", "direction": "publishes", "entity": "Note" }]
+                        }
+                        """,
+                        "contract",
+                    ),
+                ),
+            )
+    }
+}
+
+/** A counter without a version: lost updates are prevented only by the serializable transaction. */
+@Entity
+@Table(name = "contract_counter")
+open class ContractCounter(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false) open var hits: Int = 0,
+) : TenantScopedEntity()
 
 /** A tenant-scoped entity, as a module declares one. */
 @Entity
@@ -69,6 +108,8 @@ object ContractDatabase {
         registry.add("spring.datasource.password") { container.password }
         registry.add("spring.flyway.locations") { "classpath:db/migration/${if (isMySql) "mysql" else "postgresql"}" }
         registry.add("spring.jpa.open-in-view") { "false" }
+        // The contracts drive the dispatcher themselves, with their own clock.
+        registry.add("eolent.data.outbox.dispatch") { "false" }
         registry.add("spring.jpa.properties.hibernate.session_factory.statement_inspector") { StatementCapture::class.java.name }
     }
 

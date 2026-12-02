@@ -1,0 +1,185 @@
+package com.eolentislabs.eolent.data
+
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
+import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
+import jakarta.persistence.EntityManager
+import jakarta.persistence.OptimisticLockException
+import org.hibernate.StaleStateException
+import org.springframework.orm.ObjectOptimisticLockingFailureException
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
+import java.time.Duration
+import java.util.concurrent.ThreadLocalRandom
+
+private val DEFAULT_INITIAL_DELAY: Duration = Duration.ofMillis(20)
+private val DEFAULT_MAX_DELAY: Duration = Duration.ofMillis(500)
+
+/** How [UnitOfWork] repeats an attempt that lost a race. */
+public data class UnitOfWorkOptions(
+    /**
+     * The most attempts, the first included, of [UnitOfWork.runSerializable] and [UnitOfWork.runRetryingConflicts].
+     * Each lost attempt means another writer committed in between, so a row with at most N overlapping writers needs at
+     * most N attempts; more is contention the caller sees.
+     */
+    val maxAttempts: Int = 8,
+    /** The wait after the first lost attempt; it doubles with every further one, up to [maxDelay], with jitter. */
+    val initialDelay: Duration = DEFAULT_INITIAL_DELAY,
+    /** The longest wait between two attempts, before jitter. */
+    val maxDelay: Duration = DEFAULT_MAX_DELAY,
+) {
+    init {
+        require(maxAttempts >= 1) { "At least one attempt." }
+        require(!initialDelay.isNegative && maxDelay >= initialDelay) { "The delays are not negative, initial <= max." }
+    }
+}
+
+/**
+ * The unit of work (hub `spec/events.md` section 5): the changes of a use case and the events it publishes are committed
+ * in one transaction, so both exist or neither does, and the events are delivered after the commit.
+ *
+ * The work gets the [Outbox] of the attempt; it loads, changes and saves through JPA (Spring Data repositories join the
+ * transaction). Before the commit the changes are flushed, the events recorded with
+ * [Outbox.publishAfterNumbering] are built, and every event becomes a row of `eolent_outbox` in the same transaction.
+ * Failures come out typed: [ConcurrencyConflictException] for a lost race (a stale version, a row deleted meanwhile, a
+ * serializable transaction that lost), [com.eolentislabs.eolent.kernel.persistence.UniqueViolationException] for a
+ * unique index, and [TenantRequiredException] for tenant-scoped data touched with no tenant.
+ *
+ * A unit of work begins its own transaction: it refuses to run inside one, where its commit would not be its own. The
+ * transaction runs in the tenant of the scope that calls it (Hibernate takes the tenant when the session opens).
+ */
+public class UnitOfWork(
+    transactions: PlatformTransactionManager,
+    private val entityManager: EntityManager,
+    private val table: OutboxTable,
+    private val outboxes: () -> Outbox,
+    private val clock: Clock,
+    private val signal: OutboxSignal? = null,
+    private val options: UnitOfWorkOptions = UnitOfWorkOptions(),
+) {
+    private val readCommitted = TransactionTemplate(transactions)
+    private val serializable =
+        TransactionTemplate(transactions).apply { isolationLevel = TransactionDefinition.ISOLATION_SERIALIZABLE }
+
+    /** Runs [work] once and commits it with its events, at the database's default isolation. */
+    public fun <T> run(work: (Outbox) -> T): T = attempt(readCommitted, work)
+
+    /**
+     * Runs [work] in a serializable transaction, and again from the start when the database reports that it lost against
+     * a concurrent one (PostgreSQL `40001`, MySQL deadlock `1213` or lock wait timeout `1205`), up to
+     * [UnitOfWorkOptions.maxAttempts] times. The work must be repeatable: it loads what it needs in every attempt. When the
+     * attempts are used up it throws [ConcurrencyConflictException].
+     */
+    public fun <T> runSerializable(work: (Outbox) -> T): T =
+        repeating(
+            lost = { it is ConcurrencyConflictException && it.cause?.let(SqlVendor::isSerializationFailure) == true },
+            exhausted = { it },
+        ) { attempt(serializable, work) }
+
+    /**
+     * For an operation without a precondition (last write wins): runs [work] as [run] does, and again from a fresh read
+     * after every [ConcurrencyConflictException], up to [UnitOfWorkOptions.maxAttempts] times; then `503
+     * Eolent.Unavailable`, because a `412` is not an answer the operation's contract has. A stale `If-Match` checked by
+     * the work itself (`Versions.requireIfMatch`) is not a lost race and ends the call at once.
+     */
+    public fun <T> runRetryingConflicts(work: (Outbox) -> T): T =
+        repeating(
+            lost = { it is ConcurrencyConflictException },
+            exhausted = { PlatformException(PlatformErrors.UNAVAILABLE, "The change lost a race in every attempt.", it) },
+        ) { attempt(readCommitted, work) }
+
+    private fun <T> repeating(
+        lost: (RuntimeException) -> Boolean,
+        exhausted: (RuntimeException) -> RuntimeException,
+        once: () -> T,
+    ): T {
+        var attempt = 1
+        while (true) {
+            try {
+                return once()
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+            ) {
+                // Only the failures `lost` names are repeated; every other one goes on unchanged.
+                if (!lost(failure)) throw failure
+                if (attempt >= options.maxAttempts) throw exhausted(failure)
+                Thread.sleep(delayAfter(attempt))
+                attempt++
+            }
+        }
+    }
+
+    private fun <T> attempt(
+        template: TransactionTemplate,
+        work: (Outbox) -> T,
+    ): T {
+        check(!TransactionSynchronizationManager.isActualTransactionActive()) {
+            "A unit of work begins its own transaction; it cannot run inside another one, where its commit would not be its own."
+        }
+        val outbox = outboxes()
+        var written = false
+        try {
+            val result =
+                template.execute {
+                    val result = work(outbox)
+                    // The changes first: a lost race or a unique violation shows here, and the numbers of the save exist
+                    // before the deferred events are built.
+                    entityManager.flush()
+                    val now = clock.instant()
+                    val messages =
+                        outbox.pending.map { OutboxMessage.of(it, now) } + outbox.deferred.map { OutboxMessage.of(it.build(), now) }
+                    table.insert(messages)
+                    written = messages.isNotEmpty()
+                    Box(result)
+                }
+            if (written) signal?.notifyWritten()
+            return checkNotNull(result).value
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+        ) {
+            // Every failure goes on, typed where the data layer knows what it means.
+            throw typed(failure)
+        } finally {
+            outbox.clear()
+        }
+    }
+
+    // TransactionTemplate.execute returns a nullable value; the box keeps a null result of the work apart from that.
+    private class Box<T>(
+        val value: T,
+    )
+
+    private fun typed(failure: RuntimeException): RuntimeException {
+        val causes = generateSequence<Throwable>(failure) { it.cause }.toList()
+        causes.firstOrNull { it is TenantRequiredException }?.let { return it as TenantRequiredException }
+        if (causes.any { it is ConcurrencyConflictException }) return failure
+        UniqueViolations.read(failure)?.let { return it }
+        val stale =
+            causes.any {
+                it is OptimisticLockException || it is StaleStateException || it is ObjectOptimisticLockingFailureException
+            }
+        if (stale) return ConcurrencyConflictException("A row changed or was deleted after it was read.", failure)
+        if (SqlVendor.isSerializationFailure(failure)) {
+            return ConcurrencyConflictException("The transaction lost against a concurrent one.", failure)
+        }
+        return failure
+    }
+
+    // Exponential, capped, and jittered between half and all of the step, so writers that lost together do not collide again.
+    private fun delayAfter(attempt: Int): Long {
+        val step = options.initialDelay.toMillis() shl (attempt - 1).coerceAtMost(MAX_DOUBLINGS)
+        val capped = step.coerceAtMost(options.maxDelay.toMillis())
+        return (capped * ThreadLocalRandom.current().nextDouble(HALF, 1.0)).toLong()
+    }
+
+    private companion object {
+        const val MAX_DOUBLINGS = 20
+        const val HALF = 0.5
+    }
+}
