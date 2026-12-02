@@ -71,27 +71,37 @@ public class HealthController(
         }
     }
 
-    // One run at a time, and its answer is shared for cacheDuration.
+    // One run at a time, and its answer is shared for cacheDuration from the moment it completes, so slow checks are
+    // not run again for every request.
     @Synchronized
     private fun pending(): CompletableFuture<Set<String>> {
         val now = clock.instant()
         val running = current
         if (running == null || (running.isDone && now >= expires)) {
-            current = CompletableFuture.supplyAsync({ run() }, { Thread.ofVirtual().start(it) })
-            expires = now + cacheDuration
+            expires = Instant.MAX
+            val next = CompletableFuture.supplyAsync({ run() }, { Thread.ofVirtual().start(it) })
+            next.whenComplete { _, _ -> completed() }
+            current = next
         }
         return current!!
     }
 
-    // Each check within the time limit; one that throws, times out or answers outside the list counts as "not ready".
+    @Synchronized
+    private fun completed() {
+        expires = clock.instant() + cacheDuration
+    }
+
+    // Every check started at once and waited for against one deadline, so a run takes about the time limit however many
+    // checks stall. One that throws, times out or answers outside the list counts as "not ready".
     @Suppress("TooGenericExceptionCaught")
-    private fun run(): Set<String> =
-        checks
-            .mapNotNull { check ->
+    private fun run(): Set<String> {
+        val deadline = System.nanoTime() + timeout.toNanos()
+        val started = checks.map { check -> CompletableFuture.supplyAsync({ check.check() }, { Thread.ofVirtual().start(it) }) }
+        return started
+            .mapNotNull { future ->
                 try {
-                    CompletableFuture
-                        .supplyAsync({ check.check() }, { Thread.ofVirtual().start(it) })
-                        .get(timeout.toMillis(), TimeUnit.MILLISECONDS)
+                    future
+                        .get(maxOf(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
                         ?.let { if (it in ReadinessReasons.ALL) it else ReadinessReasons.NOT_READY }
                 } catch (exception: TimeoutException) {
                     log.log(System.Logger.Level.WARNING, "A readiness check did not answer within $timeout", exception)
@@ -104,6 +114,7 @@ public class HealthController(
                     ReadinessReasons.NOT_READY
                 }
             }.toSet()
+    }
 
     private companion object {
         const val UNAVAILABLE = 503
