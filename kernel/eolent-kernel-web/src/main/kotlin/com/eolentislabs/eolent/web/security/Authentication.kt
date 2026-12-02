@@ -23,8 +23,9 @@ public object EolentClaims {
     private val CANONICAL_UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
     /**
-     * The caller the claims describe: an agent when `principal_type` is `agent` (with `tenant_id` and `on_behalf_of`), a
-     * user when there is `tenant_id`, a host principal otherwise. Null when the claims are not a valid principal. A claim
+     * The caller the claims describe: an agent when `principal_type` is `agent` (with `tenant_id` and `on_behalf_of`),
+     * a user when there is `tenant_id` (and `principal_type` is `user` or absent), a host principal when there is
+     * neither. Null when the claims are not a valid principal. A claim
      * that is present but not a UUID fails closed: it never falls through to a reading with less privilege checking,
      * such as a user token with a broken tenant claim being taken for a host principal.
      */
@@ -38,8 +39,13 @@ public object EolentClaims {
                 tenant?.let { Caller(PrincipalKind.AGENT, id, it, onBehalfOf) }
             }
 
-            null, "user" -> {
+            null -> {
                 if (tenant != null) Caller(PrincipalKind.USER, id, tenant) else Caller(PrincipalKind.HOST, id)
+            }
+
+            // A token that says it is a user's needs the user's tenant: without one it is refused, never a host principal.
+            "user" -> {
+                tenant?.let { Caller(PrincipalKind.USER, id, it) }
             }
 
             else -> {
