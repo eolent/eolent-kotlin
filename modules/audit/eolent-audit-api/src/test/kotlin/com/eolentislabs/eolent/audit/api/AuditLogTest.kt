@@ -115,6 +115,7 @@ class AuditLogTest
         private val tokens: OwnTokenIssuer,
         private val jdbc: JdbcTemplate,
         private val consumer: AuditConsumer,
+        private val dataSource: javax.sql.DataSource,
         events: EventEnvelopeFactory,
         ids: IdGenerator,
     ) {
@@ -125,6 +126,7 @@ class AuditLogTest
         fun clear() {
             jdbc.update("delete from eolent_audit_entry")
             jdbc.update("delete from eolent_audit_host_entry")
+            jdbc.update("delete from eolent_audit_entry_id")
         }
 
         private fun change(
@@ -218,6 +220,35 @@ class AuditLogTest
         }
 
         @Test
+        fun `a host entry and a tenant's entry racing with one id land in one log only`() {
+            repeat(10) {
+                val tenantEntry = change()
+                val hostEntry =
+                    change(OPERATOR).let { h -> h.copy(id = tenantEntry.id, data = h.data.deepCopy().put("id", tenantEntry.id.toString())) }
+                val start = java.util.concurrent.CountDownLatch(1)
+                val threads =
+                    listOf(tenantEntry, hostEntry).map { envelope ->
+                        Thread.ofVirtual().start {
+                            start.await()
+                            runCatching { deliver(envelope) }
+                        }
+                    }
+                start.countDown()
+                threads.forEach { it.join() }
+                val logs =
+                    listOf("eolent_audit_entry", "eolent_audit_host_entry").sumOf { table ->
+                        jdbc
+                            .queryForObject(
+                                "select count(*) from $table where id = ?",
+                                Int::class.java,
+                                idParameter(tenantEntry.id),
+                            )!!
+                    }
+                assertEquals(1, logs, "the id is in both logs")
+            }
+        }
+
+        @Test
         fun `another tenant cannot see an entry, and a foreign, missing or malformed id is the same 404`() {
             val event = deliver(change())
             assertEquals(404, get("/api/v1/audit-logs/${event.id}", USER_B).first)
@@ -272,6 +303,12 @@ class AuditLogTest
                 assertEquals(405, status, "$method answered $status")
             }
         }
+
+        // The id as the database binds it: a UUID on PostgreSQL, its 16 bytes on MySQL.
+        private fun idParameter(id: UUID): Any =
+            com.eolentislabs.eolent.data.SqlVendor
+                .of(dataSource)
+                .uuid(id)!!
 
         companion object {
             @JvmStatic
