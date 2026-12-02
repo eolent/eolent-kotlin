@@ -171,11 +171,12 @@ class OutboxTest {
     }
 
     @Test
-    fun `a round started inside a tenant or caller scope is refused before any message is read`() {
+    fun `a round or a pruning started inside a tenant or caller scope is refused before any message is read`() {
         val store = MemoryStore()
         store.add(factory.create("shop.catalog.changed", emptyMap<String, Any>()))
         val dispatcher = OutboxDispatcher(store, emptyList(), clock = clock)
         assertFailsWith<IllegalStateException> { TenantContext.inTenant(tenant) { dispatcher.dispatchDue() } }
+        assertFailsWith<IllegalStateException> { TenantContext.inTenant(tenant) { dispatcher.pruneDelivered() } }
         val row = store.rows.values.single()
         assertEquals(0, row.message.attempts)
         assertNull(row.delivered)
