@@ -37,6 +37,7 @@ public interface Outbox {
      * save runs.
      *
      * @return the id the event will have.
+     * @throws com.eolentislabs.eolent.kernel.events.InvalidEventException no installed module publishes [type].
      */
     public fun publishAfterNumbering(
         type: String,
@@ -82,6 +83,8 @@ public class OutboxCollector(
         subject: String?,
         data: () -> Any,
     ): UUID {
+        // The type is checked now, where the mistake is made, not when the save runs.
+        factory.requirePublished(type)
         val id = ids.next()
         val context = factory.currentContext()
         val trace = factory.currentTrace()

@@ -66,6 +66,14 @@ public class EventEnvelopeFactory(
         require(problems.isEmpty()) { problems.joinToString("\n") }
     }
 
+    /**
+     * Throws [InvalidEventException] when no installed module declares [type] as a published event: for code that
+     * records an event now and creates it later.
+     */
+    public fun requirePublished(type: String) {
+        if (type !in publishers) invalid(type, NOT_DECLARED)
+    }
+
     /** The context events are stamped with right now. */
     public fun currentContext(): EventContext = context.current()
 
@@ -91,7 +99,7 @@ public class EventEnvelopeFactory(
     ): EventEnvelope {
         val publisher =
             publishers[type]
-                ?: invalid(type, "no installed module declares it as a published event (spec/events.md section 1)")
+                ?: invalid(type, NOT_DECLARED)
         val tree = data as? JsonNode ?: mapper.valueToTree(data)
         if (tree !is ObjectNode) invalid(type, "data must be a JSON object, not ${tree.nodeType}")
         findSecret(tree, publisher.entity?.sensitiveProperties.orEmpty())?.let {
@@ -121,6 +129,8 @@ public class EventEnvelopeFactory(
     }
 
     public companion object {
+        private const val NOT_DECLARED = "no installed module declares it as a published event (spec/events.md section 1)"
+
         /**
          * The problems that make envelopes of [modules] impossible to create with [options]: a `dataSchema` that is not a
          * URI, or a relative one with no base URI to resolve it against. Empty when there are none.

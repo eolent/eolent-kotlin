@@ -26,8 +26,9 @@ public data class TraceContext(
         private val random = SecureRandom()
 
         /**
-         * True for a traceparent of version `00` or a later one the format allows: not version `ff`, and neither id all
-         * zeros.
+         * True for a traceparent in the version `00` format: four lowercase hex fields, the version not `ff`, and neither id
+         * all zeros. A traceparent of a later version that adds fields is not accepted; the events this kernel writes and
+         * reads use version `00`.
          */
         public fun isValidTraceparent(value: String): Boolean {
             val match = FORMAT.matchEntire(value) ?: return false

@@ -76,7 +76,10 @@ public interface OutboxStore {
 public interface EventSubscriber {
     public val eventTypes: Set<String>
 
-    /** Handles one event. An exception makes the dispatcher deliver the whole message again, later. */
+    /**
+     * Handles one event. An exception makes the dispatcher deliver the whole message again, later, to every subscriber of
+     * its type: a subscriber that already handled it gets it again.
+     */
     public fun handle(envelope: EventEnvelope)
 }
 

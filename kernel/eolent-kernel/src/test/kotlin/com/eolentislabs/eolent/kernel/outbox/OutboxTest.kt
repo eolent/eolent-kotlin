@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.kernel.events.ActorType
 import com.eolentislabs.eolent.kernel.events.EventContext
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
+import com.eolentislabs.eolent.kernel.events.InvalidEventException
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
@@ -82,6 +83,13 @@ class OutboxTest {
                 .build()
                 .trace,
         )
+    }
+
+    @Test
+    fun `a deferred event of an undeclared type is refused when it is recorded`() {
+        val outbox = OutboxCollector(factory, ids)
+        assertFailsWith<InvalidEventException> { outbox.publishAfterNumbering("shop.order.unknown") { emptyMap<String, Any>() } }
+        assertTrue(outbox.deferred.isEmpty())
     }
 
     @Test
