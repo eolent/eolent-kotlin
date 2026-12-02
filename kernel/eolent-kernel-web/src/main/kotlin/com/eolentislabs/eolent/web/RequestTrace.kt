@@ -34,6 +34,18 @@ public object RequestTrace {
         block: () -> T,
     ): T = ScopedValue.where(TRACE, trace).call<T, Exception> { block() }
 
+    /**
+     * The request attribute that also holds the trace, for the servlet container's error dispatch, which runs after the
+     * filter's scope has ended.
+     */
+    public val ATTRIBUTE: String = RequestTrace::class.java.name
+
+    /** The trace of [request]: the bound one, the one its first dispatch stored, or one from its headers. */
+    public fun of(request: jakarta.servlet.http.HttpServletRequest): TraceContext =
+        current
+            ?: request.getAttribute(ATTRIBUTE) as? TraceContext
+            ?: of(request.getHeader("traceparent"), request.getHeader("tracestate"))
+
     /** The source the event factory reads: the trace of the current request. */
     public val SOURCE: TraceContextSource = TraceContextSource { current }
 }
@@ -46,6 +58,7 @@ public class RequestTraceFilter : OncePerRequestFilter() {
         chain: FilterChain,
     ) {
         val trace = RequestTrace.of(request.getHeader("traceparent"), request.getHeader("tracestate"))
+        request.setAttribute(RequestTrace.ATTRIBUTE, trace)
         RequestTrace.run(trace) { chain.doFilter(request, response) }
     }
 }

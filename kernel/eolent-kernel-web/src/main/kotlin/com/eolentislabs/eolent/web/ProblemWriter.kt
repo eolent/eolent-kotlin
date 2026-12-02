@@ -84,7 +84,7 @@ public class ProblemWriter(
         if (problem.type.status == UNAUTHORIZED) response.setHeader("WWW-Authenticate", "Bearer")
         if (problem.type.status == UNAVAILABLE && response.getHeader("Retry-After") == null) response.setHeader("Retry-After", RETRY_AFTER)
         problem.headers.forEach { (name, value) -> response.setHeader(name, value) }
-        val body = body(problem, title.text, detail?.text, localization)
+        val body = body(problem, title.text, detail?.text, localization, RequestTrace.of(request))
         mapper.writeValue(response.outputStream, body)
     }
 
@@ -93,6 +93,7 @@ public class ProblemWriter(
         title: String,
         detail: String?,
         localization: LocalizationContext,
+        trace: com.eolentislabs.eolent.kernel.events.TraceContext,
     ): ObjectNode {
         val body = mapper.createObjectNode()
         body.put("type", "urn:eolent:error:${problem.type.code}")
@@ -100,7 +101,7 @@ public class ProblemWriter(
         body.put("status", problem.type.status)
         detail?.let { body.put("detail", it) }
         body.put("code", problem.type.code.value)
-        body.put("traceId", (RequestTrace.current ?: RequestTrace.of(null, null)).traceId)
+        body.put("traceId", trace.traceId)
         for ((name, value) in problem.arguments) {
             // The named arguments are extension properties (spec/localization.md section 4); none may shadow a standard member.
             if (name !in STANDARD) body.set(name, mapper.valueToTree(value))

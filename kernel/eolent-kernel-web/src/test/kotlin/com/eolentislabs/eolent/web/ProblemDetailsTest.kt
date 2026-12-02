@@ -34,7 +34,17 @@ import kotlin.test.assertTrue
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import(ShopController::class)
-open class TestApplication
+open class TestApplication {
+    /** A filter that fails, so the servlet container answers with its error page. */
+    @org.springframework.context.annotation.Bean
+    open fun failingFilter(): org.springframework.boot.web.servlet.FilterRegistrationBean<jakarta.servlet.Filter> =
+        org.springframework.boot.web.servlet.FilterRegistrationBean<jakarta.servlet.Filter>(
+            jakarta.servlet.Filter { request, response, chain ->
+                if ((request as jakarta.servlet.http.HttpServletRequest).requestURI == "/api/v1/filter-fails") error("filter failed")
+                chain.doFilter(request, response)
+            },
+        )
+}
 
 @RestController
 class ShopController(
@@ -144,6 +154,14 @@ class ProblemDetailsTest {
         assertProblem(response, 404, "Eolent.NotFound")
         assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", response.body.get("traceId").stringValue())
         assertNull(response.body.get("detail"))
+    }
+
+    @Test
+    fun `an error the container answers keeps the request's trace`() {
+        val response = get("/api/v1/filter-fails", "traceparent" to "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+        assertProblem(response, 500, "Eolent.Internal")
+        assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", response.body.get("traceId").stringValue())
+        assertFalse("filter failed" in response.body.toString())
     }
 
     @Test
