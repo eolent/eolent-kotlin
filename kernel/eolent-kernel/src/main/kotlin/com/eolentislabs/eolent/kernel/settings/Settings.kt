@@ -133,6 +133,9 @@ public class Settings(
      * level, a `tenant` setting at global and tenant level), a tenant or user level needs the tenant (and the user) in
      * the context, and the value must have the setting's type (an integer is also a number).
      *
+     * It does not check who may write the value: the caller authorizes first (the settings module checks the permission
+     * of its operation). The checks here are of the request's content, so they answer `400`.
+     *
      * @throws ValidationException `400 Eolent.Validation`: the level or the value is not acceptable.
      */
     public fun set(
@@ -152,7 +155,7 @@ public class Settings(
         cache.invalidate(key)
     }
 
-    /** Removes the value at [level], so the next level or the default applies again. */
+    /** Removes the value at [level], so the next level or the default applies again. The caller authorizes first, as for [set]. */
     public fun remove(
         name: String,
         level: SettingLevel,
