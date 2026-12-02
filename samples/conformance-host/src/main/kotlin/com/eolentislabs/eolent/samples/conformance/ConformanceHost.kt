@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.samples.conformance
 
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
@@ -102,8 +103,8 @@ open class ConformanceHost {
 }
 
 /**
- * An idempotency store in memory. A real store saves the claim with the unit of work; this sample has no transactions,
- * so its claim exists at once.
+ * An idempotency store in memory. A real store saves the claim with the unit of work and detects a lost race at the
+ * commit; this sample has no transactions, so its claim exists at once and a second claim of a key is refused.
  */
 class MemoryIdempotencyStore : IdempotencyStore {
     private val records = ConcurrentHashMap<Pair<String, String>, IdempotencyRecord>()
@@ -118,7 +119,8 @@ class MemoryIdempotencyStore : IdempotencyStore {
         key: String,
         requestHash: String,
     ) {
-        records[subject to key] = IdempotencyRecord(requestHash, null)
+        // Atomic: of two requests with one key, the second is refused here and answered from the first.
+        if (records.putIfAbsent(subject to key, IdempotencyRecord(requestHash, null)) != null) throw IdempotencyConflictException()
     }
 
     override fun complete(

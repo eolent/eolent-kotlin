@@ -79,7 +79,8 @@ public class IdempotencyFilter(
         val hash = IdempotencyKeys.requestHash(request.method, request.requestURI, request.queryString, body)
         val existing = store.find(subject, key)
         if (existing != null) return replay(store, request, response, subject, key, hash, existing)
-        store.claim(subject, key, hash)
+        // A store without transactions sees the race at the claim: answered from the winner, like a lost commit.
+        if (!claim(store, subject, key, hash)) return fromWinner(store, request, response, subject, key, hash)
         val captured = ContentCachingResponseWrapper(response)
         try {
             chain.doFilter(Buffered(request, body), captured)
@@ -90,8 +91,7 @@ public class IdempotencyFilter(
                 // Another request with the same key committed first, and this one saved nothing and holds no claim: it is
                 // answered from the winner, and nothing is released.
                 captured.resetBuffer()
-                val winner = store.find(subject, key) ?: return unavailable(request, response)
-                return replay(store, request, response, subject, key, hash, winner)
+                return fromWinner(store, request, response, subject, key, hash)
             }
             // Any other failure: the claim of a request that did not succeed is released, and the failure goes on unchanged;
             // a failure of the release is kept with it, never in its place.
@@ -139,6 +139,33 @@ public class IdempotencyFilter(
             )
         }
     }
+
+    private fun fromWinner(
+        store: IdempotencyStore,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        subject: String,
+        key: String,
+        hash: String,
+    ) {
+        val winner = store.find(subject, key) ?: return unavailable(request, response)
+        replay(store, request, response, subject, key, hash, winner)
+    }
+
+    // False when the store refuses the claim because another request holds the key.
+    private fun claim(
+        store: IdempotencyStore,
+        subject: String,
+        key: String,
+        hash: String,
+    ): Boolean =
+        try {
+            store.claim(subject, key, hash)
+            true
+        } catch (exception: IdempotencyConflictException) {
+            log.log(System.Logger.Level.DEBUG, "Idempotency key claimed by a concurrent request", exception)
+            false
+        }
 
     private fun replay(
         store: IdempotencyStore,

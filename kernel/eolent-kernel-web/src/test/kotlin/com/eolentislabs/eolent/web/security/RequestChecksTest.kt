@@ -124,6 +124,9 @@ class MemoryIdempotencyStore : com.eolentislabs.eolent.kernel.idempotency.Idempo
     /** Makes the next complete fail, as a database error would. */
     @Volatile var failNextComplete: Boolean = false
 
+    /** Makes the next claim find the key taken by a request that finished with this response, as a store without transactions would. */
+    @Volatile var winnerOfNextClaim: com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse? = null
+
     private val records =
         java.util.concurrent
             .ConcurrentHashMap<Pair<String, String>, com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord>()
@@ -138,6 +141,14 @@ class MemoryIdempotencyStore : com.eolentislabs.eolent.kernel.idempotency.Idempo
         key: String,
         requestHash: String,
     ) {
+        winnerOfNextClaim?.let { winner ->
+            winnerOfNextClaim = null
+            records[subject to key] =
+                com.eolentislabs.eolent.kernel.idempotency
+                    .IdempotencyRecord(requestHash, winner)
+            throw com.eolentislabs.eolent.kernel.idempotency
+                .IdempotencyConflictException()
+        }
         records[subject to key] =
             com.eolentislabs.eolent.kernel.idempotency
                 .IdempotencyRecord(requestHash, null)

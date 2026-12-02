@@ -18,8 +18,10 @@ import com.eolentislabs.eolent.web.api.ListRequest
 import com.eolentislabs.eolent.web.api.Versions
 import com.eolentislabs.eolent.web.api.page
 import com.eolentislabs.eolent.web.security.EolentOperation
+import com.eolentislabs.eolent.web.security.TenantFeatures
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -67,11 +69,16 @@ class WidgetsController(
                 }.reduce { a, b -> a.then(b) }
                 .then(compareBy { it.id })
         val matching = widgets().values.filter { w -> request.equal["name"]?.contains(w.name) ?: true }.sortedWith(order)
-        val after = request.after.lastOrNull()?.let(UUID::fromString)
-        val start = if (after == null) 0 else matching.indexOfFirst { it.id == after } + 1
-        val rest = matching.drop(start)
+        // The position is the sort values of the last widget of the previous page, so the next page goes on from there
+        // even when that widget has since changed or no longer matches.
+        val anchor =
+            request.after.takeIf { it.size == POSITION }?.let { (name, createdAt, id) ->
+                Widget(UUID.fromString(id), name, "", Instant.parse(createdAt), Instant.EPOCH)
+            }
+        val rest = if (anchor == null) matching else matching.filter { order.compare(it, anchor) > 0 }
         val total = if (request.includeTotal) matching.size.toLong() else null
-        return cursors.page(rest.take(request.limit), request, rest.size > request.limit, { listOf(it.id.toString()) }, total)
+        val position = { w: Widget -> listOf(w.name, w.createdAt.toString(), w.id.toString()) }
+        return cursors.page(rest.take(request.limit), request, rest.size > request.limit, position, total)
     }
 
     @PostMapping("/api/v1/widgets")
@@ -143,6 +150,7 @@ class WidgetsController(
     private companion object {
         const val CREATED = 201
         const val MAX_NAME = 200
+        const val POSITION = 3
     }
 }
 
@@ -152,6 +160,7 @@ class AccessController(
     private val access: AccessEvaluator,
     private val modules: ModuleSet,
     private val tenants: TenantDirectory,
+    private val tenantFeatures: ObjectProvider<TenantFeatures>,
 ) {
     @GetMapping("/api/v1/me/access")
     @EolentOperation("identityMeAccessGet", authenticated = true)
@@ -162,10 +171,11 @@ class AccessController(
         return mapOf(
             "tenantId" to tenantId.toString(),
             "tenantName" to tenants.findById(tenantId)?.name,
-            "permissions" to access.effectivePermissions(caller, if (caller.isHost) null else tenantId).map { it.toString() }.sorted(),
+            // What the request checks apply in this tenant: a switched host principal's too, and the tenant's overrides.
+            "permissions" to access.effectivePermissions(caller, tenantId).map { it.toString() }.sorted(),
             "features" to
                 modules.features
-                    .effective(emptyMap())
+                    .effective(tenantFeatures.getIfAvailable { TenantFeatures.NONE }.overrides(tenantId))
                     .map { (name, value) -> name.toString() to value.toString() }
                     .toMap(),
         )
