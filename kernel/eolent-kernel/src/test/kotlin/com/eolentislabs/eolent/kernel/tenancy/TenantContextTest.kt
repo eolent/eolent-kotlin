@@ -57,7 +57,8 @@ class TenantContextTest {
     @Test
     fun `a user or agent is never bound to another tenant, also not through inTenant`() {
         assertFailsWith<IllegalStateException> { TenantContext.run(other, user) { } }
-        assertFailsWith<IllegalStateException> { TenantContext.run(null, user) { } }
+        // With no tenant (a none operation) a user acts in none, and tenant-scoped data fails closed.
+        TenantContext.run(null, user) { assertFailsWith<TenantRequiredException> { TenantContext.requireTenantId() } }
         TenantContext.run(tenant, user) {
             assertFailsWith<IllegalStateException> { TenantContext.inTenant(other) { } }
         }

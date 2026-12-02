@@ -1,0 +1,9 @@
+{
+  "manifestVersion": "0.2",
+  "name": "tenants",
+  "version": "0.1.0",
+  "permissions": [
+    { "name": "Tenants.Tenants", "scope": "host" },
+    { "name": "Tenants.Tenants.Switch", "parent": "Tenants.Tenants", "scope": "host" }
+  ]
+}

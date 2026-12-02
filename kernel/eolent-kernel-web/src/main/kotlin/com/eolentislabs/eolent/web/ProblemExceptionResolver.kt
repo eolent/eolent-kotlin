@@ -1,9 +1,14 @@
 package com.eolentislabs.eolent.web
 
+import com.eolentislabs.eolent.kernel.audit.AuditOperation
+import com.eolentislabs.eolent.kernel.audit.DeniedAttempt
+import com.eolentislabs.eolent.kernel.audit.DeniedAuditRecorder
 import com.eolentislabs.eolent.kernel.errors.EolentException
+import com.eolentislabs.eolent.kernel.errors.PermissionNotHeldException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -31,6 +36,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException
  */
 public class ProblemExceptionResolver(
     private val writer: ProblemWriter,
+    /** Records a grant that asked for more than the caller holds (spec/audit.md section 1); absent without an audit stack. */
+    private val denied: () -> DeniedAuditRecorder? = { null },
 ) : HandlerExceptionResolver {
     private val logger: System.Logger = System.getLogger(ProblemExceptionResolver::class.java.name)
 
@@ -42,9 +49,12 @@ public class ProblemExceptionResolver(
     ): ModelAndView {
         val problem = problemOf(exception)
         if (problem.type.status >= SERVER_ERROR) {
-            logger.log(System.Logger.Level.ERROR, "${request.method} ${request.requestURI} failed with ${problem.type.code}", exception)
+            // The operation or the handler, not the path: a path can carry identifiers that do not belong in a log.
+            val where = AuditOperation.current ?: handler?.toString() ?: "no handler"
+            logger.log(System.Logger.Level.ERROR, "${request.method} $where failed with ${problem.type.code}", exception)
         }
         writer.write(request, response, problem)
+        if (exception is PermissionNotHeldException) recordEscalation(request)
         return ModelAndView()
     }
 
@@ -80,6 +90,12 @@ public class ProblemExceptionResolver(
             is ErrorResponse -> Problem.forStatus(exception.statusCode.value())
             else -> declaredStatus(exception)?.let(Problem::forStatus) ?: Problem(PlatformErrors.INTERNAL)
         }
+
+    // An attempt at privilege escalation is audited like a refused permission; the recorder never throws.
+    private fun recordEscalation(request: HttpServletRequest) {
+        val caller = TenantContext.currentCaller ?: return
+        denied()?.record(DeniedAttempt(caller, TenantContext.currentTenantId, AuditOperation.current, request.method, request.requestURI))
+    }
 
     // An exception class annotated with @ResponseStatus answers with that status and its platform code.
     private fun declaredStatus(exception: Exception): Int? =
