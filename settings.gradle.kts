@@ -9,5 +9,5 @@ rootProject.name = "eolent-kotlin"
 
 include(":kernel:eolent-kernel")
 include(":kernel:eolent-kernel-web")
-include(":tools:db-smoke")
+include(":kernel:eolent-kernel-data")
 include(":samples:conformance-host")

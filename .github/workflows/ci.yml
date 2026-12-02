@@ -25,8 +25,8 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
-      # The database tests run in the data job below, one per database of the matrix.
-      - run: ./gradlew build -x :tools:db-smoke:test
+      # The data contracts run in the data job below, one per database of the matrix.
+      - run: ./gradlew build -x :kernel:eolent-kernel-data:test
       - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
         run: ./gradlew checkLicense
       - name: Software bill of materials
@@ -130,5 +130,5 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Smoke test on a real ${{ matrix.image }} (Docker, Testcontainers)
-        run: ./gradlew :tools:db-smoke:test -Peolent.db=${{ matrix.image }}
+      - name: Shared data contracts on a real ${{ matrix.image }} (Docker, Testcontainers)
+        run: ./gradlew :kernel:eolent-kernel-data:test -Peolent.db=${{ matrix.image }}
