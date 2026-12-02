@@ -21,6 +21,7 @@ internal object ManifestChecks {
     ): List<String> {
         val problems = mutableListOf<String>()
         checkNames(manifest, problems)
+        checkDependencies(manifest, problems)
         checkDuplicates(manifest, problems)
         checkDefaults(manifest, problems)
         checkPermissions(manifest, problems)
@@ -64,16 +65,23 @@ internal object ManifestChecks {
                     "every other status uses its platform code (spec/error-format.md section 2)"
             }
         }
-        for (dependency in manifest.dependencies) {
-            val range = dependency.versionRange ?: continue
-            if (VersionRange.parseOrNull(range) == null) {
-                problems += "dependency \"${dependency.name}\" has version range \"$range\", which is not a version range"
-            }
-        }
         for (event in manifest.events.filter { it.direction == ManifestEvent.Direction.PUBLISHES }) {
             if (!event.name.startsWith(manifest.name + ".")) {
                 problems +=
                     "event \"${event.name}\" is published by \"${manifest.name}\" and must start with \"${manifest.name}.\" (spec/events.md)"
+            }
+        }
+    }
+
+    // The module set checks that the range holds for the installed version; here only that it can be read.
+    private fun checkDependencies(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        for (dependency in manifest.dependencies) {
+            val range = dependency.versionRange ?: continue
+            if (VersionRange.parseOrNull(range) == null) {
+                problems += "dependency \"${dependency.name}\" has version range \"$range\", which is not a version range"
             }
         }
     }
