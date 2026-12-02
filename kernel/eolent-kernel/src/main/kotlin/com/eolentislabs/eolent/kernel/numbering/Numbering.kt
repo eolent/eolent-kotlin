@@ -50,7 +50,10 @@ public object SequenceKeys {
     public fun isValid(key: String): Boolean =
         key.length in 1..MAX_KEY_LENGTH && key.all { it in 'a'..'z' || it in '0'..'9' || it in ".:_/-" }
 
-    /** Throws when [key] is not valid. */
+    /**
+     * Throws [IllegalArgumentException] when [key] is not valid. A sequence key is built by module code, not taken from a
+     * request, so a bad one is a programming error; input from a request is refused with `400 Eolent.Validation` instead.
+     */
     public fun requireValid(key: String) {
         require(
             isValid(key),

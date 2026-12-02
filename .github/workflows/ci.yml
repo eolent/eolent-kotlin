@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The manifest schema, the audit entry schema and the example manifests are copies of hub files at the commit in hub-ref.txt. A copy that
+      # The manifest schema, the audit entry schema, the example manifests and their message files are copies of hub files at the commit in hub-ref.txt. A copy that
       # differs from that commit fails here; moving to a newer hub commit changes hub-ref.txt and the copies together.
       - name: Compare the copies with the hub at hub-ref.txt
         run: |
@@ -56,6 +56,9 @@ jobs:
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
           for example in hub/spec/examples/*.module.json; do
             check "spec/examples/$(basename "$example")" "kernel/eolent-kernel/src/test/resources/hub-examples/$(basename "$example")"
+          done
+          for messages in hub/spec/examples/i18n/*.json hub/spec/examples/i18n/*/*.json; do
+            check "${messages#hub/}" "kernel/eolent-kernel/src/test/resources/hub-examples/${messages#hub/spec/examples/}"
           done
           for copy in kernel/eolent-kernel/src/test/resources/hub-examples/*.module.json; do
             [ -f "hub/spec/examples/$(basename "$copy")" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }

@@ -21,6 +21,9 @@ public class IdempotencyResponse(
         require(bytes.size <= IdempotencyLimits.MAX_STORED_BODY_BYTES) {
             "A body over ${IdempotencyLimits.MAX_STORED_BODY_BYTES} bytes is not stored."
         }
+        require(listOfNotNull(contentType, location, etag).all { it.length <= IdempotencyLimits.MAX_HEADER_LENGTH }) {
+            "A stored header has at most ${IdempotencyLimits.MAX_HEADER_LENGTH} characters."
+        }
     }
 
     private companion object {
@@ -96,6 +99,9 @@ public object IdempotencyLimits {
 
     /** The largest response body that is stored. A larger response is not stored: the key is released. */
     public const val MAX_STORED_BODY_BYTES: Int = 256 * 1024
+
+    /** The longest stored `Content-Type`, `Location` or `ETag`, so a stored response stays within a known size. */
+    public const val MAX_HEADER_LENGTH: Int = 2048
 
     /** How long a claim lasts while its request has not finished. */
     public val CLAIM_LIFETIME: Duration = Duration.ofMinutes(5)

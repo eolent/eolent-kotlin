@@ -9,8 +9,10 @@ detekt = "2.0.0-alpha.7"
 license-report = "3.0.1"
 cyclonedx = "3.6.1"
 json-schema-validator = "3.0.9"
+icu4j = "79.1"
 
 [libraries]
+icu4j = { module = "com.ibm.icu:icu4j", version.ref = "icu4j" }
 json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }

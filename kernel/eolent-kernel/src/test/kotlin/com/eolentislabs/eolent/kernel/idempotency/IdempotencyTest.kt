@@ -45,6 +45,9 @@ class IdempotencyTest {
         assertFailsWith<IllegalArgumentException> {
             IdempotencyResponse(200, null, null, null, ByteArray(IdempotencyLimits.MAX_STORED_BODY_BYTES + 1))
         }
+        assertFailsWith<IllegalArgumentException> {
+            IdempotencyResponse(201, null, "/" + "x".repeat(IdempotencyLimits.MAX_HEADER_LENGTH), null, ByteArray(0))
+        }
     }
 
     @Test
