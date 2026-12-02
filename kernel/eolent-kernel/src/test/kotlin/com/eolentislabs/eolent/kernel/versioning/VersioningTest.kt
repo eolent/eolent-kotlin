@@ -67,7 +67,11 @@ class VersioningTest {
     }
 
     @Test
-    fun `a pre-release satisfies a range only through a pre-release bound`() {
+    fun `pre-releases match by plain precedence`() {
+        // Between the bounds by precedence, so inside the range: the same as eolent-dotnet.
+        assertTrue(VersionRange.parse(">=1.0.0 <2.0.0").isSatisfiedBy(v("1.5.0-beta.1")))
+        assertTrue(VersionRange.parse(">=1.0.0 <2.0.0").isSatisfiedBy(v("2.0.0-rc.1")))
+        // Below 0.1.0, so outside unless the lower bound is itself a pre-release.
         assertFalse(VersionRange.parse(">=0.1.0 <1.0.0").isSatisfiedBy(v("0.1.0-alpha.1")))
         val range = VersionRange.parse(">=0.1.0-alpha.0 <1.0.0")
         assertTrue(range.hasPreReleaseBound)

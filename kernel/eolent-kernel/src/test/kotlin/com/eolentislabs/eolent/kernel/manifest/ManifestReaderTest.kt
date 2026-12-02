@@ -279,6 +279,17 @@ class ManifestReaderTest {
     }
 
     @Test
+    fun `a hand-built feature cannot have a decimal default`() {
+        assertFailsWith<IllegalArgumentException> {
+            ManifestFeature(
+                "Billing.Invoices.Rate",
+                com.eolentislabs.eolent.kernel.access.FeatureValueType.INTEGER,
+                default = ManifestValue.Number("0.5".toBigDecimal()),
+            )
+        }
+    }
+
+    @Test
     fun `module names convert to PascalCase and camelCase`() {
         assertEquals("UserAdmin", ModuleNaming.pascal("user-admin"))
         assertEquals("Billing.Invoices", ModuleNaming.pascal("billing.invoices"))

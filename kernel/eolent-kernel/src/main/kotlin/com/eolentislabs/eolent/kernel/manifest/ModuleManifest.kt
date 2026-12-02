@@ -60,7 +60,7 @@ public data class ModuleManifest(
                         is ManifestValue.Bool -> FeatureValue.Bool(value.value)
                         is ManifestValue.Integer -> FeatureValue.Integer(value.value)
                         is ManifestValue.Text -> FeatureValue.Text(value.value)
-                        is ManifestValue.Number -> error("A feature default is never a decimal number; the checks refuse one.")
+                        is ManifestValue.Number -> error("Unreachable: ManifestFeature refuses a decimal default.")
                     }
                 },
             )
@@ -111,7 +111,14 @@ public data class ManifestFeature(
     val displayName: String? = null,
     val description: String? = null,
     val default: ManifestValue? = null,
-)
+) {
+    init {
+        // The schema allows only these for a feature default; a decimal number is never one (spec/module.schema.json).
+        require(default !is ManifestValue.Number) {
+            "The default of feature $name is a decimal number; a feature default is boolean, integer or string."
+        }
+    }
+}
 
 public data class ManifestSetting(
     val name: String,

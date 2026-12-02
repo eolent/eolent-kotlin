@@ -45,9 +45,6 @@ public class ManifestException(
  * is never returned: [ManifestException] lists every problem.
  */
 public object ManifestReader {
-    /** The conventional file name of a module manifest. */
-    public const val FILE_NAME: String = "module.json"
-
     private const val SCHEMA_RESOURCE = "module.schema.json"
 
     // A key written twice is an error, not "the last one wins", so a manifest cannot hide a value from a reviewer.
