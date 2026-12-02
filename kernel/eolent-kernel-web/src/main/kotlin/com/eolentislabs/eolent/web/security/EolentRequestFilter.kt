@@ -80,6 +80,7 @@ public class EolentRequestFilter(
         chain: FilterChain,
     ) {
         val operation = checks.operations(request)
+        operation?.let { request.setAttribute(OPERATION, it) }
         val authentication = authenticate(request)
         val caller = (authentication as? Authentication.Valid)?.caller
         // An invalid token counts as no caller, as in other bearer schemes: it is refused where the operation needs a caller,
@@ -123,8 +124,10 @@ public class EolentRequestFilter(
             try {
                 demand(operation, caller, tenantId)
             } catch (refusal: EolentException) {
-                writer.write(request, response, Problem.of(refusal))
+                // Recorded before the answer: writing the problem completes the response, and the entry must not come
+                // after the caller has seen the refusal. The recorder never throws, so it cannot change the answer.
                 record(DeniedAttempt(caller, tenantId, operation.operationId, request.method, request.requestURI))
+                writer.write(request, response, Problem.of(refusal))
                 return
             }
         }
@@ -225,8 +228,13 @@ public class EolentRequestFilter(
             Problem(PlatformErrors.ALL.single { it.code.value == error.code })
         }
 
-    private companion object {
-        const val BEARER = "Bearer "
-        val SWITCH = PermissionName("Tenants.Tenants.Switch")
+    public companion object {
+        private const val BEARER = "Bearer "
+        private val SWITCH = PermissionName("Tenants.Tenants.Switch")
+        private val OPERATION: String = OperationRequirements::class.java.name
+
+        /** The operation of [request], as the filter found it, for the filters that run inside it. */
+        public fun operationOf(request: HttpServletRequest): OperationRequirements? =
+            request.getAttribute(OPERATION) as? OperationRequirements
     }
 }

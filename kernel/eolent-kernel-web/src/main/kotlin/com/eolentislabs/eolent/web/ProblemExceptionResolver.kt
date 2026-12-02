@@ -53,8 +53,9 @@ public class ProblemExceptionResolver(
             val where = AuditOperation.current ?: handler?.toString() ?: "no handler"
             logger.log(System.Logger.Level.ERROR, "${request.method} $where failed with ${problem.type.code}", exception)
         }
-        writer.write(request, response, problem)
+        // Recorded before the answer, which completes the response; the recorder never throws.
         if (exception is PermissionNotHeldException) recordEscalation(request)
+        writer.write(request, response, problem)
         return ModelAndView()
     }
 
