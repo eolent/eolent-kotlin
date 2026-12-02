@@ -5,11 +5,6 @@ import com.eolentislabs.eolent.kernel.access.PermissionCatalog
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
-import com.eolentislabs.eolent.kernel.events.EventEnvelope
-import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
-import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
-import com.eolentislabs.eolent.kernel.tenancy.TenantContext
-import com.eolentislabs.eolent.tenants.contracts.TenantEvents
 import java.util.UUID
 
 /** The reads of the roles of the current tenant. They go to the stores directly. */
@@ -66,21 +61,4 @@ public class IdentityRoleGrants(
     override fun hostGrants(principalId: UUID): Set<PermissionName> = emptySet()
 
     override fun isHostAdministrator(principalId: UUID): Boolean = false
-}
-
-/**
- * Gives every new tenant its administrator role (`tenants.tenant.created`), in a unit of work of its own within the new
- * tenant. Idempotent, as a delivery may repeat.
- */
-public class TenantCreatedSubscriber(
-    private val roles: RoleService,
-    private val unitOfWork: UnitOfWork,
-) : EventSubscriber {
-    override val eventTypes: Set<String> = setOf(TenantEvents.CREATED)
-
-    override fun handle(envelope: EventEnvelope) {
-        val tenantId = UUID.fromString(checkNotNull(envelope.data.get("tenantId")?.stringValue()) { "The event names no tenant." })
-        // The event of a tenant belongs to no tenant: the work names the new one itself.
-        TenantContext.inTenant(tenantId) { unitOfWork.run { outbox -> roles.ensureAdministratorRole(outbox) } }
-    }
 }

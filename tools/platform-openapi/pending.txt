@@ -1,10 +1,1 @@
 # Platform operations of eolent-react's platform.v1.json not built yet (KOTLIN-SPRING-PLAN K5); each PR that builds one removes it.
-identityTenantAdministratorsInvite
-identityUsersDisable
-identityUsersEnable
-identityUsersGet
-identityUsersInvite
-identityUsersList
-identityUsersRolesAssign
-identityUsersRolesUnassign
-identityUsersUpdate

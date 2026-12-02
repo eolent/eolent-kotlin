@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.identity.application
 
+import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import com.eolentislabs.eolent.identity.domain.Role
 import java.time.Instant
 import java.util.UUID
@@ -81,22 +82,50 @@ public interface RoleAssignmentStore {
     /** How many principals hold [roleId] in the current tenant. */
     public fun countOf(roleId: UUID): Int
 
-    /** The permissions [principalId] holds through the roles it was given in [tenantId], the administrator role aside. */
+    /**
+     * How many users of the current tenant whose status is in [statuses] hold [roleId]: the count the rule of the last
+     * administrator needs.
+     */
+    public fun countHolders(
+        roleId: UUID,
+        statuses: Set<PrincipalStatus>,
+    ): Int
+
+    /** The ids of the roles each of [principalIds] holds in the current tenant, sorted. */
+    public fun roleIdsOf(principalIds: Collection<UUID>): Map<UUID, List<UUID>>
+
+    /** Gives [roleId] to [principalId] in the current tenant; false when it holds the role already. */
+    public fun add(
+        principalId: UUID,
+        roleId: UUID,
+        at: Instant,
+    ): Boolean
+
+    /** Takes [roleId] from [principalId] in the current tenant; false when it did not hold it. */
+    public fun remove(
+        principalId: UUID,
+        roleId: UUID,
+    ): Boolean
+
+    /**
+     * The permissions [principalId] holds through the roles it was given in [tenantId], the administrator role aside.
+     * A disabled user holds none.
+     */
     public fun permissionsOf(
         tenantId: UUID,
         principalId: UUID,
     ): Set<String>
 
-    /** Whether [principalId] holds the administrator role of [tenantId]. */
+    /** Whether [principalId] holds the administrator role of [tenantId] and is not disabled. */
     public fun isAdministrator(
         tenantId: UUID,
         principalId: UUID,
     ): Boolean
 }
 
-/** The stores of the identity module, together. */
 public class IdentityStores(
     public val roles: RoleStore,
     public val grants: RoleGrantStore,
     public val assignments: RoleAssignmentStore,
+    public val principals: PrincipalStore,
 )

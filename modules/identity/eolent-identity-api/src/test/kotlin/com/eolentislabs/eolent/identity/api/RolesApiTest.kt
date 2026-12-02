@@ -36,8 +36,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-private val TENANT = UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10")
-private val ROLE_MANAGER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), TENANT)
+internal val TENANT = UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10")
+internal val ROLE_MANAGER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), TENANT)
+internal val ADMIN = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000ad"), TENANT)
+internal val OPERATOR = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f2"))
 private val HELD =
     setOf(
         "Identity.Roles.Read",
@@ -45,6 +47,10 @@ private val HELD =
         "Identity.Roles.Update",
         "Identity.Roles.Delete",
         "Identity.Roles.Grant",
+        "Identity.Users.Read",
+        "Identity.Users.Invite",
+        "Identity.Users.Disable",
+        "Identity.Users.AssignRoles",
         "Audit.AuditLogs.Read",
     ).map(::PermissionName)
         .toSet()
@@ -54,24 +60,30 @@ private fun JsonNode.elements(): List<JsonNode> = (0 until size()).map { get(it)
 @SpringBootConfiguration(proxyBeanMethods = false)
 @EnableAutoConfiguration
 open class IdentityTestApplication {
-    /** The caller of the tests holds the role permissions and the audit read; identity's own grants are tested apart. */
+    /**
+     * The role manager of the tests holds fixed permissions and the host operator the invitation of administrators;
+     * everybody else holds what the identity module's own grants give (the seeded administrator, the invited users).
+     */
     @Bean
-    open fun grants(): RoleGrants =
-        object : RoleGrants {
+    open fun grants(stores: IdentityStores): RoleGrants {
+        val identity = IdentityRoleGrants(stores.assignments)
+        return object : RoleGrants {
             override fun tenantGrants(
                 tenantId: UUID,
                 principalId: UUID,
-            ): Set<PermissionName> = if (principalId == ROLE_MANAGER.id) HELD else emptySet()
+            ): Set<PermissionName> = if (principalId == ROLE_MANAGER.id) HELD else identity.tenantGrants(tenantId, principalId)
 
             override fun isTenantAdministrator(
                 tenantId: UUID,
                 userId: UUID,
-            ) = false
+            ) = identity.isTenantAdministrator(tenantId, userId)
 
-            override fun hostGrants(principalId: UUID): Set<PermissionName> = emptySet()
+            override fun hostGrants(principalId: UUID): Set<PermissionName> =
+                if (principalId == OPERATOR.id) setOf(PermissionName("Identity.TenantAdministrators.Invite")) else emptySet()
 
             override fun isHostAdministrator(principalId: UUID) = false
         }
+    }
 }
 
 /** The database of this run: -Peolent.db=postgres:18 (or mysql:9.7, ...); one container for the whole run. */
@@ -96,13 +108,6 @@ object TestDatabase {
 @SpringBootTest(
     classes = [IdentityTestApplication::class],
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = [
-        "eolent.jwt.secret=a test key of at least thirty-two bytes for HS256",
-        "eolent.list.cursor-key=aWRlbnRpdHkgdGVzdCBjdXJzb3Iga2V5IDAxMjM0NTY=",
-        "eolent.tenants.seed[0].id=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10",
-        "eolent.tenants.seed[0].slug=alpha",
-        "eolent.tenants.seed[0].name=Alpha",
-    ],
 )
 @AutoConfigureRestTestClient
 class RolesApiTest
@@ -121,9 +126,7 @@ class RolesApiTest
         fun clear() {
             // The seeded tenant's creation event gives it its administrator role, once.
             dispatcher.dispatchDue()
-            jdbc.update("delete from eolent_identity_role_assignment")
-            jdbc.update("delete from eolent_identity_role_grant")
-            jdbc.update("delete from eolent_identity_role where is_administrator = ?", false)
+            IdentityTestData.clear(jdbc, SqlVendor.of(dataSource))
         }
 
         private class Answer(
@@ -282,7 +285,7 @@ class RolesApiTest
                     .elements()
                     .map { it.stringValue() },
             )
-            val notHeld = call("POST", path, mapOf("permissions" to listOf("Identity.Roles.Read", "Identity.Users.Invite")))
+            val notHeld = call("POST", path, mapOf("permissions" to listOf("Identity.Roles.Read", "Identity.Users.Update")))
             assertEquals(403, notHeld.status)
             assertEquals("Eolent.PermissionNotHeld", code(notHeld))
             val unknown = call("POST", path, mapOf("permissions" to listOf("Tenants.Tenants.Switch", "Nope.Never.Here")))
@@ -340,7 +343,7 @@ class RolesApiTest
                 vendor.instant(Instant.now()),
             )
             assertEquals("Identity.Roles.InUse", code(call("DELETE", "/api/v1/roles/$id")))
-            jdbc.update("delete from eolent_identity_role_assignment")
+            jdbc.update("delete from eolent_identity_role_assignment where role_id = ?", vendor.uuid(UUID.fromString(id)))
             assertEquals(204, call("DELETE", "/api/v1/roles/$id").status)
             assertEquals(404, call("GET", "/api/v1/roles/$id").status)
         }
@@ -384,3 +387,17 @@ class RolesApiTest
             fun database(registry: DynamicPropertyRegistry) = TestDatabase.register(registry)
         }
     }
+
+/** What a test leaves behind is removed before the next, except what the seeds made (the administrator, its role). */
+internal object IdentityTestData {
+    fun clear(
+        jdbc: JdbcTemplate,
+        vendor: SqlVendor,
+    ) {
+        val admin = vendor.uuid(ADMIN.id)
+        jdbc.update("delete from eolent_identity_role_assignment where principal_id <> ?", admin)
+        jdbc.update("delete from eolent_identity_role_grant")
+        jdbc.update("delete from eolent_identity_role where is_administrator = ?", false)
+        jdbc.update("delete from eolent_identity_principal where id <> ?", admin)
+    }
+}
