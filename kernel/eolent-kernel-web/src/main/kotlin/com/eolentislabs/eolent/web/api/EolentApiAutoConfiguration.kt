@@ -3,8 +3,11 @@ package com.eolentislabs.eolent.web.api
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.web.EolentProperties
 import com.eolentislabs.eolent.web.ProblemWriter
+import com.eolentislabs.eolent.web.openapi.EolentOpenApiCustomizer
+import com.eolentislabs.eolent.web.openapi.EolentOperationCustomizer
 import com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration
 import com.eolentislabs.eolent.web.security.OperationRegistry
+import org.springdoc.core.utils.SpringDocUtils
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.beans.factory.annotation.Qualifier
@@ -25,6 +28,19 @@ import java.util.Base64
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class EolentApiAutoConfiguration {
     private val log: System.Logger = System.getLogger(EolentApiAutoConfiguration::class.java.name)
+
+    init {
+        // A ListRequest is read from the query string by Eolent; the description lists its parameters, not the object.
+        // springdoc keeps this rule in a process-wide singleton, which is the only way it offers. Adding it again (each
+        // application context does) changes nothing, and it means the same in every context.
+        SpringDocUtils.getConfig().addRequestWrapperToIgnore(ListRequest::class.java)
+    }
+
+    @Bean
+    public fun eolentOperationCustomizer(registry: OperationRegistry): EolentOperationCustomizer = EolentOperationCustomizer(registry)
+
+    @Bean
+    public fun eolentOpenApiCustomizer(): EolentOpenApiCustomizer = EolentOpenApiCustomizer()
 
     @Bean
     @ConditionalOnMissingBean
