@@ -2,7 +2,6 @@
   "comment": "Named exceptions to ADR 0005 rule 1 of the second kind: Jakarta EE API jars whose only licences are EPL-2.0 and GPL-2.0 with the Classpath Exception, accepted one by one with their version in hub ADR 0014 (KQ11). Never allowed by licence in allowed-licenses.json. A package leaves this list as soon as a release of it is offered under a permissive licence.",
   "packages": [
     { "moduleName": "jakarta.annotation:jakarta.annotation-api", "moduleVersion": "3.0.0", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, Named exception" },
-    { "moduleName": "jakarta.transaction:jakarta.transaction-api", "moduleVersion": "2.0.1", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, Named exception" },
-    { "moduleName": "jakarta.xml.bind:jakarta.xml.bind-api", "moduleVersion": "4.0.5", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, Named exception" }
+    { "moduleName": "jakarta.transaction:jakarta.transaction-api", "moduleVersion": "2.0.1", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, Named exception" }
   ]
 }
