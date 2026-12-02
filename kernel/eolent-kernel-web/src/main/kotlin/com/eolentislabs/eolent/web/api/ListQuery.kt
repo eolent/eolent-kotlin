@@ -69,17 +69,30 @@ public data class ListRequest(
 ) {
     /** What a cursor is bound to: the order, the filters and the search. A cursor of one is not accepted under another. */
     val cursorScope: String
-        get() =
-            buildString {
-                append(sort.joinToString(","))
-                equal.toSortedMap().forEach { (name, values) -> append("|=").append(name).append(':').append(values.joinToString(",")) }
-                ranges.sortedBy { "${it.property}.${it.operator}" }.forEach {
-                    append(
-                        "|",
-                    ).append(it.property).append(it.operator).append(it.value)
-                }
-                search?.let { append("|q:").append(it) }
+        get() {
+            // Canonical JSON: values are quoted and escaped, so two different requests never give the same scope.
+            val scope = SCOPE_MAPPER.createObjectNode()
+            scope.putArray("sort").apply { sort.forEach { add(it.toString()) } }
+            val filters = scope.putObject("equal")
+            equal.toSortedMap().forEach { (name, values) -> filters.putArray(name).apply { values.forEach { add(it.toString()) } } }
+            val bounds = scope.putArray("ranges")
+            ranges.sortedWith(compareBy({ it.property }, { it.operator })).forEach {
+                bounds
+                    .addObject()
+                    .put("p", it.property)
+                    .put("o", it.operator)
+                    .put("v", it.value.toString())
             }
+            search?.let { scope.put("q", it) }
+            return SCOPE_MAPPER.writeValueAsString(scope)
+        }
+
+    private companion object {
+        val SCOPE_MAPPER: tools.jackson.databind.json.JsonMapper =
+            tools.jackson.databind.json.JsonMapper
+                .builder()
+                .build()
+    }
 }
 
 /** A page of a list (hub `spec/api-conventions.md` section 5). */
@@ -152,6 +165,22 @@ public object ListQueryParser {
         }
     }
 
+    /** The problems of a declaration, checked at startup: a default order of undeclared or repeated properties, repeated names. */
+    public fun problems(spec: EolentList): List<String> {
+        val keys = spec.defaultSort.split(',').map { it.trim().removePrefix("-") }
+        return listOfNotNull(
+            "the default sort ${spec.defaultSort} names a property that is not sortable"
+                .takeIf { keys.any { it !in spec.sortable } || keys.distinct().size != keys.size },
+            "a filter is declared twice".takeIf {
+                spec.filters
+                    .map { it.name }
+                    .distinct()
+                    .size != spec.filters.size
+            },
+            "a sortable property is declared twice".takeIf { spec.sortable.distinct().size != spec.sortable.size },
+        )
+    }
+
     private fun sort(
         text: String?,
         spec: EolentList,
@@ -210,33 +239,33 @@ public object ListQueryParser {
             ListFilterType.INTEGER -> text.toLongOrNull()
             ListFilterType.BOOLEAN -> text.toBooleanStrictOrNull()
         }
+}
 
-    private fun dateTime(text: String): Instant? =
-        try {
-            Instant.parse(text)
-        } catch (_: DateTimeParseException) {
-            null
-        }
-
-    private fun item(
-        code: ErrorCode,
-        parameter: String,
-    ) = ValidationItem(code, ProblemLocation.Parameter(parameter))
-
-    private fun <T> invalid(
-        parameter: String,
-        problems: MutableList<ValidationItem>,
-        fallback: T,
-    ): T {
-        problems += item(PlatformErrors.Items.INVALID, parameter)
-        return fallback
+private fun dateTime(text: String): Instant? =
+    try {
+        Instant.parse(text)
+    } catch (_: DateTimeParseException) {
+        null
     }
 
-    private fun outOfRange(
-        parameter: String,
-        problems: MutableList<ValidationItem>,
-    ): Int {
-        problems += item(PlatformErrors.Items.OUT_OF_RANGE, parameter)
-        return DEFAULT_LIMIT
-    }
+private fun item(
+    code: ErrorCode,
+    parameter: String,
+) = ValidationItem(code, ProblemLocation.Parameter(parameter))
+
+private fun <T> invalid(
+    parameter: String,
+    problems: MutableList<ValidationItem>,
+    fallback: T,
+): T {
+    problems += item(PlatformErrors.Items.INVALID, parameter)
+    return fallback
+}
+
+private fun outOfRange(
+    parameter: String,
+    problems: MutableList<ValidationItem>,
+): Int {
+    problems += item(PlatformErrors.Items.OUT_OF_RANGE, parameter)
+    return ListQueryParser.DEFAULT_LIMIT
 }

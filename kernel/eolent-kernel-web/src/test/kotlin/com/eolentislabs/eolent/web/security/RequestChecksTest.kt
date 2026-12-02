@@ -170,6 +170,7 @@ class RecordingOutbox : OutboxWriter {
 @RestController
 class WidgetsController(
     private val cursors: ListCursors,
+    private val idempotency: MemoryIdempotencyStore,
 ) {
     private val names = (1..5).map { "widget $it" }
     private val created = AtomicInteger()
@@ -196,8 +197,29 @@ class WidgetsController(
     @EolentOperation("widgetsWidgetsCreate", idempotent = true)
     fun create(
         @RequestBody(required = false) body: Map<String, Any?>?,
+        request: jakarta.servlet.http.HttpServletRequest,
         response: HttpServletResponse,
     ): Map<String, Any?> {
+        if (body?.get("race") == true) {
+            // Another request with the same key committed first: its response is stored, and this commit loses.
+            val key = request.getHeader("Idempotency-Key")
+            val subject = TenantContext.currentCaller!!.id.toString()
+            val claim = idempotency.find(subject, key)!!
+            idempotency.complete(
+                subject,
+                key,
+                com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse(
+                    201,
+                    "application/json",
+                    "/api/v1/widgets/winner",
+                    null,
+                    "{\"winner\":true}".toByteArray(),
+                ),
+            )
+            check(idempotency.find(subject, key)!!.requestHash == claim.requestHash)
+            throw com.eolentislabs.eolent.kernel.idempotency
+                .IdempotencyConflictException()
+        }
         val number = created.incrementAndGet()
         response.status = 201
         response.setHeader("Location", "/api/v1/widgets/$number")

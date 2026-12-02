@@ -144,4 +144,20 @@ class ListQueryTest {
         now += Duration.ofHours(2)
         invalidCursor { cursors.decode(cursor, request, tenant) }
     }
+
+    @Test
+    fun `scopes of different requests never collide, and a declaration is checked at startup`() {
+        val joined = parse("filter[status]" to "a,b")
+        val split = parse("filter[status]" to "a", "q" to "b")
+        assertNotEquals(joined.cursorScope, split.cursorScope)
+        assertNotEquals(parse("q" to "x|q:y").cursorScope, parse("q" to "x", "filter[status]" to "y").cursorScope)
+        assertEquals(emptyList(), ListQueryParser.problems(spec))
+        assertEquals(1, ListQueryParser.problems(badSpec).size)
+    }
+
+    @Suppress("unused")
+    @EolentList(sortable = ["name"], defaultSort = "-createdAt")
+    fun bad() = Unit
+
+    private val badSpec = javaClass.getMethod("bad").getAnnotation(EolentList::class.java)
 }

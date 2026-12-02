@@ -113,4 +113,12 @@ class ApiConventionsTest {
         assertEquals(number + 1, mapper.readTree(create(null, "{}").responseBody).get("number").intValue())
         assertEquals(400, create("", "{}").status.value())
     }
+
+    @Test
+    fun `a request that loses the race for its key is answered from the winner, not with a failure`() {
+        val lost = create(UUID.randomUUID().toString(), """{ "race": true }""")
+        assertEquals(201, lost.status.value())
+        assertEquals("""{"winner":true}""", lost.responseBody)
+        assertEquals("/api/v1/widgets/winner", lost.responseHeaders.getFirst("Location"))
+    }
 }

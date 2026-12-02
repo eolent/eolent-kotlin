@@ -56,6 +56,7 @@ public class IdempotencyFilter(
         // not silently dropped.
         val key = keys.singleOrNull()?.takeIf(IdempotencyKeys::isValidKey)
         val caller = TenantContext.currentCaller
+        // The startup check makes sure an idempotent operation always has a caller; a key without one is refused.
         if (key == null || caller == null) {
             return writer.write(
                 request,
@@ -72,14 +73,17 @@ public class IdempotencyFilter(
         val captured = ContentCachingResponseWrapper(response)
         try {
             chain.doFilter(Buffered(request, body), captured)
-        } catch (_: IdempotencyConflictException) {
-            // Another request with the same key committed first, and this one saved nothing: answer from it.
-            val winner = store.find(subject, key) ?: return unavailable(request, response)
-            return replay(store, request, response, subject, key, hash, winner)
         } catch (
-            // Whatever failed, the claim of a request that did not succeed is released and the failure goes on unchanged.
             @Suppress("TooGenericExceptionCaught") exception: Exception,
         ) {
+            if (generateSequence<Throwable>(exception) { it.cause }.any { it is IdempotencyConflictException }) {
+                // Another request with the same key committed first, and this one saved nothing and holds no claim: it is
+                // answered from the winner, and nothing is released.
+                captured.resetBuffer()
+                val winner = store.find(subject, key) ?: return unavailable(request, response)
+                return replay(store, request, response, subject, key, hash, winner)
+            }
+            // Any other failure: the claim of a request that did not succeed is released, and the failure goes on unchanged.
             store.release(subject, key)
             throw exception
         }

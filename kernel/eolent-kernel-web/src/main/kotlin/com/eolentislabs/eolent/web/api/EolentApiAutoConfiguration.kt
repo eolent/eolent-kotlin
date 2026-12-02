@@ -68,9 +68,24 @@ public class EolentApiAutoConfiguration {
         store: ObjectProvider<IdempotencyStore>,
     ): SmartInitializingSingleton =
         SmartInitializingSingleton {
-            val idempotent = registry.idempotent(mapping.handlerMethods.values)
+            val handlers = mapping.handlerMethods.values
+            val idempotent = registry.idempotent(handlers)
             check(idempotent.isEmpty() || store.ifAvailable != null) {
                 "The operations $idempotent accept Idempotency-Key, but there is no IdempotencyStore (the data layer provides one)."
             }
+            // A key belongs to a caller: an operation that runs without one cannot be idempotent.
+            val anonymous = handlers.mapNotNull(registry::requirementsOf).filter { it.idempotent && !it.needsCaller }.map { it.operationId }
+            check(
+                anonymous.isEmpty(),
+            ) { "The operations $anonymous accept Idempotency-Key but need no caller, to whom the key would belong." }
+            val lists =
+                handlers.flatMap { method ->
+                    method
+                        .getMethodAnnotation(EolentList::class.java)
+                        ?.let { spec ->
+                            ListQueryParser.problems(spec).map { "$method: $it" }
+                        }.orEmpty()
+                }
+            check(lists.isEmpty()) { "The list declarations are not valid:\n" + lists.joinToString("\n") { "  - $it" } }
         }
 }

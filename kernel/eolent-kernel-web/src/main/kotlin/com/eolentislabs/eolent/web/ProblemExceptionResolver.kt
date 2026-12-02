@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.kernel.errors.PermissionNotHeldException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.servlet.http.HttpServletRequest
@@ -46,7 +47,9 @@ public class ProblemExceptionResolver(
         response: HttpServletResponse,
         handler: Any?,
         exception: Exception,
-    ): ModelAndView {
+    ): ModelAndView? {
+        // The idempotency filter answers a lost race for a key from the winner; the exception has to reach it.
+        if (exception is IdempotencyConflictException) return null
         val problem = problemOf(exception)
         if (problem.type.status >= SERVER_ERROR) {
             // The operation or the handler, not the path: a path can carry identifiers that do not belong in a log.
