@@ -49,9 +49,11 @@ val applicationTemplate by tasks.registering(Sync::class) {
     }
     // The files `eolent module add` writes into an application.
     into("META-INF/eolent/templates/module") { from(layout.projectDirectory.dir("src/main/templates/module")) }
+    // The files `eolent entity add` (and `module add` for its first entity) writes.
+    into("META-INF/eolent/templates/entity") { from(layout.projectDirectory.dir("src/main/templates/entity")) }
     val base = layout.buildDirectory.dir("generated/templates/META-INF/eolent/templates")
     doLast {
-        for (template in listOf("application", "module")) {
+        for (template in listOf("application", "module", "entity")) {
             val folder = base.get().dir(template).asFile
             val files =
                 folder

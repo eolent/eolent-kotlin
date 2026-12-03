@@ -34,31 +34,7 @@ class CliApp(
                 }
 
                 else -> {
-                    when (args.positional.first()) {
-                        "help" -> {
-                            help(args)
-                        }
-
-                        "version" -> {
-                            version(args, workingDirectory)
-                        }
-
-                        "new" -> {
-                            NewApplication(args, workingDirectory).run()
-                        }
-
-                        "module" -> {
-                            if (args.positional.getOrNull(1) == "add") {
-                                ModuleAdd(args, workingDirectory).run()
-                            } else {
-                                usageError(args, "unknown command 'module ${args.positional.getOrNull(1).orEmpty()}'")
-                            }
-                        }
-
-                        else -> {
-                            usageError(args, "unknown command '${args.positional.first()}'")
-                        }
-                    }
+                    command(args, workingDirectory)
                 }
             }
         write(report, args.json)
@@ -66,6 +42,21 @@ class CliApp(
             report.ok -> 0
             report.command == USAGE_ERROR -> 2
             else -> 1
+        }
+    }
+
+    private fun command(
+        args: Args,
+        workingDirectory: Path,
+    ): Report {
+        val words = args.positional.take(2).joinToString(" ")
+        return when {
+            args.positional.first() == "help" -> help(args)
+            args.positional.first() == "version" -> version(args, workingDirectory)
+            args.positional.first() == "new" -> NewApplication(args, workingDirectory).run()
+            words == "module add" -> ModuleAdd(args, workingDirectory).run()
+            words == "entity add" -> EntityAdd(args, workingDirectory).run()
+            else -> usageError(args, "unknown command '$words'")
         }
     }
 
@@ -135,13 +126,17 @@ class CliApp(
                          this version. In a new folder <Name>, or with --here in the current folder (empty apart from
                          hidden files). Never overwrites a file: one that is already the same is skipped.
 
-              module add <Name> --entity <Entity> [--plural <Plural>]
-                         In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its first
-                         entity with list, create, get and change of a name, its manifest and permissions, the migration
-                         for both databases' folders, and a test; wired into settings.gradle.kts and the host's build.
+              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]...
+                         In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
+                         wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]...
+                         An entity in a module: list, create, get and change over the API, its permissions and operations
+                         in the manifest, the migration for both databases' folders, and a test.
+                         A field is name:type[:required|:<length>|:precision=P,S|:ref=Entity], type one of string, int,
+                         long, decimal, bool, date, datetime, guid (default: name:string:required:200). The first required
+                         text field names, sorts and filters the rows; ref= names an entity of the same module.
 
-            Commands that change an application further (entity add, migrations, web, mcp) come with the next
-            releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
+            Commands that change an application further (migrations, web, mcp) come with the next releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
             nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
 
             """.trimIndent()
@@ -152,7 +147,7 @@ class CliApp(
 internal data class Args(
     val positional: List<String>,
     val flags: Set<String>,
-    val options: Map<String, String>,
+    val options: Map<String, List<String>>,
     val problem: String?,
 ) {
     val json: Boolean get() = "--json" in flags
@@ -161,31 +156,45 @@ internal data class Args(
 
     fun flag(name: String): Boolean = "--$name" in flags
 
-    fun option(name: String): String? = options["--$name"]
+    fun option(name: String): String? = options["--$name"]?.lastOrNull()
+
+    /** Every value of an option that may be given more than once (`--field`). */
+    fun options(name: String): List<String> = options["--$name"].orEmpty()
 
     companion object {
         private val knownFlags = setOf("--json", "--dry-run", "--help", "--here")
-        private val knownOptions = setOf("--database", "--package", "--entity", "--plural")
+        private val knownOptions = setOf("--database", "--package", "--entity", "--plural", "--module", "--field")
 
         fun parse(words: List<String>): Args {
             val positional = mutableListOf<String>()
             val flags = mutableSetOf<String>()
-            val options = mutableMapOf<String, String>()
+            val options = mutableMapOf<String, MutableList<String>>()
             var problem: String? = null
             var index = 0
             while (index < words.size) {
                 val word = words[index]
                 when {
-                    word in knownFlags -> flags += word
+                    word in knownFlags -> {
+                        flags += word
+                    }
 
                     // A value never starts with --: `--database --json` is a missing value, and --json still counts.
-                    word in knownOptions && index + 1 < words.size && !words[index + 1].startsWith("--") -> options[word] = words[++index]
+                    word in knownOptions && index + 1 < words.size && !words[index + 1].startsWith("--") -> {
+                        options.getOrPut(word) { mutableListOf() } +=
+                            words[++index]
+                    }
 
-                    word in knownOptions -> problem = problem ?: "the option $word needs a value"
+                    word in knownOptions -> {
+                        problem = problem ?: "the option $word needs a value"
+                    }
 
-                    word.startsWith("--") -> problem = problem ?: "unknown option $word"
+                    word.startsWith("--") -> {
+                        problem = problem ?: "unknown option $word"
+                    }
 
-                    else -> positional += word
+                    else -> {
+                        positional += word
+                    }
                 }
                 index++
             }

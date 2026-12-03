@@ -1,0 +1,111 @@
+package {{Package}}.application
+
+import com.eolentislabs.eolent.kernel.errors.ErrorCode
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.util.UUID
+
+/**
+ * Reading the fields of a JSON body (a create or a merge patch) of the {{Module}} module's entities: each answers the
+ * value, null for a missing or null one, or throws a validation problem at the field's pointer (`400 Eolent.Validation`).
+ */
+object Fields {
+    fun <T : Any> required(
+        value: T?,
+        name: String,
+    ): T = value ?: throw problem(PlatformErrors.Items.REQUIRED, name)
+
+    fun invalid(name: String): Nothing = throw problem(PlatformErrors.Items.INVALID, name)
+
+    fun text(
+        body: Map<String, Any?>,
+        name: String,
+        max: Int,
+    ): String? =
+        when (val value = body[name]) {
+            null -> null
+            !is String -> invalid(name)
+            else ->
+                when {
+                    value.isBlank() -> null
+                    value.length > max -> throw problem(PlatformErrors.Items.TOO_LONG, name)
+                    else -> value
+                }
+        }
+
+    fun int(
+        body: Map<String, Any?>,
+        name: String,
+    ): Int? = long(body, name)?.let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) it.toInt() else invalid(name) }
+
+    fun long(
+        body: Map<String, Any?>,
+        name: String,
+    ): Long? =
+        when (val value = body[name]) {
+            null -> null
+            is Int -> value.toLong()
+            is Long -> value
+            is Number -> BigDecimal(value.toString()).takeIf { it.stripTrailingZeros().scale() <= 0 }?.longValueExactOrNull() ?: invalid(name)
+            else -> invalid(name)
+        }
+
+    fun decimal(
+        body: Map<String, Any?>,
+        name: String,
+    ): BigDecimal? =
+        when (val value = body[name]) {
+            null -> null
+            is Number, is String -> runCatching { BigDecimal(value.toString()) }.getOrElse { invalid(name) }
+            else -> invalid(name)
+        }
+
+    fun bool(
+        body: Map<String, Any?>,
+        name: String,
+    ): Boolean? =
+        when (val value = body[name]) {
+            null -> null
+            is Boolean -> value
+            else -> invalid(name)
+        }
+
+    fun date(
+        body: Map<String, Any?>,
+        name: String,
+    ): LocalDate? = parsed(body, name) { LocalDate.parse(it) }
+
+    fun instant(
+        body: Map<String, Any?>,
+        name: String,
+    ): Instant? = parsed(body, name) { OffsetDateTime.parse(it).toInstant() }
+
+    fun uuid(
+        body: Map<String, Any?>,
+        name: String,
+    ): UUID? = parsed(body, name) { UUID.fromString(it) }
+
+    private fun <T> parsed(
+        body: Map<String, Any?>,
+        name: String,
+        parse: (String) -> T,
+    ): T? =
+        when (val value = body[name]) {
+            null -> null
+            is String -> runCatching { parse(value) }.getOrElse { invalid(name) }
+            else -> invalid(name)
+        }
+
+    private fun BigDecimal.longValueExactOrNull(): Long? = runCatching { longValueExact() }.getOrNull()
+
+    private fun problem(
+        code: ErrorCode,
+        name: String,
+    ) = ValidationException(listOf(ValidationItem(code, ProblemLocation.Pointer("/$name"))))
+}

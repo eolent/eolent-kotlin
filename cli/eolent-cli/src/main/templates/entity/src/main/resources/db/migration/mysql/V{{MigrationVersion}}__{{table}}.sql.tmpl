@@ -1,0 +1,12 @@
+-- The {{pluralWords}} of the {{Module}} module (eolent module add). Tenant-scoped: every row carries its tenant.
+create table {{table}} (
+    id binary(16) not null primary key,
+    tenant_id binary(16) not null,
+{{MysqlColumns}}
+    etag varchar(64) not null,
+    created_at datetime(6) not null,
+    updated_at datetime(6) not null,
+    lock_version bigint not null,
+    index ix_{{table}}_tenant (tenant_id, created_at, id),
+    index ix_{{table}}_{{displayColumn}} (tenant_id, {{displayColumn}})
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;

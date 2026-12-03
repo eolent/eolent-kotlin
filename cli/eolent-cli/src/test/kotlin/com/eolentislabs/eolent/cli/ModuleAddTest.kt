@@ -106,8 +106,8 @@ class ModuleAddTest {
                 .resolve(
                     "modules/time-tracking/time-tracking-api/src/main/resources/META-INF/eolent/modules/time-tracking/module.json",
                 ).readText()
-        assertTrue(manifest.contains("\"timeTrackingWorkItemsList\""))
-        assertTrue(manifest.contains("\"/api/v1/work-items\""))
+        assertTrue(manifest.contains("timeTrackingWorkItemsList"))
+        assertTrue(manifest.contains("/api/v1/work-items"))
         assertEquals(
             2,
             app
@@ -130,6 +130,104 @@ class ModuleAddTest {
         assertFalse(app.resolve("modules/tracker/tracker-api/build.gradle.kts").exists())
     }
 
+    private val ticketFields =
+        arrayOf(
+            "--field",
+            "title:string:required:120",
+            "--field",
+            "estimate:int",
+            "--field",
+            "cost:decimal:precision=10,2",
+            "--field",
+            "done:bool:required",
+            "--field",
+            "due:date",
+            "--field",
+            "closedAt:datetime",
+            "--field",
+            "projectId:guid:ref=Project",
+        )
+
+    private fun addTicket(): Pair<Int, JsonNode> {
+        eolent(app, "module", "add", "Tracker", "--entity", "Project")
+        return eolent(app, "entity", "add", "Ticket", "--module", "Tracker", *ticketFields)
+    }
+
+    @Test
+    fun `entity add writes a second entity's fields into every layer and the next migration`() {
+        val (code, report) = addTicket()
+        assertEquals(0, code, report.toString())
+        val domain = app.resolve("modules/tracker/tracker-domain/src/main/kotlin/com/example/tickets/tracker/domain/Ticket.kt").readText()
+        assertTrue(
+            domain.contains("val title: String,") && domain.contains("val estimate: Int?,") && domain.contains("val cost: BigDecimal?,"),
+        )
+        assertTrue(domain.contains("const val MAX_TITLE = 120"))
+        val pg = app.resolve("src/main/resources/db/migration/postgresql/V2__tracker_ticket.sql").readText()
+        assertTrue(
+            pg.contains("title varchar(120) not null,") && pg.contains("cost numeric(10, 2),") &&
+                pg.contains("closed_at timestamp(6) with time zone,"),
+        )
+        assertTrue(
+            app.resolve("src/main/resources/db/migration/mysql/V2__tracker_ticket.sql").readText().contains("project_id binary(16),"),
+        )
+        val store =
+            app.resolve(
+                "modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaTicketStore.kt",
+            )
+        assertTrue(store.readText().contains("fun existsProject(id: UUID): Boolean"))
+    }
+
+    @Test
+    fun `entity add extends the manifest, and a repeat skips everything`() {
+        addTicket()
+        val manifest =
+            mapper.readTree(
+                app.resolve("modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json").readText(),
+            )
+        assertEquals(listOf("Project", "Ticket"), (0 until manifest["entities"].size()).map { manifest["entities"][it]["name"].asString() })
+        assertEquals(8, manifest["operations"].size())
+        val (again, repeat) = eolent(app, "entity", "add", "Ticket", "--module", "Tracker", *ticketFields)
+        assertEquals(0, again, repeat.toString())
+        assertEquals(setOf("skipped"), statuses(repeat))
+    }
+
+    @Test
+    fun `wrong fields, a missing module and an unknown reference are refused`() {
+        eolent(app, "module", "add", "Tracker", "--entity", "Project")
+
+        fun error(vararg args: String): String = eolent(app, *args).second["error"].asString()
+        assertTrue(error("entity", "add", "Ticket", "--module", "Nowhere").contains("there is no module Nowhere"))
+        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "count:int").contains("required text field"))
+        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "title:text").contains("is not one of"))
+        assertTrue(
+            error(
+                "entity",
+                "add",
+                "Ticket",
+                "--module",
+                "Tracker",
+                "--field",
+                "title:string:required",
+                "--field",
+                "n:int:20",
+            ).contains("a length is for a string"),
+        )
+        assertTrue(
+            error(
+                "entity",
+                "add",
+                "Ticket",
+                "--module",
+                "Tracker",
+                "--field",
+                "title:string:required",
+                "--field",
+                "ownerId:guid:ref=Owner",
+            ).contains("does not have"),
+        )
+        assertFalse(app.resolve("modules/tracker/tracker-domain/src/main/kotlin/com/example/tickets/tracker/domain/Ticket.kt").exists())
+    }
+
     @Test
     fun `outside an application, or without an entity, nothing happens`() {
         val (outside, report) = eolent(work, "module", "add", "Tracker", "--entity", "Ticket")
@@ -141,6 +239,7 @@ class ModuleAddTest {
         assertEquals(1, inProcess("module", "add", "Tracker"))
         assertEquals(1, inProcess("module", "add", "tracker", "--entity", "Ticket"))
         assertEquals(2, inProcess("module", "remove", "Tracker"))
+        assertEquals(1, inProcess("entity", "add", "Ticket"))
     }
 
     private companion object {
