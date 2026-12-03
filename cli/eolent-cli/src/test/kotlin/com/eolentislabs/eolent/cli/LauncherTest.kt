@@ -189,6 +189,20 @@ class LauncherTest {
         assertEquals(1, proxied.size)
     }
 
+    @Test
+    fun `NO_PROXY sends a listed host direct, past HTTP_PROXY`() {
+        val repositoryServer = serve()
+        val result =
+            run(
+                launcher(),
+                "version",
+                properties = listOf("-Deolent.repository=http://127.0.0.1:${repositoryServer.address.port}/"),
+                // A proxy that nobody listens on: the download only works if it is bypassed.
+                environment = mapOf("HTTP_PROXY" to "http://127.0.0.1:9", "NO_PROXY" to "localhost,127.0.0.1"),
+            )
+        assertEquals(0, result.code, result.err)
+    }
+
     /** The repository over HTTP. */
     private fun serve(): HttpServer =
         server { exchange ->

@@ -55,7 +55,13 @@ public final class Eolent {
         if (VERSION.startsWith("{{") || !SHA256.matches("[0-9a-f]{64}")) {
             stop(6, "This launcher has no pinned version and hash. Use the copy from the Eolent plugin or from an application.");
         }
-        Path jar = cachedJar();
+        Path jar = null;
+        try {
+            jar = cachedJar();
+        } catch (IOException | RuntimeException e) {
+            // An unreadable cache, an unwritable home folder: a message and exit 4, never a stack trace.
+            stop(4, "Could not prepare eolent-cli " + VERSION + " in the cache: " + e + ".");
+        }
         System.setProperty("eolent.launcher.version", VERSION);
         System.setProperty("eolent.launcher.sha256", SHA256);
         run(jar, args);
@@ -86,8 +92,16 @@ public final class Eolent {
                 stop(5, "The downloaded eolent-cli " + VERSION + " has SHA-256 " + found + ", not the pinned " + SHA256
                     + ". It was not run. Check EOLENT_REPOSITORY and the network; never change the pin to make it pass.");
             }
-            // Two first starts may race: each writes its own part file, and the rename makes the jar appear whole.
-            Files.move(part, jar, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            // Two first starts may race: each writes its own part file, and the rename makes the jar appear whole. On
+            // Windows the rename fails while another start holds the jar open; that start installed a verified jar.
+            try {
+                Files.move(part, jar, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.FileSystemException e) {
+                if (!Files.isRegularFile(jar) || !SHA256.equals(sha256(jar))) {
+                    throw e;
+                }
+                log("Another start installed eolent-cli " + VERSION + " at the same time; using it.");
+            }
             return jar;
         } finally {
             Files.deleteIfExists(part);
@@ -108,14 +122,15 @@ public final class Eolent {
             try {
                 Files.copy(Path.of(uri), target, StandardCopyOption.REPLACE_EXISTING);
                 return null;
-            } catch (IOException e) {
+            } catch (IOException | IllegalArgumentException | java.nio.file.FileSystemNotFoundException e) {
+                // Path.of refuses a file: URI with a host (file://server/share) or a query: also a failed download.
                 return "Could not copy " + uri + ": " + e + ".";
             }
         }
         HttpClient client = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.ofSeconds(20))
-            .proxy(proxy(uri.getScheme()))
+            .proxy(proxy(uri))
             .build();
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofMinutes(5)).GET().build();
         HttpResponse<Path> response;
@@ -139,7 +154,8 @@ public final class Eolent {
 
     // HttpClient uses no proxy unless it is given one. The JDK's selector honours https.proxyHost, http.proxyHost and
     // java.net.useSystemProxies; the environment variables that other tools read are the fallback when none is set.
-    static ProxySelector proxy(String scheme) {
+    static ProxySelector proxy(URI uri) {
+        String scheme = uri.getScheme();
         boolean configured = System.getProperty("https.proxyHost") != null || System.getProperty("http.proxyHost") != null
             || Boolean.getBoolean("java.net.useSystemProxies");
         if (!configured) {
@@ -148,7 +164,7 @@ public final class Eolent {
             if (value == null) {
                 value = environment("HTTP_PROXY");
             }
-            if (value != null) {
+            if (value != null && !bypassed(uri.getHost())) {
                 URI proxy = URI.create(value.contains("://") ? value : "http://" + value);
                 int port = proxy.getPort() > 0 ? proxy.getPort() : 80;
                 return ProxySelector.of(InetSocketAddress.createUnresolved(proxy.getHost(), port));
@@ -190,6 +206,25 @@ public final class Eolent {
             hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
         }
         return hex.toString();
+    }
+
+    // NO_PROXY as curl reads it: comma-separated host names or domain suffixes (".example.test" or "example.test"), "*" for all.
+    static boolean bypassed(String host) {
+        String list = environment("NO_PROXY");
+        if (list == null || host == null) {
+            return false;
+        }
+        String name = host.toLowerCase(java.util.Locale.ROOT);
+        for (String entry : list.split(",")) {
+            String suffix = entry.trim().toLowerCase(java.util.Locale.ROOT).replaceFirst(":\\d+$", "");
+            if (suffix.startsWith(".")) {
+                suffix = suffix.substring(1);
+            }
+            if ("*".equals(suffix) || !suffix.isEmpty() && (name.equals(suffix) || name.endsWith("." + suffix))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String environment(String name) {
