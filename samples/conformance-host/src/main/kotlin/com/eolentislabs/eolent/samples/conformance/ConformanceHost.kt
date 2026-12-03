@@ -1,9 +1,5 @@
 package com.eolentislabs.eolent.samples.conformance
 
-import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
-import com.eolentislabs.eolent.identity.application.IdentityStores
-import com.eolentislabs.eolent.kernel.access.PermissionName
-import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
@@ -37,26 +33,14 @@ object Seed {
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
         )
-
-    val OPERATOR: Set<PermissionName> = setOf("Tenants.Tenants.Switch", "Widgets.Widgets.Read").map(::PermissionName).toSet()
 }
 
+/**
+ * The conformance sample. Every principal holds what the identity module gives it: the tenants' users through
+ * eolent.identity.seed, the host principals through eolent.identity.host-seed (application.properties).
+ */
 @SpringBootApplication(proxyBeanMethods = false)
 open class ConformanceHost {
-    /**
-     * The tenants' users hold what the identity module gives them (eolent.identity.seed). Host roles are not built yet,
-     * so the host principals' grants are still given here: the switching operator's host-level role names the switch and
-     * the widget read permission, so it can read a tenant's widgets once it acts within the tenant
-     * (eolent.access.host-principals-may-hold-tenant-permissions); the plain host principal holds none.
-     */
-    @Bean
-    fun grants(stores: IdentityStores): RoleGrants {
-        val identity = IdentityRoleGrants(stores.assignments)
-        return object : RoleGrants by identity {
-            override fun hostGrants(principalId: UUID) = if (principalId == Seed.HOST_SWITCH.id) Seed.OPERATOR else emptySet()
-        }
-    }
-
     /** Writes each principal's token to the file the CI job reads (EOLENT_SAMPLE_TOKENS_FILE), as KEY=value lines. */
     @Bean
     fun tokensFile(

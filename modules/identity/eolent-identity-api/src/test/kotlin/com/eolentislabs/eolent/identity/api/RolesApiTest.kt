@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.data.SqlVendor
+import com.eolentislabs.eolent.identity.application.HostStores
 import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.kernel.access.PermissionName
@@ -40,6 +41,7 @@ internal val TENANT = UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10")
 internal val ROLE_MANAGER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), TENANT)
 internal val ADMIN = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000ad"), TENANT)
 internal val OPERATOR = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f2"))
+internal val HOST_ADMIN = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f3"))
 private val HELD =
     setOf(
         "Identity.Roles.Read",
@@ -61,27 +63,20 @@ private fun JsonNode.elements(): List<JsonNode> = (0 until size()).map { get(it)
 @EnableAutoConfiguration
 open class IdentityTestApplication {
     /**
-     * The role manager of the tests holds fixed permissions and the host operator the invitation of administrators;
-     * everybody else holds what the identity module's own grants give (the seeded administrator, the invited users).
+     * The role manager of the tests holds fixed permissions; everybody else holds what the identity module's own grants
+     * give (the seeded administrator, the invited users, the seeded host operators).
      */
     @Bean
-    open fun grants(stores: IdentityStores): RoleGrants {
-        val identity = IdentityRoleGrants(stores.assignments)
-        return object : RoleGrants {
+    open fun grants(
+        stores: IdentityStores,
+        host: HostStores,
+    ): RoleGrants {
+        val identity = IdentityRoleGrants(stores.assignments, host.assignments)
+        return object : RoleGrants by identity {
             override fun tenantGrants(
                 tenantId: UUID,
                 principalId: UUID,
             ): Set<PermissionName> = if (principalId == ROLE_MANAGER.id) HELD else identity.tenantGrants(tenantId, principalId)
-
-            override fun isTenantAdministrator(
-                tenantId: UUID,
-                userId: UUID,
-            ) = identity.isTenantAdministrator(tenantId, userId)
-
-            override fun hostGrants(principalId: UUID): Set<PermissionName> =
-                if (principalId == OPERATOR.id) setOf(PermissionName("Identity.TenantAdministrators.Invite")) else emptySet()
-
-            override fun isHostAdministrator(principalId: UUID) = false
         }
     }
 }
@@ -215,6 +210,7 @@ class RolesApiTest
             assertEquals("Identity.Roles.NameTaken", code(taken))
             assertEquals("ACCOUNTANTS", taken.body!!.get("name").stringValue())
             assertEquals("Identity.Roles.NameTaken", code(create("tenant ADMINISTRATOR")))
+            assertEquals("Identity.Roles.NameTaken", code(create("seed:${UUID.randomUUID()}")), "the seed's names are reserved")
             assertEquals(listOf("Eolent.Validation.Required" to "/name"), items(call("POST", "/api/v1/roles", mapOf("name" to " "))))
             assertEquals(
                 listOf("Eolent.Validation.TooLong" to "/description"),
@@ -399,5 +395,15 @@ internal object IdentityTestData {
         jdbc.update("delete from eolent_identity_role_grant")
         jdbc.update("delete from eolent_identity_role where is_administrator = ?", false)
         jdbc.update("delete from eolent_identity_principal where id <> ?", admin)
+        // The host side keeps what its seed made: the operators, the administrator role, the seed roles and their grants.
+        val seeded = arrayOf(vendor.uuid(OPERATOR.id), vendor.uuid(HOST_ADMIN.id))
+        jdbc.update("delete from eolent_identity_host_role_assignment where operator_id not in (?, ?)", *seeded)
+        jdbc.update(
+            "delete from eolent_identity_host_role_grant where role_id in (select id from eolent_identity_host_role " +
+                "where is_administrator = ? and name not like 'seed:%')",
+            false,
+        )
+        jdbc.update("delete from eolent_identity_host_role where is_administrator = ? and name not like 'seed:%'", false)
+        jdbc.update("delete from eolent_identity_host_operator where id not in (?, ?)", *seeded)
     }
 }

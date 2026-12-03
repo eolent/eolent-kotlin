@@ -82,7 +82,15 @@ public class EolentRequestFilter(
     ) {
         val operation = checks.operations(request)
         operation?.let { request.setAttribute(OPERATION, it) }
-        val authentication = authenticate(request)
+        val authentication =
+            try {
+                authenticate(request)
+            } catch (refused: EolentException) {
+                // A mapping of tokens that names its own answer (a sign-in over a rate limit) gets it where the operation
+                // needs a caller; a public operation answers as it would without a token.
+                if (operation?.needsCaller == true) return writer.write(request, response, Problem.of(refused))
+                Authentication.Invalid
+            }
         val caller = (authentication as? Authentication.Valid)?.caller
         // An invalid token counts as no caller, as in other bearer schemes: it is refused where the operation needs a caller,
         // and a public operation answers as it would without it.

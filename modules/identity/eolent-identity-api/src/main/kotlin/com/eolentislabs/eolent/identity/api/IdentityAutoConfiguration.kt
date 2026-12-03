@@ -3,6 +3,8 @@ package com.eolentislabs.eolent.identity.api
 import com.eolentislabs.eolent.data.EolentSchema
 import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
+import com.eolentislabs.eolent.identity.application.HostOperatorEntry
+import com.eolentislabs.eolent.identity.application.HostStores
 import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.identity.application.PrincipalCache
@@ -27,6 +29,7 @@ import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.autoconfigure.AutoConfiguration
@@ -57,6 +60,9 @@ import javax.sql.DataSource
     TenantAdministratorsController::class,
     IdentityUsersConfiguration::class,
     IdentitySignInConfiguration::class,
+    IdentityHostConfiguration::class,
+    HostOperatorsController::class,
+    HostRolesController::class,
 )
 @EnableConfigurationProperties(IdentityProperties::class)
 public class IdentityAutoConfiguration {
@@ -80,7 +86,10 @@ public class IdentityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(RoleGrants::class)
-    public fun eolentIdentityRoleGrants(stores: IdentityStores): IdentityRoleGrants = IdentityRoleGrants(stores.assignments)
+    public fun eolentIdentityRoleGrants(
+        stores: IdentityStores,
+        host: HostStores,
+    ): IdentityRoleGrants = IdentityRoleGrants(stores.assignments, host.assignments)
 
     @Bean
     @ConditionalOnMissingBean
@@ -198,7 +207,49 @@ public data class IdentityProperties(
     val seed: List<Seed> = emptyList(),
     /** How a person who signed in at the identity provider becomes a user. */
     val signIn: SignIn = SignIn(),
+    /** The first host operators of a new installation. */
+    val bootstrap: Bootstrap = Bootstrap(),
+    /** Host operators registered at startup with their grants: development, tests and samples only. */
+    val hostSeed: List<HostSeed> = emptyList(),
 ) {
+    /**
+     * The first host operators of a new installation (`eolent.identity.bootstrap`), created at startup with the host
+     * administrator role only while the deployment has no operator, like `createsuperuser`.
+     */
+    public data class Bootstrap(
+        val hostOperators: List<BootstrapOperator> = emptyList(),
+    ) {
+        /**
+         * The operators really configured: an entry that is empty throughout is left out, as configuration from
+         * environment variables that always names the entry, empty until it is set up, means none.
+         */
+        public fun configuredOperators(): List<HostOperatorEntry> =
+            hostOperators
+                .filter { !it.issuer.isNullOrBlank() || !it.subject.isNullOrBlank() || !it.displayName.isNullOrBlank() }
+                .map { HostOperatorEntry(it.issuer.orEmpty(), it.subject.orEmpty(), it.displayName) }
+    }
+
+    /** An operator of the bootstrap: the issuer and subject the identity provider sends for the person. */
+    public data class BootstrapOperator(
+        val issuer: String? = null,
+        val subject: String? = null,
+        val displayName: String? = null,
+    )
+
+    /**
+     * A seeded host operator with the id [principalId] (the `sub` of its own tokens): the host administrator, or holding
+     * [permissions], which may name tenant permissions for a host that lets host principals hold them.
+     */
+    public data class HostSeed(
+        val principalId: UUID,
+        val issuer: String = OwnTokenIssuer.ISSUER,
+        /** The principal id when it is not given. */
+        val subject: String? = null,
+        val displayName: String? = null,
+        val administrator: Boolean = false,
+        val permissions: List<String> = emptyList(),
+    )
+
     /** The settings of sign-in (`eolent.identity.sign-in`). */
     public data class SignIn(
         /**

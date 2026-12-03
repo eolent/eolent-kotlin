@@ -5,6 +5,8 @@ import com.eolentislabs.eolent.identity.contracts.UserEventData
 import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import com.eolentislabs.eolent.kernel.audit.AuditKind
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
@@ -141,7 +143,10 @@ public class SignInResolver(
             return if (ours) signedInAgain(outbox, holder, null) else SignInResult.REFUSED
         }
         // The budget is spent where a user is about to be created, not on a sign-in refused for its address.
-        if (!budget.spent && !limiter.tryAcquire(TenantContext.requireTenantId())) return SignInResult.REFUSED
+        // Over the limit the person is not refused as unknown: the sign-in is answered `429 Eolent.RateLimited`, to try later.
+        if (!budget.spent && !limiter.tryAcquire(TenantContext.requireTenantId())) {
+            throw PlatformException(PlatformErrors.RATE_LIMITED, "Too many new users of the tenant sign in at once; try again in a minute.")
+        }
         budget.spent = true
         val now = rules.now()
         val user =

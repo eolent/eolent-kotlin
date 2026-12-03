@@ -74,7 +74,9 @@ public fun interface BearerAuthenticator {
  * Turns the claims of a verified token into the claims the kernel reads ([EolentClaims]). An identity provider's `sub` is
  * its own id of the person, not an Eolent principal id: a module that keeps the principals (the identity module) maps one
  * to the other. Null refuses the token (401). A failure of the mapping itself, such as its database being unreachable,
- * is thrown: it is not a bad token.
+ * is thrown: it is not a bad token. An [com.eolentislabs.eolent.kernel.errors.EolentException] it throws is the answer
+ * of a request whose operation needs a caller (for example `429 Eolent.RateLimited`); a public operation answers as
+ * it would without a token.
  */
 public fun interface TokenClaimsMapping {
     /** The claims for [EolentClaims.callerOf], or null when the token belongs to nobody who may sign in. */
