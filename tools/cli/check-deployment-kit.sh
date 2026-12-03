@@ -17,18 +17,21 @@ tenant=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10
 cd deploy
 # The settings of the check replace the example's lines of the same name (not appended after them), and there is no
 # identity provider in CI: without a key source the host refuses every token, and nothing here needs one.
-grep -vE '^(SITE_ADDRESS|HTTP_PORT|HTTPS_PORT|DATABASE_PASSWORD|EOLENT_CURSOR_KEY|EOLENT_JWT_ISSUER_URI|EOLENT_JWT_AUDIENCE)=' .env.example > .env
+grep -vE '^(SITE_ADDRESS|HTTP_PORT|HTTPS_PORT|DATABASE_PASSWORD|DATABASE_ROOT_PASSWORD|EOLENT_CURSOR_KEY|EOLENT_JWT_ISSUER_URI|EOLENT_JWT_AUDIENCE)=' .env.example > .env
 {
+  echo "COMPOSE_PROJECT_NAME=eolent-kit-check"
   echo "SITE_ADDRESS=:80"
   echo "HTTP_PORT=$port"
   echo "HTTPS_PORT=18443"
   echo "DATABASE_PASSWORD=$(openssl rand -hex 24)"
+  echo "DATABASE_ROOT_PASSWORD=$(openssl rand -hex 24)"
   echo "EOLENT_CURSOR_KEY=$(openssl rand -base64 32)"
   echo "EOLENT_TENANTS_SEED_0_ID=$tenant"
   echo "EOLENT_TENANTS_SEED_0_SLUG=main"
   echo "EOLENT_TENANTS_SEED_0_NAME=Main"
 } >> .env
-compose() { docker compose --project-name eolent-kit-check "$@"; }
+# The same project as deploy/*.sh use: the name comes from .env (COMPOSE_PROJECT_NAME).
+compose() { docker compose --env-file .env "$@"; }
 trap 'compose logs --no-color > "${RUNNER_TEMP:-/tmp}/deployment-kit.log" 2>&1 || true; compose down -v --remove-orphans > /dev/null 2>&1 || true' EXIT
 
 fail() { echo "FAIL  $*"; compose ps -a; compose logs --no-color --tail 80; exit 1; }
@@ -56,12 +59,14 @@ echo "ok    Caddy passes /openapi to the host and not /health"
 [[ -z "$(docker port "$(compose ps -q host)")" ]] || fail "the host is published: $(docker port "$(compose ps -q host)")"
 echo "ok    only Caddy is published"
 
-query="select count(*) from eolent_tenant where slug = 'main'"
-if [[ "$database" == postgresql ]]; then
-  tenants=$(compose exec -T database psql -U app -d app -tAc "$query")
-else
-  tenants=$(compose exec -T database sh -c "mysql -N -u app -p\"\$MYSQL_PASSWORD\" app -e \"$query\"" 2> /dev/null)
-fi
+sql() {
+  if [[ "$database" == postgresql ]]; then
+    compose exec -T database psql -U app -d app -tAc "$1"
+  else
+    compose exec -T -e MYSQL_PWD="$(grep '^DATABASE_PASSWORD=' .env | cut -d= -f2-)" database mysql -N -u app app -e "$1"
+  fi
+}
+tenants=$(sql "select count(*) from eolent_tenant where slug = 'main'")
 [[ "$tenants" == 1 ]] || fail "the first tenant is not in the database ($tenants)"
 echo "ok    the first tenant of .env is in the database"
 
@@ -69,3 +74,45 @@ compose up -d --force-recreate migrate host
 wait_healthy
 [[ "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -a -q migrate)")" == 0 ]] || fail "a repeated migrate did not exit with 0"
 echo "ok    a second start (migrate again, host restarted) works"
+
+# --- backup, the restore drill, retention and the recovery (deploy/backup.sh, restore-drill.sh, restore.sh) ---------
+sql "create table kit_check_writes (n int)" > /dev/null
+( for n in $(seq 1 600); do sql "insert into kit_check_writes values ($n)" > /dev/null 2>&1 || true; sleep 0.05; done ) &
+writer=$!
+dump=$(bash backup.sh) || fail "backup.sh failed"
+kill "$writer" 2> /dev/null || true; wait "$writer" 2> /dev/null || true
+[[ -f "$dump" && -f "$dump.counts" && -f "$dump.sha256" ]] || fail "backup.sh did not write the dump, its manifest and its checksum"
+echo "ok    a backup while writes arrive: $(basename "$dump")"
+
+drill=$(bash restore-drill.sh 2>&1) || fail "the drill failed on a fresh backup: $drill"
+[[ "$drill" == PASS:* ]] || fail "the drill did not say PASS: $drill"
+echo "ok    the restore drill: $drill"
+
+scratch=$(mktemp -d)
+cp "$dump" "$dump.counts" "$dump.sha256" "$scratch/"
+echo "table|not_a_table|1" >> "$scratch/$(basename "$dump").counts"
+out=$(bash restore-drill.sh "$scratch/$(basename "$dump")" 2>&1) && fail "the drill passed a changed manifest: $out"
+[[ "$out" == FAIL:* ]] || fail "the drill did not say FAIL for a changed manifest: $out"
+cp "$dump" "$dump.counts" "$dump.sha256" "$scratch/"
+printf 'x' >> "$scratch/$(basename "$dump")"
+out=$(bash restore-drill.sh "$scratch/$(basename "$dump")" 2>&1) && fail "the drill passed a damaged dump: $out"
+[[ "$out" == FAIL:* ]] || fail "the drill did not say FAIL for a damaged dump: $out"
+echo "ok    the drill says FAIL for a changed manifest and for a damaged dump"
+
+old="$(dirname "$dump")/app-20000101T000000Z.dump"
+touch "$old" "$old.counts" "$old.sha256"
+bash backup.sh --keep 1 > /dev/null || fail "backup.sh --keep 1 failed"
+[[ ! -e "$old" && -e "$dump" ]] || fail "retention: the old dump stays or a recent one went"
+echo "ok    retention removes old dumps and keeps the recent ones"
+
+compose down -v > /dev/null 2>&1
+compose up -d database > /dev/null 2>&1
+for _ in $(seq 1 60); do
+  [[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q database)" 2>/dev/null)" == healthy ]] && break
+  sleep 2
+done
+bash restore.sh "$dump" --yes > /dev/null || fail "restore.sh failed after the database volume was deleted"
+wait_healthy
+tenants=$(sql "select count(*) from eolent_tenant where slug = 'main'")
+[[ "$tenants" == 1 ]] || fail "after the recovery the first tenant is not there ($tenants)"
+echo "ok    the recovery after the database volume was deleted: restored, migrated, host healthy, tenant back"

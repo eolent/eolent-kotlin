@@ -1,0 +1,62 @@
+# A backup of the database while the application runs: deploy/backups/app-<UTC time>.dump, its manifest (.counts) and
+# its SHA-256 (.sha256). Dumps older than --keep days go, but never the newest. Prints the dump's path.
+#   bash backup.sh [--to <folder>] [--keep <days, 14>]
+set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+
+dir="$BACKUP_DIR_DEFAULT"; keep=14
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --to) dir="$(abspath "${2:?--to needs a folder}")"; shift 2 ;;
+    --keep) keep="${2:?--keep needs a number of days}"; shift 2 ;;
+    *) die "Unknown argument: $1. Usage: bash backup.sh [--to <folder>] [--keep <days>]" ;;
+  esac
+done
+[[ "$keep" =~ ^[0-9]+$ ]] || die "--keep is a number of days."
+mkdir -p "$dir"
+dir="$(cd "$dir" && pwd)"
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+dump="$dir/app-$stamp.dump"
+database_running || die "The database is not running (docker compose up -d database)."
+{{#PostgreSql}}
+
+dc exec -T database rm -f /tmp/eolent-backup.dump /tmp/eolent-backup.counts /tmp/eolent-backup.failed
+# The dump and the row counts of the manifest come from one snapshot, so the drill can compare them exactly.
+sql_in -d "$DB" -tA -f - >/dev/null <<SQL
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT pg_export_snapshot() AS snapshot \gset
+\setenv EOLENT_SNAPSHOT :snapshot
+\! pg_dump -U $DB_USER -d $DB -Fc --snapshot="\$EOLENT_SNAPSHOT" -f /tmp/eolent-backup.dump || touch /tmp/eolent-backup.failed
+\o /tmp/eolent-backup.counts
+$MANIFEST_SQL
+\o
+COMMIT;
+SQL
+cleanup_container() { dc exec -T database rm -f /tmp/eolent-backup.dump /tmp/eolent-backup.counts /tmp/eolent-backup.failed >/dev/null 2>&1 || true; }
+if dc exec -T database test -f /tmp/eolent-backup.failed; then cleanup_container; die "pg_dump failed: no backup was made (older backups are untouched)."; fi
+dc exec -T database pg_restore --list /tmp/eolent-backup.dump >/dev/null 2>&1 || { cleanup_container; die "The dump is not a readable archive: no backup was made."; }
+dc cp database:/tmp/eolent-backup.dump "$dump" >/dev/null 2>&1 || die "Could not copy the dump out of the database container."
+dc cp database:/tmp/eolent-backup.counts "$dump.counts" >/dev/null 2>&1 || { rm -f "$dump"; die "Could not copy the manifest out of the database container."; }
+cleanup_container
+{{/PostgreSql}}
+{{#MySql}}
+
+# One consistent snapshot of every InnoDB table, without locking the application out (--single-transaction).
+dc exec -T -e MYSQL_PWD="$(env_value DATABASE_ROOT_PASSWORD)" database \
+  mysqldump -u root --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF "$DB" > "$dump" \
+  || { rm -f "$dump"; die "mysqldump failed: no backup was made (older backups are untouched)."; }
+tail -n 1 "$dump" | grep -q "Dump completed" || { rm -f "$dump"; die "The dump is incomplete: no backup was made."; }
+manifest_of "$DB" > "$dump.counts" || { rm -f "$dump" "$dump.counts"; die "The manifest could not be written: no backup was made."; }
+{{/MySql}}
+[ -s "$dump" ] && [ -s "$dump.counts" ] || { rm -f "$dump" "$dump.counts"; die "The backup is empty: nothing was written."; }
+sha256_of "$dump" > "$dump.sha256"
+
+cutoff="app-$(cutoff_stamp "$keep").dump"
+newest="$(newest_dump "$dir")"
+for old in "$dir"/app-*.dump; do
+  [ "$old" != "$newest" ] || continue
+  [[ "$(basename "$old")" < "$cutoff" ]] || continue
+  rm -f "$old" "$old.counts" "$old.sha256"
+done
+
+echo "$dump"
