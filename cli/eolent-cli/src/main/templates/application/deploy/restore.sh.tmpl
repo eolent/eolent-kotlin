@@ -24,8 +24,16 @@ fi
 {{#PostgreSql}}
 
 dc cp "$dump" database:/tmp/eolent-restore.dump >/dev/null 2>&1 || die "Could not copy the dump into the database container: nothing was changed."
-dc exec -T database pg_restore --list /tmp/eolent-restore.dump >/dev/null 2>&1 \
-  || { dc exec -T database rm -f /tmp/eolent-restore.dump >/dev/null 2>&1 || true; die "$(basename "$dump") is not a readable archive: nothing was changed."; }
+# The dump must restore before the live database is dropped: a trial into a scratch database first (the archive's table
+# of contents alone says nothing about its data).
+trial="eolent_restore_trial_$$"
+sql_in -d postgres -c "CREATE DATABASE $trial" >/dev/null || die "A scratch database for the trial restore could not be created: nothing was changed."
+if ! dc exec -T database pg_restore -U "$DB_USER" -d "$trial" --no-owner --exit-on-error /tmp/eolent-restore.dump >/dev/null 2>&1; then
+  sql_in -d postgres -c "DROP DATABASE IF EXISTS $trial WITH (FORCE)" >/dev/null 2>&1 || true
+  dc exec -T database rm -f /tmp/eolent-restore.dump >/dev/null 2>&1 || true
+  die "$(basename "$dump") does not restore (a trial into a scratch database failed): nothing was changed."
+fi
+sql_in -d postgres -c "DROP DATABASE IF EXISTS $trial WITH (FORCE)" >/dev/null
 echo "Stopping the host and the proxy."
 dc stop host caddy >/dev/null 2>&1 || true
 sql_in -d postgres -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null
