@@ -1,4 +1,5 @@
 {
+  "$schema": "../module.schema.json",
   "manifestVersion": "0.2",
   "name": "localization",
   "version": "0.1.0",
