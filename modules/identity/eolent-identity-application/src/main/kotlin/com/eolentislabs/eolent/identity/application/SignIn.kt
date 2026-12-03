@@ -53,12 +53,31 @@ public class AutoProvisionLimiter(
 
     private val counts = ConcurrentHashMap<UUID, Count>()
 
+    @Volatile
+    private var currentMinute: Long = Long.MIN_VALUE
+
     /** Counts one more creation in [tenantId]; false when it is over the limit. */
     public fun tryAcquire(tenantId: UUID): Boolean {
         val minute = clock.instant().epochSecond / SECONDS_PER_MINUTE
-        // Past minutes are forgotten, so the map holds at most the tenants of the current minute.
-        counts.entries.removeIf { it.value.minute != minute }
-        val counted = counts.merge(tenantId, Count(minute, 1)) { old, _ -> Count(minute, old.count + 1) }
+        // Past minutes are forgotten once, when the minute changes, so the map holds the tenants of about one minute.
+        if (minute != currentMinute) {
+            synchronized(this) {
+                if (minute != currentMinute) {
+                    counts.entries.removeIf { it.value.minute != minute }
+                    currentMinute = minute
+                }
+            }
+        }
+        val counted =
+            counts.merge(tenantId, Count(minute, 1)) { old, _ ->
+                if (old.minute ==
+                    minute
+                ) {
+                    Count(minute, old.count + 1)
+                } else {
+                    Count(minute, 1)
+                }
+            }
         return checkNotNull(counted).count <= limitPerMinute
     }
 

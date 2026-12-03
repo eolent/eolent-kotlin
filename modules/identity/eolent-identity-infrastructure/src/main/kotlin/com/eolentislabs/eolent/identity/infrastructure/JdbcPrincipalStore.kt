@@ -108,14 +108,25 @@ public class JdbcPrincipalStore(
             ).update()
     }
 
+    // The time of the last sign-in only moves forward: a save of a user read before a sign-in wrote it (touch) keeps the
+    // newer time, and a user with none keeps what the row has.
     override fun update(
         principal: Principal,
         expectedVersion: String,
-    ): Boolean =
-        jdbc
+    ): Boolean {
+        val seen = principal.lastSeenAt
+        val lastSeen =
+            if (seen ==
+                null
+            ) {
+                ""
+            } else {
+                "last_seen_at = case when last_seen_at is null or last_seen_at < ? then ? else last_seen_at end, "
+            }
+        return jdbc
             .sql(
                 "update eolent_identity_principal set email = ?, display_name = ?, status = ?, source = ?, issuer = ?, subject = ?, " +
-                    "last_seen_at = ?, updated_at = ?, version = ? where tenant_id = ? and id = ? and version = ?",
+                    "${lastSeen}updated_at = ?, version = ? where tenant_id = ? and id = ? and version = ?",
             ).params(
                 listOf(
                     principal.email,
@@ -124,14 +135,16 @@ public class JdbcPrincipalStore(
                     principal.source,
                     principal.issuer,
                     principal.subject,
-                    vendor.instant(principal.lastSeenAt),
-                    vendor.instant(principal.updatedAt),
-                    principal.version,
-                    tenant,
-                    vendor.uuid(principal.id),
-                    expectedVersion,
-                ),
+                ) + (if (seen == null) emptyList() else listOf(vendor.instant(seen), vendor.instant(seen))) +
+                    listOf(
+                        vendor.instant(principal.updatedAt),
+                        principal.version,
+                        tenant,
+                        vendor.uuid(principal.id),
+                        expectedVersion,
+                    ),
             ).update() == 1
+    }
 
     private fun conditions(filter: PrincipalFilter): Pair<String, List<Any?>> {
         val clauses = mutableListOf("tenant_id = ?")

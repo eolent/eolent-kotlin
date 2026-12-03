@@ -33,26 +33,35 @@ public class SignInResolver(
         // Longer than the columns, or empty: no user could be bound to it.
         if (signIn.issuer.isEmpty() || signIn.subject.isEmpty()) return SignInResult.REFUSED
         if (signIn.issuer.length > Principal.ISSUER_LENGTH || signIn.subject.length > Principal.SUBJECT_LENGTH) return SignInResult.REFUSED
-        repeat(ATTEMPTS - 1) {
+        // The auto-provisioning budget is spent once per sign-in, not once per attempt.
+        val budget = Budget()
+        repeat(ATTEMPTS) {
             try {
-                return attempt(signIn)
+                return attempt(signIn, budget)
             } catch (lost: UniqueViolationException) {
                 if (lost.constraintName !in RACES) throw lost
             } catch (_: ConcurrencyConflictException) {
                 // Another request changed the user: the next attempt reads afresh.
             }
         }
-        return try {
-            attempt(signIn)
-        } catch (lost: UniqueViolationException) {
-            if (lost.constraintName !in RACES) throw lost
-            SignInResult.REFUSED
-        } catch (_: ConcurrencyConflictException) {
-            SignInResult.REFUSED
-        }
+        // Every attempt lost a race, so another request of the same person bound or created the user: the person is
+        // the user found now, without a change of its own. Only a person nobody bound is refused.
+        return winner(signIn)
     }
 
-    private fun attempt(signIn: SignIn): SignInResult =
+    private fun winner(signIn: SignIn): SignInResult {
+        val user = stores.principals.findBySubject(signIn.issuer, signIn.subject) ?: return SignInResult.REFUSED
+        return if (user.status == PrincipalStatus.DISABLED) SignInResult(null, user.id) else SignInResult(user.id)
+    }
+
+    private class Budget {
+        var spent: Boolean = false
+    }
+
+    private fun attempt(
+        signIn: SignIn,
+        budget: Budget,
+    ): SignInResult =
         unitOfWork.run { outbox ->
             val email =
                 signIn.email
@@ -63,7 +72,7 @@ public class SignInResolver(
             when {
                 bound != null -> signedInAgain(outbox, bound, verified)
                 verified != null && stores.principals.findByEmail(verified) != null -> bind(outbox, verified, signIn)
-                settings.autoProvision -> provision(outbox, signIn, verified)
+                settings.autoProvision -> provision(outbox, signIn, verified, budget)
                 else -> SignInResult.REFUSED
             }
         }
@@ -120,6 +129,7 @@ public class SignInResolver(
         outbox: Outbox,
         signIn: SignIn,
         verified: String?,
+        budget: Budget,
     ): SignInResult {
         // Only a verified address is a real one: an unverified one would take the address from the person it belongs to,
         // so such a person, like one with no address, gets a placeholder. A verified address somebody else holds was
@@ -131,7 +141,8 @@ public class SignInResolver(
             return if (ours) signedInAgain(outbox, holder, null) else SignInResult.REFUSED
         }
         // The budget is spent where a user is about to be created, not on a sign-in refused for its address.
-        if (!limiter.tryAcquire(TenantContext.requireTenantId())) return SignInResult.REFUSED
+        if (!budget.spent && !limiter.tryAcquire(TenantContext.requireTenantId())) return SignInResult.REFUSED
+        budget.spent = true
         val now = rules.now()
         val user =
             Principal(
