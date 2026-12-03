@@ -1,113 +1,46 @@
 package com.eolentislabs.eolent.cli
 
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 
-/**
- * `eolent module add <Name> --entity <Entity> [--plural <Plural>]`: writes a module into the application in the
- * current folder: the five layers of hub ADR 0004 as Gradle projects under `modules/<name>/`, its first entity with
- * create, get, list and change (a `name` field), its manifest, the migration for both of the application's database's
- * folders, and a test; then wires it into `settings.gradle.kts` and the host's `build.gradle.kts` below the lines
- * `eolent new` wrote for that. Never overwrites a file; a repeat skips what is already there.
- */
-internal class ModuleAdd(
-    private val args: Args,
-    private val workingDirectory: Path,
+/** The application in the current folder, from the eolent.json that `eolent new` wrote. */
+internal data class Application(
+    val root: Path,
+    val name: String,
+    val pkg: String,
 ) {
-    fun run(): Report {
-        val name = args.positional.getOrNull(2)
-        val entity = args.option("entity")
-        problem(name, entity)?.let { return failed(it) }
-        val app = application() ?: return failed(NOT_AN_APPLICATION)
-        val values = values(name!!, entity!!, app)
-        val engine = TemplateEngine(values)
-        val files =
-            Templates.index(TEMPLATE).map { path ->
-                engine.render(path).removeSuffix(".tmpl") to
-                    engine.render(String(Templates.resource("${Templates.ROOT}/$TEMPLATE/$path"), Charsets.UTF_8)).toByteArray()
-            }
-        val steps = files.map { (path, content) -> step(path, content) }
-        val conflicts = steps.count { it.status == FAILED }
-        if (conflicts > 0) {
-            val error = "$conflicts file(s) already exist with other content; nothing was written"
-            return Report(COMMAND, ok = false, dryRun = args.dryRun, steps = steps.map(::notWritten), error = error)
-        }
-        val module = values.getValue("module")
-        val includes = LAYERS.map { layer -> "include(\":modules:$module:$module${if (layer.isEmpty()) "" else "-$layer"}\")" }
-        val dependency = "    implementation(project(\":modules:$module:$module\"))"
-        val edits =
-            listOf(
-                anchoredEdit("settings.gradle.kts", SETTINGS_ANCHOR, includes),
-                anchoredEdit("build.gradle.kts", BUILD_ANCHOR, listOf(dependency)),
-            )
-        edits
-            .firstOrNull {
-                it.status == FAILED
-            }?.let { return Report(COMMAND, ok = false, dryRun = args.dryRun, steps = steps + edits, error = it.detail) }
-        if (!args.dryRun) {
-            files.zip(steps).filter { (_, step) -> step.status == "done" }.forEach { (file, _) ->
-                val path = workingDirectory.resolve(file.first)
-                Files.createDirectories(path.parent)
-                Files.write(path, file.second)
-            }
-            write("settings.gradle.kts", SETTINGS_ANCHOR, includes)
-            write("build.gradle.kts", BUILD_ANCHOR, listOf(dependency))
-        }
-        val plural = values.getValue("Plural")
-        val next =
-            listOf(
-                "./gradlew build    (the module's test runs on a real database)",
-                "grant ${values.getValue("Module")}.$plural.Read, .Create and .Update to the roles that need them",
-            )
-        return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = steps + edits, error = null, next = next)
-    }
+    companion object {
+        const val NOT_AN_APPLICATION =
+            "the current folder is not a Kotlin application made with eolent new (no eolent.json with stack kotlin, name and package)"
 
-    private fun problem(
-        name: String?,
-        entity: String?,
-    ): String? {
-        val plural = args.option("plural")
-        return when {
-            name == null -> "give the module's name: eolent module add <Name> --entity <Entity>"
-            !name.matches(PASCAL) -> "the module name '$name' must be PascalCase (letters and digits, a capital first)"
-            entity == null -> "give the module's first entity: --entity <Entity>"
-            !entity.matches(PASCAL) -> "the entity '$entity' must be PascalCase"
-            plural != null && !plural.matches(PASCAL) -> "the plural '$plural' must be PascalCase"
-            args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
-            else -> null
+        fun at(folder: Path): Application? {
+            val marker = folder.resolve("eolent.json")
+            if (!Files.isRegularFile(marker)) return null
+            val json = runCatching { JsonMapper.builder().build().readTree(Files.readString(marker)) }.getOrNull() ?: return null
+            if (json["stack"]?.asString() != "kotlin") return null
+            return Application(folder, json["name"]?.asString() ?: return null, json["package"]?.asString() ?: return null)
         }
     }
+}
 
-    private data class Application(
-        val name: String,
-        val pkg: String,
-        val database: String,
-    )
+/** A module of an application: its names, as `module add` derives them from the PascalCase name. */
+internal data class ModuleNames(
+    val pascal: String,
+    val app: Application,
+) {
+    val kebab: String = EntityNames.words(pascal).joinToString("-")
+    val pkg: String = "${app.pkg}.${EntityNames.words(pascal).joinToString("")}"
+    val manifest: Path = app.root.resolve("modules/$kebab/$kebab-api/src/main/resources/META-INF/eolent/modules/$kebab/module.json")
 
-    // The application in the current folder, from the eolent.json that `eolent new` wrote.
-    private fun application(): Application? {
-        val marker = workingDirectory.resolve("eolent.json")
-        if (!Files.isRegularFile(marker)) return null
-        val json = runCatching { JsonMapper.builder().build().readTree(Files.readString(marker)) }.getOrNull() ?: return null
-        if (json["stack"]?.asString() != "kotlin") return null
-        val name = json["name"]?.asString() ?: return null
-        val pkg = json["package"]?.asString() ?: return null
-        return Application(name, pkg, json["database"]?.asString() ?: "postgresql")
-    }
-
-    private fun values(
-        name: String,
-        entity: String,
-        app: Application,
-    ): Map<String, String> {
-        val plural = args.option("plural") ?: "${entity}s"
-        val kebab = words(name).joinToString("-")
-        val pkg = "${app.pkg}.${words(name).joinToString("")}"
-        val table = (words(name) + words(entity)).joinToString("_")
-        return mapOf(
-            "Module" to name,
+    fun values(): Map<String, String> =
+        mapOf(
+            "Module" to pascal,
             "module" to kebab,
             "moduleName" to kebab,
             "Package" to pkg,
@@ -115,15 +48,269 @@ internal class ModuleAdd(
             "AppName" to app.name,
             "AppPackage" to app.pkg,
             "AppPackagePath" to app.pkg.replace('.', '/'),
+        )
+}
+
+/**
+ * The files a command writes, checked first: a file that is already the same is `skipped`, one with other content stops
+ * the command before anything is written (never overwritten), a new one is written.
+ */
+internal class FilePlan(
+    private val root: Path,
+    private val dryRun: Boolean,
+) {
+    private val files = mutableListOf<Pair<String, ByteArray>>()
+    val steps = mutableListOf<ReportStep>()
+
+    fun add(
+        path: String,
+        content: ByteArray,
+    ) {
+        val file = root.resolve(path)
+        steps +=
+            when {
+                !Files.exists(file) -> ReportStep("edit", path, if (dryRun) "planned" else "done")
+                Files.readAllBytes(file).contentEquals(content) -> ReportStep("edit", path, "skipped", "already the same")
+                else -> ReportStep("edit", path, FAILED, "exists with other content; not overwritten")
+            }
+        files += path to content
+    }
+
+    /** A file that may change (the manifest, the build files): written when [content] differs. */
+    fun change(
+        path: String,
+        content: ByteArray,
+        detail: String,
+    ) {
+        val file = root.resolve(path)
+        val same = Files.exists(file) && Files.readAllBytes(file).contentEquals(content)
+        steps +=
+            ReportStep(
+                "edit",
+                path,
+                if (same) {
+                    "skipped"
+                } else if (dryRun) {
+                    "planned"
+                } else {
+                    "done"
+                },
+                if (same) "already so" else detail,
+            )
+        files += path to content
+    }
+
+    fun fail(
+        path: String,
+        detail: String,
+    ) {
+        steps += ReportStep("edit", path, FAILED, detail)
+    }
+
+    val conflicts: Int get() = steps.count { it.status == FAILED }
+
+    fun template(
+        name: String,
+        engine: TemplateEngine,
+    ) {
+        Templates.index(name).forEach { path ->
+            add(
+                engine.render(path).removeSuffix(".tmpl"),
+                engine.render(String(Templates.resource("${Templates.ROOT}/$name/$path"), Charsets.UTF_8)).toByteArray(),
+            )
+        }
+    }
+
+    /** Writes every file whose step is `done`, or reports the conflicts with nothing written. */
+    fun commit(command: String): Report? {
+        if (conflicts > 0) {
+            val notWritten =
+                steps.map {
+                    if (it.status ==
+                        "done"
+                    ) {
+                        it.copy(status = "planned", detail = "not written: a conflict stopped the command")
+                    } else {
+                        it
+                    }
+                }
+            val reason = steps.first { it.status == FAILED }.detail
+            return Report(command, ok = false, dryRun = dryRun, steps = notWritten, error = "$reason; nothing was written")
+        }
+        if (!dryRun) {
+            files.zip(steps).filter { (_, step) -> step.status == "done" }.forEach { (file, _) ->
+                val path = root.resolve(file.first)
+                Files.createDirectories(path.parent)
+                Files.write(path, file.second)
+            }
+        }
+        return null
+    }
+
+    companion object {
+        const val FAILED = "failed"
+    }
+}
+
+/**
+ * `eolent module add <Name> --entity <Entity> [--plural <Plural>] [--field ...]`: a module in `modules/<name>/` (the
+ * five layers of hub ADR 0004 as Gradle projects, wired into `settings.gradle.kts` and the host below the lines `eolent
+ * new` wrote for that, and its manifest), with its first entity as `entity add` writes it.
+ */
+internal class ModuleAdd(
+    private val args: Args,
+    private val workingDirectory: Path,
+) {
+    fun run(): Report {
+        val name = args.positional.getOrNull(2)
+        val problem =
+            when {
+                name == null -> "give the module's name: eolent module add <Name> --entity <Entity>"
+                !name.matches(PASCAL) -> "the module name '$name' must be PascalCase (letters and digits, a capital first)"
+                args.option("entity") == null -> "give the module's first entity: --entity <Entity>"
+                args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
+                else -> null
+            }
+        if (problem != null) return failed(problem)
+        val app = Application.at(workingDirectory) ?: return failed(Application.NOT_AN_APPLICATION)
+        val module = ModuleNames(name!!, app)
+        val plan = FilePlan(workingDirectory, args.dryRun)
+        plan.template("module", TemplateEngine(module.values()))
+        val includes =
+            listOf("domain", "contracts", "application", "infrastructure", "api", "").map { layer ->
+                "include(\":modules:${module.kebab}:${module.kebab}${if (layer.isEmpty()) "" else "-$layer"}\")"
+            }
+        anchored(plan, "settings.gradle.kts", SETTINGS_ANCHOR, includes)
+        anchored(
+            plan,
+            "build.gradle.kts",
+            BUILD_ANCHOR,
+            listOf("    implementation(project(\":modules:${module.kebab}:${module.kebab}\"))"),
+        )
+        // A new module starts from an empty manifest; a repeat extends the one it wrote.
+        val manifest = if (Files.exists(module.manifest)) null else Manifests.empty(module)
+        return EntityAdd(args, workingDirectory, module, manifest, plan, COMMAND).run()
+    }
+
+    private fun anchored(
+        plan: FilePlan,
+        file: String,
+        anchor: String,
+        lines: List<String>,
+    ) {
+        val path = workingDirectory.resolve(file)
+        if (!Files.isRegularFile(path)) return plan.fail(file, "$file is missing")
+        val text = Files.readString(path)
+        if (lines.all { it in text.lines() }) return plan.change(file, text.toByteArray(), "")
+        if (text.lines().none { it.trim() == anchor }) {
+            return plan.fail(file, "$file has no line '$anchor': add these lines by hand: ${lines.joinToString("; ")}")
+        }
+        val missing = lines.filter { it !in text.lines() }
+        val result = text.lines().flatMap { line -> if (line.trim() == anchor) listOf(line) + missing else listOf(line) }.joinToString("\n")
+        plan.change(file, result.toByteArray(), "the module's lines below '$anchor'")
+    }
+
+    private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
+
+    private companion object {
+        const val COMMAND = "module add"
+
+        /** `module`, `add`, the name. */
+        const val WORDS = 3
+        const val SETTINGS_ANCHOR = "// The modules of this application (eolent module add writes their includes below this line)."
+        const val BUILD_ANCHOR = "// The modules of this application (eolent module add writes one line per module below this one)."
+        val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
+    }
+}
+
+/**
+ * `eolent entity add <Entity> --module <Module> [--plural <Plural>] [--field name:type[:options]...]`: an entity in an
+ * existing module: its files in every layer, the migration for both databases' folders with the next free version, a
+ * test, and its permissions, entity and four operations in the module's manifest.
+ */
+internal class EntityAdd(
+    private val args: Args,
+    private val workingDirectory: Path,
+    private val knownModule: ModuleNames? = null,
+    private val newManifest: ObjectNode? = null,
+    private val plan: FilePlan = FilePlan(workingDirectory, args.dryRun),
+    private val command: String = COMMAND,
+) {
+    fun run(): Report {
+        val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
+        val plural = args.option("plural") ?: entity?.let { "${it}s" }
+        val (fields, fieldProblem) = EntityField.parseAll(args.options("field"))
+        val problem = problem(entity, plural, fieldProblem)
+        if (problem != null) return failed(problem)
+        val module =
+            knownModule ?: run {
+                val app = Application.at(workingDirectory) ?: return failed(Application.NOT_AN_APPLICATION)
+                ModuleNames(args.option("module")!!, app)
+            }
+        val manifest =
+            newManifest ?: Manifests.read(module.manifest)
+                ?: return failed(
+                    "there is no module ${module.pascal} (no ${workingDirectory.relativize(
+                        module.manifest,
+                    )}): eolent module add ${module.pascal} first",
+                )
+        val code = EntityCode(entity!!, fields)
+        code.references.firstOrNull { it != entity && !Manifests.hasEntity(manifest, it) }?.let {
+            return failed(
+                "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)",
+            )
+        }
+        val values = module.values() + names(module, entity, plural!!) + code.values()
+        val engine =
+            TemplateEngine(
+                values,
+                setOfNotNull("References".takeIf { code.references.isNotEmpty() }, "DisplayIndexed".takeIf { code.displayIndexed }),
+            )
+        plan.template("entity", engine)
+        Manifests.addEntity(manifest, module, entity, plural)
+        plan.change(
+            workingDirectory.relativize(module.manifest).toString(),
+            Manifests.text(manifest),
+            "the entity $entity, its permissions and operations",
+        )
+        plan.commit(command)?.let { return it }
+        val next =
+            listOf(
+                "./gradlew build    (the generated test runs on a real database)",
+                "grant ${module.pascal}.$plural.Read, .Create and .Update to the roles that need them",
+            )
+        return Report(command, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+    }
+
+    private fun problem(
+        entity: String?,
+        plural: String?,
+        fieldProblem: String?,
+    ): String? =
+        when {
+            entity == null -> "give the entity: eolent entity add <Entity> --module <Module>"
+            !entity.matches(PASCAL) -> "the entity '$entity' must be PascalCase"
+            !plural!!.matches(PASCAL) -> "the plural '$plural' must be PascalCase"
+            command == COMMAND && args.option("module") == null -> "give the module: --module <Module>"
+            command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
+            else -> fieldProblem
+        }
+
+    private fun names(
+        module: ModuleNames,
+        entity: String,
+        plural: String,
+    ): Map<String, String> {
+        val table = (EntityNames.words(module.pascal) + EntityNames.words(entity)).joinToString("_")
+        return mapOf(
             "Entity" to entity,
             "entity" to entity.replaceFirstChar { it.lowercase(Locale.ROOT) },
-            "entityWords" to words(entity).joinToString(" "),
+            "entityWords" to EntityNames.words(entity).joinToString(" "),
             "Plural" to plural,
             "plural" to plural.replaceFirstChar { it.lowercase(Locale.ROOT) },
-            "pluralWords" to words(plural).joinToString(" "),
-            "PLURAL" to words(plural).joinToString("_").uppercase(Locale.ROOT),
-            "path" to words(plural).joinToString("-"),
-            "operationPrefix" to camel(kebab) + plural,
+            "pluralWords" to EntityNames.words(plural).joinToString(" "),
+            "path" to EntityNames.words(plural).joinToString("-"),
+            "operationPrefix" to EntityNames.camel(module.kebab) + plural,
             "table" to table,
             "MigrationVersion" to migrationVersion(table).toString(),
         )
@@ -131,20 +318,25 @@ internal class ModuleAdd(
 
     /** The version of this table's migration when it exists (a repeat), else one more than the highest of either folder. */
     private fun migrationVersion(table: String): Int {
-        val versions =
+        val names =
             listOf("postgresql", "mysql").flatMap { vendor ->
                 val folder = workingDirectory.resolve("src/main/resources/db/migration/$vendor")
-                if (!Files.isDirectory(folder)) {
-                    emptyList()
+                if (Files.isDirectory(folder)) {
+                    Files.list(folder).use { files ->
+                        files.map { it.fileName.toString() }.toList()
+                    }
                 } else {
-                    Files.list(folder).use { files -> files.map { it.fileName.toString() }.toList() }
+                    emptyList()
                 }
             }
-        versions.firstNotNullOfOrNull { MIGRATION.matchEntire(it)?.takeIf { m -> m.groupValues[2] == table } }?.let {
-            return it.groupValues[1].toInt()
-        }
+        names
+            .firstNotNullOfOrNull {
+                MIGRATION.matchEntire(it)?.takeIf { m ->
+                    m.groupValues[2] == table
+                }
+            }?.let { return it.groupValues[1].toInt() }
         return (
-            versions
+            names
                 .mapNotNull {
                     MIGRATION
                         .matchEntire(it)
@@ -155,80 +347,92 @@ internal class ModuleAdd(
         ) + 1
     }
 
-    private fun step(
-        path: String,
-        content: ByteArray,
-    ): ReportStep {
-        val file = workingDirectory.resolve(path)
-        return when {
-            !Files.exists(file) -> ReportStep("edit", path, if (args.dryRun) "planned" else "done")
-            Files.readAllBytes(file).contentEquals(content) -> ReportStep("edit", path, "skipped", "already the same")
-            else -> ReportStep("edit", path, FAILED, "exists with other content; not overwritten")
-        }
-    }
-
-    // A file `eolent new` wrote, with an anchor line below which the module's lines go.
-    private fun anchoredEdit(
-        file: String,
-        anchor: String,
-        lines: List<String>,
-    ): ReportStep {
-        val path = workingDirectory.resolve(file)
-        val text = if (Files.isRegularFile(path)) Files.readString(path) else return ReportStep("edit", file, FAILED, "$file is missing")
-        return when {
-            lines.all { it in text.lines() } -> {
-                ReportStep("edit", file, "skipped", "already wired")
-            }
-
-            text.lines().none { it.trim() == anchor } -> {
-                ReportStep("edit", file, FAILED, "$file has no line '$anchor': add these lines by hand: ${lines.joinToString("; ")}")
-            }
-
-            else -> {
-                ReportStep("edit", file, if (args.dryRun) "planned" else "done", "lines below '$anchor'")
-            }
-        }
-    }
-
-    private fun write(
-        file: String,
-        anchor: String,
-        lines: List<String>,
-    ) {
-        val path = workingDirectory.resolve(file)
-        val text = Files.readString(path)
-        val missing = lines.filter { it !in text.lines() }
-        if (missing.isEmpty()) return
-        val result =
-            text.lines().flatMap { line -> if (line.trim() == anchor) listOf(line) + missing else listOf(line) }.joinToString("\n")
-        Files.writeString(path, result)
-    }
-
-    private fun notWritten(step: ReportStep): ReportStep =
-        if (step.status == "done") step.copy(status = "planned", detail = "not written: a conflict stopped the command") else step
-
-    private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
+    private fun failed(problem: String) = Report(command, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
 
     private companion object {
-        const val COMMAND = "module add"
-        const val FAILED = "failed"
-        const val TEMPLATE = "module"
+        const val COMMAND = "entity add"
 
-        /** `module`, `add`, the name. */
+        /** `entity`, `add`, the name. */
         const val WORDS = 3
-        const val SETTINGS_ANCHOR = "// The modules of this application (eolent module add writes their includes below this line)."
-        const val BUILD_ANCHOR = "// The modules of this application (eolent module add writes one line per module below this one)."
-        const val NOT_AN_APPLICATION =
-            "the current folder is not a Kotlin application made with eolent new (no eolent.json with stack kotlin, name and package)"
-        val LAYERS = listOf("domain", "contracts", "application", "infrastructure", "api", "")
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
         val MIGRATION = Regex("^V(\\d+)__(.+)\\.sql$")
+    }
+}
 
-        fun words(pascal: String): List<String> =
-            Regex("[A-Z][a-z0-9]*|[a-z0-9]+").findAll(pascal).map { it.value.lowercase(Locale.ROOT) }.toList()
+/** A module's manifest (hub module.schema.json), read, extended by `entity add` and written with two-space indents. */
+internal object Manifests {
+    private val mapper = JsonMapper.builder().build()
+    private val nodes = JsonNodeFactory.instance
 
-        fun camel(kebab: String): String =
-            kebab.split('-').mapIndexed { i, w -> if (i == 0) w else w.replaceFirstChar { it.uppercase(Locale.ROOT) } }.joinToString("")
+    fun empty(module: ModuleNames): ObjectNode =
+        nodes
+            .objectNode()
+            .put("manifestVersion", "0.2")
+            .put("name", module.kebab)
+            .put("version", "1.0.0")
+            .put("displayName", module.pascal)
+            .put("description", "The ${module.pascal} module of ${module.app.name}.")
+            .also {
+                it.putArray("permissions")
+                it.putArray("entities")
+                it.putArray("operations")
+            }
+
+    fun read(path: Path): ObjectNode? = if (Files.isRegularFile(path)) mapper.readTree(Files.readString(path)) as? ObjectNode else null
+
+    fun hasEntity(
+        manifest: JsonNode,
+        entity: String,
+    ): Boolean = manifest["entities"]?.any { it["name"]?.asString() == entity } == true
+
+    fun addEntity(
+        manifest: ObjectNode,
+        module: ModuleNames,
+        entity: String,
+        plural: String,
+    ) {
+        val group = "${module.pascal}.$plural"
+        val permissions = manifest.withArray("permissions")
+        addOnce(permissions, "name", nodes.objectNode().put("name", group).put("displayName", plural))
+        for (action in listOf(
+            "Read",
+            "Create",
+            "Update",
+        )) {
+            addOnce(permissions, "name", nodes.objectNode().put("name", "$group.$action").put("parent", group))
+        }
+        addOnce(manifest.withArray("entities"), "name", nodes.objectNode().put("name", entity))
+        val prefix = EntityNames.camel(module.kebab) + plural
+        val path = "/api/v1/${EntityNames.words(plural).joinToString("-")}"
+        val item = "$path/{${entity.replaceFirstChar { it.lowercase(Locale.ROOT) }}Id}"
+        for ((suffix, method, at, action) in listOf(
+            listOf("List", "GET", path, "Read"),
+            listOf("Create", "POST", path, "Create"),
+            listOf("Get", "GET", item, "Read"),
+            listOf("Update", "PATCH", item, "Update"),
+        )) {
+            addOnce(
+                manifest.withArray("operations"),
+                "operationId",
+                nodes
+                    .objectNode()
+                    .put("operationId", "$prefix$suffix")
+                    .put("method", method)
+                    .put("path", at)
+                    .put("permission", "$group.$action")
+                    .put("entity", entity),
+            )
+        }
+    }
+
+    fun text(manifest: JsonNode): ByteArray = (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest) + "\n").toByteArray()
+
+    private fun addOnce(
+        array: ArrayNode,
+        key: String,
+        item: ObjectNode,
+    ) {
+        if (array.none { it[key]?.asString() == item[key].asString() }) array.add(item)
     }
 }
 

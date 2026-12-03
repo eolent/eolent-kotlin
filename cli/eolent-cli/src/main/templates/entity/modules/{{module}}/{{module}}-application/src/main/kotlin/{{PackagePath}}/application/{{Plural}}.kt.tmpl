@@ -1,0 +1,102 @@
+package {{Package}}.application
+
+import com.eolentislabs.eolent.kernel.audit.AuditChanges
+import com.eolentislabs.eolent.kernel.audit.AuditKind
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import {{Package}}.domain.{{Entity}}
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
+import java.time.Clock
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+/**
+ * The use cases of {{pluralWords}}. Every change commits through the unit of work with its audit entry, so a change and
+ * its entry are saved together or not at all.
+ */
+class {{Plural}}(
+    private val store: {{Entity}}Store,
+    private val unitOfWork: UnitOfWork,
+    private val audit: AuditTrail,
+    private val ids: IdGenerator,
+    private val clock: Clock,
+) {
+    fun create(body: Map<String, Any?>): {{Entity}} {
+        val now = now()
+        val created =
+            {{Entity}}(
+                id = ids.next(),
+{{CreateValues}}
+                version = newVersion(),
+                createdAt = now,
+                updatedAt = now,
+            )
+        return unitOfWork.run { outbox ->
+            checkReferences(created)
+            store.add(created)
+            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, created.id.toString(), AuditChanges.between(null, shown(created)))
+            created
+        }
+    }
+
+    fun get(id: String): {{Entity}} = unitOfWork.run { find(id) }
+
+    /** Applies a JSON merge patch; [ifMatch] checks the version the caller read before anything changes. */
+    fun update(
+        id: String,
+        patch: Map<String, Any?>,
+        ifMatch: ({{Entity}}) -> Unit,
+    ): {{Entity}} =
+        unitOfWork.run { outbox ->
+            val before = find(id)
+            ifMatch(before)
+            val after =
+                before.copy(
+{{PatchValues}}
+                    version = newVersion(),
+                    updatedAt = now(),
+                )
+            checkReferences(after)
+            store.update(after)
+            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, after.id.toString(), AuditChanges.between(shown(before), shown(after)))
+            after
+        }
+
+    /** A page of [query] (one more than its limit, so the caller knows whether another page follows), and the total. */
+    fun list(
+        query: {{Entity}}Query,
+        includeTotal: Boolean,
+    ): Pair<List<{{Entity}}>, Long?> =
+        unitOfWork.run {
+            store.list(query.copy(limit = query.limit + 1)) to (if (includeTotal) store.count(query) else null)
+        }
+
+    // A field that names another entity must name one of the current tenant.
+    private fun checkReferences({{entity}}: {{Entity}}) {
+{{ReferenceChecks}}
+    }
+
+    private fun find(id: String): {{Entity}} =
+        runCatching { UUID.fromString(id) }.getOrNull()?.let(store::find) ?: throw NotFoundException()
+
+    private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
+
+    private fun newVersion(): String = UUID.randomUUID().toString()
+
+    // The change set of an audit entry: what the API shows, less the version and the time of the change.
+    private fun shown({{entity}}: {{Entity}}): ObjectNode =
+        JsonNodeFactory.instance
+            .objectNode()
+            .put("id", {{entity}}.id.toString())
+{{AuditPuts}}
+            .put("createdAt", {{entity}}.createdAt.toString())
+
+    private companion object {
+        const val MODULE = "{{moduleName}}"
+        const val ENTITY = "{{Entity}}"
+    }
+}

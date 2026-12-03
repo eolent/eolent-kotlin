@@ -1,0 +1,44 @@
+package {{Package}}.application
+
+import {{Package}}.domain.{{Entity}}
+import java.time.Instant
+import java.util.UUID
+
+/** Where {{pluralWords}} are kept: the infrastructure layer implements it, inside the unit of work's transaction. */
+interface {{Entity}}Store {
+    fun find(id: UUID): {{Entity}}?
+
+    fun add({{entity}}: {{Entity}})
+
+    /** Saves a changed {{entityWords}}; a concurrent change since it was read is a ConcurrencyConflictException (412). */
+    fun update({{entity}}: {{Entity}})
+
+    fun list(query: {{Entity}}Query): List<{{Entity}}>
+
+    fun count(query: {{Entity}}Query): Long
+{{#References}}
+
+{{StorePortReferences}}
+{{/References}}
+}
+
+/** A page of {{pluralWords}}: optional {{display}} filter, the sort ([{{Entity}}Sort]) and the position the page starts after. */
+data class {{Entity}}Query(
+    val {{display}}s: List<String> = emptyList(),
+    val sort: List<{{Entity}}Sort> = listOf({{Entity}}Sort("createdAt", descending = false)),
+    val after: {{Entity}}Position? = null,
+    val limit: Int = 50,
+)
+
+/** One sort key: `{{display}}` or `createdAt`; the id always orders last. */
+data class {{Entity}}Sort(
+    val property: String,
+    val descending: Boolean,
+)
+
+/** Where a page ends: the sort values of its last {{entityWords}} and its id. */
+data class {{Entity}}Position(
+    val {{display}}: String,
+    val createdAt: Instant,
+    val id: UUID,
+)
