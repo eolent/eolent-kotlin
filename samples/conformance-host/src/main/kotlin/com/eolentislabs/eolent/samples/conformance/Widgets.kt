@@ -65,7 +65,8 @@ open class WidgetRow(
     @field:Column(name = "lock_version", nullable = false)
     open var lockVersion: Long = 0
 
-    fun toWidget(): Widget = Widget(id, name, etag, createdAt, updatedAt)
+    // Open, like every member of an entity, so Hibernate can make lazy proxies of it.
+    open fun toWidget(): Widget = Widget(id, name, etag, createdAt, updatedAt)
 }
 
 /** The widgets of the current tenant, in the database: a widget of another tenant does not exist for the caller. */

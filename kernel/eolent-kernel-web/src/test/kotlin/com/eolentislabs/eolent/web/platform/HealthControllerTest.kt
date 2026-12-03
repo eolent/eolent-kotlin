@@ -51,4 +51,35 @@ class HealthControllerTest {
             ).single(),
         )
     }
+
+    @Test
+    fun `the database check is ready when a connection is valid, and names the database when it is not`() {
+        fun source(valid: Boolean?): javax.sql.DataSource =
+            java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(javax.sql.DataSource::class.java)) { _, method, _ ->
+                check(method.name == "getConnection") { "not used: ${method.name}" }
+                if (valid == null) throw java.sql.SQLException("refused")
+                java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(java.sql.Connection::class.java)) { _, m, _ ->
+                    when (m.name) {
+                        "isValid" -> valid
+                        "close" -> null
+                        else -> error("not used: ${m.name}")
+                    }
+                }
+            } as javax.sql.DataSource
+        kotlin.test.assertNull(DatabaseReadiness { listOf(source(true)) }.check())
+        kotlin.test.assertEquals(ReadinessReasons.DATABASE_UNAVAILABLE, DatabaseReadiness { listOf(source(false)) }.check())
+        kotlin.test.assertEquals(ReadinessReasons.DATABASE_UNAVAILABLE, DatabaseReadiness { listOf(source(null)) }.check())
+        kotlin.test.assertNull(DatabaseReadiness { emptyList() }.check(), "an application without a database is not held back")
+        // Several data sources, none primary: every one is checked, and one that does not answer is enough.
+        kotlin.test.assertNull(DatabaseReadiness { listOf(source(true), source(true)) }.check())
+        kotlin.test.assertEquals(
+            ReadinessReasons.DATABASE_UNAVAILABLE,
+            DatabaseReadiness { listOf(source(true), source(false)) }.check(),
+        )
+        kotlin.test.assertEquals(
+            ReadinessReasons.DATABASE_UNAVAILABLE,
+            DatabaseReadiness { error("the sources could not be listed") }.check(),
+            "a failed lookup is the database's reason, not an escaped exception",
+        )
+    }
 }

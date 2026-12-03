@@ -120,16 +120,16 @@ public class IdentityHostConfiguration {
             }
             bootstrap(access, properties.bootstrap.configuredOperators())
             properties.hostSeed.forEach { seed ->
-                val entry = HostOperatorEntry(seed.issuer, seed.subject ?: seed.principalId.toString(), seed.displayName)
+                val entry = HostOperatorEntry(seed.issuer, seed.subject ?: seed.id.toString(), seed.displayName)
                 // Instances that start together race on the roles the seed makes: the loser repeats and finds them.
                 repeat(SEED_ATTEMPTS - 1) {
                     try {
-                        return@forEach access.seed(seed.principalId, entry, seed.administrator, seed.permissions)
+                        return@forEach access.seed(seed.id, entry, seed.administrator, seed.permissions)
                     } catch (_: UniqueViolationException) {
                         // Lost the race: the next attempt reads afresh.
                     }
                 }
-                access.seed(seed.principalId, entry, seed.administrator, seed.permissions)
+                access.seed(seed.id, entry, seed.administrator, seed.permissions)
             }
         }
 

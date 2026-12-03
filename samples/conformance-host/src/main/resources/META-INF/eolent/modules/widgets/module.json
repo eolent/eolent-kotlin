@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "widgets",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "displayName": "Widgets",
   "description": "The conformance sample's one tenant-scoped collection.",
   "permissions": [

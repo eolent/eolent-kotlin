@@ -129,3 +129,27 @@ public class HealthController(
         const val UNAVAILABLE = 503
     }
 }
+
+/**
+ * The application's databases answer: for every `DataSource` of the application, a connection from its pool that is valid
+ * within two seconds. Ready only when all do; an application without one is not held back. Registered by the platform
+ * auto-configuration.
+ */
+public class DatabaseReadiness(
+    private val dataSources: () -> List<javax.sql.DataSource>,
+) : ReadinessCheck {
+    // The lookup is inside the try too: a failure to find the sources is "not ready" for the database, with its reason.
+    @Suppress("TooGenericExceptionCaught")
+    override fun check(): String? =
+        try {
+            ReadinessReasons.DATABASE_UNAVAILABLE.takeUnless { dataSources().all(::valid) }
+        } catch (_: Exception) {
+            ReadinessReasons.DATABASE_UNAVAILABLE
+        }
+
+    private fun valid(source: javax.sql.DataSource): Boolean = source.connection.use { it.isValid(VALID_SECONDS) }
+
+    private companion object {
+        const val VALID_SECONDS = 2
+    }
+}
