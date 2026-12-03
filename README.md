@@ -2,7 +2,7 @@
 
 The Kotlin and Spring Boot implementation of [Eolent](https://github.com/eolent/eolent), an open-source framework for multi-tenant business applications. It implements the same language-neutral specification as the C# reference implementation, [eolent-dotnet](https://github.com/eolent/eolent-dotnet), and works with the same [React kit](https://github.com/eolent/eolent-react).
 
-> **Status: alpha.** The first version, `0.1.0-alpha.1`, is prepared for Maven Central (group `com.eolentislabs.eolent`). Anything may change between alphas; see [stability](docs/stability.md).
+> **Status: alpha.** The artifacts are on Maven Central (group `com.eolentislabs.eolent`, from `0.1.0-alpha.1`). Anything may change between alphas; see [stability](docs/stability.md).
 
 ## What it is
 
@@ -12,7 +12,7 @@ The Kotlin and Spring Boot implementation of [Eolent](https://github.com/eolent/
 
 When this repository and the [specification](https://github.com/eolent/eolent/tree/main/spec) disagree, the specification wins.
 
-Start with [getting started](docs/getting-started.md).
+Start with [getting started](docs/getting-started.md); every setting is in the [configuration reference](docs/configuration.md).
 
 ## Building
 

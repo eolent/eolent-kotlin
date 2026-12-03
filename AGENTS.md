@@ -6,7 +6,7 @@ Guidance for AI coding agents (and humans) working in this repository.
 
 The Kotlin and Spring Boot implementation of Eolent. The specification, the conformance suite and the architecture decisions live in the hub, [eolent/eolent](https://github.com/eolent/eolent). When this code and the specification disagree, the specification wins, and the fix is a pull request in one of the two repositories, not a silent difference. [eolent-dotnet](https://github.com/eolent/eolent-dotnet) is the C# implementation: read it for how a problem was solved and for its tests, not for its shapes. This is not a port.
 
-Status: pre-alpha. Nothing is published yet; the release workflow (.github/workflows/release.yml) stages the 26 artifacts of `kernel/*` and `modules/*/*`, and publishes them to Maven Central only from a version tag, with `PUBLISH_ENABLED` on and the `release` environment approved.
+Status: alpha. `0.1.0-alpha.1` is on Maven Central (group `com.eolentislabs.eolent`); the release workflow (.github/workflows/release.yml, docs/releasing.md) stages the 26 artifacts of `kernel/*` and `modules/*/*` and publishes them only from a version tag, with `PUBLISH_ENABLED` on and the `release` environment approved. The user documentation is docs/getting-started.md, docs/configuration.md and docs/stability.md.
 
 ## Layout
 
