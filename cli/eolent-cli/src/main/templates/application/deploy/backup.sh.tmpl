@@ -42,7 +42,7 @@ cleanup_container
 {{#MySql}}
 
 # One consistent snapshot of every InnoDB table, without locking the application out (--single-transaction).
-dc exec -T -e MYSQL_PWD="$(env_value DATABASE_ROOT_PASSWORD)" database \
+as_root dc exec -T -e MYSQL_PWD database \
   mysqldump -u root --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF "$DB" > "$dump" \
   || { rm -f "$dump"; die "mysqldump failed: no backup was made (older backups are untouched)."; }
 tail -n 1 "$dump" | grep -q "Dump completed" || { rm -f "$dump"; die "The dump is incomplete: no backup was made."; }

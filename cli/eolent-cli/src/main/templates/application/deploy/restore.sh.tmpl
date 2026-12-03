@@ -38,6 +38,14 @@ dc exec -T database rm -f /tmp/eolent-restore.dump
 {{#MySql}}
 
 tail -n 1 "$dump" | grep -q "Dump completed" || die "$(basename "$dump") is not a complete dump: nothing was changed."
+# The dump must import before the live database is dropped: a trial import into a scratch database first.
+trial="eolent_restore_trial_$$"
+sql_root -e "CREATE DATABASE \`$trial\`" || die "A scratch database for the trial import could not be created: nothing was changed."
+if ! sql_root "$trial" < "$dump"; then
+  sql_root -e "DROP DATABASE IF EXISTS \`$trial\`" || true
+  die "$(basename "$dump") does not import (a trial into a scratch database failed): nothing was changed."
+fi
+sql_root -e "DROP DATABASE IF EXISTS \`$trial\`"
 echo "Stopping the host and the proxy."
 dc stop host caddy >/dev/null 2>&1 || true
 sql_root -e "DROP DATABASE IF EXISTS \`$DB\`; CREATE DATABASE \`$DB\`"

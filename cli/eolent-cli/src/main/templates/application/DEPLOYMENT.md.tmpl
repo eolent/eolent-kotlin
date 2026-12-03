@@ -19,7 +19,7 @@ cd deploy
 cp .env.example .env
 ```
 
-Fill in `.env`: the domain (`SITE_ADDRESS`), a database password and a cursor key (`openssl rand -hex 24`, `openssl rand -base64 32`), the identity provider (`EOLENT_JWT_ISSUER_URI`, `EOLENT_JWT_AUDIENCE`), and for the first start the first tenant and its administrator's address and the first host operator. `.env` holds secrets and is never committed.
+Fill in `.env`: the domain (`SITE_ADDRESS`), a database password{{#MySql}} and the database's root password (`DATABASE_ROOT_PASSWORD`, for the backup scripts; it is set when the database volume is first created, so for a volume made before this setting existed, set it inside the container with `ALTER USER 'root'@'%' IDENTIFIED BY '...'` or recreate the volume after a backup){{/MySql}} and a cursor key (`openssl rand -hex 24`, `openssl rand -base64 32`), the identity provider (`EOLENT_JWT_ISSUER_URI`, `EOLENT_JWT_AUDIENCE`), and for the first start the first tenant and its administrator's address and the first host operator. `.env` holds secrets and is never committed.
 
 ## 3. Start
 

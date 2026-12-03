@@ -63,7 +63,7 @@ sql() {
   if [[ "$database" == postgresql ]]; then
     compose exec -T database psql -U app -d app -tAc "$1"
   else
-    compose exec -T -e MYSQL_PWD="$(grep '^DATABASE_PASSWORD=' .env | cut -d= -f2-)" database mysql -N -u app app -e "$1"
+    ( export MYSQL_PWD="$(grep '^DATABASE_PASSWORD=' .env | cut -d= -f2-)"; compose exec -T -e MYSQL_PWD database mysql -N -u app app -e "$1" )
   fi
 }
 tenants=$(sql "select count(*) from eolent_tenant where slug = 'main'")

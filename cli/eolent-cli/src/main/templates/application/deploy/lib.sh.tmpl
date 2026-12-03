@@ -49,16 +49,17 @@ MANIFEST_SQL="SELECT 'table|' || table_name || '|' || (xpath('/row/c/text()', qu
 {{#MySql}}
 
 # mysql in the database container. As root for what the application's user may not do (a scratch database, dropping
-# and creating the database); the passwords come from .env and never appear on a command line.
-sql_root() { dc exec -T -e MYSQL_PWD="$(env_value DATABASE_ROOT_PASSWORD)" database mysql -u root "$@"; }
-sql_app() { dc exec -T -e MYSQL_PWD="$(env_value DATABASE_PASSWORD)" database mysql -u "$DB_USER" "$@"; }
+# and creating the database). The password comes from .env into this process's environment and reaches the container
+# by name (`-e MYSQL_PWD` without a value), so it never appears on a command line of this machine.
+as_root() { ( export MYSQL_PWD="$(env_value DATABASE_ROOT_PASSWORD)"; "$@" ); }
+sql_root() { as_root dc exec -T -e MYSQL_PWD database mysql -u root "$@"; }
 
 # What a restore is checked against. mysqldump --single-transaction takes its own snapshot, which a separate count
 # cannot share, so the manifest holds what does not change under the application's writes: every table, and the rows of
 # the migration histories (`table|<name>|<rows>` for those, `table|<name>|-` for the others).
 manifest_sql() {
-  echo "SELECT CONCAT('table|', table_name, '|', '-') FROM information_schema.tables WHERE table_schema = '$1' AND table_type = 'BASE TABLE' AND table_name NOT LIKE '%schema_history' ORDER BY table_name;"
-  for history in $(sql_root -N -e "SELECT table_name FROM information_schema.tables WHERE table_schema = '$1' AND table_name LIKE '%schema_history' ORDER BY table_name"); do
+  echo "SELECT CONCAT('table|', table_name, '|', '-') FROM information_schema.tables WHERE table_schema = '$1' AND table_type = 'BASE TABLE' AND table_name NOT LIKE '%schema!_history' ESCAPE '!' ORDER BY table_name;"
+  for history in $(sql_root -N -e "SELECT table_name FROM information_schema.tables WHERE table_schema = '$1' AND table_name LIKE '%schema!_history' ESCAPE '!' ORDER BY table_name"); do
     echo "SELECT CONCAT('table|$history|', COUNT(*)) FROM \`$1\`.\`$history\`;"
   done
 }
