@@ -6,12 +6,13 @@ Guidance for AI coding agents (and humans) working in this repository.
 
 The Kotlin and Spring Boot implementation of Eolent. The specification, the conformance suite and the architecture decisions live in the hub, [eolent/eolent](https://github.com/eolent/eolent). When this code and the specification disagree, the specification wins, and the fix is a pull request in one of the two repositories, not a silent difference. [eolent-dotnet](https://github.com/eolent/eolent-dotnet) is the C# implementation: read it for how a problem was solved and for its tests, not for its shapes. This is not a port.
 
-Status: pre-alpha. Nothing is published.
+Status: pre-alpha. Nothing is published yet; the release workflow (.github/workflows/release.yml) stages the 26 artifacts of `kernel/*` and `modules/*/*`, and publishes them to Maven Central only from a version tag, with `PUBLISH_ENABLED` on and the `release` environment approved.
 
 ## Layout
 
 ```
 settings.gradle.kts         the projects of the build
+gradle.properties           the version of every published artifact (lockstep); every module manifest's version equals it (checkManifestVersions)
 gradle/libs.versions.toml   every version that the Spring Boot BOM does not manage; only here
 build-logic/                convention plugins: eolent.kotlin-base (toolchain, warnings as errors, ktlint), eolent.kotlin-library (explicit API)
 allowed-licenses.json       licences ADR 0005 allows; read by ./gradlew checkLicense
@@ -26,6 +27,7 @@ modules/audit/              the audit module: the log written from the audit eve
 modules/identity/           the identity module: a tenant's users (invited, active, disabled), its roles and their grants, role assignments (a caller gives only what it holds; the last administrator who can act stays), each new tenant's administrator role and first administrator, the host's invitation of a tenant administrator, the development seed eolent.identity.seed (refused under a production or prod profile), and sign-in: its TokenClaimsMapping turns an identity provider's token into the user of the tenant the token names (the bound subject, else the invitation of the verified address, else auto-provisioning when eolent.identity.sign-in.auto-provision is on; a disabled user is refused), unless the host brings its own mapping; tokens of eolent.identity.sign-in.principal-id-issuers pass as they are (tests and samples; refused under a production profile); and the host side: the deployment's operators (a token with no tenant claim signs in as the operator registered with its issuer and subject), host roles with host permissions, the built-in host administrator role (every host permission; the deployment keeps an active holder), the bootstrap of the first operators (eolent.identity.bootstrap.host-operators, only while there is none) and the development host seed eolent.identity.host-seed (refused under a production profile); its RoleGrants, tenant and host, is the access check's source unless the host brings its own
 modules/localization/       the localization module (eolent-localization-contracts, -application, -api, and the artifact eolent-localization): the public operation localizationResourcesGet and the setting Localization.DefaultCulture, which decides the deployment's and a tenant's default culture where a setting store exists; without the module the default is en
 modules/tenants/            the tenants module (hub ADR 0004 layers: eolent-tenants-domain, -contracts, -application, -infrastructure, -api, and the artifact eolent-tenants)
+tools/release               not published: check-publication.py checks the staged Maven publication (release workflow, docs/releasing.md)
 tools/platform-openapi      not published: compares the host's /openapi/v1.json with eolent-react's platform.v1.json (pending.txt: operations not built yet)
 react-ref.txt               the eolent-react commit whose platform.v1.json the comparison uses and whose browser tests the web sample job runs
 samples/conformance-host    not published: the smallest host, in memory, that the hub's conformance suite runs against in CI
@@ -59,7 +61,7 @@ Needs JDK 25 (the Gradle toolchain asks for it) and Docker for the database test
 ```bash
 docker run -d --name eolent-db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 postgres:18
 ./gradlew :samples:conformance-host:bootJar
-EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env java -jar samples/conformance-host/build/libs/conformance-host-0.1.0-SNAPSHOT.jar
+EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env java -jar samples/conformance-host/build/libs/conformance-host.jar
 # on MySQL instead: EOLENT_DB_URL='jdbc:mysql://localhost:3306/eolent?allowPublicKeyRetrieval=true&useSSL=false'
 # in a checkout of the hub at hub-ref.txt:
 set -a; . /tmp/tokens.env; set +a

@@ -15,7 +15,7 @@ spotless {
 }
 
 group = "com.eolentislabs.eolent"
-version = "0.1.0-SNAPSHOT"
+// The version of every published artifact (lockstep, hub ADR 0004) lives in gradle.properties: a release tag names it.
 
 subprojects {
     group = rootProject.group
@@ -77,3 +77,25 @@ val checkIgnoredPackages by tasks.registering {
 }
 
 tasks.named("checkLicense") { dependsOn(checkIgnoredPackages) }
+
+// Hub ADR 0004: the version of a module's manifest is the version of the packages this repository publishes. A release
+// bumps gradle.properties, and this check fails on any manifest left behind.
+val checkManifestVersions by tasks.registering {
+    description = "Fails when a published module's manifest has another version than the packages."
+    val expected = version.toString()
+    val manifests =
+        fileTree("modules") { include("*/*-api/src/main/resources/META-INF/eolent/modules/*/module.json") }
+    inputs.files(manifests)
+    doLast {
+        val wrong =
+            manifests.files.mapNotNull { file ->
+                @Suppress("UNCHECKED_CAST")
+                val json = groovy.json.JsonSlurper().parse(file) as Map<String, Any>
+                file.takeIf { json["version"] != expected }?.let { "${it.relativeTo(rootDir)}: ${json["version"]}" }
+            }
+        check(manifests.files.isNotEmpty()) { "No module manifest found." }
+        check(wrong.isEmpty()) { "Module manifests whose version is not $expected:\n" + wrong.joinToString("\n") }
+    }
+}
+
+tasks.named("check") { dependsOn(checkManifestVersions) }

@@ -12,7 +12,7 @@
 set -euo pipefail
 
 idp="$(cd "${1:?usage: check-reference-idp.sh <path of eolent-dotnet/deploy/reference-idp>}" && pwd)"
-jar="$(pwd)/samples/conformance-host/build/libs/conformance-host-0.1.0-SNAPSHOT.jar"
+jar="$(pwd)/samples/conformance-host/build/libs/conformance-host.jar"
 [ -f "$jar" ] || { echo "Build the sample first: ./gradlew :samples:conformance-host:bootJar" >&2; exit 1; }
 work="$(mktemp -d)"
 pg="eolent-kotlin-idp-pg-$$"
