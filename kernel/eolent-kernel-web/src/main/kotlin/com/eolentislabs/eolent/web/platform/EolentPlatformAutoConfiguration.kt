@@ -21,6 +21,11 @@ public class EolentPlatformAutoConfiguration {
         clock: Clock,
     ): HealthController = HealthController(checks.orderedStream().toList(), clock)
 
+    /** `/health/ready` checks the application's database, when it has one. */
+    @Bean
+    public fun eolentDatabaseReadiness(dataSource: ObjectProvider<javax.sql.DataSource>): ReadinessCheck =
+        DatabaseReadiness { dataSource.ifAvailable }
+
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnProperty("eolent.jwt.secret")
