@@ -28,6 +28,8 @@ cleanup() {
 trap cleanup EXIT
 ok() { echo "ok    $*"; }
 bad() { echo "FAIL  $*" >&2; failed=1; }
+# holds PERMISSION: whether the access response in $work/body lists exactly this permission
+holds() { jq -e --arg p "$1" '.permissions | index($p) != null' "$work/body" >/dev/null; }
 # expect ACTUAL EXPECTED DESCRIPTION
 expect() { if [ "$1" = "$2" ]; then ok "$3 ($1)"; else bad "$3: expected $2, got $1"; fi; }
 
@@ -91,15 +93,17 @@ code=000
 for _ in $(seq 1 30); do code="$(call "$acme_admin" GET /api/v1/me/access)" || code=000; [ "$code" = 200 ] && break; sleep 1; done
 expect "$code" 200 "admin@acme.test signs in and reads /api/v1/me/access"
 [ "$(jq -r '.tenantName // empty' "$work/body")" = "Acme" ] && ok "the access response names the tenant" || bad "no tenantName Acme in: $(cat "$work/body")"
-grep -q 'Identity.Users.Invite' "$work/body" && ok "the administrator holds Identity.Users.Invite" || bad "the administrator lacks Identity.Users.Invite: $(cat "$work/body")"
+holds Identity.Users.Invite && ok "the administrator holds Identity.Users.Invite" || bad "the administrator lacks Identity.Users.Invite: $(cat "$work/body")"
 
 echo "-- a person without an invitation"
 expect "$(call "$acme_user" GET /api/v1/me/access)" 401 "user@acme.test has no invitation yet"
 
 echo "-- the administrator invites a user; the first sign-in binds the invitation"
 expect "$(call "$acme_admin" POST /api/v1/users '{"email":"user@acme.test","displayName":"Acme user"}' -H "Idempotency-Key: kotlin-idp-$$")" 201 "the administrator invites user@acme.test"
+# The same token as above: it was refused for the missing invitation, not for itself. The invitation committed before
+# its 201, so the sign-in that binds it needs no wait (the administrator's came through the new tenant's event).
 expect "$(call "$acme_user" GET /api/v1/me/access)" 200 "user@acme.test signs in after the invitation"
-grep -q 'Identity.Users.Invite' "$work/body" && bad "the invited user holds Identity.Users.Invite without a role" || ok "the invited user holds no administrator permission"
+holds Identity.Users.Invite && bad "the invited user holds Identity.Users.Invite without a role" || ok "the invited user holds no administrator permission"
 expect "$(call "$acme_user" GET /api/v1/users)" 403 "the user without a role cannot list users"
 
 echo "-- the host operator creates a second tenant; add-tenant.sh gives it an organisation with that tenant's id"
@@ -121,8 +125,8 @@ expect "$code" 200 "$mail signs in to the new tenant"
 
 echo "-- two tenants stay apart"
 expect "$(call "$second_admin" GET /api/v1/users)" 200 "the new tenant's administrator lists its users"
-grep -q "$mail" "$work/body" && ok "the list holds its administrator" || bad "the list lacks $mail: $(cat "$work/body")"
-if grep -q 'acme.test' "$work/body"; then bad "the list shows an Acme user"; else ok "the list holds no Acme user"; fi
+jq -e --arg m "$mail" '[.items[].email] | index($m) != null' "$work/body" >/dev/null && ok "the list holds its administrator" || bad "the list lacks $mail: $(cat "$work/body")"
+if jq -e '[.items[].email | select(endswith("@acme.test"))] | length > 0' "$work/body" >/dev/null; then bad "the list shows an Acme user"; else ok "the list holds no Acme user"; fi
 acme_id="$(value Tenants__Bootstrap__Id)"
 expect "$(call "$second_admin" GET /api/v1/users "" -H "X-Eolent-Tenant: $acme_id")" 403 "naming the Acme tenant is refused"
 expect "$(call "$acme_admin" GET /api/v1/tenants)" 403 "a tenant administrator cannot use the host operations"

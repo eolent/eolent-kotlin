@@ -44,7 +44,7 @@ object Seed {
 open class ConformanceHost {
     /**
      * Writes each principal's token to the file the CI job reads (EOLENT_SAMPLE_TOKENS_FILE), as KEY=value lines. A host
-     * that signs people in with an identity provider has no key of its own and writes none.
+     * that signs people in with an identity provider has no key of its own: asked for the file, it does not start.
      */
     @Bean
     fun tokensFile(
@@ -52,8 +52,10 @@ open class ConformanceHost {
         @Value("\${EOLENT_SAMPLE_TOKENS_FILE:}") file: String,
     ): ApplicationRunner =
         ApplicationRunner {
-            val issuer = tokens.ifAvailable
-            if (file.isNotBlank() && issuer != null) {
+            if (file.isNotBlank()) {
+                // Asked for tokens without a key to sign them: an error, not an empty file the suite would fail on later.
+                val issuer =
+                    checkNotNull(tokens.ifAvailable) { "EOLENT_SAMPLE_TOKENS_FILE is set, but the host has no key (eolent.jwt.secret)." }
                 Files.writeString(
                     Path.of(file),
                     Seed.PRINCIPALS.entries.joinToString("\n", postfix = "\n") { (name, caller) -> "$name=${issuer.issue(caller)}" },
