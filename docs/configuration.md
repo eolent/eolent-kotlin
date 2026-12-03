@@ -6,7 +6,7 @@ Settings marked **development** are for development, tests and samples: a host s
 
 ## Tokens: `eolent.jwt.*`
 
-The host verifies bearer tokens with one key source. With none set, every token is refused. An empty value counts as unset, for these and for `eolent.list.cursor-key` (an environment file's `EOLENT_JWT_AUDIENCE=` is no audience).
+The host verifies bearer tokens with one key source. With none set, every token is refused. An empty value counts as unset, for these and for `eolent.list.cursor-key`, except `eolent.jwt.audience`: set but empty next to `issuer-uri` or `jwk-set-uri`, it stops the start, so a forgotten audience never accepts tokens issued for another application.
 
 | Setting | Default | What |
 |---|---|---|

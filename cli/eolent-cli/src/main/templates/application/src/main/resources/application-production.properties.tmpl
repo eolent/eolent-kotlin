@@ -1,4 +1,7 @@
 # Production (the image sets SPRING_PROFILES_ACTIVE=production). The values come from the environment (deploy/.env, by
 # their Spring names); a production profile refuses the development seeds and own tokens.
+# The audience is always named in production: missing or empty next to an identity provider, the host does not start
+# (otherwise tokens issued for any of the provider's applications would pass).
+eolent.jwt.audience=${EOLENT_JWT_AUDIENCE:}
 # Only invited people sign in.
 eolent.identity.sign-in.auto-provision=false

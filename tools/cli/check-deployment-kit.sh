@@ -15,8 +15,9 @@ database=$(jq -r .database eolent.json)
 tenant=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10
 
 cd deploy
-# No identity provider in CI: without a key source the host refuses every token, and nothing here needs one.
-grep -v '^EOLENT_JWT_ISSUER_URI=' .env.example > .env
+# The settings of the check replace the example's lines of the same name (not appended after them), and there is no
+# identity provider in CI: without a key source the host refuses every token, and nothing here needs one.
+grep -vE '^(SITE_ADDRESS|HTTP_PORT|HTTPS_PORT|DATABASE_PASSWORD|EOLENT_CURSOR_KEY|EOLENT_JWT_ISSUER_URI|EOLENT_JWT_AUDIENCE)=' .env.example > .env
 {
   echo "SITE_ADDRESS=:80"
   echo "HTTP_PORT=$port"

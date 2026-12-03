@@ -28,6 +28,15 @@ class JwtConfigurationTest {
     }
 
     @Test
+    fun `an empty audience next to an identity provider stops the start instead of accepting every audience`() {
+        val failure =
+            assertFailsWith<IllegalArgumentException> {
+                EolentSecurityAutoConfiguration.jwtDecoder(EolentProperties.Jwt(issuerUri = "https://idp.example", audience = " "))
+            }
+        assertTrue(failure.message!!.contains("eolent.jwt.audience is empty"))
+    }
+
+    @Test
     fun `the shared key never appears in the configuration's text`() {
         val text = EolentProperties.Jwt(secret = secret).toString()
         assertFalse(secret in text, text)
