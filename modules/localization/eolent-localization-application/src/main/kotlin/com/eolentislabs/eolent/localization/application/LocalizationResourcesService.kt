@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.localization.application
 
 import com.eolentislabs.eolent.kernel.localization.DefaultCultures
+import com.eolentislabs.eolent.kernel.localization.LocalizationContext
 import com.eolentislabs.eolent.kernel.localization.MessageLocalizer
 import com.eolentislabs.eolent.localization.contracts.LocalizationResources
 import java.security.MessageDigest
@@ -16,8 +17,9 @@ public data class LocalizationResourcesResult(
 /**
  * Resolves a culture and gives the messages of every installed module for it (hub `spec/localization.md` section 6):
  * the culture resolves to messages of that culture, else of its parent tags, else the deployment's default culture,
- * else `en`. The tenant is not used, and `Accept-Language` is not read: the caller names the culture. The catalog never
- * changes after startup, so an answer is kept while the deployment default is the same.
+ * else `en`; when the setting store cannot be read, the deployment default is `en`. The tenant is not used, and
+ * `Accept-Language` is not read: the caller names the culture. The catalog never changes after startup, so an answer is
+ * kept while the deployment default is the same.
  */
 public class LocalizationResourcesService(
     private val localizer: MessageLocalizer,
@@ -32,7 +34,7 @@ public class LocalizationResourcesService(
      *   the path parameter `culture`: the value is not a BCP 47 tag.
      */
     public fun get(culture: String): LocalizationResourcesResult {
-        val deploymentDefault = defaults.deploymentDefault()
+        val deploymentDefault = deploymentDefault()
         val (resolved, messages) = localizer.all(culture, deploymentDefault)
         // The keys are a culture the catalog has messages for and the deployment default, so the entries are few; the
         // cap only guards against a pathological history of the setting.
@@ -41,6 +43,17 @@ public class LocalizationResourcesService(
             LocalizationResourcesResult(LocalizationResources(resolved, messages), hash(resolved, messages))
         }
     }
+
+    // A public answer survives an outage of the setting store: the deployment default is then en, as where no setting
+    // exists (section 5), like the problem responses do.
+    @Suppress("TooGenericExceptionCaught")
+    private fun deploymentDefault(): String =
+        try {
+            defaults.deploymentDefault()
+        } catch (failure: RuntimeException) {
+            log.log(System.Logger.Level.WARNING, "The default culture could not be read; en is used", failure)
+            LocalizationContext.ENGLISH
+        }
 
     private fun hash(
         culture: String,
@@ -60,6 +73,8 @@ public class LocalizationResourcesService(
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toString().toByteArray(Charsets.UTF_8))
         return digest.toHexString().take(HASH_LENGTH)
     }
+
+    private val log: System.Logger = System.getLogger(LocalizationResourcesService::class.java.name)
 
     private companion object {
         const val MAX_ENTRIES = 256
