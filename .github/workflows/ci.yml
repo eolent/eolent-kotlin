@@ -81,6 +81,13 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: java launcher/Eolent.java new Tickets --database ${{ matrix.database }}
+      - name: A repeated run changes nothing
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
+          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
       - name: eolent module add (its test runs in the build below)
         working-directory: ${{ runner.temp }}/Tickets
         env:
@@ -95,13 +102,6 @@ jobs:
         run: |
           ./gradlew eolentOpenApi -Peolent.repository=${{ github.workspace }}/build/staging-deploy
           jq -e '(.paths | length) > 0 and (has("servers") | not)' build/openapi/v1.json
-      - name: A repeated run changes nothing
-        working-directory: ${{ runner.temp }}/Tickets
-        env:
-          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
-        run: |
-          java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
-          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
 
   deployment-kit:
     name: deployment kit (${{ matrix.database }})
