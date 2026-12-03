@@ -141,7 +141,7 @@ eolent.identity.seed[0].email=admin@acme.example
 eolent.identity.seed[0].administrator=true
 ```
 
-To see a token in development, a runner that prints one for the seeded administrator, active only with the profile `dev` (`src/main/kotlin/com/example/tickets/DevTokens.kt`):
+To see a token in development, a runner that prints one for the seeded administrator, active only with the profile `dev` (`src/main/kotlin/com/example/tickets/DevTokens.kt`). It prints only while the application signs its own tokens: with an identity provider (section 4) there is no `OwnTokenIssuer`, and it prints nothing.
 
 ```kotlin
 package com.example.tickets
@@ -149,6 +149,7 @@ package com.example.tickets
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.ApplicationRunner
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -158,12 +159,15 @@ import java.util.UUID
 @Configuration
 @Profile("dev")
 class DevTokens {
+    // The application's own key (eolent.jwt.secret) is what makes OwnTokenIssuer exist: with an identity provider
+    // instead, there is none, and this prints nothing.
     @Bean
-    fun printDevToken(tokens: OwnTokenIssuer) =
+    fun printDevToken(tokens: ObjectProvider<OwnTokenIssuer>) =
         ApplicationRunner {
+            val issuer = tokens.ifAvailable ?: return@ApplicationRunner
             val tenant = UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10")
             val admin = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), tenant)
-            println("DEV TOKEN admin@acme.example: ${tokens.issue(admin)}")
+            println("DEV TOKEN admin@acme.example: ${issuer.issue(admin)}")
         }
 }
 ```
@@ -200,11 +204,13 @@ A module is a manifest plus the code behind it. Here, a module `notes` with one 
   "displayName": "Notes",
   "permissions": [
     { "name": "Notes.Notes", "displayName": "Notes" },
+    { "name": "Notes.Notes.Read", "parent": "Notes.Notes" },
     { "name": "Notes.Notes.Create", "parent": "Notes.Notes" }
   ],
   "entities": [{ "name": "Note" }],
   "operations": [
-    { "operationId": "notesNotesCreate", "method": "POST", "path": "/api/v1/notes", "permission": "Notes.Notes.Create", "entity": "Note" }
+    { "operationId": "notesNotesCreate", "method": "POST", "path": "/api/v1/notes", "permission": "Notes.Notes.Create", "entity": "Note" },
+    { "operationId": "notesNotesGet", "method": "GET", "path": "/api/v1/notes/{noteId}", "permission": "Notes.Notes.Read", "entity": "Note" }
   ]
 }
 ```
@@ -217,12 +223,16 @@ The rules of names (module prefix, operation ids, permissions) are the hub's ([m
 create table note (id uuid primary key, tenant_id uuid not null, title varchar(200) not null);
 ```
 
-**The entity and the operation** (`Notes.kt`):
+**The entity and the operations** (`Notes.kt`), a create that checks its body and a read by id:
 
 ```kotlin
 package com.example.tickets
 
 import com.eolentislabs.eolent.data.TenantScopedEntity
+import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.web.openapi.ApiRequired
@@ -233,6 +243,8 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.ResponseStatus
@@ -257,8 +269,25 @@ class NotesController(private val unitOfWork: UnitOfWork, private val em: Entity
     @PostMapping("/api/v1/notes")
     @EolentOperation("notesNotesCreate")
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(@RequestBody body: CreateNoteBody): Note =
-        unitOfWork.run { NoteRow(ids.next(), body.title ?: "").also(em::persist).toNote() }
+    fun create(@RequestBody body: CreateNoteBody): Note {
+        val title = body.title?.trim().orEmpty()
+        val problem =
+            when {
+                title.isEmpty() -> PlatformErrors.Items.REQUIRED
+                title.length > 200 -> PlatformErrors.Items.TOO_LONG
+                else -> null
+            }
+        if (problem != null) throw ValidationException.of(problem, ProblemLocation.Pointer("/title"))
+        return unitOfWork.run { NoteRow(ids.next(), title).also(em::persist).toNote() }
+    }
+
+    @GetMapping("/api/v1/notes/{noteId}")
+    @EolentOperation("notesNotesGet")
+    fun get(@PathVariable noteId: String): Note =
+        unitOfWork.run {
+            val id = runCatching { UUID.fromString(noteId) }.getOrNull() ?: throw NotFoundException()
+            em.find(NoteRow::class.java, id)?.toNote() ?: throw NotFoundException()
+        }
 }
 ```
 
@@ -346,7 +375,7 @@ A seeded user holds what its entry gives: `administrator=true`, or `permissions=
 
 The hub's [conformance suite](https://github.com/eolent/eolent/tree/main/conformance) is black-box: it runs against any Eolent host, with Node.js 20 or later. Its instructions are in [`spec/conformance/README.md`](https://github.com/eolent/eolent/blob/main/spec/conformance/README.md). It needs a fixtures file that names two tenants, five principals (their tokens come from environment variables) and one tenant-scoped collection of your own that can be created and read by id; the sample's [`conformance-fixtures.json`](../samples/conformance-host/conformance-fixtures.json) is one.
 
-The principal `hostSwitch` is a host operator that may switch into a tenant and read the collection there. A host role holds host permissions only, so this needs `eolent.access.host-principals-may-hold-tenant-permissions=true` and a development host seed that gives it `Tenants.Tenants.Switch` and your collection's read permission (for the notes of section 3, a `Notes.Notes.Read` that the manifest declares, on a get or list operation):
+The principal `hostSwitch` is a host operator that may switch into a tenant and read the collection there. A host role holds host permissions only, so this needs `eolent.access.host-principals-may-hold-tenant-permissions=true` and a development host seed that gives it `Tenants.Tenants.Switch` and your collection's read permission (for the notes of section 3, `Notes.Notes.Read` of `notesNotesGet`):
 
 ```properties
 eolent.access.host-principals-may-hold-tenant-permissions=true
