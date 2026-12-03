@@ -7,7 +7,7 @@ For every published project (kernel/* and modules/*/*, read from settings.gradle
 javadoc jar, the POM and the Gradle module file, each with its MD5 and SHA-1 checksums (the Central Portal requires
 them); a POM with the metadata Maven Central requires (name, description, URL, licence, developer, source control);
 every dependency with a version; and no MySQL or MariaDB driver among the dependencies (hub ADR 0014, decision 5).
-Nothing else may be staged. Prints one line per problem and exits 1 when there is one.
+Nothing else may be staged, at the artifact level or the file level. Prints one line per problem and exits 1 when there is one.
 """
 import hashlib
 import pathlib
@@ -80,6 +80,11 @@ def main() -> int:
                     problems.append(f"{name}: no {checksum.name}")
                 elif checksum.read_text().strip() != hashlib.new(algorithm, file.read_bytes()).hexdigest():
                     problems.append(f"{name}: {checksum.name} does not match")
+        expected = {f"{stem}{suffix}{checksum}" for suffix in [".jar", "-sources.jar", "-javadoc.jar", ".pom", ".module"]
+                    for checksum in ["", ".md5", ".sha1", ".sha256", ".sha512"]}
+        if folder.is_dir():
+            for extra in sorted(p.name for p in folder.iterdir() if p.name not in expected):
+                problems.append(f"{name}: {extra} is not part of the publication")
         pom = folder / f"{stem}.pom"
         if pom.is_file():
             check_pom(pom, name, version, problems)
