@@ -39,39 +39,7 @@ publishing {
                 usage("java-api") { fromResolutionOf("runtimeClasspath") }
                 usage("java-runtime") { fromResolutionResult() }
             }
-            pom {
-                name = project.name
-                description = provider { project.description ?: error("${project.path} has no description") }
-                url = "https://github.com/eolent/eolent-kotlin"
-                inceptionYear = "2026"
-                licenses {
-                    license {
-                        name = "Apache-2.0"
-                        url = "https://www.apache.org/licenses/LICENSE-2.0"
-                        distribution = "repo"
-                    }
-                }
-                developers {
-                    developer {
-                        id = "eolentislabs"
-                        name = "Eolentis Labs"
-                        url = "https://eolentislabs.com"
-                    }
-                }
-                organization {
-                    name = "Eolentis Labs"
-                    url = "https://eolentislabs.com"
-                }
-                scm {
-                    url = "https://github.com/eolent/eolent-kotlin"
-                    connection = "scm:git:https://github.com/eolent/eolent-kotlin.git"
-                    developerConnection = "scm:git:ssh://git@github.com/eolent/eolent-kotlin.git"
-                }
-                issueManagement {
-                    system = "GitHub"
-                    url = "https://github.com/eolent/eolent-kotlin/issues"
-                }
-            }
+            pom { eolentMetadata(project) }
         }
     }
     repositories {

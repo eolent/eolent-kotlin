@@ -1,6 +1,6 @@
 # Releasing the artifacts
 
-Every artifact of `kernel/*` and `modules/*/*` (26 of them, group `com.eolentislabs.eolent`) is released together, with one version (hub ADR 0004, lockstep). The release workflow (`.github/workflows/release.yml`) does everything up to the publication on every version tag, and publishes to Maven Central only when two switches are on. This page is the maintainer's guide; the gates a release must pass are in the hub's [release checklist](https://github.com/eolent/eolent/blob/main/docs/release-checklist.md).
+Every artifact of `kernel/*`, `modules/*/*` and the command line `cli/eolent-cli` (27 of them, group `com.eolentislabs.eolent`) is released together, with one version (hub ADR 0004, lockstep). The release workflow (`.github/workflows/release.yml`) does everything up to the publication on every version tag, and publishes to Maven Central only when two switches are on. This page is the maintainer's guide; the gates a release must pass are in the hub's [release checklist](https://github.com/eolent/eolent/blob/main/docs/release-checklist.md).
 
 ## The version line
 
@@ -13,7 +13,7 @@ The version is the `version=` line of `gradle.properties`, and every module mani
 | Build, tests, licences, OpenAPI comparison, conformance, browser tests | `ci.yml`, on every pull request | the code that is tagged was green |
 | The tag gate | `release.yml`, job `stage` | the tag `v<version>` equals `gradle.properties` |
 | The trademark gate | job `stage` | until `TRADEMARK_CLEARED` is `true`, only `X.Y.Z-alpha.N` |
-| Build, unit tests, licences, staging | job `stage` | `publishAllPublicationsToStagingRepository` writes the 26 publications to `build/staging-deploy` |
+| Build, unit tests, licences, staging | job `stage` | `publishAllPublicationsToStagingRepository` writes the 27 publications to `build/staging-deploy`; the command line's SHA-256 goes to `build/cli-pin` and the run's summary, for the Eolent plugin's launcher pin |
 | The staging check | job `stage`, `tools/release/check-publication.py` | every published project and nothing else; the jar, sources jar, javadoc jar, POM and Gradle module file of each, with matching MD5 and SHA-1; the POM metadata Maven Central requires; a version on every dependency; no MySQL or MariaDB driver (hub ADR 0014, decision 5) |
 | SBOM | job `stage` | CycloneDX (`build/reports/cyclonedx/bom.json`) |
 | Attestation | job `attest` | GitHub attests where every jar and POM was built (a signature without a key of ours) |

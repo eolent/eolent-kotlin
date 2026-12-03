@@ -37,6 +37,20 @@ jobs:
           path: build/reports/cyclonedx/bom.json
           if-no-files-found: error
 
+  launcher-windows:
+    name: launcher (windows)
+    # The launcher is what a user on Windows runs first (`java Eolent.java` from PowerShell): its tests start it in a
+    # process of its own with the command line's jar from a file repository and over HTTP through a proxy.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :cli:eolent-cli:test :cli:eolent-cli:compileLauncher
+
   hub-copy:
     name: hub copies
     runs-on: ubuntu-latest

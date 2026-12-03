@@ -23,9 +23,15 @@ subprojects {
 }
 
 // ADR 0005 rule 4: the licences of every published artifact's runtime dependencies, transitive ones included,
-// are checked on every pull request against allowed-licenses.json. The tools/ projects are never published.
+// are checked on every pull request against allowed-licenses.json; for the command line (cli/) that is what its jar bundles. The tools/ projects are never published.
 licenseReport {
-    projects = subprojects.filter { it.path.startsWith(":kernel:") || it.path.startsWith(":modules:") }.toTypedArray()
+    projects =
+        subprojects
+            .filter {
+                it.path.startsWith(
+                    ":kernel:",
+                ) || it.path.startsWith(":modules:") || it.path.startsWith(":cli:")
+            }.toTypedArray()
     configurations = arrayOf("runtimeClasspath")
     allowedLicensesFile = file("allowed-licenses.json")
     filters = arrayOf(LicenseBundleNormalizer())
@@ -50,7 +56,7 @@ val checkIgnoredPackages by tasks.registering {
     // time, so it works with the configuration cache, and a project without a runtimeClasspath is skipped.
     val roots =
         subprojects
-            .filter { it.path.startsWith(":kernel:") || it.path.startsWith(":modules:") }
+            .filter { it.path.startsWith(":kernel:") || it.path.startsWith(":modules:") || it.path.startsWith(":cli:") }
             .mapNotNull { project ->
                 project.configurations
                     .findByName("runtimeClasspath")
