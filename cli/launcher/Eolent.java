@@ -156,8 +156,8 @@ public final class Eolent {
     // java.net.useSystemProxies; the environment variables that other tools read are the fallback when none is set.
     static ProxySelector proxy(URI uri) {
         String scheme = uri.getScheme();
-        boolean configured = System.getProperty("https.proxyHost") != null || System.getProperty("http.proxyHost") != null
-            || Boolean.getBoolean("java.net.useSystemProxies");
+        // Per scheme, as the JDK's selector reads them: http.proxyHost says nothing about https downloads.
+        boolean configured = System.getProperty(scheme + ".proxyHost") != null || Boolean.getBoolean("java.net.useSystemProxies");
         if (!configured) {
             // An https download takes HTTPS_PROXY, else HTTP_PROXY (many environments set only that one); http takes HTTP_PROXY.
             String value = "https".equals(scheme) ? environment("HTTPS_PROXY") : null;

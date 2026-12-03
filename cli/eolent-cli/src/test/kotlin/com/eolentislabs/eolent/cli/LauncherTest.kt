@@ -203,6 +203,70 @@ class LauncherTest {
         assertEquals(0, result.code, result.err)
     }
 
+    @Test
+    fun `an https download goes to HTTPS_PROXY`() {
+        val proxy = tunnelRecorder()
+        val result =
+            run(
+                launcher(),
+                "version",
+                properties = listOf("-Deolent.repository=https://eolent-repository.test/"),
+                environment = mapOf("HTTPS_PROXY" to "http://127.0.0.1:${proxy.localPort}"),
+            )
+        // The recorder answers nothing, so the download fails (exit 4) after the proxy was asked for the tunnel.
+        assertEquals(4, result.code, result.err)
+        assertEquals("CONNECT eolent-repository.test:443 HTTP/1.1", proxy.firstLine())
+    }
+
+    @Test
+    fun `http_proxyHost alone leaves an https download to HTTPS_PROXY`() {
+        val proxy = tunnelRecorder()
+        val result =
+            run(
+                launcher(),
+                "version",
+                properties =
+                    listOf(
+                        "-Deolent.repository=https://eolent-repository.test/",
+                        "-Dhttp.proxyHost=127.0.0.1",
+                        "-Dhttp.proxyPort=9",
+                    ),
+                environment = mapOf("HTTPS_PROXY" to "http://127.0.0.1:${proxy.localPort}"),
+            )
+        assertEquals(4, result.code, result.err)
+        assertEquals("CONNECT eolent-repository.test:443 HTTP/1.1", proxy.firstLine())
+    }
+
+    /** A proxy that records the first request line (an https download asks for a CONNECT tunnel) and closes each connection. */
+    private class TunnelRecorder : AutoCloseable {
+        private val socket = java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())
+        private val line = java.util.concurrent.CompletableFuture<String>()
+        val localPort: Int get() = socket.localPort
+
+        init {
+            // Every connection is read and closed: the HTTP client retries a tunnel that was refused.
+            Thread.ofVirtual().start {
+                runCatching {
+                    while (!socket.isClosed) {
+                        socket.accept().use { line.complete(it.getInputStream().bufferedReader().readLine()) }
+                    }
+                }
+                line.complete(null)
+            }
+        }
+
+        fun firstLine(): String? = line.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+
+        override fun close() = socket.close()
+    }
+
+    private val recorders = mutableListOf<TunnelRecorder>()
+
+    private fun tunnelRecorder() = TunnelRecorder().also { recorders += it }
+
+    @AfterTest
+    fun closeRecorders() = recorders.forEach { it.close() }
+
     /** The repository over HTTP. */
     private fun serve(): HttpServer =
         server { exchange ->
