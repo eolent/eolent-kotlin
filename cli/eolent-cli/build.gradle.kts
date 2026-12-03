@@ -42,23 +42,26 @@ val versionProperties by tasks.registering {
 // application builds with the Gradle this repository is tested with), and an index of the files, since a jar's
 // resources cannot be listed. A file ending in .tmpl is rendered by TemplateEngine; any other is copied as it is.
 val applicationTemplate by tasks.registering(Sync::class) {
-    val root = "META-INF/eolent/templates/application"
     into(layout.buildDirectory.dir("generated/templates"))
-    into(root) {
+    into("META-INF/eolent/templates/application") {
         from(layout.projectDirectory.dir("src/main/templates/application"))
         from(rootProject.layout.projectDirectory) { include("gradlew", "gradlew.bat", "gradle/wrapper/**") }
     }
-    val index = layout.buildDirectory.file("generated/templates/$root/index.txt")
+    // The files `eolent module add` writes into an application.
+    into("META-INF/eolent/templates/module") { from(layout.projectDirectory.dir("src/main/templates/module")) }
+    val base = layout.buildDirectory.dir("generated/templates/META-INF/eolent/templates")
     doLast {
-        val base = index.get().asFile.parentFile
-        val files =
-            base
-                .walkTopDown()
-                .filter { it.isFile && it.name != "index.txt" }
-                .map { it.relativeTo(base).invariantSeparatorsPath }
-                .sorted()
-                .toList()
-        index.get().asFile.writeText(files.joinToString("\n", postfix = "\n"))
+        for (template in listOf("application", "module")) {
+            val folder = base.get().dir(template).asFile
+            val files =
+                folder
+                    .walkTopDown()
+                    .filter { it.isFile && it.name != "index.txt" }
+                    .map { it.relativeTo(folder).invariantSeparatorsPath }
+                    .sorted()
+                    .toList()
+            folder.resolve("index.txt").writeText(files.joinToString("\n", postfix = "\n"))
+        }
     }
 }
 

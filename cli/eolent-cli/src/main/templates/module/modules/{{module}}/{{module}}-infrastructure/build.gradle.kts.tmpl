@@ -1,0 +1,7 @@
+// The {{Module}} module, infrastructure layer (hub ADR 0004): its store on the application's database (JPA).
+description = "{{Module}}: infrastructure"
+
+dependencies {
+    api(project(":modules:{{module}}:{{module}}-application"))
+    implementation(libs.eolent.kernel.data)
+}

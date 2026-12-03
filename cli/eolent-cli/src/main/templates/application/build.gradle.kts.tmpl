@@ -14,6 +14,22 @@ kotlin {
     }
 }
 
+// The modules of this application (modules/<name>/, eolent module add): Kotlin on JDK 25 like the host, warnings as
+// errors, the Spring Boot BOM. Each layer's build file then only lists its dependencies.
+subprojects {
+    apply(plugin = "org.jetbrains.kotlin.jvm")
+    apply(plugin = "org.jetbrains.kotlin.plugin.spring")
+    apply(plugin = "org.jetbrains.kotlin.plugin.jpa")
+    extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension> {
+        jvmToolchain(25)
+        compilerOptions {
+            allWarningsAsErrors = true
+            freeCompilerArgs.addAll("-Xjsr305=strict", "-java-parameters")
+        }
+    }
+    dependencies { "implementation"(platform(rootProject.libs.spring.boot.bom)) }
+}
+
 // Hibernate makes lazy proxies of entities: their classes and members must be open.
 allOpen {
     annotation("jakarta.persistence.Entity")
@@ -24,7 +40,7 @@ allOpen {
 dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(libs.eolent.kernel.web)
-    implementation(libs.eolent.kernel.data)
+    implementation(libs.eolent.kernel.data.vendor)
     implementation(libs.eolent.tenants)
     implementation(libs.eolent.identity)
     implementation(libs.eolent.audit)
@@ -33,6 +49,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
+    // The modules of this application (eolent module add writes one line per module below this one).
 {{#MySql}}
     // The MySQL driver is this application's choice (GPLv2 with the Universal FOSS Exception): no Eolent artifact
     // depends on one.

@@ -35,10 +35,29 @@ class CliApp(
 
                 else -> {
                     when (args.positional.first()) {
-                        "help" -> help(args)
-                        "version" -> version(args, workingDirectory)
-                        "new" -> NewApplication(args, workingDirectory).run()
-                        else -> usageError(args, "unknown command '${args.positional.first()}'")
+                        "help" -> {
+                            help(args)
+                        }
+
+                        "version" -> {
+                            version(args, workingDirectory)
+                        }
+
+                        "new" -> {
+                            NewApplication(args, workingDirectory).run()
+                        }
+
+                        "module" -> {
+                            if (args.positional.getOrNull(1) == "add") {
+                                ModuleAdd(args, workingDirectory).run()
+                            } else {
+                                usageError(args, "unknown command 'module ${args.positional.getOrNull(1).orEmpty()}'")
+                            }
+                        }
+
+                        else -> {
+                            usageError(args, "unknown command '${args.positional.first()}'")
+                        }
                     }
                 }
             }
@@ -116,7 +135,12 @@ class CliApp(
                          this version. In a new folder <Name>, or with --here in the current folder (empty apart from
                          hidden files). Never overwrites a file: one that is already the same is skipped.
 
-            Commands that change an application (module add, entity add, migrations, web, mcp) come with the next
+              module add <Name> --entity <Entity> [--plural <Plural>]
+                         In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its first
+                         entity with list, create, get and change of a name, its manifest and permissions, the migration
+                         for both databases' folders, and a test; wired into settings.gradle.kts and the host's build.
+
+            Commands that change an application further (entity add, migrations, web, mcp) come with the next
             releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
             nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
 
@@ -141,7 +165,7 @@ internal data class Args(
 
     companion object {
         private val knownFlags = setOf("--json", "--dry-run", "--help", "--here")
-        private val knownOptions = setOf("--database", "--package")
+        private val knownOptions = setOf("--database", "--package", "--entity", "--plural")
 
         fun parse(words: List<String>): Args {
             val positional = mutableListOf<String>()

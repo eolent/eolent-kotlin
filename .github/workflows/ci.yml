@@ -81,6 +81,18 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: java launcher/Eolent.java new Tickets --database ${{ matrix.database }}
+      - name: A repeated run changes nothing
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
+          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
+      - name: eolent module add (its test runs in the build below)
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: java eolent/Eolent.java module add Tracker --entity Ticket
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
@@ -90,13 +102,6 @@ jobs:
         run: |
           ./gradlew eolentOpenApi -Peolent.repository=${{ github.workspace }}/build/staging-deploy
           jq -e '(.paths | length) > 0 and (has("servers") | not)' build/openapi/v1.json
-      - name: A repeated run changes nothing
-        working-directory: ${{ runner.temp }}/Tickets
-        env:
-          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
-        run: |
-          java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
-          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
 
   deployment-kit:
     name: deployment kit (${{ matrix.database }})
@@ -129,6 +134,36 @@ jobs:
       - name: The stack's log
         if: failure()
         run: cat "$RUNNER_TEMP/deployment-kit.log"
+
+  conformance-generated:
+    name: conformance (generated application, ${{ matrix.database }})
+    # The hub's conformance suite at hub-ref.txt against an application made by `eolent new` with a module made by
+    # `eolent module add` (tools/cli/check-conformance.sh): every principal required.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [postgresql, mysql]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew publishAllPublicationsToStagingRepository
+      - name: eolent new, with the launcher pinned to the command line of this commit
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          jar="build/staging-deploy/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"
+          sha=$(sha256sum "$jar" | cut -d' ' -f1)
+          mkdir -p "$RUNNER_TEMP/launcher"
+          sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
+          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Shop --database ${{ matrix.database }}
+      - run: tools/cli/check-conformance.sh "$RUNNER_TEMP/Shop" build/staging-deploy "$(tr -d '[:space:]' < hub-ref.txt)"
 
   hub-copy:
     name: hub copies

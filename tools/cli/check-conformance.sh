@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# The hub's conformance suite against an application made with `eolent new`, with a module made by `eolent module add`
+# (CI job "conformance (generated application, <database>)"):
+#   tools/cli/check-conformance.sh <application folder> <staging repository> <hub commit>
+# The application gets a module Widgets (entity Widget), the shape of the hub's fixtures; it runs with its development
+# profile (its own key) and the fixtures' tenants and principals as seeds, given whole on the command line (Spring binds
+# an indexed list from one source only, so they replace the development seeds rather than add to them),
+# on a database in Docker; the principals' tokens are signed with the application's development key.
+set -euo pipefail
+app=$(cd "$1" && pwd)
+staging=$(cd "$2" && pwd)
+hub_ref=$3
+port=18095
+work=$(mktemp -d)
+database=$(jq -r .database "$app/eolent.json")
+container=eolent-conformance-db-$$
+
+cleanup() {
+  [[ -n "${host_pid:-}" ]] && kill "$host_pid" 2> /dev/null || true
+  docker rm -f "$container" > /dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+cd "$app"
+EOLENT_REPOSITORY="$staging" java eolent/Eolent.java module add Widgets --entity Widget --json > "$work/module.json"
+jq -e .ok "$work/module.json" > /dev/null || { cat "$work/module.json"; exit 1; }
+./gradlew --no-daemon -q bootJar -Peolent.repository="$staging"
+
+if [[ "$database" == postgresql ]]; then
+  docker run -d --name "$container" -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app -e POSTGRES_DB=app -p 127.0.0.1::5432 postgres:18 > /dev/null
+  url="jdbc:postgresql://127.0.0.1:$(docker port "$container" 5432 | head -n 1 | cut -d: -f2)/app"
+else
+  docker run -d --name "$container" -e MYSQL_DATABASE=app -e MYSQL_USER=app -e MYSQL_PASSWORD=app -e MYSQL_RANDOM_ROOT_PASSWORD=yes -p 127.0.0.1::3306 mysql:9.7 > /dev/null
+  url="jdbc:mysql://127.0.0.1:$(docker port "$container" 3306 | head -n 1 | cut -d: -f2)/app?allowPublicKeyRetrieval=true&useSSL=false"
+fi
+for _ in $(seq 1 60); do
+  if [[ "$database" == postgresql ]]; then docker exec "$container" pg_isready -h 127.0.0.1 -U app > /dev/null 2>&1 && break
+  else docker exec "$container" mysqladmin ping -h 127.0.0.1 -u app -papp --silent > /dev/null 2>&1 && break; fi
+  sleep 2
+done
+
+a=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10
+b=c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f
+widgets=Widgets.Widgets,Widgets.Widgets.Read,Widgets.Widgets.Create,Widgets.Widgets.Update
+java -jar build/libs/app.jar --spring.profiles.active=dev --server.port=$port \
+  --spring.datasource.url="$url" --spring.datasource.username=app --spring.datasource.password=app \
+  --eolent.events.schema-base-uri=https://raw.githubusercontent.com/eolent/eolent/main/spec/examples/ \
+  --eolent.access.host-principals-may-hold-tenant-permissions=true \
+  --eolent.tenants.seed[0].id=$a --eolent.tenants.seed[0].slug=main --eolent.tenants.seed[0].name=Main \
+  --eolent.tenants.seed[1].id=$b --eolent.tenants.seed[1].slug=beta --eolent.tenants.seed[1].name=Beta \
+  --eolent.identity.seed[0].tenant-id=$a --eolent.identity.seed[0].principal-id=0192f000-0000-7000-8000-00000000000a \
+  --eolent.identity.seed[0].email=admin@main.example --eolent.identity.seed[0].administrator=true \
+  --eolent.identity.seed[1].tenant-id=$b --eolent.identity.seed[1].principal-id=0192f000-0000-7000-8000-00000000000b \
+  --eolent.identity.seed[1].email=user@beta.example --eolent.identity.seed[1].permissions=$widgets,Audit.AuditLogs.Read \
+  --eolent.identity.seed[2].tenant-id=$a --eolent.identity.seed[2].principal-id=0192f000-0000-7000-8000-0000000000a1 \
+  --eolent.identity.seed[2].email=limited@main.example \
+  --eolent.identity.host-seed[0].principal-id=0192f000-0000-7000-8000-0000000000f0 \
+  --eolent.identity.host-seed[1].principal-id=0192f000-0000-7000-8000-0000000000f1 \
+  --eolent.identity.host-seed[1].permissions=Tenants.Tenants.Switch,Widgets.Widgets.Read \
+  > "$work/host.log" 2>&1 &
+host_pid=$!
+for _ in $(seq 1 90); do
+  curl -sf "http://localhost:$port/health/ready" > /dev/null 2>&1 && break
+  kill -0 "$host_pid" 2> /dev/null || { tail -n 80 "$work/host.log"; exit 1; }
+  sleep 2
+done
+curl -sf "http://localhost:$port/health/ready" > /dev/null || { tail -n 80 "$work/host.log"; exit 1; }
+
+# Tokens as OwnTokenIssuer makes them: HS256 with the development key's bytes, its issuer, the principal id as subject.
+secret=$(sed -n 's/^eolent.jwt.secret=//p' src/main/resources/application-dev.properties)
+SECRET="$secret" node > "$work/tokens.env" <<'NODE'
+const crypto = require("crypto");
+const b64 = (v) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
+const token = (sub, tenant) => {
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { iss: "urn:eolent:own-token-issuer", sub, iat: now, exp: now + 3600, jti: crypto.randomUUID() };
+  if (tenant) claims.tenant_id = tenant;
+  const body = `${b64({ alg: "HS256" })}.${b64(claims)}`;
+  return `${body}.${crypto.createHmac("sha256", process.env.SECRET).update(body).digest("base64url")}`;
+};
+const a = "6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10", b = "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f";
+console.log(`EOLENT_TOKEN_TENANT_A=${token("0192f000-0000-7000-8000-00000000000a", a)}`);
+console.log(`EOLENT_TOKEN_TENANT_B=${token("0192f000-0000-7000-8000-00000000000b", b)}`);
+console.log(`EOLENT_TOKEN_TENANT_A_LIMITED=${token("0192f000-0000-7000-8000-0000000000a1", a)}`);
+console.log(`EOLENT_TOKEN_HOST=${token("0192f000-0000-7000-8000-0000000000f0")}`);
+console.log(`EOLENT_TOKEN_HOST_SWITCH=${token("0192f000-0000-7000-8000-0000000000f1")}`);
+NODE
+
+cat > "$work/fixtures.json" <<JSON
+{
+  "fixturesVersion": "0.1",
+  "tenants": { "a": { "id": "$a", "slug": "main" }, "b": { "id": "$b", "slug": "beta" } },
+  "principals": {
+    "tenantA": { "tokenEnv": "EOLENT_TOKEN_TENANT_A" },
+    "tenantB": { "tokenEnv": "EOLENT_TOKEN_TENANT_B" },
+    "tenantALimited": { "tokenEnv": "EOLENT_TOKEN_TENANT_A_LIMITED" },
+    "host": { "tokenEnv": "EOLENT_TOKEN_HOST" },
+    "hostSwitch": { "tokenEnv": "EOLENT_TOKEN_HOST_SWITCH" }
+  },
+  "resource": {
+    "collectionPath": "/api/v1/widgets",
+    "createBody": { "name": "conformance widget" },
+    "updateBody": { "name": "conformance widget, changed" },
+    "permission": "Widgets.Widgets.Create",
+    "sortProperty": "name"
+  },
+  "deployment": { "fixedTenant": false, "capabilities": ["audit", "concurrency", "idempotency", "localization"], "culture": "cs" }
+}
+JSON
+
+git init -q "$work/hub"
+git -C "$work/hub" fetch -q --depth 1 https://github.com/eolent/eolent.git "$hub_ref"
+git -C "$work/hub" checkout -q FETCH_HEAD
+set -a; . "$work/tokens.env"; set +a
+cd "$work/hub"
+EOLENT_BASE_URL="http://localhost:$port" EOLENT_FIXTURES="$work/fixtures.json" EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
+  node --test conformance/tests/*.test.mjs || { echo "--- host log"; tail -n 120 "$work/host.log"; exit 1; }

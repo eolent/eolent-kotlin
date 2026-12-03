@@ -1,0 +1,95 @@
+package {{Package}}.infrastructure
+
+import com.eolentislabs.eolent.data.TenantScopedEntity
+import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+import {{Package}}.application.{{Entity}}Query
+import {{Package}}.application.{{Entity}}Store
+import {{Package}}.domain.{{Entity}}
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EntityManager
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import jakarta.persistence.Version
+import java.time.Instant
+import java.util.UUID
+
+/** A {{entityWords}} as it is stored: tenant-scoped (Hibernate adds the tenant to every statement), with a lock version. */
+@Entity
+@Table(name = "{{table}}")
+open class {{Entity}}Row(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = {{Entity}}.MAX_NAME) open var name: String = "",
+    @field:Column(nullable = false, length = 64) open var etag: String = "",
+    @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
+    @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
+) : TenantScopedEntity() {
+    // Two changes from one read: the second commit finds the row changed and is refused (412).
+    @field:Version
+    @field:Column(name = "lock_version", nullable = false)
+    open var lockVersion: Long = 0
+
+    // Open, like every member of an entity, so Hibernate can make lazy proxies of it.
+    open fun to{{Entity}}(): {{Entity}} = {{Entity}}(id, name, etag, createdAt, updatedAt)
+}
+
+/** The {{pluralWords}} of the current tenant: a {{entityWords}} of another tenant does not exist for the caller. */
+class Jpa{{Entity}}Store(
+    private val em: EntityManager,
+) : {{Entity}}Store {
+    override fun find(id: UUID): {{Entity}}? = em.find({{Entity}}Row::class.java, id)?.to{{Entity}}()
+
+    override fun add({{entity}}: {{Entity}}) {
+        em.persist({{Entity}}Row({{entity}}.id, {{entity}}.name, {{entity}}.version, {{entity}}.createdAt, {{entity}}.updatedAt))
+    }
+
+    override fun update({{entity}}: {{Entity}}) {
+        val row = em.find({{Entity}}Row::class.java, {{entity}}.id) ?: throw ConcurrencyConflictException()
+        row.name = {{entity}}.name
+        row.etag = {{entity}}.version
+        row.updatedAt = {{entity}}.updatedAt
+    }
+
+    override fun list(query: {{Entity}}Query): List<{{Entity}}> {
+        val (where, parameters) = where(query, withPosition = true)
+        val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
+        val select = em.createQuery("select r from {{Entity}}Row r$where order by $order", {{Entity}}Row::class.java)
+        parameters.forEach { (name, value) -> select.setParameter(name, value) }
+        return select.setMaxResults(query.limit).resultList.map { it.to{{Entity}}() }
+    }
+
+    override fun count(query: {{Entity}}Query): Long {
+        val (where, parameters) = where(query, withPosition = false)
+        val count = em.createQuery("select count(r) from {{Entity}}Row r$where", Long::class.javaObjectType)
+        parameters.forEach { (name, value) -> count.setParameter(name, value) }
+        return count.singleResult
+    }
+
+    // The filter, and the keyset condition that starts the page after the position: for sort keys k1..kn and the id,
+    // (k1 after) or (k1 equal and k2 after) or ... or (all equal and id after).
+    private fun where(
+        query: {{Entity}}Query,
+        withPosition: Boolean,
+    ): Pair<String, Map<String, Any>> {
+        val conditions = mutableListOf<String>()
+        val parameters = mutableMapOf<String, Any>()
+        if (query.names.isNotEmpty()) {
+            conditions += "r.name in :names"
+            parameters["names"] = query.names
+        }
+        val after = query.after
+        if (withPosition && after != null) {
+            val keys = query.sort.map { it.property to it.descending } + ("id" to false)
+            val values = mapOf("name" to after.name, "createdAt" to after.createdAt, "id" to after.id)
+            val alternatives =
+                keys.indices.map { i ->
+                    val equal = keys.take(i).map { (property, _) -> "r.$property = :p_$property" }
+                    val (property, descending) = keys[i]
+                    (equal + "r.$property ${if (descending) "<" else ">"} :p_$property").joinToString(" and ", "(", ")")
+                }
+            conditions += alternatives.joinToString(" or ", "(", ")")
+            keys.forEach { (property, _) -> parameters["p_$property"] = values.getValue(property) }
+        }
+        return (if (conditions.isEmpty()) "" else " where " + conditions.joinToString(" and ")) to parameters
+    }
+}

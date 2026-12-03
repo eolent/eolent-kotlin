@@ -7,8 +7,11 @@ spring-boot = "{{SpringBootVersion}}"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+eolent-kernel = { module = "com.eolentislabs.eolent:eolent-kernel", version.ref = "eolent" }
 eolent-kernel-web = { module = "com.eolentislabs.eolent:eolent-kernel-web", version.ref = "eolent" }
-eolent-kernel-data = { module = "com.eolentislabs.eolent:eolent-kernel-data-{{database}}", version.ref = "eolent" }
+eolent-kernel-data = { module = "com.eolentislabs.eolent:eolent-kernel-data", version.ref = "eolent" }
+# The data layer's tables and Flyway support for this application's database.
+eolent-kernel-data-vendor = { module = "com.eolentislabs.eolent:eolent-kernel-data-{{database}}", version.ref = "eolent" }
 eolent-tenants = { module = "com.eolentislabs.eolent:eolent-tenants", version.ref = "eolent" }
 eolent-identity = { module = "com.eolentislabs.eolent:eolent-identity", version.ref = "eolent" }
 eolent-audit = { module = "com.eolentislabs.eolent:eolent-audit", version.ref = "eolent" }

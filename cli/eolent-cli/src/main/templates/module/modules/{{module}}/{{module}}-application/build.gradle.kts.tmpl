@@ -1,0 +1,9 @@
+// The {{Module}} module, application layer (hub ADR 0004): its use cases, on the kernel's ports.
+description = "{{Module}}: application"
+
+dependencies {
+    api(project(":modules:{{module}}:{{module}}-domain"))
+    api(project(":modules:{{module}}:{{module}}-contracts"))
+    api(libs.eolent.kernel)
+    implementation("tools.jackson.core:jackson-databind")
+}
