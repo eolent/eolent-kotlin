@@ -25,7 +25,7 @@ The artifacts follow [Semantic Versioning](https://semver.org) and share one ver
 
 ## 4. Known limitations of the first alphas
 
-- No project generator, command line or MCP server for the Kotlin stack yet (planned after the first alpha); start from the sample host.
+- No project generator, command line or MCP server for the Kotlin stack yet, and no generator of web screens: you write the project and the screens yourself ([getting started](getting-started.md) gives a project's files). They are planned next.
 - The javadoc jar points at the KDoc in the sources jar; there is no generated API documentation yet.
 - PostgreSQL 17 and 18 and MySQL 8.4 and 9.7 are tested; other databases are not supported.
 - The add-on modules (Parties, Invoicing) have no Kotlin implementation yet.
