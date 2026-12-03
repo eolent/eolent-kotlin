@@ -145,6 +145,19 @@ class NewApplicationTest {
     }
 
     @Test
+    fun `a hidden folder below src is not exempt`() {
+        val app = work.resolve("Tickets").createDirectories()
+        app
+            .resolve("src/main/kotlin/.scratch")
+            .createDirectories()
+            .resolve("Legacy.kt")
+            .writeText("class Legacy")
+        val (code, report) = eolent(app, "new", "Tickets", "--here")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("src/main/kotlin/.scratch/Legacy.kt"))
+    }
+
+    @Test
     fun `--here refuses a file of one's own inside a folder the template also writes`() {
         val app = work.resolve("Tickets").createDirectories()
         app
@@ -186,6 +199,9 @@ class NewApplicationTest {
         assertEquals(1, inProcess("new", "Tickets", "--database", "oracle"))
         assertEquals(1, inProcess("new", "Tickets", "--package", "Com.Example"))
         assertEquals(2, inProcess("new", "Tickets", "--database"))
+        assertEquals(2, inProcess("new", "Tickets", "--database", "--json"))
+        assertEquals(1, inProcess("new", "Tickets", "--package", "com.example.fun"))
+        assertEquals(1, inProcess("new", "Tickets", "--package", "java.tickets"))
     }
 
     @Test

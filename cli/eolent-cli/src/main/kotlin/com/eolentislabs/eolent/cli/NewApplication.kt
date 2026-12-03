@@ -54,12 +54,33 @@ internal class NewApplication(
         val database = args.option("database") ?: POSTGRESQL
         val pkg = args.option("package")
         return when {
-            name == null -> "give the application's name: eolent new <Name>"
-            !name.matches(PASCAL) -> "the name '$name' must be one PascalCase word (letters and digits, a capital first)"
-            database !in DATABASES -> "--database is postgresql or mysql, not '$database'"
-            pkg != null && !pkg.matches(PACKAGE) -> "--package '$pkg' is not a Kotlin package name in lower case"
-            args.positional.size > 2 -> "unexpected '${args.positional[2]}'"
-            else -> null
+            name == null -> {
+                "give the application's name: eolent new <Name>"
+            }
+
+            !name.matches(PASCAL) -> {
+                "the name '$name' must be one PascalCase word (letters and digits, a capital first)"
+            }
+
+            database !in DATABASES -> {
+                "--database is postgresql or mysql, not '$database'"
+            }
+
+            pkg != null && !pkg.matches(PACKAGE) -> {
+                "--package '$pkg' is not a Kotlin package name in lower case"
+            }
+
+            pkg != null && pkg.split('.').any { it in KEYWORDS } -> {
+                "--package '$pkg' has a Kotlin keyword as a part (${pkg.split('.').filter { it in KEYWORDS }.joinToString()})"
+            }
+
+            args.positional.size > 2 -> {
+                "unexpected '${args.positional[2]}'"
+            }
+
+            else -> {
+                null
+            }
         }
     }
 
@@ -88,8 +109,9 @@ internal class NewApplication(
                     .filter { Files.isRegularFile(it) }
                     .map { target.relativize(it).toString().replace('\\', '/') }
                     .filter { path ->
-                        val segments = path.split('/')
-                        segments.none { it.startsWith(".") } && segments.first() !in BUILD_OUTPUT && path !in ours
+                        // Hidden entries are exempt at the top only (.git, .idea): a hidden folder under src/ is still compiled.
+                        val top = path.substringBefore('/')
+                        !top.startsWith(".") && top !in BUILD_OUTPUT && path !in ours
                     }.sorted()
                     .toList()
             }
@@ -226,6 +248,40 @@ internal class NewApplication(
 
         val DATABASES = setOf(POSTGRESQL, "mysql")
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
+
+        // Kotlin's hard keywords (and `java`, which the JVM refuses as a package's first part): not allowed as a part.
+        val KEYWORDS =
+            setOf(
+                "as",
+                "break",
+                "class",
+                "continue",
+                "do",
+                "else",
+                "false",
+                "for",
+                "fun",
+                "if",
+                "in",
+                "interface",
+                "is",
+                "null",
+                "object",
+                "package",
+                "return",
+                "super",
+                "this",
+                "throw",
+                "true",
+                "try",
+                "typealias",
+                "typeof",
+                "val",
+                "var",
+                "when",
+                "while",
+                "java",
+            )
         val PACKAGE = Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$")
         val KEPT_ON_REPEAT = setOf("src/main/resources/application-dev.properties")
 

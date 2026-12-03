@@ -153,9 +153,14 @@ internal data class Args(
                 val word = words[index]
                 when {
                     word in knownFlags -> flags += word
-                    word in knownOptions && index + 1 < words.size -> options[word] = words[++index]
+
+                    // A value never starts with --: `--database --json` is a missing value, and --json still counts.
+                    word in knownOptions && index + 1 < words.size && !words[index + 1].startsWith("--") -> options[word] = words[++index]
+
                     word in knownOptions -> problem = problem ?: "the option $word needs a value"
+
                     word.startsWith("--") -> problem = problem ?: "unknown option $word"
+
                     else -> positional += word
                 }
                 index++
