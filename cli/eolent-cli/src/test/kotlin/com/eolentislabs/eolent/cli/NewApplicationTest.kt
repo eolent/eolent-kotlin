@@ -127,6 +127,24 @@ class NewApplicationTest {
     }
 
     @Test
+    fun `without --here an existing Name folder with files of its own is refused, and a repeat is skipped`() {
+        work
+            .resolve("Tickets/src/main/kotlin")
+            .createDirectories()
+            .resolve("Legacy.kt")
+            .writeText("class Legacy")
+        val (code, report) = eolent(work, "new", "Tickets")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("src/main/kotlin/Legacy.kt"))
+        assertFalse(work.resolve("Tickets/build.gradle.kts").exists())
+        Files.delete(work.resolve("Tickets/src/main/kotlin/Legacy.kt"))
+        assertEquals(0, eolent(work, "new", "Tickets").first)
+        val (again, repeat) = eolent(work, "new", "Tickets")
+        assertEquals(0, again)
+        assertEquals(setOf("skipped"), statuses(repeat))
+    }
+
+    @Test
     fun `--here refuses a file of one's own inside a folder the template also writes`() {
         val app = work.resolve("Tickets").createDirectories()
         app

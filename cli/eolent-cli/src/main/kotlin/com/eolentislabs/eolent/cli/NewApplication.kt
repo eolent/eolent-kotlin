@@ -27,22 +27,20 @@ internal class NewApplication(
         val files = render(name!!, pin)
         refuseForeignEntries(target, files)?.let { return failed(it) }
         val steps = files.map { (path, content) -> step(target, path, content) }
-        val conflicts = steps.filter { it.status == FAILED }
-        if (conflicts.isNotEmpty()) {
-            val error = "${conflicts.size} file(s) already exist with other content; nothing was written"
-            val reported =
-                steps.map { step ->
-                    if (step.status ==
-                        "done"
-                    ) {
-                        step.copy(status = "planned", detail = "not written: a conflict stopped the command")
-                    } else {
-                        step
-                    }
-                }
-            return Report(COMMAND, ok = false, dryRun = args.dryRun, steps = reported, error = error)
+        val conflicts = steps.count { it.status == FAILED }
+        if (conflicts > 0) {
+            val error = "$conflicts file(s) already exist with other content; nothing was written"
+            return Report(COMMAND, ok = false, dryRun = args.dryRun, steps = steps.map(::notWritten), error = error)
         }
-        if (!args.dryRun) write(target, files, steps)
+        if (!args.dryRun) {
+            val written = write(target, files, steps)
+            val failure = written.firstOrNull { it.status == FAILED }
+            if (failure != null) {
+                val error =
+                    "could not write ${failure.target}: ${failure.detail}; the files before it are written, a repeat completes it"
+                return Report(COMMAND, ok = false, dryRun = false, steps = written, error = error)
+            }
+        }
         val next =
             buildList {
                 if (!args.flag("here")) add("cd $name")
@@ -74,15 +72,15 @@ internal class NewApplication(
     }
 
     /**
-     * With --here the folder must be empty apart from hidden files and folders, a top-level `build/` (what building the
-     * application leaves) and the files this command writes, compared by their full paths: a file of one's own under
-     * `src/` would otherwise end up compiled into the new application.
+     * The folder (the current one with --here, else `<Name>`) must be empty apart from hidden files and folders, a
+     * top-level `build/` (what building the application leaves) and the files this command writes, compared by their
+     * full paths: a file of one's own under `src/` would otherwise end up compiled into the new application.
      */
     private fun refuseForeignEntries(
         target: Path,
         files: List<Pair<String, ByteArray>>,
     ): String? {
-        if (!args.flag("here") || !Files.isDirectory(target)) return null
+        if (!Files.isDirectory(target)) return null
         val ours = files.map { it.first }.toSet()
         val foreign =
             Files.walk(target).use { paths ->
@@ -101,7 +99,8 @@ internal class NewApplication(
             }
 
             else -> {
-                "--here needs a folder that is empty apart from hidden files; this one has ${foreign.take(SHOWN).joinToString()}" +
+                "$target must be empty apart from hidden files, build/ and this application's own files; it has " +
+                    foreign.take(SHOWN).joinToString() +
                     if (foreign.size > SHOWN) " and ${foreign.size - SHOWN} more" else ""
             }
         }
@@ -168,16 +167,40 @@ internal class NewApplication(
         }
     }
 
+    /** A step that would have been done, reported as not written because a conflict stopped the command. */
+    private fun notWritten(step: ReportStep): ReportStep =
+        if (step.status == "done") step.copy(status = "planned", detail = "not written: a conflict stopped the command") else step
+
+    /** Writes the files whose step is `done`; a file that cannot be written fails its step and stops the rest. */
     private fun write(
         target: Path,
         files: List<Pair<String, ByteArray>>,
         steps: List<ReportStep>,
-    ) {
-        files.zip(steps).filter { (_, step) -> step.status == "done" }.forEach { (file, _) ->
-            val path = target.resolve(file.first)
-            Files.createDirectories(path.parent)
-            Files.write(path, file.second)
-            if (file.first == "gradlew") path.toFile().setExecutable(true, false)
+    ): List<ReportStep> {
+        var failed = false
+        return files.zip(steps).map { (file, step) ->
+            when {
+                step.status != "done" -> {
+                    step
+                }
+
+                failed -> {
+                    step.copy(status = "planned", detail = "not written: an earlier file failed")
+                }
+
+                else -> {
+                    runCatching {
+                        val path = target.resolve(file.first)
+                        Files.createDirectories(path.parent)
+                        Files.write(path, file.second)
+                        if (file.first == "gradlew") path.toFile().setExecutable(true, false)
+                        step
+                    }.getOrElse { error ->
+                        failed = true
+                        step.copy(status = FAILED, detail = error.toString())
+                    }
+                }
+            }
         }
     }
 
