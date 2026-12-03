@@ -25,6 +25,12 @@ val versionProperties by tasks.registering {
             "springBoot" to
                 libs.versions.spring.boot
                     .get(),
+            "eolentReact" to
+                libs.versions.eolent.react
+                    .get(),
+            "eolentWeb" to
+                libs.versions.eolent.web
+                    .get(),
         )
     inputs.properties(values)
     outputs.dir(folder)

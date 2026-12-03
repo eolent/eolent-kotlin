@@ -79,6 +79,12 @@ class Jpa{{Entity}}Store(
             conditions += "r.{{display}} in :filter"
             parameters["filter"] = query.{{display}}s
         }
+        // The search finds a part of the {{display}} in any case; the escape character keeps % and _ of the text literal.
+        query.search?.takeIf { it.isNotBlank() }?.let { text ->
+            conditions += "lower(r.{{display}}) like :search escape '!'"
+            val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            parameters["search"] = "%$literal%"
+        }
         val after = query.after
         if (withPosition && after != null) {
             val keys = query.sort.map { it.property to it.descending } + ("id" to false)

@@ -1,0 +1,373 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/**
+ * The entity definition of an entity (definition.schema.json of `@eolent/web`): what the web project's screens need to
+ * know about it, with the API path, the id parameter and the operation ids as this stack serves them. `entity add`
+ * writes it to `modules/<module>/entities/<Entity>.json` for every entity, so a later `--ui` of an entity that refers to
+ * it finds the names of its picker.
+ */
+internal object EntityDefinitions {
+    private val mapper = JsonMapper.builder().build()
+    private val nodes = JsonNodeFactory.instance
+
+    fun path(
+        module: ModuleNames,
+        entity: String,
+    ): String = "modules/${module.kebab}/entities/$entity.json"
+
+    fun apiPath(plural: String): String = EntityNames.words(plural).joinToString("-")
+
+    fun idParam(entity: String): String = entity.replaceFirstChar { it.lowercase(Locale.ROOT) } + "Id"
+
+    /**
+     * The definition, or the problem when a field refers to an entity whose definition is missing and [strict] (`--ui`,
+     * whose picker needs the target's names). Without --ui a missing target (an entity made before definitions existed)
+     * is described from the manifest (its list's path) and the default naming field `name`, and [guessed] names it.
+     */
+    fun of(
+        module: ModuleNames,
+        manifest: JsonNode,
+        entity: String,
+        plural: String,
+        code: EntityCode,
+        fields: List<EntityField>,
+        strict: Boolean,
+        guessed: MutableList<String>,
+    ): Pair<ObjectNode?, String?> {
+        val references = nodes.objectNode()
+        for (field in fields.filter { it.reference != null }) {
+            val target = field.reference!!
+            val (apiPath, display) =
+                if (target == entity) {
+                    apiPath(plural) to code.display.name
+                } else {
+                    other(module, manifest, target, strict, guessed) ?: return null to missing(module, target)
+                }
+            references.set(
+                field.name,
+                nodes
+                    .objectNode()
+                    .put("entity", target)
+                    .put("apiPath", apiPath)
+                    .put("idParam", idParam(target))
+                    .put("display", display),
+            )
+        }
+        val definition =
+            nodes
+                .objectNode()
+                .put("definitionVersion", 1)
+                .put("module", module.pascal)
+                .put("entity", entity)
+                .put("plural", plural)
+                .put("apiPath", apiPath(plural))
+                .put("idParam", idParam(entity))
+                .put("operationPrefix", EntityNames.camel(module.kebab) + plural)
+        val array = definition.putArray("fields")
+        for (field in fields) {
+            val node =
+                array
+                    .addObject()
+                    .put("name", field.name)
+                    .put("type", typeName(field.type))
+                    .put("required", field.required)
+            if (field.type == FieldType.STRING) node.put("length", field.length)
+            field.reference?.let { node.put("reference", it) }
+        }
+        definition
+            .put("create", true)
+            .put("update", true)
+            .put("delete", false)
+            .put("deletePermission", "Delete")
+        definition.set("references", references)
+        return definition to null
+    }
+
+    // Another entity's list path and naming field: from its definition, else (without strict) from the manifest and the
+    // default naming field; null when strict and the definition is missing.
+    private fun other(
+        module: ModuleNames,
+        manifest: JsonNode,
+        target: String,
+        strict: Boolean,
+        guessed: MutableList<String>,
+    ): Pair<String, String>? {
+        val file = module.app.root.resolve(path(module, target))
+        val other = runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
+        return when {
+            other != null -> other["apiPath"].asString() to displayOf(other)
+            strict -> null
+            else -> listPath(manifest, target).also { guessed += target } to "name"
+        }
+    }
+
+    private fun missing(
+        module: ModuleNames,
+        target: String,
+    ): String =
+        "${path(module, target)} is missing: the entity $target has no definition for the web project's picker " +
+            "(entity add of this version writes it; write it by hand from definition.schema.json of @eolent/web)"
+
+    // The path of an entity's list, from its List operation in the manifest; the stack's convention when there is none.
+    private fun listPath(
+        manifest: JsonNode,
+        target: String,
+    ): String {
+        val list =
+            manifest["operations"]?.firstOrNull {
+                it["entity"]?.asString() == target && it["operationId"]?.asString().orEmpty().endsWith("List")
+            }
+        return list?.get("path")?.asString()?.removePrefix("/api/v1/") ?: apiPath("${target}s")
+    }
+
+    fun text(definition: JsonNode): ByteArray =
+        (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(definition) + "\n").toByteArray()
+
+    // The field that names a row, as the definition's reader picks it: the first required text field, else the first text field.
+    private fun displayOf(definition: JsonNode): String {
+        val texts = definition["fields"].filter { it["type"].asString() == "string" }
+        return (texts.firstOrNull { it["required"].asBoolean() } ?: texts.first())["name"].asString()
+    }
+
+    private fun typeName(type: FieldType): String = type.name.lowercase(Locale.ROOT)
+}
+
+/** A program the command line runs: its exit code and what it wrote on stdout and stderr. */
+internal data class ToolResult(
+    val exitCode: Int,
+    val stdout: String,
+    val stderr: String,
+)
+
+/** Runs a program in a folder; the tests replace it. */
+internal fun interface ToolRunner {
+    fun run(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult
+}
+
+internal object ProcessRunner : ToolRunner {
+    private const val TIMEOUT_MINUTES = 15L
+
+    // A grandchild that keeps a stream open after the program ends does not hold the command.
+    private const val READER_SECONDS = 10L
+
+    override fun run(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult {
+        val process =
+            runCatching { ProcessBuilder(command).directory(folder.toFile()).start() }
+                .getOrElse { return ToolResult(-1, "", "${command.first()} could not be started: ${it.message}") }
+        process.outputStream.close()
+        // Both streams are read while the program runs, so a full pipe never blocks it.
+        // Both streams are read on threads, so the timeout below covers a program that hangs with its streams open.
+        val stdout = StringBuilder()
+        val stderr = StringBuilder()
+        val readers =
+            listOf(
+                Thread.ofVirtual().start { stdout.append(process.inputStream.bufferedReader().readText()) },
+                Thread.ofVirtual().start { stderr.append(process.errorStream.bufferedReader().readText()) },
+            )
+        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+            process.descendants().forEach { it.destroyForcibly() }
+            process.destroyForcibly()
+            readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
+            return ToolResult(-1, "", "${command.first()} did not finish in $TIMEOUT_MINUTES minutes")
+        }
+        readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
+        return ToolResult(process.exitValue(), stdout.toString(), stderr.toString())
+    }
+}
+
+/**
+ * `@eolent/web`, the web project tooling every stack shares (eolent-react), run through npx: Node.js 22.18 or newer is
+ * the one thing the web project needs besides the JDK. EOLENT_WEB_PACKAGE replaces the package (a path to a packed
+ * `@eolent/web` tarball, or another version), for a release that is not on npm yet.
+ */
+internal class WebTool(
+    private val runner: ToolRunner,
+    private val environment: Map<String, String> = System.getenv(),
+) {
+    private val windows = System.getProperty("os.name").lowercase(Locale.ROOT).startsWith("windows")
+
+    /** The version of the @eolent packages (eolent-react) a web project of this release uses. */
+    val kitVersion: String get() = CliApp.buildVersions["eolentReact"] ?: "unknown"
+
+    val packageSpec: String
+        get() = environment["EOLENT_WEB_PACKAGE"]?.takeIf { it.isNotBlank() } ?: "@eolent/web@${CliApp.buildVersions["eolentWeb"]}"
+
+    /** Null when Node.js is there and new enough, else what to do about it. */
+    fun nodeProblem(folder: Path): String? {
+        val result = runner.run(listOf(if (windows) "node.exe" else "node", "--version"), folder)
+        val version = Regex("""^v(\d+)\.(\d+)""").find(result.stdout.trim())
+        val major = version?.groupValues?.get(1)?.toInt() ?: 0
+        val minor = version?.groupValues?.get(2)?.toInt() ?: 0
+        val enough = major > NODE_MAJOR || (major == NODE_MAJOR && minor >= NODE_MINOR)
+        return when {
+            result.exitCode != 0 || version == null -> {
+                "the web project needs Node.js $NODE_MAJOR.$NODE_MINOR or newer, and node was not found: " +
+                    "install it (nodejs.org) and run again"
+            }
+
+            !enough -> {
+                "the web project needs Node.js $NODE_MAJOR.$NODE_MINOR or newer; node is ${result.stdout.trim()}"
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
+    /** Runs `eolent-web <command>` with --json: a `run` step for it, then the steps it reports, and its error. */
+    fun run(
+        command: String,
+        arguments: List<String>,
+        folder: Path,
+    ): Pair<List<ReportStep>, String?> {
+        val npx = if (windows) "npx.cmd" else "npx"
+        val result = runner.run(listOf(npx, "--yes", "--package", packageSpec, "eolent-web", command) + arguments + "--json", folder)
+        val report = runCatching { mapper.readTree(result.stdout) }.getOrNull()?.takeIf { it.has("ok") }
+        val steps =
+            report?.get("steps")?.toList().orEmpty().map {
+                val detail = it["detail"]?.takeIf { d -> d.isString }?.asString()
+                ReportStep(it["action"].asString(), it["target"].asString(), it["status"].asString(), detail)
+            }
+        val error =
+            when {
+                report == null -> "eolent-web $command did not answer (exit code ${result.exitCode}): ${tail(result.stderr)}"
+                !report["ok"].asBoolean() -> report["error"]?.takeIf { it.isString }?.asString() ?: "eolent-web $command failed"
+                else -> null
+            }
+        val run = ReportStep("run", "eolent-web $command ($packageSpec)", if (error == null) "done" else "failed", error)
+        return listOf(run) + steps to error
+    }
+
+    companion object {
+        const val NODE_MAJOR = 22
+        const val NODE_MINOR = 18
+        private const val TAIL = 600
+        private val mapper = JsonMapper.builder().build()
+
+        fun tail(text: String): String = text.trim().takeLast(TAIL).ifEmpty { "no output" }
+    }
+}
+
+/**
+ * `eolent web add [--auth oidc|own]` writes the application's web project into `web/` (`@eolent/web`'s template, the same
+ * one the .NET stack writes), its development server pointed at the host on port 8081. `eolent web sync` writes the
+ * host's API description without a database (`./gradlew eolentOpenApi`) and regenerates the web project's typed client.
+ */
+internal class WebCommand(
+    private val args: Args,
+    private val workingDirectory: Path,
+    private val tool: WebTool,
+    private val runner: ToolRunner,
+) {
+    private val windows = System.getProperty("os.name").lowercase(Locale.ROOT).startsWith("windows")
+
+    fun run(): Report {
+        val sub = args.positional.getOrNull(1)
+        val command = "web ${sub.orEmpty()}".trim()
+        val auth = args.option("auth") ?: "oidc"
+        val problem = usageProblem(sub, auth)
+        if (problem != null) {
+            return Report("usage", ok = false, dryRun = args.dryRun, steps = emptyList(), error = "$problem; see `eolent help`")
+        }
+        val app = Application.at(workingDirectory) ?: return failed(command, Application.NOT_AN_APPLICATION)
+        val web = app.root.resolve(WEB)
+        if (sub == "sync" && !Files.isRegularFile(web.resolve("package.json"))) {
+            return failed(command, "there is no web project in $WEB: eolent web add first")
+        }
+        if (args.dryRun) return Report(command, ok = true, dryRun = true, steps = planned(sub == "add"), error = null)
+        tool.nodeProblem(app.root)?.let { return failed(command, it) }
+        return if (sub == "add") add(app, auth) else sync(app)
+    }
+
+    private fun usageProblem(
+        sub: String?,
+        auth: String,
+    ): String? =
+        when {
+            sub != "add" && sub != "sync" -> "give the web command: eolent web add, or eolent web sync"
+            args.positional.size > 2 -> "unexpected '${args.positional[2]}'"
+            auth != "oidc" && auth != "own" -> "--auth is oidc or own"
+            else -> null
+        }
+
+    private fun planned(add: Boolean): List<ReportStep> =
+        if (add) {
+            listOf(ReportStep("run", "eolent-web add (${tool.packageSpec})", "planned", "writes $WEB/"))
+        } else {
+            listOf(
+                ReportStep("run", "${gradlew()} eolentOpenApi", "planned", "writes $OPENAPI"),
+                ReportStep("run", "eolent-web sync (${tool.packageSpec})", "planned", "writes $WEB/openapi/v1.json, the client"),
+            )
+        }
+
+    private fun add(
+        app: Application,
+        auth: String,
+    ): Report {
+        val arguments =
+            listOf("--web", WEB, "--name", app.name, "--eolent-version", tool.kitVersion, "--api-url", API_URL, "--auth", auth)
+        val (steps, error) = tool.run("add", arguments, app.root)
+        val next =
+            listOf("cd $WEB && npm install", "eolent web sync", "cd $WEB && npm run dev    (http://localhost:5173, with the host running)")
+        return Report("web add", ok = error == null, dryRun = false, steps = steps, error = error, next = next.takeIf { error == null })
+    }
+
+    private fun sync(app: Application): Report {
+        // A generated application asks for the Eolent artifacts of EOLENT_REPOSITORY first when it is set (a release that is
+        // not on Maven Central yet).
+        val repository =
+            System
+                .getenv("EOLENT_REPOSITORY")
+                ?.takeIf { it.isNotBlank() }
+                ?.let { listOf("-Peolent.repository=$it") }
+                .orEmpty()
+        val export = runner.run(listOf(app.root.resolve(gradlew()).toString(), "eolentOpenApi", "-q") + repository, app.root)
+        val exported = export.exitCode == 0 && Files.isRegularFile(app.root.resolve(OPENAPI))
+        val gradleStep =
+            ReportStep(
+                "run",
+                "${gradlew()} eolentOpenApi",
+                if (exported) "done" else "failed",
+                if (exported) "wrote $OPENAPI" else WebTool.tail(export.stderr + export.stdout),
+            )
+        if (!exported) {
+            return Report("web sync", ok = false, dryRun = false, steps = listOf(gradleStep), error = "the API description was not written")
+        }
+        val (steps, error) = tool.run("sync", listOf("--web", WEB, "--openapi", OPENAPI), app.root)
+        val next = listOf("cd $WEB && npm run typecheck && npm test")
+        val all = listOf(gradleStep) + steps
+        return Report("web sync", ok = error == null, dryRun = false, steps = all, error = error, next = next.takeIf { error == null })
+    }
+
+    private fun gradlew(): String = if (windows) "gradlew.bat" else "./gradlew"
+
+    private fun failed(
+        command: String,
+        problem: String,
+    ) = Report(command, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
+
+    companion object {
+        const val WEB = "web"
+        const val OPENAPI = "build/openapi/v1.json"
+
+        /** Where a generated host listens in development (the template's server.port). */
+        const val API_URL = "http://localhost:8081"
+    }
+}
