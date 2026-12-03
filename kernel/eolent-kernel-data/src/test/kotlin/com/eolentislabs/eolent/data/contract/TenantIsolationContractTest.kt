@@ -68,6 +68,29 @@ class TenantIsolationContractTest
         }
 
         @Test
+        fun `a tenant-scoped entity gets a lazy proxy, which still reads in its tenant only`() {
+            val id = TenantContext.inTenant(tenantA) { tx.execute { ContractCounter(ids.next(), 3).also(em::persist).id } }
+            val hits =
+                TenantContext.inTenant(tenantA) {
+                    tx.execute {
+                        val reference = em.getReference(ContractCounter::class.java, id)
+                        // A final getter of the base class used to stop Hibernate from making proxies (HHH000305).
+                        assertTrue(reference is org.hibernate.proxy.HibernateProxy, "no lazy proxy: ${reference::class}")
+                        reference.hits
+                    }
+                }
+            assertEquals(3, hits)
+            val other =
+                runCatching {
+                    TenantContext.inTenant(tenantB) { tx.execute { em.getReference(ContractCounter::class.java, id).hits } }
+                }.exceptionOrNull()
+            assertTrue(
+                other is jakarta.persistence.EntityNotFoundException || other?.cause is jakarta.persistence.EntityNotFoundException,
+                "$other",
+            )
+        }
+
+        @Test
         fun `a new row gets the tenant of the scope`() {
             val id = create(tenantA)
             assertEquals(

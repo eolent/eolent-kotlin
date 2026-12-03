@@ -24,4 +24,34 @@ class SignInSettingsTest {
         assertFailsWith<IllegalStateException> { check(IdentityProperties.SignIn(principalCacheDuration = Duration.ofSeconds(61))) }
         assertFailsWith<IllegalStateException> { check(IdentityProperties.SignIn(autoProvisionLimitPerMinute = 0)) }
     }
+
+    @Test
+    fun `a seed entry without its required settings fails with a message that names them`() {
+        fun bind(vararg pairs: Pair<String, String>) =
+            org.springframework.boot.context.properties.bind
+                .Binder(
+                    org.springframework.boot.context.properties.source
+                        .MapConfigurationPropertySource(pairs.toMap()),
+                ).bind("eolent.identity", IdentityProperties::class.java)
+
+        val host =
+            assertFailsWith<org.springframework.boot.context.properties.bind.BindException> {
+                bind("eolent.identity.host-seed[0].issuer" to "x")
+            }
+        kotlin.test.assertTrue(
+            generateSequence<Throwable>(host) { it.cause }.any { "principal-id" in it.message.orEmpty() },
+            host.toString(),
+        )
+        val user =
+            assertFailsWith<org.springframework.boot.context.properties.bind.BindException> {
+                bind("eolent.identity.seed[0].email" to "a@b.example")
+            }
+        kotlin.test.assertTrue(
+            generateSequence<Throwable>(user) { it.cause }.any {
+                "missing: tenant-id, principal-id" in
+                    it.message.orEmpty()
+            },
+            user.toString(),
+        )
+    }
 }

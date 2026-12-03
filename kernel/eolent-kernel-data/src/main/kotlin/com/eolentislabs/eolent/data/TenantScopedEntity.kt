@@ -21,6 +21,9 @@ import java.util.UUID
  *
  * Native SQL and plain JDBC bypass all of this: they add the tenant condition themselves.
  *
+ * An entity class and its members must be open for Hibernate's lazy proxies: declare them `open`, or let the Kotlin `jpa`
+ * and `all-open` compiler plugins open the classes annotated `@Entity` and `@MappedSuperclass`.
+ *
  * The table has a `tenant_id` column that is not null: `uuid` on PostgreSQL, `binary(16)` on MySQL.
  *
  * Hibernate confines `@TenantId` entities with a filter named `_tenantId` and reuses a definition of that name when one
@@ -35,10 +38,13 @@ import java.util.UUID
 )
 @MappedSuperclass
 public abstract class TenantScopedEntity {
-    /** The tenant of the row; Hibernate sets it when the row is inserted. */
+    /**
+     * The tenant of the row; Hibernate sets it when the row is inserted. Open, as every member of an entity is, so Hibernate
+     * can make lazy proxies of the entity (a final getter stops it: HHH000305 at startup).
+     */
     @field:TenantId
     @field:Type(TenantIdType::class)
     @field:Column(name = "tenant_id", nullable = false, updatable = false)
-    public var tenantId: UUID? = null
+    public open var tenantId: UUID? = null
         protected set
 }

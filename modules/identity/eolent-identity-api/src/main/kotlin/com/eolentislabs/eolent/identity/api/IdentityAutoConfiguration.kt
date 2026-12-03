@@ -181,17 +181,22 @@ public class IdentityUsersConfiguration {
                 "eolent.identity.seed is for development and tests: a production host does not start with it."
             }
             properties.seed.forEach { seed ->
-                TenantContext.inTenant(seed.tenantId) {
+                TenantContext.inTenant(checkNotNull(seed.tenantId)) {
                     // The handler of a new tenant may create the tenant's administrator role at the same moment: the
                     // seed that loses the race on a unique constraint is repeated and finds what the other made.
                     repeat(SEED_ATTEMPTS - 1) {
                         try {
-                            return@inTenant assignments.seed(seed.principalId, seed.email, seed.administrator, seed.permissions)
+                            return@inTenant assignments.seed(
+                                checkNotNull(seed.principalId),
+                                checkNotNull(seed.email),
+                                seed.administrator,
+                                seed.permissions,
+                            )
                         } catch (_: UniqueViolationException) {
                             // Lost the race: the next attempt reads afresh.
                         }
                     }
-                    assignments.seed(seed.principalId, seed.email, seed.administrator, seed.permissions)
+                    assignments.seed(checkNotNull(seed.principalId), checkNotNull(seed.email), seed.administrator, seed.permissions)
                 }
             }
         }
@@ -241,14 +246,23 @@ public data class IdentityProperties(
      * [permissions], which may name tenant permissions for a host that lets host principals hold them.
      */
     public data class HostSeed(
-        val principalId: UUID,
+        /** Required: the operator's id, the `sub` of the tokens the host accepts for it. */
+        val principalId: UUID? = null,
         val issuer: String = OwnTokenIssuer.ISSUER,
         /** The principal id when it is not given. */
         val subject: String? = null,
         val displayName: String? = null,
         val administrator: Boolean = false,
         val permissions: List<String> = emptyList(),
-    )
+    ) {
+        init {
+            // A missing value is named here: the binding reports it with the entry's index.
+            requireNotNull(principalId) { "eolent.identity.host-seed: every entry needs principal-id (the sub of the operator's tokens)." }
+        }
+
+        /** [principalId], present by the check above. */
+        val id: UUID get() = checkNotNull(principalId)
+    }
 
     /** The settings of sign-in (`eolent.identity.sign-in`). */
     public data class SignIn(
@@ -287,10 +301,28 @@ public data class IdentityProperties(
 
     /** A seeded user: an active user of [tenantId] with the id [principalId], an administrator or holding [permissions]. */
     public data class Seed(
-        val tenantId: UUID,
-        val principalId: UUID,
-        val email: String,
+        /** Required: the tenant of the user. */
+        val tenantId: UUID? = null,
+        /** Required: the user's id, the `sub` of the tokens the host accepts for it. */
+        val principalId: UUID? = null,
+        /** Required: the user's address. */
+        val email: String? = null,
         val administrator: Boolean = false,
         val permissions: List<String> = emptyList(),
-    )
+    ) {
+        init {
+            // A missing value is named here: the binding reports it with the entry's index.
+            val missing =
+                listOfNotNull(
+                    "tenant-id".takeIf {
+                        tenantId == null
+                    },
+                    "principal-id".takeIf { principalId == null },
+                    "email".takeIf { email.isNullOrBlank() },
+                )
+            require(missing.isEmpty()) {
+                "eolent.identity.seed: every entry needs tenant-id, principal-id and email; missing: ${missing.joinToString()}."
+            }
+        }
+    }
 }
