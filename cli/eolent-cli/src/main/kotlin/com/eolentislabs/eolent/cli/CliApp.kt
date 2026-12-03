@@ -36,6 +36,7 @@ class CliApp(
                     when (args.positional.first()) {
                         "help" -> help(args)
                         "version" -> version(args, workingDirectory)
+                        "new" -> NewApplication(args, workingDirectory).run()
                         else -> usageError(args, "unknown command '${args.positional.first()}'")
                     }
                 }
@@ -91,12 +92,15 @@ class CliApp(
     companion object {
         private const val USAGE_ERROR = "usage"
 
-        /** The version of this jar, written at build time; the same as every Eolent artifact of the release. */
-        val cliVersion: String by lazy {
+        /** The versions written at build time: this jar's (every Eolent artifact of the release has it), Kotlin's, Spring Boot's. */
+        val buildVersions: Map<String, String> by lazy {
             val properties = Properties()
             CliApp::class.java.getResourceAsStream("/META-INF/eolent/cli/version.properties")?.use(properties::load)
-            properties.getProperty("version") ?: "unknown"
+            properties.stringPropertyNames().associateWith { properties.getProperty(it) }
         }
+
+        /** The version of this jar; the same as every Eolent artifact of the release. */
+        val cliVersion: String get() = buildVersions["version"] ?: "unknown"
 
         private val USAGE =
             """
@@ -104,35 +108,58 @@ class CliApp(
 
               help       This text.
               version    The version of the command line, and the launcher's pin when started by it.
+              new <Name> [--here] [--database postgresql|mysql] [--package <package>]
+                         Creates an application: a Gradle build on this Eolent version with the platform modules, a host,
+                         development settings (own key, a seeded tenant and administrator), a test on a real database,
+                         the development database (compose.yaml), AGENTS.md, eolent.json and the launcher pinned to
+                         this version. In a new folder <Name>, or with --here in the current folder (empty apart from
+                         hidden files). Never overwrites a file: one that is already the same is skipped.
 
-            Commands that create and change an application (new, module add, entity add, migrations, web, mcp) come
-            with the next releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
+            Commands that change an application (module add, entity add, migrations, web, mcp) come with the next
+            releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
             nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
 
             """.trimIndent()
     }
 }
 
-/** The command line split into words, the common options and the first problem found. */
+/** The command line split into words: positional words, flags, options with a value, and the first problem found. */
 internal data class Args(
     val positional: List<String>,
-    val json: Boolean,
-    val dryRun: Boolean,
-    val help: Boolean,
+    val flags: Set<String>,
+    val options: Map<String, String>,
     val problem: String?,
 ) {
+    val json: Boolean get() = "--json" in flags
+    val dryRun: Boolean get() = "--dry-run" in flags
+    val help: Boolean get() = "--help" in flags
+
+    fun flag(name: String): Boolean = "--$name" in flags
+
+    fun option(name: String): String? = options["--$name"]
+
     companion object {
-        private val flags = setOf("--json", "--dry-run", "--help")
+        private val knownFlags = setOf("--json", "--dry-run", "--help", "--here")
+        private val knownOptions = setOf("--database", "--package")
 
         fun parse(words: List<String>): Args {
-            val unknown = words.firstOrNull { it.startsWith("--") && it !in flags }
-            return Args(
-                positional = words.filterNot { it.startsWith("--") },
-                json = "--json" in words,
-                dryRun = "--dry-run" in words,
-                help = "--help" in words,
-                problem = unknown?.let { "unknown option $it" },
-            )
+            val positional = mutableListOf<String>()
+            val flags = mutableSetOf<String>()
+            val options = mutableMapOf<String, String>()
+            var problem: String? = null
+            var index = 0
+            while (index < words.size) {
+                val word = words[index]
+                when {
+                    word in knownFlags -> flags += word
+                    word in knownOptions && index + 1 < words.size -> options[word] = words[++index]
+                    word in knownOptions -> problem = problem ?: "the option $word needs a value"
+                    word.startsWith("--") -> problem = problem ?: "unknown option $word"
+                    else -> positional += word
+                }
+                index++
+            }
+            return Args(positional, flags, options, problem)
         }
     }
 }

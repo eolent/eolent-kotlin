@@ -1,0 +1,224 @@
+package com.eolentislabs.eolent.cli
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.HexFormat
+import java.util.Locale
+
+/**
+ * `eolent new <Name>`: writes an application from the template in this jar. It never overwrites a file: one that is
+ * already the same is `skipped`, one that differs fails the command before anything is written, so the command can be
+ * repeated. The launcher it writes carries the version and SHA-256 that the launcher which started this jar verified;
+ * a jar started any other way writes no launcher and stops.
+ */
+internal class NewApplication(
+    private val args: Args,
+    private val workingDirectory: Path,
+) {
+    fun run(): Report {
+        val name = args.positional.getOrNull(1)
+        val problem = problem(name)
+        if (problem != null) return failed(problem)
+        val pin = launcherPin() ?: return failed(PIN_MISSING)
+        val target = if (args.flag("here")) workingDirectory else workingDirectory.resolve(name!!)
+        val files = render(name!!, pin)
+        refuseForeignEntries(target, files)?.let { return failed(it) }
+        val steps = files.map { (path, content) -> step(target, path, content) }
+        val conflicts = steps.filter { it.status == FAILED }
+        if (conflicts.isNotEmpty()) {
+            val error = "${conflicts.size} file(s) already exist with other content; nothing was written"
+            val reported =
+                steps.map { step ->
+                    if (step.status ==
+                        "done"
+                    ) {
+                        step.copy(status = "planned", detail = "not written: a conflict stopped the command")
+                    } else {
+                        step
+                    }
+                }
+            return Report(COMMAND, ok = false, dryRun = args.dryRun, steps = reported, error = error)
+        }
+        if (!args.dryRun) write(target, files, steps)
+        val next =
+            buildList {
+                if (!args.flag("here")) add("cd $name")
+                add("docker compose up -d")
+                add("./gradlew bootRun --args='--spring.profiles.active=dev'")
+            }
+        return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = steps, error = null, next = next)
+    }
+
+    private fun problem(name: String?): String? {
+        val database = args.option("database") ?: POSTGRESQL
+        val pkg = args.option("package")
+        return when {
+            name == null -> "give the application's name: eolent new <Name>"
+            !name.matches(PASCAL) -> "the name '$name' must be one PascalCase word (letters and digits, a capital first)"
+            database !in DATABASES -> "--database is postgresql or mysql, not '$database'"
+            pkg != null && !pkg.matches(PACKAGE) -> "--package '$pkg' is not a Kotlin package name in lower case"
+            args.positional.size > 2 -> "unexpected '${args.positional[2]}'"
+            else -> null
+        }
+    }
+
+    /** The pin of the launcher that started this jar, when it matches the jar actually running. */
+    private fun launcherPin(): Pair<String, String>? {
+        val version = System.getProperty("eolent.launcher.version") ?: return null
+        val sha = System.getProperty("eolent.launcher.sha256") ?: return null
+        val jar = runningJar() ?: return null
+        return (version to sha).takeIf { version == CliApp.cliVersion && sha256(jar) == sha }
+    }
+
+    /**
+     * With --here the folder must be empty apart from hidden files and what this command writes, so a repeated run is
+     * allowed and anything else stops it before a file is written.
+     */
+    private fun refuseForeignEntries(
+        target: Path,
+        files: List<Pair<String, ByteArray>>,
+    ): String? {
+        if (!args.flag("here") || !Files.isDirectory(target)) return null
+        val ours = files.map { it.first.substringBefore('/') }.toSet()
+        val foreign =
+            Files.list(target).use { entries ->
+                entries
+                    .map { it.fileName.toString() }
+                    .filter { !it.startsWith(".") && it !in ours && it !in BUILD_OUTPUT }
+                    .sorted()
+                    .toList()
+            }
+        return if (foreign.isEmpty()) {
+            null
+        } else {
+            "--here needs a folder that is empty apart from hidden files; this one has ${foreign.joinToString()}"
+        }
+    }
+
+    private fun render(
+        name: String,
+        pin: Pair<String, String>,
+    ): List<Pair<String, ByteArray>> {
+        val values = values(name, pin)
+        val database = values.getValue("database")
+        val engine = TemplateEngine(values, setOf(if (database == POSTGRESQL) "PostgreSql" else "MySql"))
+        val files =
+            templateIndex().map { path ->
+                val bytes = resource("$TEMPLATES/$path")
+                val target = engine.render(path).removeSuffix(".tmpl")
+                target to if (path.endsWith(".tmpl")) engine.render(String(bytes, Charsets.UTF_8)).toByteArray() else bytes
+            }
+        val launcher = TemplateEngine(mapOf("Version" to pin.first, "Sha256" to pin.second))
+        return files + ("eolent/Eolent.java" to launcher.render(String(resource(LAUNCHER), Charsets.UTF_8)).toByteArray())
+    }
+
+    private fun values(
+        name: String,
+        pin: Pair<String, String>,
+    ): Map<String, String> {
+        val lower = name.lowercase(Locale.ROOT)
+        val pkg = args.option("package") ?: "com.example.$lower"
+        val database = args.option("database") ?: POSTGRESQL
+        val versions = CliApp.buildVersions
+        return mapOf(
+            "Name" to name,
+            "name" to lower,
+            "Package" to pkg,
+            "PackagePath" to pkg.replace('.', '/'),
+            "EolentVersion" to pin.first,
+            "KotlinVersion" to versions.getValue("kotlin"),
+            "SpringBootVersion" to versions.getValue("springBoot"),
+            "database" to database,
+            "DatabaseTitle" to if (database == POSTGRESQL) "PostgreSQL" else "MySQL",
+            "DevTenantId" to DEV_TENANT,
+            "DevAdministratorId" to DEV_ADMINISTRATOR,
+            "DevCursorKey" to random(CURSOR_KEY_BYTES),
+            "DevJwtSecret" to random(JWT_SECRET_BYTES),
+            "dot" to ".",
+        )
+    }
+
+    private fun step(
+        target: Path,
+        path: String,
+        content: ByteArray,
+    ): ReportStep {
+        val file = target.resolve(path)
+        return when {
+            !Files.exists(file) -> ReportStep("edit", path, if (args.dryRun) "planned" else "done")
+
+            // Its keys are made at random, so a second run never writes the same file: the first one stays.
+            path in KEPT_ON_REPEAT -> ReportStep("edit", path, "skipped", "kept: holds keys made at random")
+
+            Files.readAllBytes(file).contentEquals(content) -> ReportStep("edit", path, "skipped", "already the same")
+
+            else -> ReportStep("edit", path, FAILED, "exists with other content; not overwritten")
+        }
+    }
+
+    private fun write(
+        target: Path,
+        files: List<Pair<String, ByteArray>>,
+        steps: List<ReportStep>,
+    ) {
+        files.zip(steps).filter { (_, step) -> step.status == "done" }.forEach { (file, _) ->
+            val path = target.resolve(file.first)
+            Files.createDirectories(path.parent)
+            Files.write(path, file.second)
+            if (file.first == "gradlew") path.toFile().setExecutable(true, false)
+        }
+    }
+
+    private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
+
+    private companion object {
+        const val COMMAND = "new"
+        const val FAILED = "failed"
+        const val POSTGRESQL = "postgresql"
+        const val TEMPLATES = "META-INF/eolent/templates/application"
+        const val LAUNCHER = "META-INF/eolent/launcher/Eolent.java"
+        const val CURSOR_KEY_BYTES = 32
+        const val JWT_SECRET_BYTES = 48
+
+        // The development tenant and administrator: the ids of the hub's example fixtures, so the conformance suite's
+        // fixture files fit a generated application.
+        const val DEV_TENANT = "6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10"
+        const val DEV_ADMINISTRATOR = "0192f000-0000-7000-8000-00000000000a"
+        const val PIN_MISSING =
+            "eolent new writes the launcher pinned to the jar that runs it, so it must be started by the Eolent launcher " +
+                "(java Eolent.java new ...); this jar was started another way, or does not match the launcher's pin"
+
+        val DATABASES = setOf(POSTGRESQL, "mysql")
+        val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
+        val PACKAGE = Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$")
+        val KEPT_ON_REPEAT = setOf("src/main/resources/application-dev.properties")
+
+        /** What building the generated application leaves next to its files; a repeated --here run accepts it. */
+        val BUILD_OUTPUT = setOf("build")
+        val secureRandom = SecureRandom()
+
+        fun random(bytes: Int): String = Base64.getEncoder().encodeToString(ByteArray(bytes).also(secureRandom::nextBytes))
+
+        fun resource(path: String): ByteArray =
+            NewApplication::class.java.classLoader
+                .getResourceAsStream(path)
+                ?.use { it.readAllBytes() }
+                ?: error("$path is not in the jar")
+
+        fun templateIndex(): List<String> = String(resource("$TEMPLATES/index.txt"), Charsets.UTF_8).lines().filter { it.isNotBlank() }
+
+        fun runningJar(): Path? =
+            runCatching {
+                Path.of(
+                    NewApplication::class.java.protectionDomain.codeSource.location
+                        .toURI(),
+                )
+            }.getOrNull()
+                ?.takeIf { Files.isRegularFile(it) }
+
+        fun sha256(file: Path): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)))
+    }
+}

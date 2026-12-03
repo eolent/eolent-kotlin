@@ -1,0 +1,18 @@
+# {{Name}}: the settings of every environment. Development adds application-dev.properties (profile dev); production
+# gets its secrets from the environment. Every eolent.* setting is in Eolent's configuration reference.
+spring.application.name={{name}}
+server.port=${PORT:8081}
+spring.threads.virtual.enabled=true
+{{#PostgreSql}}
+spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/{{name}}}
+{{/PostgreSql}}
+{{#MySql}}
+spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
+{{/MySql}}
+spring.datasource.username=${DB_USER:{{name}}}
+spring.datasource.password=${DB_PASSWORD:}
+# The application's own tables, one folder per database (V1__..., V2__...); Eolent's tables have their own histories.
+spring.flyway.locations=classpath:db/migration/{vendor}
+spring.jpa.open-in-view=false
+# The key of list cursors (32 random bytes, base64): set EOLENT_CURSOR_KEY outside development.
+eolent.list.cursor-key=${EOLENT_CURSOR_KEY}

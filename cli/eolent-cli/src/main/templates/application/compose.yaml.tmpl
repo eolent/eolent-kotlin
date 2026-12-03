@@ -1,0 +1,24 @@
+# The development database of {{Name}}: docker compose up -d
+services:
+  database:
+{{#PostgreSql}}
+    image: postgres:18
+    environment:
+      POSTGRES_DB: {{name}}
+      POSTGRES_USER: {{name}}
+      POSTGRES_PASSWORD: {{name}}
+    ports: ["5432:5432"]
+    volumes: ["database:/var/lib/postgresql"]
+{{/PostgreSql}}
+{{#MySql}}
+    image: mysql:9.7
+    environment:
+      MYSQL_DATABASE: {{name}}
+      MYSQL_USER: {{name}}
+      MYSQL_PASSWORD: {{name}}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    ports: ["3306:3306"]
+    volumes: ["database:/var/lib/mysql"]
+{{/MySql}}
+volumes:
+  database:

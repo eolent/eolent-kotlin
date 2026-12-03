@@ -14,10 +14,19 @@ dependencies {
     implementation("tools.jackson.core:jackson-databind")
 }
 
+// The versions a generated application builds with: this release's Eolent version and the Kotlin and Spring Boot versions
+// this repository is built and tested with, plus the Gradle of its wrapper (the template's wrapper is a copy of it).
 val versionProperties by tasks.registering {
     val folder = layout.buildDirectory.dir("generated/version")
-    val version = project.version.toString()
-    inputs.property("version", version)
+    val values =
+        mapOf(
+            "version" to project.version.toString(),
+            "kotlin" to libs.versions.kotlin.get(),
+            "springBoot" to
+                libs.versions.spring.boot
+                    .get(),
+        )
+    inputs.properties(values)
     outputs.dir(folder)
     doLast {
         folder
@@ -25,11 +34,38 @@ val versionProperties by tasks.registering {
             .file("META-INF/eolent/cli/version.properties")
             .asFile
             .apply { parentFile.mkdirs() }
-            .writeText("version=$version\n")
+            .writeText(values.entries.joinToString("") { "${it.key}=${it.value}\n" })
     }
 }
 
-sourceSets.main { resources.srcDir(versionProperties) }
+// The application template: src/main/templates/application, plus this repository's Gradle wrapper (so a generated
+// application builds with the Gradle this repository is tested with), and an index of the files, since a jar's
+// resources cannot be listed. A file ending in .tmpl is rendered by TemplateEngine; any other is copied as it is.
+val applicationTemplate by tasks.registering(Sync::class) {
+    val root = "META-INF/eolent/templates/application"
+    into(layout.buildDirectory.dir("generated/templates"))
+    into(root) {
+        from(layout.projectDirectory.dir("src/main/templates/application"))
+        from(rootProject.layout.projectDirectory) { include("gradlew", "gradlew.bat", "gradle/wrapper/**") }
+    }
+    val index = layout.buildDirectory.file("generated/templates/$root/index.txt")
+    doLast {
+        val base = index.get().asFile.parentFile
+        val files =
+            base
+                .walkTopDown()
+                .filter { it.isFile && it.name != "index.txt" }
+                .map { it.relativeTo(base).invariantSeparatorsPath }
+                .sorted()
+                .toList()
+        index.get().asFile.writeText(files.joinToString("\n", postfix = "\n"))
+    }
+}
+
+sourceSets.main {
+    resources.srcDir(versionProperties)
+    resources.srcDir(applicationTemplate)
+}
 tasks.processResources {
     // The launcher travels in the jar too: `eolent new` writes it into an application with the pin it was started with.
     from(layout.projectDirectory.file("../launcher/Eolent.java")) { into("META-INF/eolent/launcher") }
