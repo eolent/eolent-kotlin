@@ -42,6 +42,11 @@ public data class EolentDataProperties(
      * the JDBC URL so that nothing connects. Unset, the data layer reads it from a connection.
      */
     val vendor: String? = null,
+    /**
+     * Start, migrate and exit with 0 before any runner or request ([EolentMigrateOnly]): the one-shot migration step of a
+     * deployment.
+     */
+    val migrateOnly: Boolean = false,
 ) {
     public data class Outbox(
         /** Run the dispatch loop in this process. */

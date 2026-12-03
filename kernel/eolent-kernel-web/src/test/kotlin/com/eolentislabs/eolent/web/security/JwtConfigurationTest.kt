@@ -22,6 +22,12 @@ class JwtConfigurationTest {
     }
 
     @Test
+    fun `an empty setting counts as unset, as an environment file leaves it`() {
+        assertNull(EolentSecurityAutoConfiguration.jwtDecoder(EolentProperties.Jwt(issuerUri = "", jwkSetUri = " ", audience = "")))
+        assertNotNull(EolentSecurityAutoConfiguration.jwtDecoder(EolentProperties.Jwt(issuerUri = "", secret = secret, audience = "")))
+    }
+
+    @Test
     fun `the shared key never appears in the configuration's text`() {
         val text = EolentProperties.Jwt(secret = secret).toString()
         assertFalse(secret in text, text)

@@ -1,0 +1,107 @@
+# {{Name}} on one machine: the database, the one-shot migration, the host, and Caddy in front of them. From this folder:
+#   cp .env.example .env     (then fill it in)       docker compose up -d --build
+# Only Caddy is published. The database and the host are on the compose network and nowhere else.
+name: ${COMPOSE_PROJECT_NAME:-{{name}}}
+
+x-host: &host-image
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  image: {{name}}-host:${APP_VERSION:-local}
+  # The settings of the host, by their Spring names (EOLENT_JWT_ISSUER_URI, EOLENT_TENANTS_SEED_0_SLUG, ...).
+  env_file: .env
+
+services:
+  database:
+{{#PostgreSql}}
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+      POSTGRES_DB: app
+    volumes:
+      - database-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP (-h): while the image creates the database a temporary server listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"]
+{{/PostgreSql}}
+{{#MySql}}
+    image: mysql:9.7
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: app
+      MYSQL_USER: app
+      MYSQL_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - database-data:/var/lib/mysql
+    healthcheck:
+      # Over TCP: while the image creates the database a temporary server runs without networking.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u app -p\"$$MYSQL_PASSWORD\" --silent"]
+{{/MySql}}
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Migrates the database (the application's Flyway migrations, then Eolent's tables) and exits; the host starts only
+  # after it finished successfully.
+  migrate:
+    <<: *host-image
+    command: ["--eolent.data.migrate-only=true"]
+    restart: "no"
+    environment: &database
+{{#PostgreSql}}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/app
+{{/PostgreSql}}
+{{#MySql}}
+      SPRING_DATASOURCE_URL: jdbc:mysql://database:3306/app
+{{/MySql}}
+      SPRING_DATASOURCE_USERNAME: app
+      SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD}
+    depends_on:
+      database:
+        condition: service_healthy
+
+  host:
+    <<: *host-image
+    restart: unless-stopped
+    environment:
+      <<: *database
+      # The migrate service did it: the host only checks.
+      SPRING_FLYWAY_ENABLED: "false"
+      EOLENT_DATA_MIGRATE: "false"
+    depends_on:
+      database:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # The only public service: TLS, and the API and its description passed to the host (Caddyfile); nothing else of the
+  # host is reachable, not /health either. The web project comes with `eolent web add`.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      # 127.0.0.1: busybox wget tries ::1 first for localhost, and Caddy's admin endpoint listens on IPv4 only.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      - host
+
+volumes:
+  database-data:
+  caddy-data:
+  caddy-config:

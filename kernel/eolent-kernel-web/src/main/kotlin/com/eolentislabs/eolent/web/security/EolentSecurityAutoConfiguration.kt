@@ -236,7 +236,16 @@ public class EolentSecurityAutoConfiguration {
             }
         }
 
-        fun jwtDecoder(jwt: EolentProperties.Jwt): JwtDecoder? {
+        fun jwtDecoder(configured: EolentProperties.Jwt): JwtDecoder? {
+            // An empty value counts as unset: an environment file with `EOLENT_JWT_AUDIENCE=` must not demand an empty
+            // audience, nor `EOLENT_JWT_ISSUER_URI=` fail with "URI is not absolute".
+            val jwt =
+                configured.copy(
+                    issuerUri = configured.issuerUri?.ifBlank { null },
+                    jwkSetUri = configured.jwkSetUri?.ifBlank { null },
+                    secret = configured.secret?.ifBlank { null },
+                    audience = configured.audience?.ifBlank { null },
+                )
             require(jwt.secret == null || (jwt.jwkSetUri == null && jwt.issuerUri == null)) {
                 "eolent.jwt: set the identity provider's keys (jwk-set-uri or issuer-uri) or a secret, not both."
             }

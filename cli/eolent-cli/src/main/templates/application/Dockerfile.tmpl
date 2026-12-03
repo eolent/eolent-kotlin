@@ -1,0 +1,24 @@
+# The image of {{Name}}'s host. Build it from this folder: docker build -t {{name}}-host .
+# The Eolent artifacts come from Maven Central; a folder .eolent-repository here (a staging repository or a mirror's
+# copy) is used first when it exists.
+FROM eclipse-temurin:25-jdk AS build
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,target=/root/.gradle \
+    if [ -d .eolent-repository ]; then repository="-Peolent.repository=/src/.eolent-repository"; fi; \
+    ./gradlew --no-daemon bootJar -x test $repository && \
+    java -Djarmode=tools -jar build/libs/app.jar extract --destination /app
+
+# The runtime: a JRE on Alpine (its busybox has the wget of the health check), the host as an unprivileged user.
+FROM eclipse-temurin:25-jre-alpine
+RUN addgroup -S app && adduser -S app -G app
+WORKDIR /app
+COPY --from=build /app .
+USER app
+ENV SPRING_PROFILES_ACTIVE=production \
+    SERVER_PORT=8080
+EXPOSE 8080
+# Liveness only: a database outage must not make the container restart in a loop (readiness is /health/ready, for the
+# operator inside the network).
+HEALTHCHECK --interval=15s --timeout=3s --start-period=40s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/health/live || exit 1
+ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -28,6 +28,10 @@ curl -s -H "Authorization: Bearer <token>" http://localhost:8081/api/v1/me/acces
 
 The tests start the host on a real {{DatabaseTitle}} in Docker (Testcontainers).
 
+## Deploy it
+
+`DEPLOYMENT.md`: one machine with Docker, the database, a one-shot migration, the host and Caddy (`deploy/`).
+
 ## The command line
 
 `java eolent/Eolent.java <command>` runs the Eolent command line of this application's version ({{EolentVersion}}) with the JDK alone: the launcher downloads it once from Maven Central and checks it against the hash written in the launcher. `java eolent/Eolent.java help` lists the commands.

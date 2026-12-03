@@ -1,1 +1,2 @@
-org.springframework.boot.EnvironmentPostProcessor=com.eolentislabs.eolent.data.EolentDataExportSettings
+org.springframework.boot.EnvironmentPostProcessor=com.eolentislabs.eolent.data.EolentDataExportSettings,com.eolentislabs.eolent.data.EolentMigrateOnly
+org.springframework.context.ApplicationListener=com.eolentislabs.eolent.data.EolentMigrateOnly
