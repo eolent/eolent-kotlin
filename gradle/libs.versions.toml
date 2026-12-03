@@ -1,6 +1,11 @@
 # Every version lives here (like Directory.Packages.props in eolent-dotnet). Spring-managed libraries take their
 # version from the Spring Boot BOM, so only what the BOM does not manage is pinned below.
 [versions]
+# The web project of a generated application (eolent web add, --ui): the @eolent/* packages it uses, and the version of
+# @eolent/web (eolent-react) the command line runs through npx. Lockstep with eolent-react's releases; @eolent/web is
+# first released in 0.2.0-alpha.5, and until then EOLENT_WEB_PACKAGE points at a packed one.
+eolent-react = "0.2.0-alpha.4"
+eolent-web = "0.2.0-alpha.5"
 kotlin = "2.4.21"
 spring-boot = "4.2.0"
 spring-dependency-management = "1.1.7"

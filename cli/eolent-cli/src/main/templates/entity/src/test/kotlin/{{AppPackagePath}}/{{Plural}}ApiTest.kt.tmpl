@@ -50,6 +50,17 @@ class {{Plural}}ApiTest
             val (id, etag) = create("first")
             client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
             client.get().uri("/api/v1/{{path}}?filter[{{display}}]=first").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
+            val found =
+                client
+                    .get()
+                    .uri("/api/v1/{{path}}?q=IRS")
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+            val items = assertNotNull(found.responseBody)["items"] as List<*>
+            assertEquals(listOf("first"), items.map { (it as Map<*, *>)["{{display}}"] }.distinct())
             client
                 .patch()
                 .uri("/api/v1/{{path}}/$id")

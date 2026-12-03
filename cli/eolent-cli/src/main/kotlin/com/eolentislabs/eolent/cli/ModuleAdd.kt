@@ -160,6 +160,7 @@ internal class FilePlan(
 internal class ModuleAdd(
     private val args: Args,
     private val workingDirectory: Path,
+    private val tool: WebTool? = null,
 ) {
     fun run(): Report {
         val name = args.positional.getOrNull(2)
@@ -189,7 +190,7 @@ internal class ModuleAdd(
         )
         // A new module starts from an empty manifest; a repeat extends the one it wrote.
         val manifest = if (Files.exists(module.manifest)) null else Manifests.empty(module)
-        return EntityAdd(args, workingDirectory, module, manifest, plan, COMMAND).run()
+        return EntityAdd(args, workingDirectory, module, manifest, plan, COMMAND, tool).run()
     }
 
     private fun anchored(
@@ -235,6 +236,7 @@ internal class EntityAdd(
     private val newManifest: ObjectNode? = null,
     private val plan: FilePlan = FilePlan(workingDirectory, args.dryRun),
     private val command: String = COMMAND,
+    private val tool: WebTool? = null,
 ) {
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
@@ -255,12 +257,9 @@ internal class EntityAdd(
                     )}): eolent module add ${module.pascal} first",
                 )
         val code = EntityCode(entity!!, fields)
-        code.references.firstOrNull { it != entity && !Manifests.hasEntity(manifest, it) }?.let {
-            return failed(
-                "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)",
-            )
-        }
-        val values = module.values() + names(module, entity, plural!!) + code.values()
+        val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
+        if (definitionProblem != null) return failed(definitionProblem)
+        val values = module.values() + names(module, entity, plural) + code.values()
         val engine =
             TemplateEngine(
                 values,
@@ -273,14 +272,69 @@ internal class EntityAdd(
             Manifests.text(manifest),
             "the entity $entity, its permissions and operations",
         )
+        val definitionPath = EntityDefinitions.path(module, entity)
+        plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
         val next =
             listOf(
                 "./gradlew build    (the generated test runs on a real database)",
                 "grant ${module.pascal}.$plural.Read, .Create and .Update to the roles that need them",
             )
-        return Report(command, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+        return if (args.flag("ui")) {
+            screens(module, entity, definitionPath, next)
+        } else {
+            Report(command, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+        }
     }
+
+    /** The entity's definition, or the problem that stops the command: a missing referenced entity, or --ui without its web project. */
+    private fun definition(
+        module: ModuleNames,
+        manifest: ObjectNode,
+        entity: String,
+        plural: String,
+        code: EntityCode,
+        fields: List<EntityField>,
+    ): Pair<ObjectNode?, String?> {
+        code.references.firstOrNull { it != entity && !Manifests.hasEntity(manifest, it) }?.let {
+            return null to
+                "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)"
+        }
+        uiProblem(module.app)?.let { return null to it }
+        return EntityDefinitions.of(module, entity, plural, code, fields)
+    }
+
+    /** With --ui, after the backend's files: the entity's screens in the web project, written by eolent-web. */
+    private fun screens(
+        module: ModuleNames,
+        entity: String,
+        definitionPath: String,
+        next: List<String>,
+    ): Report {
+        if (args.dryRun) {
+            val screens =
+                ReportStep("run", "eolent-web screens (${tool!!.packageSpec})", "planned", "the screens of $entity in ${WebCommand.WEB}/")
+            return Report(command, ok = true, dryRun = true, steps = plan.steps + screens, error = null, next = next)
+        }
+        val (steps, error) = tool!!.run("screens", listOf("--definition", definitionPath, "--web", WebCommand.WEB), module.app.root)
+        val ui = listOf("eolent web sync", "cd ${WebCommand.WEB} && npm run typecheck && npm test")
+        // The backend's files are written either way; a failed screens step says so and can be repeated.
+        return Report(command, ok = error == null, dryRun = false, steps = plan.steps + steps, error = error, next = next + ui)
+    }
+
+    /** With --ui: the web project must be there, and Node.js to write the screens into it; checked before anything is written. */
+    private fun uiProblem(app: Application): String? =
+        when {
+            !args.flag("ui") -> null
+
+            !Files.isRegularFile(
+                app.root.resolve(WebCommand.WEB).resolve("package.json"),
+            ) -> "--ui writes the screens into the web project, and there is none in ${WebCommand.WEB}/: eolent web add first"
+
+            args.dryRun -> null
+
+            else -> tool!!.nodeProblem(app.root)
+        }
 
     private fun problem(
         entity: String?,

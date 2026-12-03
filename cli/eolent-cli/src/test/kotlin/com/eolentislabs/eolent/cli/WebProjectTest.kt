@@ -1,0 +1,158 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** The entity definitions, `--ui` and `eolent web`, with the programs they run (node, npx, gradlew) replaced by a fake. */
+class WebProjectTest {
+    private val app = Files.createTempDirectory("eolent-web-test")
+    private val mapper = JsonMapper.builder().build()
+    private val runs = mutableListOf<List<String>>()
+    private var node = "v22.18.0"
+    private var webAnswer =
+        """{"command":"x","ok":true,"dryRun":false,"error":null,""" +
+            """"steps":[{"action":"edit","target":"web/a.tsx","status":"done"}]}"""
+
+    private val runner =
+        ToolRunner { command, _ ->
+            runs += command
+            when {
+                command.first().startsWith("node") -> {
+                    ToolResult(0, node, "")
+                }
+
+                command.first().endsWith("gradlew") || command.first().endsWith("gradlew.bat") -> {
+                    app.resolve(WebCommand.OPENAPI).also { it.parent.createDirectories() }.writeText("{}")
+                    ToolResult(0, "", "")
+                }
+
+                else -> {
+                    ToolResult(0, webAnswer, "")
+                }
+            }
+        }
+
+    init {
+        app.resolve("eolent.json").writeText("""{"stack":"kotlin","name":"Tickets","package":"com.example.tickets"}""")
+        val anchor = "// The modules of this application (eolent module add writes"
+        app.resolve("settings.gradle.kts").writeText("$anchor their includes below this line).\n")
+        app.resolve("build.gradle.kts").writeText("$anchor one line per module below this one).\n")
+    }
+
+    @AfterTest
+    fun clean() {
+        app.toFile().deleteRecursively()
+    }
+
+    private fun eolent(vararg args: String): Pair<Int, JsonNode> {
+        val out = ByteArrayOutputStream()
+        val code = CliApp(PrintStream(out), PrintStream(ByteArrayOutputStream()), runner).run(args.toList() + "--json", app)
+        return code to mapper.readTree(out.toString())
+    }
+
+    private fun definition(entity: String): JsonNode = mapper.readTree(app.resolve("modules/tracker/entities/$entity.json").readText())
+
+    @Test
+    fun `every entity gets its definition, with this stack's paths and its references' pickers`() {
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Project").first)
+        val (code, report) =
+            eolent(
+                "entity",
+                "add",
+                "WorkItem",
+                "--module",
+                "Tracker",
+                "--field",
+                "title:string:required:120",
+                "--field",
+                "projectId:guid:ref=Project",
+            )
+        assertEquals(0, code, report.toString())
+        val item = definition("WorkItem")
+        assertEquals("work-items", item["apiPath"].asString())
+        assertEquals("workItemId", item["idParam"].asString())
+        assertEquals("trackerWorkItems", item["operationPrefix"].asString())
+        assertEquals(120, item["fields"][0]["length"].asInt())
+        assertEquals("Project", item["fields"][1]["reference"].asString())
+        val project = item["references"]["projectId"]
+        val target = listOf("entity", "apiPath", "idParam", "display").map { project[it].asString() }
+        assertEquals(listOf("Project", "projects", "projectId", "name"), target)
+        assertTrue(runs.isEmpty(), "nothing runs without --ui")
+    }
+
+    @Test
+    fun `--ui needs the web project, and writes the screens through eolent-web`() {
+        val (refused, report) = eolent("module", "add", "Tracker", "--entity", "Project", "--ui")
+        assertEquals(1, refused)
+        assertTrue(report["error"].asString().contains("eolent web add first"))
+        assertFalse(app.resolve("modules/tracker").exists(), "nothing was written")
+        app
+            .resolve("web")
+            .createDirectories()
+            .resolve("package.json")
+            .writeText("{}")
+        val (code, written) = eolent("module", "add", "Tracker", "--entity", "Project", "--ui")
+        assertEquals(0, code, written.toString())
+        val screens = runs.last()
+        assertEquals(listOf("--yes", "--package", "@eolent/web@0.2.0-alpha.5", "eolent-web", "screens"), screens.subList(1, 6))
+        assertTrue(screens.containsAll(listOf("--definition", "modules/tracker/entities/Project.json", "--web", "web", "--json")))
+        assertTrue(written["steps"].any { it["target"].asString() == "web/a.tsx" })
+    }
+
+    @Test
+    fun `an old Node, or a failed eolent-web, is reported`() {
+        app
+            .resolve("web")
+            .createDirectories()
+            .resolve("package.json")
+            .writeText("{}")
+        node = "v20.11.1"
+        val (old, report) = eolent("module", "add", "Tracker", "--entity", "Project", "--ui")
+        assertEquals(1, old)
+        assertTrue(report["error"].asString().contains("Node.js 22.18 or newer; node is v20.11.1"))
+        node = "v24.1.0"
+        webAnswer =
+            """{"command":"screens","ok":false,"dryRun":false,"steps":[],""" +
+            """"error":"1 file(s) already exist with other content; nothing was written"}"""
+        val (failed, failure) = eolent("module", "add", "Tracker", "--entity", "Project", "--ui")
+        assertEquals(1, failed)
+        assertTrue(failure["error"].asString().contains("nothing was written"))
+    }
+
+    @Test
+    fun `web add points the web project at this host, and web sync exports the API first`() {
+        val (code, report) = eolent("web", "add", "--auth", "own")
+        assertEquals(0, code, report.toString())
+        val add = runs.last()
+        val expected =
+            listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.4")
+        assertTrue(add.containsAll(expected))
+        assertEquals(1, eolent("web", "sync").first, "no web project yet")
+        app
+            .resolve("web")
+            .createDirectories()
+            .resolve("package.json")
+            .writeText("{}")
+        val (synced, sync) = eolent("web", "sync")
+        assertEquals(0, synced, sync.toString())
+        assertTrue(runs.any { it.first().contains("gradlew") && "eolentOpenApi" in it })
+        assertTrue(runs.last().containsAll(listOf("sync", "--openapi", "build/openapi/v1.json")))
+        assertEquals(2, eolent("web", "frobnicate").first)
+        val (dry, planned) = eolent("web", "add", "--dry-run")
+        assertEquals(0, dry)
+        assertEquals("planned", planned["steps"][0]["status"].asString())
+    }
+}

@@ -9,10 +9,13 @@ import java.util.Properties
  * `--json` the only output on stdout is one [Report]; with `--dry-run` nothing is changed and the report lists what would
  * be done. Every command is idempotent: a step that is already done is `skipped`.
  */
-class CliApp(
+class CliApp internal constructor(
     private val out: PrintStream,
     private val err: PrintStream,
+    private val runner: ToolRunner,
 ) {
+    constructor(out: PrintStream, err: PrintStream) : this(out, err, ProcessRunner)
+
     fun run(
         words: List<String>,
         workingDirectory: Path,
@@ -54,8 +57,9 @@ class CliApp(
             args.positional.first() == "help" -> help(args)
             args.positional.first() == "version" -> version(args, workingDirectory)
             args.positional.first() == "new" -> NewApplication(args, workingDirectory).run()
-            words == "module add" -> ModuleAdd(args, workingDirectory).run()
-            words == "entity add" -> EntityAdd(args, workingDirectory).run()
+            words == "module add" -> ModuleAdd(args, workingDirectory, WebTool(runner)).run()
+            words == "entity add" -> EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
+            args.positional.first() == "web" -> WebCommand(args, workingDirectory, WebTool(runner), runner).run()
             else -> usageError(args, "unknown command '$words'")
         }
     }
@@ -126,17 +130,25 @@ class CliApp(
                          this version. In a new folder <Name>, or with --here in the current folder (empty apart from
                          hidden files). Never overwrites a file: one that is already the same is skipped.
 
-              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]...
+              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]...
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:<length>|:precision=P,S|:ref=Entity], type one of string, int,
                          long, decimal, bool, date, datetime, guid (default: name:string:required:200). The first required
-                         text field names, sorts and filters the rows; ref= names an entity of the same module.
+                         text field names, sorts, filters and searches (q) the rows; ref= names an entity of the same
+                         module. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
+                         its screens (list, create form, detail, texts, tests) go into the web project too.
 
-            Commands that change an application further (migrations, web, mcp) come with the next releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
+              web add [--auth oidc|own]
+                         The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
+                         pointed at the host on port 8081. Runs @eolent/web through npx: needs Node.js 22.18 or newer.
+              web sync   Writes the host's API description (./gradlew eolentOpenApi, no database) and regenerates the web
+                         project's typed client from it. Run it after every change of the API.
+
+            Commands that change an application further (migrations, mcp) come with the next releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
             nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
 
             """.trimIndent()
@@ -162,8 +174,8 @@ internal data class Args(
     fun options(name: String): List<String> = options["--$name"].orEmpty()
 
     companion object {
-        private val knownFlags = setOf("--json", "--dry-run", "--help", "--here")
-        private val knownOptions = setOf("--database", "--package", "--entity", "--plural", "--module", "--field")
+        private val knownFlags = setOf("--json", "--dry-run", "--help", "--here", "--ui")
+        private val knownOptions = setOf("--database", "--package", "--entity", "--plural", "--module", "--field", "--auth")
 
         fun parse(words: List<String>): Args {
             val positional = mutableListOf<String>()

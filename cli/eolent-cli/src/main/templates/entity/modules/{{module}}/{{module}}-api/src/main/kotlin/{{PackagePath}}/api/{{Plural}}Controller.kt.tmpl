@@ -33,7 +33,7 @@ class {{Plural}}Controller(
     @GetMapping("/api/v1/{{path}}")
     @EolentOperation("{{operationPrefix}}List")
     // The default order never changes under a client that pages: a renamed {{entityWords}} does not move pages.
-    @EolentList(sortable = ["{{display}}", "createdAt"], defaultSort = "createdAt", filters = [ListFilter("{{display}}")])
+    @EolentList(sortable = ["{{display}}", "createdAt"], defaultSort = "createdAt", filters = [ListFilter("{{display}}")], searchable = true)
     fun list(request: ListRequest): ListPage<{{Entity}}> {
         val after =
             request.after.takeIf { it.size == POSITION }?.let { (display, createdAt, id) ->
@@ -42,6 +42,7 @@ class {{Plural}}Controller(
         val query =
             {{Entity}}Query(
                 {{display}}s = request.equal["{{display}}"].orEmpty().map { it.toString() },
+                search = request.search,
                 sort = request.sort.map { {{Entity}}Sort(it.property, it.descending) },
                 after = after,
                 limit = request.limit,

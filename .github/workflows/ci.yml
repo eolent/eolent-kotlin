@@ -107,6 +107,79 @@ jobs:
           ./gradlew eolentOpenApi -Peolent.repository=${{ github.workspace }}/build/staging-deploy
           jq -e '(.paths | length) > 0 and (has("servers") | not)' build/openapi/v1.json
 
+  web-project:
+    name: web project (generated application)
+    # The web project of a generated application as a user builds it: eolent web add, module add and entity add with
+    # --ui (a field of every type and a reference, so a picker), npm install, eolent web sync, then the web project's
+    # type check and tests. @eolent/web is packed from eolent-react at react-ref.txt (EOLENT_WEB_PACKAGE), so a change
+    # of either side is checked against the other before a release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: eolent-react at react-ref.txt
+        run: |
+          ref=$(tr -d '[:space:]' < react-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "react-ref.txt must hold the 40 character commit of eolent/eolent-react."; exit 1; }
+          git init -q react
+          git -C react fetch -q --depth 1 https://github.com/eolent/eolent-react.git "$ref"
+          git -C react checkout -q FETCH_HEAD
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: react/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: react/pnpm-lock.yaml
+      - name: Pack @eolent/web
+        working-directory: react
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @eolent/web build
+          (cd packages/web && pnpm pack --pack-destination "$RUNNER_TEMP")
+          echo "EOLENT_WEB_PACKAGE=$(ls "$RUNNER_TEMP"/eolent-web-*.tgz)" >> "$GITHUB_ENV"
+      - run: ./gradlew publishAllPublicationsToStagingRepository
+      - name: The launcher, pinned to the command line of this commit
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          jar="build/staging-deploy/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"
+          sha=$(sha256sum "$jar" | cut -d' ' -f1)
+          mkdir -p "$RUNNER_TEMP/launcher"
+          sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
+      - name: eolent new, web add, and two entities with --ui
+        working-directory: ${{ runner.temp }}
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java launcher/Eolent.java new Tickets
+          cd Tickets
+          java eolent/Eolent.java web add
+          java eolent/Eolent.java module add Tracker --entity Project --ui
+          java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
+            --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
+            --field projectId:guid:ref=Project --ui
+          java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
+            --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
+            --field projectId:guid:ref=Project --ui --json > "$RUNNER_TEMP/repeat.json"
+          jq -e '.ok and ([.steps[] | select(.action == "edit") | .status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
+      - name: npm install and eolent web sync
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          (cd web && npm install --no-audit --no-fund)
+          java eolent/Eolent.java web sync
+          grep -q '"/api/v1/tickets/{ticketId}"' web/openapi/v1.json
+      - name: The web project's type check and tests
+        working-directory: ${{ runner.temp }}/Tickets/web
+        run: npm run typecheck && npm test
+
   deployment-kit:
     name: deployment kit (${{ matrix.database }})
     # The deployment kit of a generated application (deploy/, Dockerfile): the image builds with this commit's Eolent
