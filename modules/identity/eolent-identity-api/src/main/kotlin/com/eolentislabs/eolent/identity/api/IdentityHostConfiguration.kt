@@ -29,6 +29,8 @@ import org.springframework.core.env.Profiles
 import org.springframework.jdbc.core.simple.JdbcClient
 import javax.sql.DataSource
 
+private const val SEED_ATTEMPTS = 3
+
 /** The host side of the identity module: operators, host roles, the bootstrap of the first operators and the host seed. */
 @Configuration(proxyBeanMethods = false)
 public class IdentityHostConfiguration {
@@ -110,13 +112,23 @@ public class IdentityHostConfiguration {
         environment: Environment,
     ): ApplicationRunner =
         ApplicationRunner {
-            bootstrap(access, properties.bootstrap.configuredOperators())
-            if (properties.hostSeed.isEmpty()) return@ApplicationRunner
-            check(!environment.acceptsProfiles(Profiles.of("production", "prod"))) {
-                "eolent.identity.host-seed is for development and tests: a production host does not start with it."
+            // Refused before anything is written: a production host with a seed changes nothing.
+            if (properties.hostSeed.isNotEmpty()) {
+                check(!environment.acceptsProfiles(Profiles.of("production", "prod"))) {
+                    "eolent.identity.host-seed is for development and tests: a production host does not start with it."
+                }
             }
+            bootstrap(access, properties.bootstrap.configuredOperators())
             properties.hostSeed.forEach { seed ->
                 val entry = HostOperatorEntry(seed.issuer, seed.subject ?: seed.principalId.toString(), seed.displayName)
+                // Instances that start together race on the roles the seed makes: the loser repeats and finds them.
+                repeat(SEED_ATTEMPTS - 1) {
+                    try {
+                        return@forEach access.seed(seed.principalId, entry, seed.administrator, seed.permissions)
+                    } catch (_: UniqueViolationException) {
+                        // Lost the race: the next attempt reads afresh.
+                    }
+                }
                 access.seed(seed.principalId, entry, seed.administrator, seed.permissions)
             }
         }

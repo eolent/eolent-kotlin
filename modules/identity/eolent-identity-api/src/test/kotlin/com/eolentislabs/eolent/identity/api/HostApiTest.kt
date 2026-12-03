@@ -209,6 +209,32 @@ class HostApiTest
         }
 
         @Test
+        fun `a role deleted while it is given leaves no assignment behind`() {
+            val id = operator("race-${UUID.randomUUID()}")
+            repeat(ROUNDS) {
+                val roleId = role("Race $it")
+                val statuses =
+                    java.util.concurrent.Executors.newFixedThreadPool(2).use { pool ->
+                        listOf(
+                            pool.submit(java.util.concurrent.Callable { call("PUT", "$OPS/$id/roles/$roleId").status }),
+                            pool.submit(java.util.concurrent.Callable { call("DELETE", "$ROLES/$roleId").status }),
+                        ).map { it.get() }
+                    }
+                // Either the role was given first (the delete finds it held) or deleted first (the assignment finds it gone).
+                assertTrue(statuses == listOf(200, 409) || statuses == listOf(404, 204), "$statuses")
+                call("DELETE", "$OPS/$id/roles/$roleId")
+            }
+            assertEquals(
+                0,
+                jdbc.queryForObject(
+                    "select count(*) from eolent_identity_host_role_assignment a " +
+                        "where not exists (select 1 from eolent_identity_host_role r where r.id = a.role_id)",
+                    Int::class.java,
+                ),
+            )
+        }
+
+        @Test
         fun `the bootstrap creates the first host administrators only while there is no operator`() {
             jdbc.update("delete from eolent_identity_host_role_assignment")
             jdbc.update("delete from eolent_identity_host_operator")
@@ -238,6 +264,8 @@ class HostApiTest
         }
 
         companion object {
+            private const val ROUNDS = 5
+
             @JvmStatic
             @DynamicPropertySource
             fun database(registry: DynamicPropertyRegistry) = TestDatabase.register(registry)

@@ -70,6 +70,9 @@ public class HostRoleService(
         unitOfWork.runRetryingConflicts { outbox ->
             val role = stores.roles.get(id) ?: throw NotFoundException()
             ensureNotSystem(role)
+            // The version first: an assignment of the role in parallel waits for this delete and then finds the role gone,
+            // or this delete loses and is repeated, finding the role held.
+            HostRoleVersions(stores, rules).touch(role)
             if (stores.assignments.countHolders(role.id, activeOnly = false) > 0) throw ModuleException(HostAudit.IN_USE)
             val before = audit.shown(role)
             stores.grants.removeAll(role.id)

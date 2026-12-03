@@ -72,6 +72,9 @@ public class HostAccess(
         }
         unitOfWork.run { outbox ->
             val found = stores.operators.get(principalId) ?: add(outbox, principalId, entry, emptyList())
+            check(found.issuer == entry.issuer.trim() && found.subject == entry.subject.trim()) {
+                "The seeded host operator $principalId is registered with another issuer or subject than the configuration names."
+            }
             if (found.status != PrincipalStatus.ACTIVE) {
                 found.status = PrincipalStatus.ACTIVE
                 found.updatedAt = rules.now()

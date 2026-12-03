@@ -23,11 +23,14 @@ class AutoProvisionLimitTest
     constructor(
         private val client: RestTestClient,
     ) {
-        private fun access(token: String): Pair<Int, String> {
+        private fun access(
+            token: String,
+            path: String = "/api/v1/me/access",
+        ): Pair<Int, String> {
             val result =
                 client
                     .get()
-                    .uri("/api/v1/me/access")
+                    .uri(path)
                     .headers { it.setBearerAuth(token) }
                     .exchange()
                     .returnResult(String::class.java)
@@ -45,6 +48,8 @@ class AutoProvisionLimitTest
             assertEquals(429, status)
             assertTrue("Eolent.RateLimited" in body, body)
             assertEquals(200, access(first).first, "a user that exists spends nothing")
+            val another = providerToken("max-${UUID.randomUUID()}", "max-${UUID.randomUUID()}@alpha.example", verified = true)
+            assertEquals(200, access(another, "/health/live").first, "a request that needs no caller answers as without a token")
         }
 
         companion object {

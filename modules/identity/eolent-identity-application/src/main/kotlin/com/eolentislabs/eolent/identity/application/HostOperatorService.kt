@@ -43,6 +43,7 @@ public class HostOperatorService(
     private val cache: PrincipalCache? = null,
 ) {
     private val administrators = HostAdministrators(stores, queries)
+    private val roles = HostRoleVersions(stores, rules)
 
     /** Registers an active operator that holds no role until one is given. */
     public fun create(request: CreateHostOperator): HostOperator {
@@ -113,8 +114,10 @@ public class HostOperatorService(
             administrators.requireHeld(held, role)
             val current = roleIdsOf(found)
             if (role.id !in current) {
-                // The operator's version first, so parallel changes of its roles take turns.
+                // The operator's version first, so parallel changes of its roles take turns, and the role's, so a delete
+                // of the role and this assignment take turns too: the later one finds the role gone, or held.
                 changed(outbox, found, current, (current + role.id).sorted())
+                roles.touch(role)
                 stores.assignments.add(found.id, role.id, rules.now())
             }
             found
@@ -238,4 +241,17 @@ internal class HostAdministrators(
     }
 
     private fun roleIdsOf(found: HostOperator): List<UUID> = stores.assignments.roleIdsOf(listOf(found.id))[found.id].orEmpty()
+}
+
+/** Saves a host role's new version, so changes that need the role as it is (a delete, an assignment) take turns. */
+internal class HostRoleVersions(
+    private val stores: HostStores,
+    private val rules: UserRules,
+) {
+    fun touch(role: HostRole) {
+        val expected = role.version
+        role.updatedAt = rules.now()
+        role.version = UserRules.newVersion()
+        if (!stores.roles.update(role, expected)) throw ConcurrencyConflictException()
+    }
 }
