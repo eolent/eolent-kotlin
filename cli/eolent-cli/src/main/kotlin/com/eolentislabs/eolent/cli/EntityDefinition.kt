@@ -46,6 +46,25 @@ internal data class EntityField(
         private val IDENTIFIER = Regex("^[a-z][A-Za-z0-9]*$")
         private val RESERVED = setOf("id", "version", "createdAt", "updatedAt", "tenantId", "etag", "lockVersion")
 
+        // A field's name goes into Kotlin code unescaped, and its column into SQL unquoted: names that are keywords there
+        // would generate an application that does not build or a migration that does not run.
+        private val KOTLIN_KEYWORDS =
+            (
+                "as break class continue do else false for fun if in interface is null object package return super this " +
+                    "throw true try typealias typeof val var when while"
+            ).split(' ').toSet()
+        private val SQL_KEYWORDS =
+            (
+                "all analyse analyze and any array as asc asymmetric between both by case cast change check collate column " +
+                    "condition constraint create cross current_date current_role current_time current_timestamp current_user " +
+                    "database default delete desc describe distinct div do drop else end except exists explain false fetch for " +
+                    "foreign from full grant group having ilike in index inner insert int integer intersect interval into is join " +
+                    "key keys lateral leading left like limit lock long match natural not null offset on only option or order outer " +
+                    "overlaps placing primary range rank read references release rename repeat replace require return revoke right " +
+                    "row rows schema select session_user set show similar some symmetric table then to trailing true union unique " +
+                    "update usage use user using values variadic verbose when where window with"
+            ).split(' ').toSet()
+
         /** The fields of `--field` options, or the one field `name:string:required:200` when none is given. */
         fun parseAll(texts: List<String>): Pair<List<EntityField>, String?> {
             if (texts.isEmpty()) return listOf(EntityField("name", FieldType.STRING, required = true, length = 200)) to null
@@ -123,16 +142,33 @@ internal data class EntityField(
         private fun validPrecision(numbers: List<Int>): Boolean =
             numbers.size == 2 && numbers[0] in 1..MAX_PRECISION && numbers[1] in 0..numbers[0]
 
+        private fun nameProblem(name: String): String? {
+            val column = EntityNames.words(name.replaceFirstChar { it.uppercase(Locale.ROOT) }).joinToString("_")
+            return when {
+                !name.matches(IDENTIFIER) -> {
+                    "the field name \"$name\" is not letters and digits starting with a letter"
+                }
+
+                name in RESERVED -> {
+                    "\"$name\" is a field of every entity; choose another name"
+                }
+
+                name in KOTLIN_KEYWORDS || column in SQL_KEYWORDS -> {
+                    "\"$name\" is a keyword of Kotlin or SQL; choose another name (for example \"${name}Value\")"
+                }
+
+                else -> {
+                    null
+                }
+            }
+        }
+
         @Suppress("ReturnCount")
         private fun parse(text: String): Pair<EntityField?, String?> {
             val parts = text.split(':')
             val name = parts[0].replaceFirstChar { it.lowercase(Locale.ROOT) }
-            if (parts.size < 2 ||
-                !name.matches(IDENTIFIER)
-            ) {
-                return null to "the field \"$text\" is not name:type[:option]... (name: letters and digits)"
-            }
-            if (name in RESERVED) return null to "\"$name\" is a field of every entity; choose another name"
+            if (parts.size < 2) return null to "the field \"$text\" is not name:type[:option]... (name: letters and digits)"
+            nameProblem(name)?.let { return null to it }
             val type =
                 FieldType.entries.firstOrNull { it.name.equals(parts[1], ignoreCase = true) }
                     ?: return null to

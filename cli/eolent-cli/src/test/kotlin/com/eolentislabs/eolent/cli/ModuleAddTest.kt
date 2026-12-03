@@ -106,8 +106,8 @@ class ModuleAddTest {
                 .resolve(
                     "modules/time-tracking/time-tracking-api/src/main/resources/META-INF/eolent/modules/time-tracking/module.json",
                 ).readText()
-        assertTrue(manifest.contains("timeTrackingWorkItemsList"))
-        assertTrue(manifest.contains("/api/v1/work-items"))
+        assertTrue(manifest.contains("\"timeTrackingWorkItemsList\""))
+        assertTrue(manifest.contains("\"/api/v1/work-items\""))
         assertEquals(
             2,
             app
