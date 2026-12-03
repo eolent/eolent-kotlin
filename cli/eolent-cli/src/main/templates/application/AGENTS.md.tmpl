@@ -1,0 +1,34 @@
+# AGENTS.md
+
+Guidance for coding agents (and people) working on {{Name}}.
+
+## What this is
+
+An application on Eolent {{EolentVersion}} (Kotlin, Spring Boot 4, Spring MVC on virtual threads) on {{DatabaseTitle}}. Eolent brings the platform modules (tenants, identity, audit, localization) and checks every module's manifest at startup. `eolent.json` names the stack and the Eolent version; the Eolent command line of that version runs with `java eolent/Eolent.java <command>` (JDK 25 must be the `java` on the PATH).
+
+## Layout
+
+```
+settings.gradle.kts, build.gradle.kts, gradle/libs.versions.toml   the build; every version in the catalog
+src/main/kotlin/{{PackagePath}}/          the application
+src/main/resources/application.properties   settings of every environment; application-dev.properties: development only (own key, seeds)
+src/main/resources/db/migration/{{database}}/   the application's own migrations (Flyway, V1__name.sql, ...)
+src/main/resources/META-INF/eolent/modules/<module>/module.json   the manifests of the application's own modules
+compose.yaml                         the development database
+eolent/Eolent.java                   the launcher of the Eolent command line, pinned to this application's version
+```
+
+## Rules
+
+- A tenant-scoped entity extends `TenantScopedEntity`; native SQL and JDBC add the tenant condition themselves.
+- Changes and their events commit through `UnitOfWork`.
+- A module's operations, permissions and entities are declared in its manifest; the host refuses to start when code and manifest disagree.
+- Migrations are written, shown and committed by a person; nothing applies a migration in production that was not committed.
+- The seeds and the own key of application-dev.properties are for development only; a production profile refuses them.
+- Never change the hash in `eolent/Eolent.java` to make a download pass.
+
+## Checks
+
+```bash
+./gradlew build      # compile (warnings are errors) and the tests on a real database (Docker)
+```

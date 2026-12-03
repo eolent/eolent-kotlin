@@ -1,0 +1,13 @@
+// The build of {{Name}}, an Eolent application made with `eolent new` (Eolent {{EolentVersion}}).
+dependencyResolutionManagement {
+    repositories {
+        // A staging repository or a company mirror: ./gradlew -Peolent.repository=<url or folder> ... It is asked first,
+        // so a version it holds wins over the same version on Maven Central.
+        providers.gradleProperty("eolent.repository").orNull?.let { location ->
+            maven { url = if (location.contains("://")) uri(location) else file(location).toURI() }
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = "{{name}}"

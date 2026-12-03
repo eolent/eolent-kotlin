@@ -1,0 +1,219 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * `eolent new` as a user runs it: through the launcher, so the jar knows its pin. The command-line checks that come
+ * before the pin (name, options) run in process.
+ */
+class NewApplicationTest {
+    private val version = System.getProperty("eolent.cli.version")
+    private val jar = Path.of(System.getProperty("eolent.cli.jar"))
+    private val work = Files.createTempDirectory("eolent-new-test")
+    private val repository = work.resolve("repository")
+    private val pin = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar)))
+    private val mapper = JsonMapper.builder().build()
+
+    init {
+        val folder = repository.resolve("com/eolentislabs/eolent/eolent-cli/$version").createDirectories()
+        Files.copy(jar, folder.resolve("eolent-cli-$version.jar"))
+    }
+
+    @AfterTest
+    fun clean() {
+        work.toFile().deleteRecursively()
+    }
+
+    private fun launcher(): Path {
+        val source = Path.of(System.getProperty("eolent.launcher.source")).readText()
+        val text = TemplateEngine(mapOf("Version" to version, "Sha256" to pin)).render(source)
+        return work
+            .resolve("launcher")
+            .createDirectories()
+            .resolve("Eolent.java")
+            .also { it.writeText(text) }
+    }
+
+    private fun eolent(
+        folder: Path,
+        vararg args: String,
+    ): Pair<Int, JsonNode> {
+        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val command =
+            listOf(java, "-Duser.home=${work.resolve("home")}", "-Deolent.repository=${repository.toUri()}", launcher().toString()) +
+                args + "--json"
+        val out = work.resolve("out.json")
+        val process =
+            ProcessBuilder(command)
+                .directory(folder.toFile())
+                .redirectOutput(out.toFile())
+                .redirectError(work.resolve("err.txt").toFile())
+                .start()
+        check(process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "eolent did not finish" }
+        return process.exitValue() to mapper.readTree(out.readText())
+    }
+
+    private fun statuses(report: JsonNode) = (0 until report["steps"].size()).map { report["steps"][it]["status"].asString() }.toSet()
+
+    @Test
+    fun `writes an application with the launcher pinned to the jar that ran`() {
+        val (code, report) = eolent(work, "new", "Tickets")
+        assertEquals(0, code, report.toString())
+        val app = work.resolve("Tickets")
+        val launcher = app.resolve("eolent/Eolent.java").readText()
+        assertTrue(launcher.contains("VERSION = \"$version\""))
+        assertTrue(launcher.contains("SHA256 = \"$pin\""))
+        val marker = mapper.readTree(app.resolve("eolent.json").readText())
+        assertEquals("kotlin", marker["stack"].asString())
+        assertEquals(version, marker["eolentVersion"].asString())
+        assertTrue(app.resolve("src/main/kotlin/com/example/tickets/TicketsApplication.kt").exists())
+        assertTrue(app.resolve("src/test/kotlin/com/example/tickets/TicketsApplicationTest.kt").exists())
+        assertTrue(app.resolve(".gitignore").exists())
+        assertTrue(app.resolve("gradlew").toFile().canExecute())
+        assertTrue(app.resolve("gradle/libs.versions.toml").readText().contains("eolent-kernel-data-postgresql"))
+        assertFalse(app.resolve("build.gradle.kts").readText().contains("mysql-connector-j"))
+        assertFalse(app.resolve("build.gradle.kts").readText().contains("{{"), "every placeholder is filled")
+    }
+
+    @Test
+    fun `a repeated run skips every file and keeps the development keys`() {
+        val app = work.resolve("Tickets").createDirectories()
+        eolent(app, "new", "Tickets", "--here")
+        val keys = app.resolve("src/main/resources/application-dev.properties").readText()
+        val (code, report) = eolent(app, "new", "Tickets", "--here")
+        assertEquals(0, code, report.toString())
+        assertEquals(setOf("skipped"), statuses(report))
+        assertEquals(keys, app.resolve("src/main/resources/application-dev.properties").readText())
+    }
+
+    @Test
+    fun `a file with other content stops the command before anything is written`() {
+        val app = work.resolve("Tickets").createDirectories()
+        eolent(app, "new", "Tickets", "--here")
+        app.resolve("README.md").writeText("mine")
+        Files.delete(app.resolve("CLAUDE.md"))
+        val (code, report) = eolent(app, "new", "Tickets", "--here")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("nothing was written"))
+        assertEquals("mine", app.resolve("README.md").readText())
+        assertFalse(app.resolve("CLAUDE.md").exists(), "a missing file is not written when another one conflicts")
+    }
+
+    @Test
+    fun `--here refuses a folder with files of its own`() {
+        val app = work.resolve("Tickets").createDirectories()
+        app.resolve("notes.txt").writeText("mine")
+        val (code, report) = eolent(app, "new", "Tickets", "--here")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("notes.txt"))
+        assertFalse(app.resolve("build.gradle.kts").exists())
+    }
+
+    @Test
+    fun `without --here an existing Name folder with files of its own is refused, and a repeat is skipped`() {
+        work
+            .resolve("Tickets/src/main/kotlin")
+            .createDirectories()
+            .resolve("Legacy.kt")
+            .writeText("class Legacy")
+        val (code, report) = eolent(work, "new", "Tickets")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("src/main/kotlin/Legacy.kt"))
+        assertFalse(work.resolve("Tickets/build.gradle.kts").exists())
+        Files.delete(work.resolve("Tickets/src/main/kotlin/Legacy.kt"))
+        assertEquals(0, eolent(work, "new", "Tickets").first)
+        val (again, repeat) = eolent(work, "new", "Tickets")
+        assertEquals(0, again)
+        assertEquals(setOf("skipped"), statuses(repeat))
+    }
+
+    @Test
+    fun `a hidden folder below src is not exempt`() {
+        val app = work.resolve("Tickets").createDirectories()
+        app
+            .resolve("src/main/kotlin/.scratch")
+            .createDirectories()
+            .resolve("Legacy.kt")
+            .writeText("class Legacy")
+        val (code, report) = eolent(app, "new", "Tickets", "--here")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("src/main/kotlin/.scratch/Legacy.kt"))
+    }
+
+    @Test
+    fun `--here refuses a file of one's own inside a folder the template also writes`() {
+        val app = work.resolve("Tickets").createDirectories()
+        app
+            .resolve("src/main/kotlin")
+            .createDirectories()
+            .resolve("Legacy.kt")
+            .writeText("class Legacy")
+        val (code, report) = eolent(app, "new", "Tickets", "--here")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("src/main/kotlin/Legacy.kt"))
+        assertFalse(app.resolve("build.gradle.kts").exists())
+    }
+
+    @Test
+    fun `MySQL brings the application's own driver and the MySQL data artifact`() {
+        val (code, _) = eolent(work, "new", "Shop", "--database", "mysql", "--package", "eu.example.shop")
+        assertEquals(0, code)
+        val app = work.resolve("Shop")
+        assertTrue(app.resolve("build.gradle.kts").readText().contains("runtimeOnly(\"com.mysql:mysql-connector-j\")"))
+        assertTrue(app.resolve("gradle/libs.versions.toml").readText().contains("eolent-kernel-data-mysql"))
+        assertTrue(app.resolve("src/main/kotlin/eu/example/shop/ShopApplication.kt").exists())
+        assertTrue(app.resolve("compose.yaml").readText().contains("mysql:9.7"))
+    }
+
+    @Test
+    fun `--dry-run lists the files and writes none`() {
+        val (code, report) = eolent(work, "new", "Tickets", "--dry-run")
+        assertEquals(0, code)
+        assertEquals(setOf("planned"), statuses(report))
+        assertFalse(work.resolve("Tickets").exists())
+    }
+
+    @Test
+    fun `wrong names and options are refused before anything else`() {
+        fun inProcess(vararg words: String): Int =
+            CliApp(PrintStream(ByteArrayOutputStream()), PrintStream(ByteArrayOutputStream())).run(words.toList(), work)
+        assertEquals(1, inProcess("new"))
+        assertEquals(1, inProcess("new", "tickets"))
+        assertEquals(1, inProcess("new", "Tickets", "--database", "oracle"))
+        assertEquals(1, inProcess("new", "Tickets", "--package", "Com.Example"))
+        assertEquals(2, inProcess("new", "Tickets", "--database"))
+        assertEquals(2, inProcess("new", "Tickets", "--database", "--json"))
+        assertEquals(1, inProcess("new", "Tickets", "--package", "com.example.fun"))
+        assertEquals(1, inProcess("new", "Tickets", "--package", "java.tickets"))
+    }
+
+    @Test
+    fun `a jar not started by the launcher writes nothing`() {
+        val out = ByteArrayOutputStream()
+        val code = CliApp(PrintStream(out), PrintStream(ByteArrayOutputStream())).run(listOf("new", "Tickets", "--json"), work)
+        assertEquals(1, code)
+        assertTrue(mapper.readTree(out.toString())["error"].asString().contains("started by the Eolent launcher"))
+        assertFalse(work.resolve("Tickets").exists())
+    }
+
+    private companion object {
+        const val TIMEOUT_SECONDS = 60L
+    }
+}

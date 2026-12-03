@@ -69,6 +69,7 @@ jobs:
         run: |
           version="${{ steps.version.outputs.version }}"
           jar="build/staging-deploy/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"
+          test -f "$jar" || { echo "The staged command line $jar is missing."; exit 1; }
           mkdir -p build/cli-pin
           sha256sum "$jar" | cut -d' ' -f1 | tee "build/cli-pin/eolent-cli-$version.jar.sha256"
           echo "eolent-cli $version SHA-256: $(cat "build/cli-pin/eolent-cli-$version.jar.sha256")" >> "$GITHUB_STEP_SUMMARY"
