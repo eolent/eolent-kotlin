@@ -24,7 +24,8 @@ class CliApp(
                     usageError(args, args.problem)
                 }
 
-                args.positional.isEmpty() && args.help -> {
+                // --help after any command shows the usage, as `eolent help` does, instead of running the command.
+                args.help -> {
                     help(args)
                 }
 

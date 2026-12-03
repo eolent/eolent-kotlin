@@ -45,6 +45,12 @@ class CliAppTest {
     }
 
     @Test
+    fun `--help after a command shows the usage and runs nothing`() {
+        assertEquals(0, run("new", "Tickets", "--help"))
+        assertTrue(out.toString().contains("eolent <command>"))
+    }
+
+    @Test
     fun `no command is a usage error`() {
         assertEquals(2, run())
     }
