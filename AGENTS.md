@@ -20,7 +20,7 @@ license-ignored-packages.json  the Jakarta EE API jars accepted one by one in hu
 dotnet-ref.txt              the eolent-dotnet commit whose deploy/reference-idp (ZITADEL and its claim target) the reference identity provider job runs
 hub-ref.txt                 the hub commit this code is checked against; copies of hub files (the manifest schema, the example manifests) match it, and CI compares them
 kernel/eolent-kernel        the kernel: no web and no persistence framework
-kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, request checks, API conventions, OpenAPI at /openapi/v1.json (auto-configured)
+kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, request checks, API conventions, OpenAPI at /openapi/v1.json (auto-configured); `--eolent.openapi.export=<file>` writes that description without a database and exits (EolentOpenApiExport, with eolent-kernel-data's EolentDataExportSettings; CI compares it with the served one)
 kernel/eolent-kernel-data   Hibernate and JDBC: tenant partitioning that fails closed (TenantScopedEntity), UnitOfWork with the outbox in its transaction, the outbox store, writer and dispatch loop, unique violations, the setting store (eolent_setting) and the Settings the modules' settings are read with; its tests are the shared data contracts
 kernel/eolent-kernel-data-postgresql, -data-mysql   the kernel's tables per vendor (db/eolent/<vendor>, own Flyway history eolent_schema_history) and Flyway's vendor support; the PostgreSQL one brings the driver, the MySQL one never does
 modules/audit/              the audit module: the log written from the audit events (a copy of the hub's audit-entry.schema.json checks each entry), read through auditAuditLogsList and auditAuditLogsGet

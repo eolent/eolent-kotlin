@@ -25,5 +25,14 @@ public class EolentOpenApiDefaults : EnvironmentPostProcessor {
             ),
             environment.propertySources,
         )
+        // Exporting the description (EolentOpenApiExport): a free port, so it runs next to a host that is up, and no banner.
+        if (!environment.getProperty("eolent.openapi.export").isNullOrBlank()) {
+            environment.propertySources.addFirst(
+                org.springframework.core.env.MapPropertySource(
+                    "eolentOpenApiExport",
+                    mapOf("server.port" to "0", "spring.main.banner-mode" to "off"),
+                ),
+            )
+        }
     }
 }

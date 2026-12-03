@@ -84,6 +84,12 @@ jobs:
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
+      # No database runs in this job (the tests used Testcontainers): the export must not need one.
+      - name: The API description without a database
+        working-directory: ${{ runner.temp }}/Tickets
+        run: |
+          ./gradlew eolentOpenApi -Peolent.repository=${{ github.workspace }}/build/staging-deploy
+          jq -e '(.paths | length) > 0 and (has("servers") | not)' build/openapi/v1.json
       - name: A repeated run changes nothing
         working-directory: ${{ runner.temp }}/Tickets
         env:
@@ -280,6 +286,14 @@ jobs:
           EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures.json" \
           EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
           node --test conformance/tests/*.test.mjs
+      # The export mode (--eolent.openapi.export) starts the host without a database: its description must be the served one.
+      - name: The description exported without a database is the one the host serves
+        run: |
+          java -jar samples/conformance-host/build/libs/conformance-host.jar --eolent.openapi.export="$RUNNER_TEMP/exported.json" \
+            --spring.datasource.url=jdbc:postgresql://127.0.0.1:1/none
+          curl -sf http://localhost:8080/openapi/v1.json | jq -S 'del(.servers)' > "$RUNNER_TEMP/served.json"
+          jq -S . "$RUNNER_TEMP/exported.json" > "$RUNNER_TEMP/exported-sorted.json"
+          diff "$RUNNER_TEMP/served.json" "$RUNNER_TEMP/exported-sorted.json"
       # The platform operations the host describes against the description the React kit generates its client from
       # (eolent-react at the commit in react-ref.txt; hub ADR 0014, decision 3). tools/platform-openapi/pending.txt lists
       # the operations not built yet.
