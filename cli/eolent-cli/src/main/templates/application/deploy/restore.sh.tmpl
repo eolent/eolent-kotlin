@@ -1,0 +1,68 @@
+# Restores a dump into the live database: checks it first, then stops the host, drops and recreates the database,
+# restores, migrates (a current dump needs nothing; an older one is brought forward) and starts the stack again.
+#   bash restore.sh <dump> [--yes]        (without --yes it asks you to type the name of the database)
+set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+
+dump=""; yes=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --yes) yes=1; shift ;;
+    -*) die "Unknown argument: $1. Usage: bash restore.sh <dump> [--yes]" ;;
+    *) dump="$(abspath "$1")"; shift ;;
+  esac
+done
+[ -n "$dump" ] || die "Usage: bash restore.sh <dump> [--yes]"
+verify_dump "$dump" || exit 1
+database_running || die "The database is not running (docker compose up -d database)."
+
+if [ "$yes" != 1 ]; then
+  echo "This DROPS the database $DB on this machine and restores $(basename "$dump") into it."
+  read -r -p "Type the name of the database ($DB) to continue: " answer
+  [ "$answer" = "$DB" ] || die "Not confirmed: nothing was changed."
+fi
+{{#PostgreSql}}
+
+dc cp "$dump" database:/tmp/eolent-restore.dump >/dev/null 2>&1 || die "Could not copy the dump into the database container: nothing was changed."
+# The dump must restore before the live database is dropped: a trial into a scratch database first (the archive's table
+# of contents alone says nothing about its data).
+trial="eolent_restore_trial_$$"
+sql_in -d postgres -c "CREATE DATABASE $trial" >/dev/null || die "A scratch database for the trial restore could not be created: nothing was changed."
+if ! dc exec -T database pg_restore -U "$DB_USER" -d "$trial" --no-owner --exit-on-error /tmp/eolent-restore.dump >/dev/null 2>&1; then
+  sql_in -d postgres -c "DROP DATABASE IF EXISTS $trial WITH (FORCE)" >/dev/null 2>&1 || true
+  dc exec -T database rm -f /tmp/eolent-restore.dump >/dev/null 2>&1 || true
+  die "$(basename "$dump") does not restore (a trial into a scratch database failed): nothing was changed."
+fi
+sql_in -d postgres -c "DROP DATABASE IF EXISTS $trial WITH (FORCE)" >/dev/null
+echo "Stopping the host and the proxy."
+dc stop host caddy >/dev/null 2>&1 || true
+sql_in -d postgres -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null
+sql_in -d postgres -c "CREATE DATABASE $DB OWNER $DB_USER" >/dev/null
+echo "Restoring."
+dc exec -T database pg_restore -U "$DB_USER" -d "$DB" --no-owner --exit-on-error /tmp/eolent-restore.dump \
+  || die "The restore failed: the database $DB is partly restored. Fix the cause and run restore.sh again (it starts from an empty database)."
+dc exec -T database rm -f /tmp/eolent-restore.dump
+{{/PostgreSql}}
+{{#MySql}}
+
+tail -n 1 "$dump" | grep -q "Dump completed" || die "$(basename "$dump") is not a complete dump: nothing was changed."
+# The dump must import before the live database is dropped: a trial import into a scratch database first.
+trial="eolent_restore_trial_$$"
+sql_root -e "CREATE DATABASE \`$trial\`" || die "A scratch database for the trial import could not be created: nothing was changed."
+if ! sql_root "$trial" < "$dump"; then
+  sql_root -e "DROP DATABASE IF EXISTS \`$trial\`" || true
+  die "$(basename "$dump") does not import (a trial into a scratch database failed): nothing was changed."
+fi
+sql_root -e "DROP DATABASE IF EXISTS \`$trial\`"
+echo "Stopping the host and the proxy."
+dc stop host caddy >/dev/null 2>&1 || true
+sql_root -e "DROP DATABASE IF EXISTS \`$DB\`; CREATE DATABASE \`$DB\`"
+echo "Restoring."
+sql_root "$DB" < "$dump" \
+  || die "The restore failed: the database $DB is partly restored. Fix the cause and run restore.sh again (it starts from an empty database)."
+{{/MySql}}
+echo "Migrating (a no-op for a current dump)."
+dc run --rm migrate || die "The migration failed: the database $DB is restored but the host is NOT started. Fix the cause, then run: docker compose up -d (in deploy/)."
+echo "Starting the stack."
+dc up -d
+echo "Restored $(basename "$dump")."

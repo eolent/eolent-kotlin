@@ -19,7 +19,7 @@ cd deploy
 cp .env.example .env
 ```
 
-Fill in `.env`: the domain (`SITE_ADDRESS`), a database password and a cursor key (`openssl rand -hex 24`, `openssl rand -base64 32`), the identity provider (`EOLENT_JWT_ISSUER_URI`, `EOLENT_JWT_AUDIENCE`), and for the first start the first tenant and its administrator's address and the first host operator. `.env` holds secrets and is never committed.
+Fill in `.env`: the domain (`SITE_ADDRESS`), a database password{{#MySql}} and the database's root password (`DATABASE_ROOT_PASSWORD`, for the backup scripts; it is set only when the database volume is first created: a volume made without it has a random root password nobody knows, so take a dump with the application's user (`mysqldump -u app`), recreate the volume with the setting, and load the dump){{/MySql}} and a cursor key (`openssl rand -hex 24`, `openssl rand -base64 32`), the identity provider (`EOLENT_JWT_ISSUER_URI`, `EOLENT_JWT_AUDIENCE`), and for the first start the first tenant and its administrator's address and the first host operator. `.env` holds secrets and is never committed.
 
 ## 3. Start
 
@@ -36,6 +36,39 @@ Check it from outside: `curl https://<domain>/openapi/v1.json`. The host's readi
 
 Build and tag the image of a release (`APP_VERSION=1.2.0 docker compose build`), set `APP_VERSION` in `.env`, and `docker compose up -d`: `migrate` runs the new migrations first. Rolling back the image is safe only when the newer migrations are backward compatible (add, never rename or drop in the same release); otherwise restore the backup taken before the upgrade.
 
-## What this does not cover yet
+## 5. Backups, and proof that they can be restored
 
-Backup, the restore drill and the recovery after the database volume is lost come with the next version of this kit. Until then, back the database volume up with your own tooling. Telemetry and more than one instance of the host behind a load balancer are not part of this kit.
+Run these in `deploy/` (with `bash`: the files may not be executable after generation).
+
+```bash
+bash backup.sh                      # deploy/backups/app-<time>.dump, .counts (the manifest) and .sha256; 14 days kept
+bash restore-drill.sh               # restores the newest dump into a scratch database: PASS or FAIL
+```
+
+- **`backup.sh`** takes a consistent dump while the application runs. `--to <folder>` and `--keep <days>` change the folder and the retention; the time stamp in the file name orders the dumps, and the newest is never removed.
+{{#PostgreSql}}
+  The dump and the row counts of the manifest come from one snapshot, so the drill compares every table's name and row count exactly (not the values in the rows).
+{{/PostgreSql}}
+{{#MySql}}
+  `mysqldump --single-transaction` takes its own snapshot, which a separate count cannot share, so the manifest holds what the application's writes do not change: every table, and the rows of the migration histories. **On MySQL the drill does not compare the rows of the application's tables**: its PASS means the dump restores, every table is there, the migrations match and a tenant exists.
+{{/MySql}}
+- **`restore-drill.sh`** is the proof. It restores into a scratch database next to the live one (the live data is never touched) and says PASS only when the checksum, the restore and the manifest match and a tenant exists. **A backup that was never restored is a hope: run the drill after every backup.**
+- **Schedule them**, for example every night with cron, and make a failure reach a person (the `||` part prints one line only when something failed, which cron mails or your monitoring reads):
+
+  ```
+  30 2 * * *  deploy  cd /home/deploy/{{name}}/deploy && { bash backup.sh && bash restore-drill.sh; } >> /var/log/{{name}}-backup.log 2>&1 || echo "The backup or the restore drill FAILED on $(hostname)"
+  ```
+
+- **Copy them off the machine** (`rsync`, `rclone`): a backup on the machine that fails is gone with it. The dumps hold all your tenants' data: encrypt them in transit and at rest, and limit who can read the folder.
+- **Recovering** (a lost disk, a bad change, a new machine): set up the stack as in steps 2 and 3, copy a dump with its `.counts` and `.sha256` there, then
+
+  ```bash
+  docker compose up -d database
+  bash restore.sh /path/to/app-<time>.dump     # asks you to type the name of the database; --yes is for scripts
+  ```
+
+  `restore.sh` checks the checksum and the file first, **then** stops the host, drops and recreates the database, restores it, runs the migrations (a current dump needs none; an older one is brought forward) and starts the stack. Practise it once on a spare machine before you need it.
+
+## What this does not cover
+
+Point-in-time recovery (between two nightly dumps), telemetry, and more than one instance of the host behind a load balancer are not part of this kit.

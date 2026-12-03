@@ -1,0 +1,64 @@
+# The proof that a backup restores: the dump goes into a scratch database next to the live one (the live data is never
+# touched), and PASS is printed only when the checksum, the restore and the manifest match and a tenant exists.
+#   bash restore-drill.sh [<dump>] [--folder <folder>]      (the newest dump of deploy/backups by default)
+set -euo pipefail
+EOLENT_FAIL_PREFIX="FAIL: "
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+
+dump=""; folder="$BACKUP_DIR_DEFAULT"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --folder) folder="$(abspath "${2:?--folder needs a folder}")"; shift 2 ;;
+    -*) echo "FAIL: unknown argument $1. Usage: bash restore-drill.sh [<dump>] [--folder <folder>]"; exit 1 ;;
+    *) dump="$(abspath "$1")"; shift ;;
+  esac
+done
+[ -n "$dump" ] || dump="$(newest_dump "$folder" || true)"
+[ -n "$dump" ] || { echo "FAIL: there is no dump in $folder."; exit 1; }
+scratch="eolent_drill_$(date -u +%Y%m%d%H%M%S)_$$"
+reported=0
+fail() { reported=1; echo "FAIL: $*"; exit 1; }
+cleanup() {
+  local code=$?
+  if [ "$code" != 0 ] && [ "$reported" != 1 ]; then echo "FAIL: the drill stopped unexpectedly (exit $code)."; fi
+{{#PostgreSql}}
+  sql_in -d postgres -c "DROP DATABASE IF EXISTS $scratch WITH (FORCE)" >/dev/null 2>&1 || true
+  dc exec -T database rm -f /tmp/eolent-drill.dump >/dev/null 2>&1 || true
+{{/PostgreSql}}
+{{#MySql}}
+  sql_root -e "DROP DATABASE IF EXISTS \`$scratch\`" >/dev/null 2>&1 || true
+{{/MySql}}
+}
+trap cleanup EXIT
+
+reason="$(verify_dump "$dump" 2>&1)" || fail "$reason"
+[ -f "$dump.counts" ] || fail "the manifest $dump.counts is missing."
+database_running || fail "the database is not running (docker compose up -d database)."
+{{#PostgreSql}}
+
+sql_in -d postgres -c "CREATE DATABASE $scratch" >/dev/null || fail "the scratch database could not be created."
+dc cp "$dump" database:/tmp/eolent-drill.dump >/dev/null 2>&1 || fail "the dump could not be copied into the database container."
+log="$(mktemp)"
+dc exec -T database pg_restore -U "$DB_USER" -d "$scratch" --no-owner --exit-on-error /tmp/eolent-drill.dump >/dev/null 2>"$log" \
+  || { reason="$(head -n 3 "$log" | tr '\n' ' ')"; rm -f "$log"; fail "the restore did not succeed: $reason"; }
+rm -f "$log"
+restored="$(printf '%s\n' "$MANIFEST_SQL" | sql_in -d "$scratch" -tA -f -)" || fail "the rows of the restored database could not be counted."
+tenants="$(sql_in -d "$scratch" -tA -c "SELECT count(*) FROM eolent_tenant" 2>/dev/null || echo 0)"
+{{/PostgreSql}}
+{{#MySql}}
+
+sql_root -e "CREATE DATABASE \`$scratch\`" || fail "the scratch database could not be created."
+log="$(mktemp)"
+sql_root "$scratch" < "$dump" 2>"$log" || { reason="$(head -n 3 "$log" | tr '\n' ' ')"; rm -f "$log"; fail "the restore did not succeed: $reason"; }
+rm -f "$log"
+restored="$(manifest_of "$scratch")" || fail "the restored database could not be read."
+tenants="$(sql_root -N "$scratch" -e "SELECT COUNT(*) FROM eolent_tenant" 2>/dev/null || echo 0)"
+{{/MySql}}
+expected="$(grep -E '^table\|' "$dump.counts")"
+if [ "$restored" != "$expected" ]; then
+  # (diff exits 1 when they differ, which is the point: the status of the pipe is not looked at.)
+  difference="$( { diff <(printf '%s\n' "$expected") <(printf '%s\n' "$restored") || true; } | grep -E '^[<>]' | head -n 2 | tr '\n' ' ')"
+  fail "the restored database differs from the manifest (first difference: $difference)"
+fi
+[ "${tenants:-0}" -ge 1 ] || fail "the restored database has no tenant."
+echo "PASS: $(basename "$dump") restores, and its $(grep -c '^table|' "$dump.counts") tables match the manifest; $tenants tenant(s) are in it."
