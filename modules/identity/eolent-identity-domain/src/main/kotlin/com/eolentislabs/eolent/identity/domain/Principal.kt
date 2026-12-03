@@ -15,7 +15,7 @@ public enum class PrincipalStatus(
     /** Can sign in. */
     ACTIVE("active"),
 
-    /** Locked out: it holds no permission, and the sign-in of a later phase refuses it. */
+    /** Locked out: it holds no permission, and its sign-in is refused. */
     DISABLED("disabled"),
     ;
 
@@ -34,15 +34,16 @@ public class Principal(
     public val id: UUID,
     public val tenantId: UUID,
     /** Lower case; unique in the tenant. */
-    public val email: String,
+    public var email: String,
     public var displayName: String?,
     public var status: PrincipalStatus,
-    /** How the row came to exist: [SOURCE_INVITED] or [SOURCE_SEED]. */
-    public val source: String,
-    /** The issuer and subject of the identity provider's token; null until the person first signs in. */
-    public val issuer: String?,
-    public val subject: String?,
-    public val lastSeenAt: Instant?,
+    /** How the row came to exist: [SOURCE_INVITED], [SOURCE_AUTO_PROVISIONED] or [SOURCE_SEED]. */
+    public var source: String,
+    /** The issuer and subject of the identity provider's token; null until the person first signs in. Unique in the tenant. */
+    public var issuer: String?,
+    public var subject: String?,
+    /** When the person last signed in, written at most once per interval of the settings. */
+    public var lastSeenAt: Instant?,
     public val createdAt: Instant,
     public var updatedAt: Instant,
     public var version: String,
@@ -50,9 +51,14 @@ public class Principal(
     public companion object {
         public const val SOURCE_INVITED: String = "invited"
         public const val SOURCE_SEED: String = "seed"
+
+        /** Created at the first sign-in of a person who had no invitation, where the deployment allows it. */
+        public const val SOURCE_AUTO_PROVISIONED: String = "autoProvisioned"
         public const val KIND_USER: String = "user"
         public const val EMAIL_LENGTH: Int = 254
         public const val DISPLAY_NAME_LENGTH: Int = 200
+        public const val ISSUER_LENGTH: Int = 500
+        public const val SUBJECT_LENGTH: Int = 200
 
         /** An address as it is stored and compared. */
         public fun normalizeEmail(email: String): String = email.trim().lowercase(Locale.ROOT)

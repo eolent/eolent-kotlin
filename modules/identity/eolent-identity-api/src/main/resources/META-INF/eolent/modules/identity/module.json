@@ -164,6 +164,12 @@
       "description": "A user was invited."
     },
     {
+      "name": "identity.user.activated",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "A person signed in for the first time and was bound to its invitation, or was created by auto-provisioning."
+    },
+    {
       "name": "identity.user.disabled",
       "direction": "publishes",
       "entity": "Principal",

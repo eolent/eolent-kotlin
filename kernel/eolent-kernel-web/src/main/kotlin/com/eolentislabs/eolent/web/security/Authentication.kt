@@ -70,15 +70,43 @@ public fun interface BearerAuthenticator {
     }
 }
 
-/** A [BearerAuthenticator] for JWT access tokens, verified by [decoder] (signature, expiry and the configured issuer). */
+/**
+ * Turns the claims of a verified token into the claims the kernel reads ([EolentClaims]). An identity provider's `sub` is
+ * its own id of the person, not an Eolent principal id: a module that keeps the principals (the identity module) maps one
+ * to the other. Null refuses the token (401). A failure of the mapping itself, such as its database being unreachable,
+ * is thrown: it is not a bad token.
+ */
+public fun interface TokenClaimsMapping {
+    /** The claims for [EolentClaims.callerOf], or null when the token belongs to nobody who may sign in. */
+    public fun map(claims: Map<String, Any?>): Map<String, Any?>?
+
+    public companion object {
+        /**
+         * The token's claims are the kernel's as they are: tokens this application signs itself
+         * ([com.eolentislabs.eolent.web.platform.OwnTokenIssuer]).
+         */
+        public val UNCHANGED: TokenClaimsMapping = TokenClaimsMapping { it }
+    }
+}
+
+/**
+ * A [BearerAuthenticator] for JWT access tokens, verified by [decoder] (signature, expiry and the configured issuer), whose
+ * claims [mapping] turns into the kernel's.
+ */
 public class JwtBearerAuthenticator(
     private val decoder: JwtDecoder,
+    private val mapping: TokenClaimsMapping = TokenClaimsMapping.UNCHANGED,
 ) : BearerAuthenticator {
+    override fun authenticate(token: String): Caller? {
+        val claims = decode(token) ?: return null
+        return mapping.map(claims)?.let(EolentClaims::callerOf)
+    }
+
     // Any failure to decode or check the token refuses it (401); none may turn into a 500 or let the request through.
     @Suppress("TooGenericExceptionCaught")
-    override fun authenticate(token: String): Caller? =
+    private fun decode(token: String): Map<String, Any?>? =
         try {
-            EolentClaims.callerOf(decoder.decode(token).claims)
+            decoder.decode(token).claims
         } catch (_: JwtException) {
             null
         } catch (exception: RuntimeException) {

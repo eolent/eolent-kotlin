@@ -37,6 +37,7 @@ public class UserService(
     private val unitOfWork: UnitOfWork,
     private val ids: IdGenerator,
     private val rules: UserRules,
+    private val cache: PrincipalCache? = null,
 ) {
     /**
      * Invites a user: an `invited` user with the address, holding the roles named. The roles' permissions are checked
@@ -110,21 +111,23 @@ public class UserService(
      * Disables a user: it holds no permission any more. The last administrator who can act is not disabled. Disabling a
      * disabled user changes nothing. The check and the change are one serializable transaction, so two requests that
      * disable two different administrators cannot both pass it. Disabling an administrator needs a caller who holds every
-     * tenant permission ([held]), checked first, also when nothing changes.
+     * tenant permission ([held]), checked first, also when nothing changes. Its sign-in is refused from then on: at once
+     * on this instance, and on the others once they forget what they remembered of it.
      */
     public fun disable(
         id: UUID,
         held: Set<PermissionName>,
     ): Principal =
-        rules.serializable(unitOfWork) { outbox ->
-            val user = stores.principals.get(id) ?: throw NotFoundException()
-            rules.requireMayChangeAdministrator(held, user)
-            if (user.status != PrincipalStatus.DISABLED) {
-                rules.ensureAnotherAdministrator(user)
-                setStatus(outbox, user, PrincipalStatus.DISABLED, IdentityEvents.USER_DISABLED)
-            }
-            user
-        }
+        rules
+            .serializable(unitOfWork) { outbox ->
+                val user = stores.principals.get(id) ?: throw NotFoundException()
+                rules.requireMayChangeAdministrator(held, user)
+                if (user.status != PrincipalStatus.DISABLED) {
+                    rules.ensureAnotherAdministrator(user)
+                    setStatus(outbox, user, PrincipalStatus.DISABLED, IdentityEvents.USER_DISABLED)
+                }
+                user
+            }.also { cache?.invalidate(it.id) }
 
     /**
      * Enables a disabled user again: active when it has signed in before, invited otherwise. Enabling an administrator
@@ -134,15 +137,16 @@ public class UserService(
         id: UUID,
         held: Set<PermissionName>,
     ): Principal =
-        unitOfWork.runRetryingConflicts { outbox ->
-            val user = stores.principals.get(id) ?: throw NotFoundException()
-            rules.requireMayChangeAdministrator(held, user)
-            if (user.status == PrincipalStatus.DISABLED) {
-                val status = if (user.subject == null) PrincipalStatus.INVITED else PrincipalStatus.ACTIVE
-                setStatus(outbox, user, status, IdentityEvents.USER_ENABLED)
-            }
-            user
-        }
+        unitOfWork
+            .runRetryingConflicts { outbox ->
+                val user = stores.principals.get(id) ?: throw NotFoundException()
+                rules.requireMayChangeAdministrator(held, user)
+                if (user.status == PrincipalStatus.DISABLED) {
+                    val status = if (user.subject == null) PrincipalStatus.INVITED else PrincipalStatus.ACTIVE
+                    setStatus(outbox, user, status, IdentityEvents.USER_ENABLED)
+                }
+                user
+            }.also { cache?.invalidate(it.id) }
 
     private fun setStatus(
         outbox: com.eolentislabs.eolent.kernel.outbox.Outbox,

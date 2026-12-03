@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.sql.ResultSet
+import java.time.Instant
 import java.util.Locale
 import java.util.UUID
 
@@ -18,11 +19,41 @@ public class JdbcPrincipalStore(
     private val jdbc: JdbcClient,
     private val vendor: SqlVendor,
 ) : PrincipalStore {
-    private fun tenant(): Any? = vendor.uuid(TenantContext.requireTenantId())
+    private val tenant: Any? get() = vendor.uuid(TenantContext.requireTenantId())
 
     override fun get(id: UUID): Principal? = one("id = ?", vendor.uuid(id))
 
     override fun findByEmail(email: String): Principal? = one("email = ?", email)
+
+    override fun findBySubject(
+        issuer: String,
+        subject: String,
+    ): Principal? =
+        jdbc
+            .sql("$SELECT where tenant_id = ? and issuer = ? and subject = ?")
+            .params(listOf(tenant, issuer, subject))
+            .query(::principal)
+            .optional()
+            .orElse(null)
+
+    override fun touch(
+        id: UUID,
+        at: Instant,
+        notBefore: Instant,
+    ): Boolean =
+        jdbc
+            .sql(
+                "update eolent_identity_principal set last_seen_at = ? where tenant_id = ? and id = ? and status <> ? " +
+                    "and (last_seen_at is null or last_seen_at <= ?)",
+            ).params(
+                listOf(
+                    vendor.instant(at),
+                    tenant,
+                    vendor.uuid(id),
+                    PrincipalStatus.DISABLED.apiName,
+                    vendor.instant(notBefore),
+                ),
+            ).update() == 1
 
     override fun list(
         limit: Int,
@@ -83,15 +114,20 @@ public class JdbcPrincipalStore(
     ): Boolean =
         jdbc
             .sql(
-                "update eolent_identity_principal set display_name = ?, status = ?, updated_at = ?, version = ? " +
-                    "where tenant_id = ? and id = ? and version = ?",
+                "update eolent_identity_principal set email = ?, display_name = ?, status = ?, source = ?, issuer = ?, subject = ?, " +
+                    "last_seen_at = ?, updated_at = ?, version = ? where tenant_id = ? and id = ? and version = ?",
             ).params(
                 listOf(
+                    principal.email,
                     principal.displayName,
                     principal.status.apiName,
+                    principal.source,
+                    principal.issuer,
+                    principal.subject,
+                    vendor.instant(principal.lastSeenAt),
                     vendor.instant(principal.updatedAt),
                     principal.version,
-                    tenant(),
+                    tenant,
                     vendor.uuid(principal.id),
                     expectedVersion,
                 ),
@@ -99,7 +135,7 @@ public class JdbcPrincipalStore(
 
     private fun conditions(filter: PrincipalFilter): Pair<String, List<Any?>> {
         val clauses = mutableListOf("tenant_id = ?")
-        val values = mutableListOf<Any?>(tenant())
+        val values = mutableListOf<Any?>(tenant)
         if (filter.statuses.isNotEmpty()) {
             clauses += "status in (" + filter.statuses.joinToString(", ") { "?" } + ")"
             values.addAll(filter.statuses.map { it.apiName })
@@ -127,7 +163,7 @@ public class JdbcPrincipalStore(
     ): Principal? =
         jdbc
             .sql("$SELECT where tenant_id = ? and $condition")
-            .params(listOf(tenant(), value))
+            .params(listOf(tenant, value))
             .query(::principal)
             .optional()
             .orElse(null)

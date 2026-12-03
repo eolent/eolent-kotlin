@@ -16,12 +16,15 @@ import java.util.UUID
 /**
  * Signs access tokens with this application's own HS256 key, the one `eolent.jwt.secret` verifies: for an application
  * that signs its users in itself, and for development and conformance runs. It writes the claims the kernel reads
- * ([EolentClaims]). An application with several services, or one that needs key rotation, uses an identity provider.
+ * ([EolentClaims]), and [issuer] as `iss`, so a mapping of tokens ([com.eolentislabs.eolent.web.security.TokenClaimsMapping])
+ * can tell them from an identity provider's. An application with several services, or one that needs key rotation, uses
+ * an identity provider.
  */
 public class OwnTokenIssuer(
     secret: String,
     private val clock: Clock,
     private val lifetime: Duration = Duration.ofHours(1),
+    private val issuer: String = ISSUER,
 ) {
     private val key: ByteArray = secret.toByteArray()
 
@@ -35,6 +38,7 @@ public class OwnTokenIssuer(
         val claims =
             JWTClaimsSet
                 .Builder()
+                .issuer(issuer)
                 .subject(caller.id.toString())
                 .issueTime(Date.from(now))
                 .expirationTime(Date.from(now + lifetime))
@@ -49,7 +53,9 @@ public class OwnTokenIssuer(
         return SignedJWT(JWSHeader(JWSAlgorithm.HS256), claims).apply { sign(MACSigner(key)) }.serialize()
     }
 
-    private companion object {
-        const val MIN_SECRET_BYTES = 32
+    public companion object {
+        /** The issuer of the tokens unless another is given: they carry the principal id as `sub`. */
+        public const val ISSUER: String = "urn:eolent:own-token-issuer"
+        private const val MIN_SECRET_BYTES = 32
     }
 }

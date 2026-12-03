@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
 import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
 import com.eolentislabs.eolent.identity.application.IdentityStores
+import com.eolentislabs.eolent.identity.application.PrincipalCache
 import com.eolentislabs.eolent.identity.application.RoleAssignments
 import com.eolentislabs.eolent.identity.application.RoleQueries
 import com.eolentislabs.eolent.identity.application.RoleService
@@ -38,6 +39,7 @@ import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.time.Clock
+import java.time.Duration
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -53,6 +55,7 @@ import javax.sql.DataSource
     UsersController::class,
     TenantAdministratorsController::class,
     IdentityUsersConfiguration::class,
+    IdentitySignInConfiguration::class,
 )
 @EnableConfigurationProperties(IdentityProperties::class)
 public class IdentityAutoConfiguration {
@@ -125,7 +128,8 @@ public class IdentityUsersConfiguration {
         unitOfWork: UnitOfWork,
         ids: IdGenerator,
         rules: UserRules,
-    ): UserService = UserService(stores, unitOfWork, ids, rules)
+        cache: PrincipalCache,
+    ): UserService = UserService(stores, unitOfWork, ids, rules, cache)
 
     @Bean
     @ConditionalOnMissingBean
@@ -174,12 +178,51 @@ public class IdentityUsersConfiguration {
         }
 }
 
+private const val DEFAULT_CACHE_SECONDS = 30L
+
 /** The settings of the identity module (`eolent.identity`). */
 @ConfigurationProperties("eolent.identity")
 public data class IdentityProperties(
     /** Users registered at startup with their grants: development, tests and samples only. */
     val seed: List<Seed> = emptyList(),
+    /** How a person who signed in at the identity provider becomes a user. */
+    val signIn: SignIn = SignIn(),
 ) {
+    /** The settings of sign-in (`eolent.identity.sign-in`). */
+    public data class SignIn(
+        /**
+         * Issuers of tokens whose `sub` is the Eolent principal id already (the tokens a test, a sample or a conformance
+         * run signs with [com.eolentislabs.eolent.web.platform.OwnTokenIssuer]). A production host refuses to start with one.
+         */
+        val principalIdIssuers: List<String> = emptyList(),
+        /** Whether a person who signs in with no invitation gets a user with no role (off: only invited people sign in). */
+        val autoProvision: Boolean = false,
+        /** The most users auto-provisioning creates per tenant per minute, counted by each instance. */
+        val autoProvisionLimitPerMinute: Int = 60,
+        /**
+         * How long an instance remembers which user a token belongs to (0 to 60 seconds): another instance refuses a
+         * disabled user within this time.
+         */
+        val principalCacheDuration: Duration = Duration.ofSeconds(DEFAULT_CACHE_SECONDS),
+        /** How rarely the time of a user's last sign-in is written. */
+        val lastSeenInterval: Duration = Duration.ofHours(1),
+        /** The names of the claims of the identity provider's tokens. */
+        val claims: ClaimNames = ClaimNames(),
+    )
+
+    /** The names of the claims of an identity provider's token; the standard ones and `tenant_id` by default. */
+    public data class ClaimNames(
+        val issuer: String = "iss",
+        /** The provider's own id of the person. */
+        val subject: String = "sub",
+        /** The tenant the person belongs to, a UUID; the provider sets it. */
+        val tenant: String = "tenant_id",
+        val email: String = "email",
+        /** Whether the provider verified the address (`true`). */
+        val emailVerified: String = "email_verified",
+        val name: String = "name",
+    )
+
     /** A seeded user: an active user of [tenantId] with the id [principalId], an administrator or holding [permissions]. */
     public data class Seed(
         val tenantId: UUID,
