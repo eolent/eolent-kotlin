@@ -55,8 +55,7 @@ jobs:
           check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
           check spec/audit-entry.schema.json modules/audit/eolent-audit-infrastructure/src/main/resources/com/eolentislabs/eolent/audit/infrastructure/audit-entry.schema.json
-          check spec/examples/localization.module.json kernel/eolent-kernel-web/src/test/resources/META-INF/eolent/modules/localization/module.json
-          check spec/examples/localization.module.json samples/conformance-host/src/main/resources/META-INF/eolent/modules/localization/module.json
+          check spec/examples/localization.module.json modules/localization/eolent-localization-api/src/main/resources/META-INF/eolent/modules/localization/module.json
           for example in hub/spec/examples/*.module.json; do
             check "spec/examples/$(basename "$example")" "kernel/eolent-kernel/src/test/resources/hub-examples/$(basename "$example")"
           done
