@@ -159,7 +159,7 @@ public class RoleAssignments(
                         UserRules.newVersion(),
                     ).also(stores.principals::add)
             val admin = roles.ensureAdministratorRole(outbox).id
-            val own = seedRole("seed:$principalId", if (administrator) emptyList() else permissions).id
+            val own = seedRole("${Role.SEED_PREFIX}$principalId", if (administrator) emptyList() else permissions).id
             val (wanted, other) = if (administrator) admin to own else own to admin
             if (wanted !in roleIdsOf(user)) stores.assignments.add(user.id, wanted, now)
             stores.assignments.remove(user.id, other)

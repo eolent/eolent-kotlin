@@ -210,6 +210,7 @@ class RolesApiTest
             assertEquals("Identity.Roles.NameTaken", code(taken))
             assertEquals("ACCOUNTANTS", taken.body!!.get("name").stringValue())
             assertEquals("Identity.Roles.NameTaken", code(create("tenant ADMINISTRATOR")))
+            assertEquals("Identity.Roles.NameTaken", code(create("seed:${UUID.randomUUID()}")), "the seed's names are reserved")
             assertEquals(listOf("Eolent.Validation.Required" to "/name"), items(call("POST", "/api/v1/roles", mapOf("name" to " "))))
             assertEquals(
                 listOf("Eolent.Validation.TooLong" to "/description"),

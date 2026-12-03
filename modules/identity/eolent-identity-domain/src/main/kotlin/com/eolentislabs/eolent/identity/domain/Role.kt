@@ -29,6 +29,12 @@ public class Role(
         /** The name of the built-in administrator role, reserved in every tenant. */
         public const val ADMINISTRATOR_NAME: String = "Tenant administrator"
 
+        /**
+         * The start of the names of the development seed's own roles (`seed:<principal id>`), tenant and host: reserved
+         * for the seed, so it never takes over a role somebody made.
+         */
+        public const val SEED_PREFIX: String = "seed:"
+
         public fun normalize(name: String): String = name.trim().lowercase()
     }
 }

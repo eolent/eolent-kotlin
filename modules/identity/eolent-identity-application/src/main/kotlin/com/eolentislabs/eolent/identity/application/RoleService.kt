@@ -337,7 +337,10 @@ internal class RoleNames(
         val normalized = Role.normalize(name)
         val existing = roles.findByName(normalized)
         // The name of the built-in role is reserved for it, also in a tenant where it has not been created yet.
-        val reserved = existing == null && normalized == Role.normalize(Role.ADMINISTRATOR_NAME)
+        val reserved =
+            (existing == null && normalized == Role.normalize(Role.ADMINISTRATOR_NAME)) ||
+                // The seed's own roles: a seed role keeps its name, nobody else takes one.
+                (normalized.startsWith(Role.SEED_PREFIX) && (existing == null || existing.id != self))
         if ((existing != null && existing.id != self) || reserved) throw RoleService.nameTaken(name)
     }
 

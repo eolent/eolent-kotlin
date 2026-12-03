@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.identity.application
 import com.eolentislabs.eolent.identity.domain.HostOperator
 import com.eolentislabs.eolent.identity.domain.HostRole
 import com.eolentislabs.eolent.identity.domain.PrincipalStatus
+import com.eolentislabs.eolent.identity.domain.Role
 import com.eolentislabs.eolent.kernel.access.PermissionCatalog
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.audit.AuditKind
@@ -56,8 +57,10 @@ public class HostAccess(
     /**
      * Makes the configuration of a development operator the truth: the operator [principalId] (created active, or
      * enabled again), holding the host administrator role when [administrator], otherwise its own role `seed:<id>`
-     * with exactly [permissions]. The seed is exempt from the grantor's rule and may name tenant permissions, which
-     * count only where the deployment lets host principals hold them.
+     * with exactly [permissions] (a name the API refuses, so the seed never takes over a role somebody made). It runs at
+     * every start: an operator the configuration lists is enabled again even when it was disabled meanwhile, so in a
+     * shared development environment a restart undoes such a disable. The seed is exempt from the grantor's rule and
+     * may name tenant permissions, which count only where the deployment lets host principals hold them.
      */
     public fun seed(
         principalId: UUID,
@@ -141,7 +144,7 @@ public class HostAccess(
         principalId: UUID,
         permissions: Collection<String>,
     ): HostRole {
-        val name = "seed:$principalId"
+        val name = "${Role.SEED_PREFIX}$principalId"
         val role =
             stores.roles.findByName(name) ?: run {
                 val now = rules.now()

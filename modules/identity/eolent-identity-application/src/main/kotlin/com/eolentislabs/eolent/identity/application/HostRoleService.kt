@@ -29,7 +29,10 @@ public class HostRoleService(
     private val rules: UserRules,
     private val audit: HostAudit,
 ) {
-    /** Creates a host role with no permissions; its name is unique ignoring case, the administrator's name included. */
+    /**
+     * Creates a host role with no permissions; its name is unique ignoring case, and the administrator's name and names
+     * starting with `seed:` (the development seed's) are taken.
+     */
     public fun create(
         name: String?,
         description: String?,
@@ -38,8 +41,11 @@ public class HostRoleService(
         val trimmed = checkNotNull(name).trim()
         return nameDecides(trimmed) {
             unitOfWork.run { outbox ->
-                if (Role.normalize(trimmed) == Role.normalize(HostRole.ADMINISTRATOR_NAME) ||
-                    stores.roles.findByName(Role.normalize(trimmed)) != null
+                // The administrator's name and the seed's names are reserved, also before such a role exists.
+                val normalized = Role.normalize(trimmed)
+                if (normalized == Role.normalize(HostRole.ADMINISTRATOR_NAME) ||
+                    normalized.startsWith(Role.SEED_PREFIX) ||
+                    stores.roles.findByName(normalized) != null
                 ) {
                     throw nameTaken(trimmed)
                 }

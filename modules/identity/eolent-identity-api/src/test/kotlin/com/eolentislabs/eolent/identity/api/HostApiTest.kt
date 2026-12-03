@@ -118,6 +118,11 @@ class HostApiTest
                 call("POST", "$ROLES/$id/grants", mapOf("permissions" to listOf("Identity.HostRoles.Manage"))).code,
             )
             assertEquals("Identity.HostRoles.NameTaken", call("POST", "$ROLES", mapOf("name" to "host ADMINISTRATOR")).code)
+            assertEquals(
+                "Identity.HostRoles.NameTaken",
+                call("POST", "$ROLES", mapOf("name" to "Seed:${HOST_ADMIN.id}")).code,
+                "the seed's",
+            )
         }
 
         @Test
