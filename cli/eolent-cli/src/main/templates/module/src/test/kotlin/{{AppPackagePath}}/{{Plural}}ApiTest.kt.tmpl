@@ -1,0 +1,96 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.MediaType
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+/** The {{pluralWords}} of the {{Module}} module over HTTP, on a real database, as the development administrator. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("dev")
+@AutoConfigureRestTestClient
+class {{Plural}}ApiTest
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+    ) {
+        private val token =
+            tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
+
+        private fun create(name: String): Pair<String, String> {
+            val result =
+                client
+                    .post()
+                    .uri("/api/v1/{{path}}")
+                    .header("Authorization", "Bearer $token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(mapOf("name" to name))
+                    .exchange()
+                    .expectStatus()
+                    .isCreated
+                    .returnResult(Map::class.java)
+            val id = assertNotNull(result.responseBody)["id"].toString()
+            return id to assertNotNull(result.responseHeaders.eTag)
+        }
+
+        @Test
+        fun `create, read, list and change a {{entityWords}}`() {
+            val (id, etag) = create("first")
+            client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
+            client.get().uri("/api/v1/{{path}}?filter[name]=first").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
+            client
+                .patch()
+                .uri("/api/v1/{{path}}/$id")
+                .header("Authorization", "Bearer $token")
+                .header("If-Match", etag)
+                .contentType(MediaType.parseMediaType("application/merge-patch+json"))
+                .body(mapOf("name" to "renamed"))
+                .exchange()
+                .expectStatus()
+                .isOk
+        }
+
+        @Test
+        fun `a change from a stale version is refused, and a name is required`() {
+            val (id, etag) = create("second")
+            val patch = { version: String ->
+                client
+                    .patch()
+                    .uri("/api/v1/{{path}}/$id")
+                    .header("Authorization", "Bearer $token")
+                    .header("If-Match", version)
+                    .contentType(MediaType.parseMediaType("application/merge-patch+json"))
+                    .body(mapOf("name" to "x"))
+                    .exchange()
+            }
+            patch(etag).expectStatus().isOk
+            assertEquals(412, patch(etag).returnResult(String::class.java).status.value())
+            client
+                .post()
+                .uri("/api/v1/{{path}}")
+                .header("Authorization", "Bearer $token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(mapOf("name" to ""))
+                .exchange()
+                .expectStatus()
+                .isBadRequest
+        }
+
+        companion object {
+            @JvmStatic
+            @DynamicPropertySource
+            fun database(registry: DynamicPropertyRegistry) = {{AppName}}ApplicationTest.database(registry)
+        }
+    }

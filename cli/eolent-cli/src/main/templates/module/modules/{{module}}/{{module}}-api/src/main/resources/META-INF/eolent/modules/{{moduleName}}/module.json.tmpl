@@ -1,0 +1,20 @@
+{
+  "manifestVersion": "0.2",
+  "name": "{{moduleName}}",
+  "version": "1.0.0",
+  "displayName": "{{Module}}",
+  "description": "The {{Module}} module of {{AppName}}.",
+  "permissions": [
+    { "name": "{{Module}}.{{Plural}}", "displayName": "{{Plural}}" },
+    { "name": "{{Module}}.{{Plural}}.Read", "parent": "{{Module}}.{{Plural}}" },
+    { "name": "{{Module}}.{{Plural}}.Create", "parent": "{{Module}}.{{Plural}}" },
+    { "name": "{{Module}}.{{Plural}}.Update", "parent": "{{Module}}.{{Plural}}" }
+  ],
+  "entities": [{ "name": "{{Entity}}" }],
+  "operations": [
+    { "operationId": "{{operationPrefix}}List", "method": "GET", "path": "/api/v1/{{path}}", "permission": "{{Module}}.{{Plural}}.Read", "entity": "{{Entity}}" },
+    { "operationId": "{{operationPrefix}}Create", "method": "POST", "path": "/api/v1/{{path}}", "permission": "{{Module}}.{{Plural}}.Create", "entity": "{{Entity}}" },
+    { "operationId": "{{operationPrefix}}Get", "method": "GET", "path": "/api/v1/{{path}}/{{{entity}}Id}", "permission": "{{Module}}.{{Plural}}.Read", "entity": "{{Entity}}" },
+    { "operationId": "{{operationPrefix}}Update", "method": "PATCH", "path": "/api/v1/{{path}}/{{{entity}}Id}", "permission": "{{Module}}.{{Plural}}.Update", "entity": "{{Entity}}" }
+  ]
+}

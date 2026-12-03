@@ -1,0 +1,6 @@
+// The {{Module}} module as one dependency of the host: every layer, through its API layer.
+description = "{{Module}}"
+
+dependencies {
+    api(project(":modules:{{module}}:{{module}}-api"))
+}

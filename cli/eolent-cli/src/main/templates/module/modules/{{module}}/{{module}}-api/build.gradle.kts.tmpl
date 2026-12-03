@@ -1,0 +1,9 @@
+// The {{Module}} module, API layer (hub ADR 0004): its operations, its manifest and its wiring.
+description = "{{Module}}: API"
+
+dependencies {
+    api(project(":modules:{{module}}:{{module}}-infrastructure"))
+    implementation(libs.eolent.kernel.web)
+    implementation(libs.eolent.kernel.data)
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
+}
