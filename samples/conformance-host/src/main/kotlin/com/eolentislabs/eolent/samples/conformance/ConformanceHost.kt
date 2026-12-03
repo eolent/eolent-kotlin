@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.autoconfigure.SpringBootApplication
@@ -41,17 +42,23 @@ object Seed {
  */
 @SpringBootApplication(proxyBeanMethods = false)
 open class ConformanceHost {
-    /** Writes each principal's token to the file the CI job reads (EOLENT_SAMPLE_TOKENS_FILE), as KEY=value lines. */
+    /**
+     * Writes each principal's token to the file the CI job reads (EOLENT_SAMPLE_TOKENS_FILE), as KEY=value lines. A host
+     * that signs people in with an identity provider has no key of its own: asked for the file, it does not start.
+     */
     @Bean
     fun tokensFile(
-        tokens: OwnTokenIssuer,
+        tokens: ObjectProvider<OwnTokenIssuer>,
         @Value("\${EOLENT_SAMPLE_TOKENS_FILE:}") file: String,
     ): ApplicationRunner =
         ApplicationRunner {
             if (file.isNotBlank()) {
+                // Asked for tokens without a key to sign them: an error, not an empty file the suite would fail on later.
+                val issuer =
+                    checkNotNull(tokens.ifAvailable) { "EOLENT_SAMPLE_TOKENS_FILE is set, but the host has no key (eolent.jwt.secret)." }
                 Files.writeString(
                     Path.of(file),
-                    Seed.PRINCIPALS.entries.joinToString("\n", postfix = "\n") { (name, caller) -> "$name=${tokens.issue(caller)}" },
+                    Seed.PRINCIPALS.entries.joinToString("\n", postfix = "\n") { (name, caller) -> "$name=${issuer.issue(caller)}" },
                 )
             }
         }
