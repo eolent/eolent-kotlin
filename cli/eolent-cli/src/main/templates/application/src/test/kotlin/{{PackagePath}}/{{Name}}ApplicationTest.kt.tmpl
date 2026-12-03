@@ -1,0 +1,68 @@
+package {{Package}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+{{#PostgreSql}}
+import org.testcontainers.postgresql.PostgreSQLContainer
+{{/PostgreSql}}
+{{#MySql}}
+import org.testcontainers.mysql.MySQLContainer
+{{/MySql}}
+import java.util.UUID
+import kotlin.test.Test
+
+/** The host starts on a real database, migrates, seeds the development tenant and answers its administrator. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("dev")
+@AutoConfigureRestTestClient
+class {{Name}}ApplicationTest
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+    ) {
+        private val administrator =
+            Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT))
+
+        @Test
+        fun `the host is ready`() {
+            client.get().uri("/health/ready").exchange().expectStatus().isOk
+        }
+
+        @Test
+        fun `the seeded administrator signs in and a caller without a token does not`() {
+            client
+                .get()
+                .uri("/api/v1/me/access")
+                .header("Authorization", "Bearer ${tokens.issue(administrator)}")
+                .exchange()
+                .expectStatus()
+                .isOk
+            client.get().uri("/api/v1/me/access").exchange().expectStatus().isUnauthorized
+        }
+
+        companion object {
+{{#PostgreSql}}
+            private val database = PostgreSQLContainer("postgres:18").also { it.start() }
+{{/PostgreSql}}
+{{#MySql}}
+            private val database = MySQLContainer("mysql:9.7").also { it.start() }
+{{/MySql}}
+
+            @JvmStatic
+            @DynamicPropertySource
+            fun database(registry: DynamicPropertyRegistry) {
+                registry.add("spring.datasource.url") { database.jdbcUrl }
+                registry.add("spring.datasource.username") { database.username }
+                registry.add("spring.datasource.password") { database.password }
+            }
+        }
+    }

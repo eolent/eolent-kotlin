@@ -1,0 +1,548 @@
+{
+  "manifestVersion": "0.2",
+  "name": "identity",
+  "version": "0.1.0-alpha.2",
+  "displayName": "Identity",
+  "description": "The users of a tenant (invited, active, disabled), its roles, the permissions of its roles and who holds them. It supplies the grants the permission checker reads and tells a caller what it may do.",
+  "dependencies": [
+    {
+      "name": "tenants"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "Identity.Users",
+      "displayName": "User management"
+    },
+    {
+      "name": "Identity.Users.Read",
+      "displayName": "Read users",
+      "parent": "Identity.Users"
+    },
+    {
+      "name": "Identity.Users.Invite",
+      "displayName": "Invite users",
+      "parent": "Identity.Users"
+    },
+    {
+      "name": "Identity.Users.Update",
+      "displayName": "Change users",
+      "parent": "Identity.Users"
+    },
+    {
+      "name": "Identity.Users.Disable",
+      "displayName": "Disable and enable users",
+      "parent": "Identity.Users"
+    },
+    {
+      "name": "Identity.Users.AssignRoles",
+      "displayName": "Give roles to users and take them away",
+      "parent": "Identity.Users"
+    },
+    {
+      "name": "Identity.Roles",
+      "displayName": "Role management"
+    },
+    {
+      "name": "Identity.Roles.Read",
+      "displayName": "Read roles and the permissions that can be granted",
+      "parent": "Identity.Roles"
+    },
+    {
+      "name": "Identity.Roles.Create",
+      "displayName": "Create roles",
+      "parent": "Identity.Roles"
+    },
+    {
+      "name": "Identity.Roles.Update",
+      "displayName": "Change roles",
+      "parent": "Identity.Roles"
+    },
+    {
+      "name": "Identity.Roles.Delete",
+      "displayName": "Delete roles",
+      "parent": "Identity.Roles"
+    },
+    {
+      "name": "Identity.Roles.Grant",
+      "displayName": "Grant permissions to roles and take them away",
+      "parent": "Identity.Roles"
+    },
+    {
+      "name": "Identity.HostOperators",
+      "displayName": "Host operators",
+      "scope": "host"
+    },
+    {
+      "name": "Identity.HostOperators.Manage",
+      "displayName": "Register, disable and enable host operators",
+      "scope": "host",
+      "parent": "Identity.HostOperators"
+    },
+    {
+      "name": "Identity.HostRoles",
+      "displayName": "Host roles",
+      "scope": "host"
+    },
+    {
+      "name": "Identity.HostRoles.Manage",
+      "displayName": "Manage host roles, their permissions and who holds them",
+      "scope": "host",
+      "parent": "Identity.HostRoles"
+    },
+    {
+      "name": "Identity.TenantAdministrators",
+      "displayName": "Administrators of tenants",
+      "scope": "host"
+    },
+    {
+      "name": "Identity.TenantAdministrators.Invite",
+      "displayName": "Invite the administrator of a tenant",
+      "scope": "host",
+      "parent": "Identity.TenantAdministrators"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Principal",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "softDelete": false,
+      "sensitiveProperties": [
+        "email"
+      ],
+      "description": "A person of a tenant: invited, active or disabled. The Eolent principal id is the subject the kernel sees."
+    },
+    {
+      "name": "Role",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "description": "A named set of permissions of a tenant; the administrator role is built in."
+    },
+    {
+      "name": "RoleGrant",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "description": "One permission granted to a role."
+    },
+    {
+      "name": "RoleAssignment",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "description": "A user holds a role."
+    },
+    {
+      "name": "HostOperator",
+      "tenancy": "none",
+      "auditing": true,
+      "description": "A person who operates the deployment as a whole, bound to no tenant."
+    },
+    {
+      "name": "HostRole",
+      "tenancy": "none",
+      "auditing": true,
+      "description": "A named set of host permissions; the host administrator role is built in."
+    },
+    {
+      "name": "HostRoleGrant",
+      "tenancy": "none",
+      "auditing": true,
+      "description": "One host permission granted to a host role."
+    },
+    {
+      "name": "HostRoleAssignment",
+      "tenancy": "none",
+      "auditing": true,
+      "description": "A host operator holds a host role."
+    }
+  ],
+  "events": [
+    {
+      "name": "identity.user.invited",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "A user was invited."
+    },
+    {
+      "name": "identity.user.activated",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "A person signed in for the first time and was bound to its invitation, or was created by auto-provisioning."
+    },
+    {
+      "name": "identity.user.disabled",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "A user was disabled."
+    },
+    {
+      "name": "identity.user.enabled",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "A user was enabled again."
+    },
+    {
+      "name": "identity.role.created",
+      "direction": "publishes",
+      "entity": "Role",
+      "description": "A role was created."
+    },
+    {
+      "name": "identity.role.deleted",
+      "direction": "publishes",
+      "entity": "Role",
+      "description": "A role was deleted."
+    },
+    {
+      "name": "identity.role.grants-changed",
+      "direction": "publishes",
+      "entity": "Role",
+      "description": "The permissions of a role changed."
+    },
+    {
+      "name": "identity.role.assigned",
+      "direction": "publishes",
+      "entity": "RoleAssignment",
+      "description": "A role was given to a user."
+    },
+    {
+      "name": "identity.role.unassigned",
+      "direction": "publishes",
+      "entity": "RoleAssignment",
+      "description": "A role was taken from a user."
+    },
+    {
+      "name": "tenants.tenant.created",
+      "direction": "subscribes",
+      "description": "A new tenant: the module creates its administrator role and invites its first administrator."
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "identityMeAccessGet",
+      "method": "GET",
+      "path": "/api/v1/me/access",
+      "description": "What the current caller may do in the current tenant: the permissions and the features.",
+      "tenancy": "tenantScoped"
+    },
+    {
+      "operationId": "identityHostOperatorsList",
+      "method": "GET",
+      "path": "/api/v1/host/operators",
+      "description": "The host operators of the deployment, newest first, with the host roles they hold.",
+      "permission": "Identity.HostOperators.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsCreate",
+      "method": "POST",
+      "path": "/api/v1/host/operators",
+      "description": "Register a host operator by the issuer and subject that the identity provider sends for the person; it holds no role until one is given.",
+      "permission": "Identity.HostOperators.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsDisable",
+      "method": "POST",
+      "path": "/api/v1/host/operators/{operatorId}/actions/disable",
+      "description": "Disable a host operator. The last active host administrator cannot be disabled.",
+      "permission": "Identity.HostOperators.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsEnable",
+      "method": "POST",
+      "path": "/api/v1/host/operators/{operatorId}/actions/enable",
+      "description": "Enable a disabled host operator again.",
+      "permission": "Identity.HostOperators.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsRolesUnassign",
+      "method": "DELETE",
+      "path": "/api/v1/host/operators/{operatorId}/roles/{roleId}",
+      "description": "Take a host role from a host operator. The last active host administrator keeps the administrator role.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsRolesAssign",
+      "method": "PUT",
+      "path": "/api/v1/host/operators/{operatorId}/roles/{roleId}",
+      "description": "Give a host role to a host operator.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostRolesList",
+      "method": "GET",
+      "path": "/api/v1/host/roles",
+      "description": "The host roles of the deployment, newest first, with their permissions.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityHostRolesCreate",
+      "method": "POST",
+      "path": "/api/v1/host/roles",
+      "description": "Create a host role with no permissions.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityHostRolesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/host/roles/{roleId}",
+      "description": "Delete a host role nobody holds. The host administrator role cannot be deleted.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityHostRolesGrantsAdd",
+      "method": "POST",
+      "path": "/api/v1/host/roles/{roleId}/grants",
+      "description": "Grant host permissions to a host role: single permissions of host scope, all or nothing.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityHostRolesGrantsRemove",
+      "method": "DELETE",
+      "path": "/api/v1/host/roles/{roleId}/grants/{permission}",
+      "description": "Take a permission from a host role.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityPermissionsList",
+      "method": "GET",
+      "path": "/api/v1/permissions",
+      "description": "The permissions a role may be granted: every permission of tenant scope that an installed module declares, with its parent and module.",
+      "permission": "Identity.Roles.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Role"
+    },
+    {
+      "operationId": "identityRolesList",
+      "method": "GET",
+      "path": "/api/v1/roles",
+      "description": "The roles of the current tenant, newest first, with their permissions.",
+      "permission": "Identity.Roles.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Role"
+    },
+    {
+      "operationId": "identityRolesCreate",
+      "method": "POST",
+      "path": "/api/v1/roles",
+      "description": "Create a role with no permissions.",
+      "permission": "Identity.Roles.Create",
+      "tenancy": "tenantScoped",
+      "entity": "Role"
+    },
+    {
+      "operationId": "identityRolesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/roles/{roleId}",
+      "description": "Delete a role nobody holds. The administrator role cannot be deleted.",
+      "permission": "Identity.Roles.Delete",
+      "tenancy": "tenantScoped",
+      "entity": "Role"
+    },
+    {
+      "operationId": "identityRolesGet",
+      "method": "GET",
+      "path": "/api/v1/roles/{roleId}",
+      "description": "One role of the current tenant, with its permissions.",
+      "permission": "Identity.Roles.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Role"
+    },
+    {
+      "operationId": "identityRolesUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/roles/{roleId}",
+      "description": "Rename a role or change its description (JSON Merge Patch). The administrator role cannot be changed.",
+      "permission": "Identity.Roles.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Role"
+    },
+    {
+      "operationId": "identityRolesGrantsAdd",
+      "method": "POST",
+      "path": "/api/v1/roles/{roleId}/grants",
+      "description": "Grant permissions to a role: single permissions, all or nothing; a client that grants a group expands it first. One that is granted already is left as it is.",
+      "permission": "Identity.Roles.Grant",
+      "tenancy": "tenantScoped",
+      "entity": "Role"
+    },
+    {
+      "operationId": "identityRolesGrantsRemove",
+      "method": "DELETE",
+      "path": "/api/v1/roles/{roleId}/grants/{permission}",
+      "description": "Take a permission from a role. Taking one the role does not have changes nothing.",
+      "permission": "Identity.Roles.Grant",
+      "tenancy": "tenantScoped",
+      "entity": "Role"
+    },
+    {
+      "operationId": "identityTenantAdministratorsInvite",
+      "method": "POST",
+      "path": "/api/v1/tenants/{tenantId}/administrators",
+      "description": "Invite the administrator of a tenant (when it has none, or another one): the one act of a host operator that writes tenant data. It is audited as an action of the tenant.",
+      "permission": "Identity.TenantAdministrators.Invite",
+      "tenancy": "none"
+    },
+    {
+      "operationId": "identityUsersList",
+      "method": "GET",
+      "path": "/api/v1/users",
+      "description": "The users of the current tenant, newest first; filter[status]=invited, active or disabled; q searches e-mail address and display name.",
+      "permission": "Identity.Users.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersInvite",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "description": "Invite a user: the person signs in at the identity provider with this e-mail address and is bound to the invitation.",
+      "permission": "Identity.Users.Invite",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersGet",
+      "method": "GET",
+      "path": "/api/v1/users/{userId}",
+      "description": "One user of the current tenant, with the ids of the roles it holds.",
+      "permission": "Identity.Users.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/users/{userId}",
+      "description": "Change a user's display name (JSON Merge Patch).",
+      "permission": "Identity.Users.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersDisable",
+      "method": "POST",
+      "path": "/api/v1/users/{userId}/actions/disable",
+      "description": "Disable a user: it can no longer sign in. The last administrator of the tenant cannot be disabled. Disabling a disabled user changes nothing.",
+      "permission": "Identity.Users.Disable",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersEnable",
+      "method": "POST",
+      "path": "/api/v1/users/{userId}/actions/enable",
+      "description": "Enable a disabled user again. Enabling an enabled user changes nothing.",
+      "permission": "Identity.Users.Disable",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersRolesUnassign",
+      "method": "DELETE",
+      "path": "/api/v1/users/{userId}/roles/{roleId}",
+      "description": "Take a role from a user. The last administrator keeps the administrator role.",
+      "permission": "Identity.Users.AssignRoles",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityUsersRolesAssign",
+      "method": "PUT",
+      "path": "/api/v1/users/{userId}/roles/{roleId}",
+      "description": "Give a role to a user. A user that holds the role already is left as it is.",
+      "permission": "Identity.Users.AssignRoles",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    }
+  ],
+  "errors": [
+    {
+      "code": "Identity.Users.EmailTaken",
+      "status": 409,
+      "description": "A user with this e-mail address exists in the tenant.",
+      "arguments": [
+        "email"
+      ]
+    },
+    {
+      "code": "Identity.Roles.NameTaken",
+      "status": 409,
+      "description": "A role with this name exists in the tenant.",
+      "arguments": [
+        "name"
+      ]
+    },
+    {
+      "code": "Identity.Roles.SystemRole",
+      "status": 409,
+      "description": "The administrator role is built in and cannot be changed or deleted."
+    },
+    {
+      "code": "Identity.Roles.InUse",
+      "status": 409,
+      "description": "The role is still held by users."
+    },
+    {
+      "code": "Identity.Roles.LastAdministrator",
+      "status": 409,
+      "description": "The change would leave the tenant without an enabled administrator."
+    },
+    {
+      "code": "Identity.HostOperators.AlreadyExists",
+      "status": 409,
+      "description": "A host operator with this issuer and subject is registered already."
+    },
+    {
+      "code": "Identity.HostRoles.NameTaken",
+      "status": 409,
+      "description": "A host role with this name exists.",
+      "arguments": [
+        "name"
+      ]
+    },
+    {
+      "code": "Identity.HostRoles.SystemRole",
+      "status": 409,
+      "description": "The host administrator role is built in and cannot be changed or deleted."
+    },
+    {
+      "code": "Identity.HostRoles.InUse",
+      "status": 409,
+      "description": "The host role is still held by host operators."
+    },
+    {
+      "code": "Identity.HostRoles.LastAdministrator",
+      "status": 409,
+      "description": "The change would leave the deployment without an active host administrator."
+    }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": [
+      "i18n/en.json",
+      "i18n/cs.json"
+    ]
+  }
+}

@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.kernel.localization
 
+import com.ibm.icu.text.MessageFormat
 import com.ibm.icu.text.MessagePattern
+import com.ibm.icu.util.ULocale
 import tools.jackson.core.JacksonException
 import tools.jackson.core.StreamReadFeature
 import tools.jackson.databind.json.JsonMapper
@@ -96,7 +98,14 @@ public object MessageSyntax {
                 return "not an ICU message: ${exception.message}"
             }
         if (pattern.hasNumberedArguments()) return "arguments are named, not numbered"
-        return null
+        // The parser accepts any argument type name; building the format checks that ICU knows the types and styles, so
+        // a message the localizer could not build is refused with its file.
+        return try {
+            MessageFormat(message, ULocale.ROOT)
+            null
+        } catch (exception: IllegalArgumentException) {
+            "not an ICU message: ${exception.message}"
+        }
     }
 
     /** The names of the arguments [message] uses, in any form (simple, number, date, plural, select). */

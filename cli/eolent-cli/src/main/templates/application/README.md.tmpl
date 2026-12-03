@@ -1,0 +1,33 @@
+# {{Name}}
+
+An application on [Eolent](https://github.com/eolent/eolent) {{EolentVersion}}, Kotlin and Spring Boot, on {{DatabaseTitle}}. Made with `eolent new`.
+
+## Run it
+
+Needs JDK 25 and Docker.
+
+```bash
+docker compose up -d
+./gradlew bootRun --args='--spring.profiles.active=dev'
+```
+
+`src/main/resources/application-dev.properties` holds keys `eolent new` made at random for this application. They are for development only (the `dev` profile, never a production one, which refuses the seeds and the own tokens), so committing them is safe as long as no production setting comes from that file; give production its keys through the environment.
+
+The host listens on port 8081, creates its tables, seeds the tenant {{Name}} and its administrator, and prints a development token (`DEV TOKEN admin@{{name}}.example: ...`). With it:
+
+```bash
+curl -s http://localhost:8081/health/ready
+curl -s -H "Authorization: Bearer <token>" http://localhost:8081/api/v1/me/access
+```
+
+## Test it
+
+```bash
+./gradlew build
+```
+
+The tests start the host on a real {{DatabaseTitle}} in Docker (Testcontainers).
+
+## The command line
+
+`java eolent/Eolent.java <command>` runs the Eolent command line of this application's version ({{EolentVersion}}) with the JDK alone: the launcher downloads it once from Maven Central and checks it against the hash written in the launcher. `java eolent/Eolent.java help` lists the commands.

@@ -2,15 +2,17 @@
 
 The Kotlin and Spring Boot implementation of [Eolent](https://github.com/eolent/eolent), an open-source framework for multi-tenant business applications. It implements the same language-neutral specification as the C# reference implementation, [eolent-dotnet](https://github.com/eolent/eolent-dotnet), and works with the same [React kit](https://github.com/eolent/eolent-react).
 
-> **Status: pre-alpha, nothing published.** This repository has just been created. There is no code yet, and no packages on Maven Central. Do not depend on anything here.
+> **Status: alpha.** The artifacts are on Maven Central (group `com.eolentislabs.eolent`, from `0.1.0-alpha.1`). Anything may change between alphas; see [stability](docs/stability.md).
 
-## What it will be
+## What it is
 
-- A kernel and the platform modules (identity, tenants, audit, localization) on Kotlin, Spring Boot and the JDK's current LTS release.
+- A kernel and the platform modules (identity, tenants, audit, localization) on Kotlin 2.4, Spring Boot 4.2 and JDK 25.
 - PostgreSQL and MySQL, both tested on every change.
-- Checked by the [Eolent conformance suite](https://github.com/eolent/eolent/tree/main/conformance), the same black-box tests that the C# implementation passes.
+- Checked by the [Eolent conformance suite](https://github.com/eolent/eolent/tree/main/conformance), the same black-box tests that the C# implementation passes, on both databases; the React kit's own browser tests run against it, and it signs people in with the reference identity provider.
 
 When this repository and the [specification](https://github.com/eolent/eolent/tree/main/spec) disagree, the specification wins.
+
+Start with [getting started](docs/getting-started.md); every setting is in the [configuration reference](docs/configuration.md).
 
 ## Building
 

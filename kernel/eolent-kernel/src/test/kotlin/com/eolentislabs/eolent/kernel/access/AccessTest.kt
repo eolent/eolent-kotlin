@@ -134,6 +134,16 @@ class AccessTest {
     }
 
     @Test
+    fun `with the option, a host role's tenant permissions count only within a tenant, and tenant grants never`() {
+        val lenient = AccessEvaluator(catalog, grants, hostTenantPermissions = true)
+        assertEquals(sortedSetOf(switch), lenient.effectivePermissions(operator, null))
+        assertEquals(sortedSetOf(switch, users), lenient.effectivePermissions(operator, tenant))
+        assertFalse(lenient.holds(operator, tenant, invoices))
+        // The host administrator holds every host permission, not every tenant one.
+        assertEquals(catalog.hostPermissions, lenient.effectivePermissions(root, tenant))
+    }
+
+    @Test
     fun `a user or agent holds permissions only in its own tenant`() {
         assertFailsWith<IllegalArgumentException> { access.effectivePermissions(alice, UUID.randomUUID()) }
         assertFailsWith<IllegalArgumentException> { access.effectivePermissions(alice, null) }

@@ -1,0 +1,329 @@
+package com.eolentislabs.eolent.identity.api
+
+import com.eolentislabs.eolent.data.EolentSchema
+import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
+import com.eolentislabs.eolent.data.ModuleSchema
+import com.eolentislabs.eolent.identity.application.HostOperatorEntry
+import com.eolentislabs.eolent.identity.application.HostStores
+import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
+import com.eolentislabs.eolent.identity.application.IdentityStores
+import com.eolentislabs.eolent.identity.application.PrincipalCache
+import com.eolentislabs.eolent.identity.application.RoleAssignments
+import com.eolentislabs.eolent.identity.application.RoleQueries
+import com.eolentislabs.eolent.identity.application.RoleService
+import com.eolentislabs.eolent.identity.application.TenantAdministratorInvitations
+import com.eolentislabs.eolent.identity.application.TenantCreatedSubscriber
+import com.eolentislabs.eolent.identity.application.UserQueries
+import com.eolentislabs.eolent.identity.application.UserRules
+import com.eolentislabs.eolent.identity.application.UserService
+import com.eolentislabs.eolent.identity.infrastructure.JdbcPrincipalStore
+import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleAssignmentStore
+import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleGrantStore
+import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleStore
+import com.eolentislabs.eolent.kernel.access.RoleGrants
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
+import com.eolentislabs.eolent.tenants.contracts.TenantLookup
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.boot.ApplicationRunner
+import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Import
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.time.Clock
+import java.time.Duration
+import java.util.UUID
+import javax.sql.DataSource
+
+/**
+ * The identity module: the roles of the tenants with their grants, the [RoleGrants] of the permission checks (unless the
+ * host declares its own), the administrator role every new tenant gets, `GET /api/v1/me/access` and the permissions a
+ * role may be granted.
+ */
+@AutoConfiguration(before = [EolentUnitOfWorkAutoConfiguration::class])
+@Import(
+    RolesController::class,
+    AccessController::class,
+    UsersController::class,
+    TenantAdministratorsController::class,
+    IdentityUsersConfiguration::class,
+    IdentitySignInConfiguration::class,
+    IdentityHostConfiguration::class,
+    HostOperatorsController::class,
+    HostRolesController::class,
+)
+@EnableConfigurationProperties(IdentityProperties::class)
+public class IdentityAutoConfiguration {
+    @Bean
+    public fun eolentIdentitySchema(): ModuleSchema = ModuleSchema("identity")
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentIdentityStores(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): IdentityStores {
+        val jdbc = JdbcClient.create(dataSource)
+        return IdentityStores(
+            JdbcRoleStore(jdbc, schema.vendor),
+            JdbcRoleGrantStore(jdbc, schema.vendor),
+            JdbcRoleAssignmentStore(jdbc, schema.vendor),
+            JdbcPrincipalStore(jdbc, schema.vendor),
+        )
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(RoleGrants::class)
+    public fun eolentIdentityRoleGrants(
+        stores: IdentityStores,
+        host: HostStores,
+    ): IdentityRoleGrants = IdentityRoleGrants(stores.assignments, host.assignments)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRoleService(
+        stores: IdentityStores,
+        unitOfWork: UnitOfWork,
+        modules: ModuleSet,
+        ids: IdGenerator,
+        clock: ObjectProvider<Clock>,
+        audit: ObjectProvider<AuditTrail>,
+    ): RoleService =
+        RoleService(stores, unitOfWork, modules.permissions, ids, clock.getIfAvailable { Clock.systemUTC() }, audit.ifAvailable)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRoleQueries(
+        stores: IdentityStores,
+        modules: ModuleSet,
+    ): RoleQueries = RoleQueries(stores, modules.permissions)
+
+    @Bean
+    public fun eolentIdentityTenantCreated(
+        roles: RoleService,
+        assignments: RoleAssignments,
+        handover: TenantAdministratorHandover,
+        unitOfWork: UnitOfWork,
+    ): TenantCreatedSubscriber = TenantCreatedSubscriber(roles, assignments, handover, unitOfWork)
+}
+
+/** The users of the identity module: invitations, role assignments, the first administrators and the seed. */
+@Configuration(proxyBeanMethods = false)
+public class IdentityUsersConfiguration {
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentUserRules(
+        stores: IdentityStores,
+        roles: RoleQueries,
+        clock: ObjectProvider<Clock>,
+        audit: ObjectProvider<AuditTrail>,
+    ): UserRules = UserRules(stores, roles, clock.getIfAvailable { Clock.systemUTC() }, audit.ifAvailable)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentUserService(
+        stores: IdentityStores,
+        unitOfWork: UnitOfWork,
+        ids: IdGenerator,
+        rules: UserRules,
+        cache: PrincipalCache,
+    ): UserService = UserService(stores, unitOfWork, ids, rules, cache)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRoleAssignments(
+        stores: IdentityStores,
+        unitOfWork: UnitOfWork,
+        ids: IdGenerator,
+        rules: UserRules,
+        roles: RoleService,
+        modules: ModuleSet,
+    ): RoleAssignments = RoleAssignments(stores, unitOfWork, ids, rules, roles, modules.permissions)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentUserQueries(stores: IdentityStores): UserQueries = UserQueries(stores)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantAdministratorInvitations(
+        tenants: TenantLookup,
+        assignments: RoleAssignments,
+        unitOfWork: UnitOfWork,
+        audit: ObjectProvider<AuditTrail>,
+    ): TenantAdministratorInvitations = TenantAdministratorInvitations(tenants, assignments, unitOfWork, audit.ifAvailable)
+
+    /**
+     * The users of `eolent.identity.seed`, registered at startup: for development, tests and samples only. A host whose
+     * active profiles include `production` or `prod` refuses to start with a seed.
+     */
+    @Bean
+    public fun eolentIdentitySeed(
+        properties: IdentityProperties,
+        assignments: RoleAssignments,
+        environment: Environment,
+    ): ApplicationRunner =
+        ApplicationRunner {
+            if (properties.seed.isEmpty()) return@ApplicationRunner
+            check(!environment.acceptsProfiles(Profiles.of("production", "prod"))) {
+                "eolent.identity.seed is for development and tests: a production host does not start with it."
+            }
+            properties.seed.forEach { seed ->
+                // The required values are checked when the settings are bound (Seed's init): these never fail.
+                TenantContext.inTenant(checkNotNull(seed.tenantId)) {
+                    // The handler of a new tenant may create the tenant's administrator role at the same moment: the
+                    // seed that loses the race on a unique constraint is repeated and finds what the other made.
+                    repeat(SEED_ATTEMPTS - 1) {
+                        try {
+                            return@inTenant assignments.seed(
+                                checkNotNull(seed.principalId),
+                                checkNotNull(seed.email),
+                                seed.administrator,
+                                seed.permissions,
+                            )
+                        } catch (_: UniqueViolationException) {
+                            // Lost the race: the next attempt reads afresh.
+                        }
+                    }
+                    assignments.seed(checkNotNull(seed.principalId), checkNotNull(seed.email), seed.administrator, seed.permissions)
+                }
+            }
+        }
+}
+
+private const val DEFAULT_CACHE_SECONDS = 30L
+private const val SEED_ATTEMPTS = 3
+
+/** The settings of the identity module (`eolent.identity`). */
+@ConfigurationProperties("eolent.identity")
+public data class IdentityProperties(
+    /** Users registered at startup with their grants: development, tests and samples only. */
+    val seed: List<Seed> = emptyList(),
+    /** How a person who signed in at the identity provider becomes a user. */
+    val signIn: SignIn = SignIn(),
+    /** The first host operators of a new installation. */
+    val bootstrap: Bootstrap = Bootstrap(),
+    /** Host operators registered at startup with their grants: development, tests and samples only. */
+    val hostSeed: List<HostSeed> = emptyList(),
+) {
+    /**
+     * The first host operators of a new installation (`eolent.identity.bootstrap`), created at startup with the host
+     * administrator role only while the deployment has no operator, like `createsuperuser`.
+     */
+    public data class Bootstrap(
+        val hostOperators: List<BootstrapOperator> = emptyList(),
+    ) {
+        /**
+         * The operators really configured: an entry that is empty throughout is left out, as configuration from
+         * environment variables that always names the entry, empty until it is set up, means none.
+         */
+        public fun configuredOperators(): List<HostOperatorEntry> =
+            hostOperators
+                .filter { !it.issuer.isNullOrBlank() || !it.subject.isNullOrBlank() || !it.displayName.isNullOrBlank() }
+                .map { HostOperatorEntry(it.issuer.orEmpty(), it.subject.orEmpty(), it.displayName) }
+    }
+
+    /** An operator of the bootstrap: the issuer and subject the identity provider sends for the person. */
+    public data class BootstrapOperator(
+        val issuer: String? = null,
+        val subject: String? = null,
+        val displayName: String? = null,
+    )
+
+    /**
+     * A seeded host operator with the id [principalId] (the `sub` of its own tokens): the host administrator, or holding
+     * [permissions], which may name tenant permissions for a host that lets host principals hold them.
+     */
+    public data class HostSeed(
+        /** Required: the operator's id, the `sub` of the tokens the host accepts for it. */
+        val principalId: UUID? = null,
+        val issuer: String = OwnTokenIssuer.ISSUER,
+        /** The principal id when it is not given. */
+        val subject: String? = null,
+        val displayName: String? = null,
+        val administrator: Boolean = false,
+        val permissions: List<String> = emptyList(),
+    ) {
+        init {
+            // A missing value is named here: the binding reports it with the entry's index.
+            requireNotNull(principalId) { "eolent.identity.host-seed: every entry needs principal-id (the sub of the operator's tokens)." }
+        }
+
+        /** [principalId], present by the check above, which runs when the settings are bound. */
+        val id: UUID get() = checkNotNull(principalId)
+    }
+
+    /** The settings of sign-in (`eolent.identity.sign-in`). */
+    public data class SignIn(
+        /**
+         * Issuers of tokens whose `sub` is the Eolent principal id already (the tokens a test, a sample or a conformance
+         * run signs with [com.eolentislabs.eolent.web.platform.OwnTokenIssuer]). A production host refuses to start with one.
+         */
+        val principalIdIssuers: List<String> = emptyList(),
+        /** Whether a person who signs in with no invitation gets a user with no role (off: only invited people sign in). */
+        val autoProvision: Boolean = false,
+        /** The most users auto-provisioning creates per tenant per minute, counted by each instance. */
+        val autoProvisionLimitPerMinute: Int = 60,
+        /**
+         * How long an instance remembers which user a token belongs to (0 to 60 seconds): another instance refuses a
+         * disabled user within this time.
+         */
+        val principalCacheDuration: Duration = Duration.ofSeconds(DEFAULT_CACHE_SECONDS),
+        /** How rarely the time of a user's last sign-in is written. */
+        val lastSeenInterval: Duration = Duration.ofHours(1),
+        /** The names of the claims of the identity provider's tokens. */
+        val claims: ClaimNames = ClaimNames(),
+    )
+
+    /** The names of the claims of an identity provider's token; the standard ones and `tenant_id` by default. */
+    public data class ClaimNames(
+        val issuer: String = "iss",
+        /** The provider's own id of the person. */
+        val subject: String = "sub",
+        /** The tenant the person belongs to, a UUID; the provider sets it. */
+        val tenant: String = "tenant_id",
+        val email: String = "email",
+        /** Whether the provider verified the address (`true`). */
+        val emailVerified: String = "email_verified",
+        val name: String = "name",
+    )
+
+    /** A seeded user: an active user of [tenantId] with the id [principalId], an administrator or holding [permissions]. */
+    public data class Seed(
+        /** Required: the tenant of the user. */
+        val tenantId: UUID? = null,
+        /** Required: the user's id, the `sub` of the tokens the host accepts for it. */
+        val principalId: UUID? = null,
+        /** Required: the user's address. */
+        val email: String? = null,
+        val administrator: Boolean = false,
+        val permissions: List<String> = emptyList(),
+    ) {
+        init {
+            // A missing value is named here: the binding reports it with the entry's index.
+            val missing =
+                listOfNotNull(
+                    "tenant-id".takeIf {
+                        tenantId == null
+                    },
+                    "principal-id".takeIf { principalId == null },
+                    "email".takeIf { email.isNullOrBlank() },
+                )
+            require(missing.isEmpty()) {
+                "eolent.identity.seed: every entry needs tenant-id, principal-id and email; missing: ${missing.joinToString()}."
+            }
+        }
+    }
+}

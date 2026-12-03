@@ -1,0 +1,183 @@
+package com.eolentislabs.eolent.identity.application
+
+import com.eolentislabs.eolent.identity.domain.Principal
+import java.security.MessageDigest
+import java.time.Clock
+import java.time.Duration
+import java.util.HexFormat
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** A person's sign-in as the identity provider's token states it: [subject] is the provider's own id of the person. */
+public data class SignIn(
+    val issuer: String,
+    val subject: String,
+    val email: String? = null,
+    val emailVerified: Boolean = false,
+    val displayName: String? = null,
+)
+
+/**
+ * What a sign-in found: [principalId] when the person may sign in; [knownPrincipalId] is the principal that exists for the
+ * person even when it may not (a disabled one), so the answer can be remembered.
+ */
+public data class SignInResult(
+    val principalId: UUID?,
+    val knownPrincipalId: UUID? = principalId,
+) {
+    public companion object {
+        /** The person has no way in. */
+        public val REFUSED: SignInResult = SignInResult(null, null)
+    }
+}
+
+/** The settings of sign-in that the use case reads. */
+public data class SignInSettings(
+    /** Whether a person who signs in with no invitation gets a user with no role (off: only invited people sign in). */
+    val autoProvision: Boolean = false,
+    /** The most users auto-provisioning creates per tenant per minute, counted by each instance. */
+    val autoProvisionLimitPerMinute: Int = 60,
+    /** How rarely the time of a user's last sign-in is written. */
+    val lastSeenInterval: Duration = Duration.ofHours(1),
+)
+
+/** Limits how many users auto-provisioning creates per tenant per minute, in memory, per instance. */
+public class AutoProvisionLimiter(
+    private val limitPerMinute: Int,
+    private val clock: Clock,
+) {
+    private data class Count(
+        val minute: Long,
+        val count: Int,
+    )
+
+    private val counts = ConcurrentHashMap<UUID, Count>()
+
+    @Volatile
+    private var currentMinute: Long = Long.MIN_VALUE
+
+    /** Counts one more creation in [tenantId]; false when it is over the limit. */
+    public fun tryAcquire(tenantId: UUID): Boolean {
+        val minute = clock.instant().epochSecond / SECONDS_PER_MINUTE
+        // Past minutes are forgotten once, when the minute changes, so the map holds the tenants of about one minute.
+        if (minute != currentMinute) {
+            synchronized(this) {
+                if (minute != currentMinute) {
+                    counts.entries.removeIf { it.value.minute != minute }
+                    currentMinute = minute
+                }
+            }
+        }
+        val counted =
+            counts.merge(tenantId, Count(minute, 1)) { old, _ ->
+                if (old.minute ==
+                    minute
+                ) {
+                    Count(minute, old.count + 1)
+                } else {
+                    Count(minute, 1)
+                }
+            }
+        return checkNotNull(counted).count <= limitPerMinute
+    }
+
+    private companion object {
+        const val SECONDS_PER_MINUTE = 60L
+    }
+}
+
+/**
+ * Remembers, per instance and for [duration], which principal a token's tenant, issuer and subject belong to and whether
+ * it may sign in, so a request does not read the database to find its caller. A change of this instance (disabling a
+ * user) drops the entry at once; another instance keeps it until it expires, which bounds how long a disabled user
+ * stays in. A [duration] of zero remembers nothing.
+ */
+public class PrincipalCache(
+    private val duration: Duration,
+    private val clock: Clock,
+) {
+    /** What is remembered: the principal and whether it may sign in. */
+    public data class Known(
+        val principalId: UUID,
+        val maySignIn: Boolean,
+    )
+
+    private data class Entry(
+        val known: Known,
+        val expiresAt: java.time.Instant,
+    )
+
+    private val entries = ConcurrentHashMap<String, Entry>()
+
+    @Volatile
+    private var changes: Long = 0
+
+    /**
+     * Changes whenever a principal is invalidated. A sign-in reads it before it reads the database and hands it to [put],
+     * which then remembers nothing: otherwise an answer read before a disable could be written back after it.
+     */
+    public val version: Long get() = changes
+
+    /** The number of entries (for tests and diagnostics). */
+    public val size: Int get() = entries.size
+
+    /** What is remembered for [key], or null. */
+    public fun get(key: String): Known? = entries[key]?.takeIf { it.expiresAt.isAfter(clock.instant()) }?.known
+
+    /** Remembers [known] for [key], unless a principal was invalidated since [readAt] (the [version] before the answer was read). */
+    public fun put(
+        key: String,
+        known: Known,
+        readAt: Long,
+    ) {
+        if (duration.isZero || readAt != version) return
+        val now = clock.instant()
+        if (entries.size >= MAX_ENTRIES) {
+            entries.entries.removeIf { !it.value.expiresAt.isAfter(now) }
+            if (entries.size >= MAX_ENTRIES) entries.clear()
+        }
+        entries[key] = Entry(known, now + duration)
+        // An invalidation between the check above and the write is caught here.
+        if (readAt != version) entries.remove(key)
+    }
+
+    /** Forgets what is remembered about [principalId]; call it after the change that concerns it has committed. */
+    @Synchronized
+    public fun invalidate(principalId: UUID) {
+        changes++
+        entries.entries.removeIf { it.value.known.principalId == principalId }
+    }
+
+    public companion object {
+        /** The most entries kept; past it the expired ones are swept and, when that is not enough, all are dropped. */
+        public const val MAX_ENTRIES: Int = 10_000
+
+        /** The key of a token: its tenant (null for a host principal), issuer and subject. */
+        public fun key(
+            tenantId: UUID?,
+            issuer: String,
+            subject: String,
+        ): String = "${tenantId ?: ""}|$issuer|$subject"
+    }
+}
+
+/** The address of a person who has no verified one. */
+public object PlaceholderAddress {
+    /**
+     * A hash of [issuer] and [subject] (both compared exactly, as providers do) at `no-email.invalid`, so two people of a
+     * tenant never get the same one and it is never taken for a real address (`.invalid` is reserved).
+     */
+    public fun of(
+        issuer: String,
+        subject: String,
+    ): String {
+        val hash = MessageDigest.getInstance("SHA-256").digest("$issuer\n$subject".toByteArray(Charsets.UTF_8))
+        return HexFormat.of().formatHex(hash) + "@no-email.invalid"
+    }
+
+    /** The address a retired invitation gives up, so the person it merged into can take its own. */
+    public fun merged(id: UUID): String = id.toString().replace("-", "") + "@merged.invalid"
+
+    /** Whether [email] fits a stored address. */
+    internal fun fits(email: String): Boolean = email.length <= Principal.EMAIL_LENGTH
+}

@@ -1,0 +1,20 @@
+{
+  "manifestVersion": "0.2",
+  "name": "widgets",
+  "version": "0.1.0-alpha.2",
+  "displayName": "Widgets",
+  "description": "The conformance sample's one tenant-scoped collection.",
+  "permissions": [
+    { "name": "Widgets.Widgets", "displayName": "Widgets" },
+    { "name": "Widgets.Widgets.Read", "parent": "Widgets.Widgets" },
+    { "name": "Widgets.Widgets.Create", "parent": "Widgets.Widgets" },
+    { "name": "Widgets.Widgets.Update", "parent": "Widgets.Widgets" }
+  ],
+  "entities": [{ "name": "Widget" }],
+  "operations": [
+    { "operationId": "widgetsWidgetsList", "method": "GET", "path": "/api/v1/widgets", "permission": "Widgets.Widgets.Read", "entity": "Widget" },
+    { "operationId": "widgetsWidgetsCreate", "method": "POST", "path": "/api/v1/widgets", "permission": "Widgets.Widgets.Create", "entity": "Widget" },
+    { "operationId": "widgetsWidgetsGet", "method": "GET", "path": "/api/v1/widgets/{widgetId}", "permission": "Widgets.Widgets.Read", "entity": "Widget" },
+    { "operationId": "widgetsWidgetsUpdate", "method": "PATCH", "path": "/api/v1/widgets/{widgetId}", "permission": "Widgets.Widgets.Update", "entity": "Widget" }
+  ]
+}

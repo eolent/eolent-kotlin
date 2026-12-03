@@ -25,8 +25,8 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
-      # The database tests run in the data job below, one per database of the matrix.
-      - run: ./gradlew build -x :tools:db-smoke:test
+      # The data contracts run in the data job below, one per database of the matrix.
+      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test
       - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
         run: ./gradlew checkLicense
       - name: Software bill of materials
@@ -37,12 +37,73 @@ jobs:
           path: build/reports/cyclonedx/bom.json
           if-no-files-found: error
 
+  launcher-windows:
+    name: launcher (windows)
+    # The launcher is what a user on Windows runs first (`java Eolent.java` from PowerShell): its tests start it in a
+    # process of its own with the command line's jar from a file repository and over HTTP through a proxy.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :cli:eolent-cli:test :cli:eolent-cli:compileLauncher
+
+  generated-application:
+    name: generated application (${{ matrix.database }})
+    # `eolent new` as a user runs it: the launcher, pinned to the command line built here, takes the jar from the staging
+    # repository and writes an application, which then builds and runs its tests (Testcontainers) on the Eolent
+    # artifacts of this commit, from the same staging repository.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [postgresql, mysql]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew publishAllPublicationsToStagingRepository
+      - name: The launcher, pinned to the command line of this commit
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          jar="build/staging-deploy/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"
+          sha=$(sha256sum "$jar" | cut -d' ' -f1)
+          mkdir -p "$RUNNER_TEMP/launcher"
+          sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
+      - name: eolent new
+        working-directory: ${{ runner.temp }}
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: java launcher/Eolent.java new Tickets --database ${{ matrix.database }}
+      - name: Build and test the generated application
+        working-directory: ${{ runner.temp }}/Tickets
+        run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
+      # No database runs in this job (the tests used Testcontainers): the export must not need one.
+      - name: The API description without a database
+        working-directory: ${{ runner.temp }}/Tickets
+        run: |
+          ./gradlew eolentOpenApi -Peolent.repository=${{ github.workspace }}/build/staging-deploy
+          jq -e '(.paths | length) > 0 and (has("servers") | not)' build/openapi/v1.json
+      - name: A repeated run changes nothing
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
+          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
+
   hub-copy:
     name: hub copies
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The manifest schema, the audit entry schema, the example manifests and their message files are copies of hub files at the commit in hub-ref.txt. A copy that
+      # The manifest schema, the audit entry schema, the example manifests and their message files are copies of hub files at the commit in hub-ref.txt (the localization module's manifest apart from its version). A copy that
       # differs from that commit fails here; moving to a newer hub commit changes hub-ref.txt and the copies together.
       - name: Compare the copies with the hub at hub-ref.txt
         run: |
@@ -54,6 +115,11 @@ jobs:
           check() { cmp -s "hub/$1" "$2" || { echo "::error file=$2::$2 differs from $1 at hub commit $ref"; status=1; }; }
           check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
+          check spec/audit-entry.schema.json modules/audit/eolent-audit-infrastructure/src/main/resources/com/eolentislabs/eolent/audit/infrastructure/audit-entry.schema.json
+          # A module's manifest carries the version of this repository's packages (hub ADR 0004): everything else is the hub's.
+          # Compared as JSON (jq -S), not byte for byte: the formatting and the order of keys do not count.
+          manifest() { diff <(jq -S 'del(.version, ."$schema")' "hub/$1") <(jq -S 'del(.version, ."$schema")' "$2") > /dev/null || { echo "::error file=$2::$2 differs from $1 at hub commit $ref (beyond its version)"; status=1; }; }
+          manifest spec/examples/localization.module.json modules/localization/eolent-localization-api/src/main/resources/META-INF/eolent/modules/localization/module.json
           for example in hub/spec/examples/*.module.json; do
             check "spec/examples/$(basename "$example")" "kernel/eolent-kernel/src/test/resources/hub-examples/$(basename "$example")"
           done
@@ -67,6 +133,180 @@ jobs:
             [ -f "hub/spec/examples/$(basename "$copy")" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }
           done
           exit $status
+
+  # The React kit's sample application in a real browser against this sample host (KOTLIN-SPRING-PLAN K6): eolent-react
+  # at the commit in react-ref.txt runs its own end-to-end tests (pnpm e2e: sign-in with the host's tokens, widgets,
+  # the backend's validation error, the audit log, a user with no permissions, Czech and dark, sign-out), with the sample
+  # host where they expect eolent-dotnet's sample backend.
+  web-sample:
+    name: web sample (eolent-react's browser tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: eolent-react at react-ref.txt
+        run: |
+          ref=$(tr -d '[:space:]' < react-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "react-ref.txt must hold the 40 character commit of eolent/eolent-react."; exit 1; }
+          git init -q react
+          git -C react fetch -q --depth 1 https://github.com/eolent/eolent-react.git "$ref"
+          git -C react checkout -q FETCH_HEAD
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :samples:conformance-host:bootJar
+      # The sample's database: public development credentials.
+      - name: Start PostgreSQL
+        run: |
+          docker run -d --name db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 postgres:18
+          for i in $(seq 1 60); do docker exec db pg_isready -U eolent -d eolent -h 127.0.0.1 > /dev/null 2>&1 && exit 0; sleep 2; done
+          docker logs db; exit 1
+      - name: Start the sample host
+        run: |
+          EOLENT_DB_URL=jdbc:postgresql://localhost:5432/eolent EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" \
+            nohup java -jar samples/conformance-host/build/libs/conformance-host.jar --server.port=18080 > "$RUNNER_TEMP/host.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:18080/health/ready > /dev/null && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/host.log"; exit 1
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: react/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: react/pnpm-lock.yaml
+      - name: Install eolent-react and the browser
+        working-directory: react
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: eolent-react's end-to-end tests against the sample host
+        working-directory: react
+        env:
+          EOLENT_API_URL: http://localhost:18080
+          EOLENT_SAMPLE_TOKENS_FILE: ${{ runner.temp }}/tokens.env
+        run: pnpm e2e
+      - name: The host's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/host.log"
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: react/e2e/playwright-report
+
+  # The reference identity provider (KOTLIN-SPRING-PLAN K6): ZITADEL and its claim target, from eolent-dotnet's
+  # deploy/reference-idp at the commit in dotnet-ref.txt. The sample host runs under the production profile with
+  # reference-idp.properties only, signs people in with the provider's tokens and keeps two tenants apart
+  # (samples/conformance-host/check-reference-idp.sh).
+  reference-idp:
+    name: reference identity provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: eolent-dotnet at dotnet-ref.txt (the reference identity provider lives there)
+        run: |
+          ref=$(tr -d '[:space:]' < dotnet-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "dotnet-ref.txt must hold the 40 character commit of eolent/eolent-dotnet."; exit 1; }
+          git init -q "$RUNNER_TEMP/dotnet"
+          git -C "$RUNNER_TEMP/dotnet" fetch -q --depth 1 https://github.com/eolent/eolent-dotnet.git "$ref"
+          git -C "$RUNNER_TEMP/dotnet" checkout -q FETCH_HEAD
+          echo "IDP=$RUNNER_TEMP/dotnet/deploy/reference-idp" >> "$GITHUB_ENV"
+      - run: "$IDP/up.sh"
+      - run: "$IDP/bootstrap.sh"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :samples:conformance-host:bootJar
+      - run: samples/conformance-host/check-reference-idp.sh "$IDP"
+      - name: The logs of the stack
+        if: failure()
+        run: "$IDP/up.sh logs"
+      - name: Remove the stack
+        if: always()
+        run: "$IDP/up.sh reset"
+
+  conformance:
+    name: conformance (sample, ${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The sample host on each database family of this implementation (KOTLIN-SPRING-PLAN, K4c; both lines of each
+        # family run the shared data contracts in the data job).
+        db: ["postgres:18", "mysql:9.7"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      # The sample's database: public development credentials.
+      - name: Start ${{ matrix.db }}
+        run: |
+          if [[ "${{ matrix.db }}" == postgres:* ]]; then
+            docker run -d --name db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 "${{ matrix.db }}"
+            echo "EOLENT_DB_URL=jdbc:postgresql://localhost:5432/eolent" >> "$GITHUB_ENV"
+            ready() { docker exec db pg_isready -U eolent -d eolent -h 127.0.0.1; }
+          else
+            docker run -d --name db -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=eolent -e MYSQL_USER=eolent -e MYSQL_PASSWORD=eolent -p 3306:3306 "${{ matrix.db }}"
+            echo "EOLENT_DB_URL=jdbc:mysql://localhost:3306/eolent?allowPublicKeyRetrieval=true&useSSL=false" >> "$GITHUB_ENV"
+            ready() { docker exec db mysql -ueolent -peolent -h 127.0.0.1 -e "select 1" eolent; }
+          fi
+          for i in $(seq 1 60); do ready > /dev/null 2>&1 && exit 0; sleep 2; done
+          docker logs db; exit 1
+      - run: ./gradlew :samples:conformance-host:bootJar
+      # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts. It is a
+      # development host: its signing key and its data are public.
+      - name: Start the sample host
+        run: |
+          EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/host.log"; exit 1
+      # The hub's suite at the commit in hub-ref.txt, with every principal required.
+      - name: Run the hub conformance suite
+        run: |
+          ref=$(tr -d '[:space:]' < hub-ref.txt)
+          git init -q hub
+          git -C hub fetch -q --depth 1 https://github.com/eolent/eolent.git "$ref"
+          git -C hub checkout -q FETCH_HEAD
+          set -a; . "$RUNNER_TEMP/tokens.env"; set +a
+          cd hub
+          EOLENT_BASE_URL=http://localhost:8080 \
+          EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures.json" \
+          EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
+          node --test conformance/tests/*.test.mjs
+      # The export mode (--eolent.openapi.export) starts the host without a database: its description must be the served one.
+      - name: The description exported without a database is the one the host serves
+        run: |
+          java -jar samples/conformance-host/build/libs/conformance-host.jar --eolent.openapi.export="$RUNNER_TEMP/exported.json" \
+            --spring.datasource.url=jdbc:postgresql://127.0.0.1:1/none
+          curl -sf http://localhost:8080/openapi/v1.json | jq -S 'del(.servers)' > "$RUNNER_TEMP/served.json"
+          jq -S . "$RUNNER_TEMP/exported.json" > "$RUNNER_TEMP/exported-sorted.json"
+          diff "$RUNNER_TEMP/served.json" "$RUNNER_TEMP/exported-sorted.json"
+      # The platform operations the host describes against the description the React kit generates its client from
+      # (eolent-react at the commit in react-ref.txt; hub ADR 0014, decision 3). tools/platform-openapi/pending.txt lists
+      # the operations not built yet.
+      - name: Compare the platform operations with the React kit
+        if: matrix.db == 'postgres:18'
+        run: |
+          ref=$(tr -d '[:space:]' < react-ref.txt)
+          curl -sf "https://raw.githubusercontent.com/eolent/eolent-react/$ref/packages/api-client/openapi/platform.v1.json" -o "$RUNNER_TEMP/platform.v1.json"
+          curl -sf http://localhost:8080/openapi/v1.json -o "$RUNNER_TEMP/host.json"
+          node tools/platform-openapi/compare.mjs "$RUNNER_TEMP/platform.v1.json" "$RUNNER_TEMP/host.json" tools/platform-openapi/pending.txt
+      - name: Host log
+        if: failure()
+        run: cat "$RUNNER_TEMP/host.log"
 
   wrapper:
     name: Gradle wrapper
@@ -90,5 +330,5 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Smoke test on a real ${{ matrix.image }} (Docker, Testcontainers)
-        run: ./gradlew :tools:db-smoke:test -Peolent.db=${{ matrix.image }}
+      - name: Shared data contracts on a real ${{ matrix.image }} (Docker, Testcontainers)
+        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test :modules:identity:eolent-identity-api:test -Peolent.db=${{ matrix.image }}

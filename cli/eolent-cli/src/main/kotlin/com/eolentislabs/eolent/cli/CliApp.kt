@@ -1,0 +1,171 @@
+package com.eolentislabs.eolent.cli
+
+import java.io.PrintStream
+import java.nio.file.Path
+import java.util.Properties
+
+/**
+ * The commands of `eolent` for the Kotlin stack. Exit codes: 0 done, 1 a step failed, 2 the command line is wrong. With
+ * `--json` the only output on stdout is one [Report]; with `--dry-run` nothing is changed and the report lists what would
+ * be done. Every command is idempotent: a step that is already done is `skipped`.
+ */
+class CliApp(
+    private val out: PrintStream,
+    private val err: PrintStream,
+) {
+    fun run(
+        words: List<String>,
+        workingDirectory: Path,
+    ): Int {
+        val args = Args.parse(words)
+        val report =
+            when {
+                args.problem != null -> {
+                    usageError(args, args.problem)
+                }
+
+                // --help after any command shows the usage, as `eolent help` does, instead of running the command.
+                args.help -> {
+                    help(args)
+                }
+
+                args.positional.isEmpty() -> {
+                    usageError(args, "no command given")
+                }
+
+                else -> {
+                    when (args.positional.first()) {
+                        "help" -> help(args)
+                        "version" -> version(args, workingDirectory)
+                        "new" -> NewApplication(args, workingDirectory).run()
+                        else -> usageError(args, "unknown command '${args.positional.first()}'")
+                    }
+                }
+            }
+        write(report, args.json)
+        return when {
+            report.ok -> 0
+            report.command == USAGE_ERROR -> 2
+            else -> 1
+        }
+    }
+
+    private fun help(args: Args): Report {
+        if (!args.json) out.print(USAGE)
+        return Report("help", ok = true, dryRun = args.dryRun, steps = emptyList(), error = null)
+    }
+
+    private fun version(
+        args: Args,
+        workingDirectory: Path,
+    ): Report {
+        val pin = System.getProperty("eolent.launcher.sha256")
+        val pinned = System.getProperty("eolent.launcher.version")
+        // A launcher pinned to one version that started a jar of another would mean a broken cache or repository.
+        val matches = pinned == null || pinned == cliVersion
+        val launcher = pin?.let { "started by the launcher pinned to $pinned, SHA-256 $it" }
+        val steps =
+            listOf(
+                ReportStep("check", "eolent-cli $cliVersion", if (matches) "done" else "failed", launcher),
+                ReportStep("check", workingDirectory.toString(), "done", "working directory"),
+            )
+        val error = if (matches) null else "the launcher is pinned to $pinned but started eolent-cli $cliVersion"
+        return Report("version", ok = matches, dryRun = args.dryRun, steps = steps, error = error)
+    }
+
+    private fun usageError(
+        args: Args,
+        problem: String,
+    ) = Report(USAGE_ERROR, ok = false, dryRun = args.dryRun, steps = emptyList(), error = "$problem; see `eolent help`")
+
+    private fun write(
+        report: Report,
+        json: Boolean,
+    ) {
+        if (json) {
+            out.println(report.toJson())
+        } else {
+            val text = report.toText()
+            (if (report.ok) out else err).print(text)
+        }
+    }
+
+    companion object {
+        private const val USAGE_ERROR = "usage"
+
+        /** The versions written at build time: this jar's (every Eolent artifact of the release has it), Kotlin's, Spring Boot's. */
+        val buildVersions: Map<String, String> by lazy {
+            val properties = Properties()
+            CliApp::class.java.getResourceAsStream("/META-INF/eolent/cli/version.properties")?.use(properties::load)
+            properties.stringPropertyNames().associateWith { properties.getProperty(it) }
+        }
+
+        /** The version of this jar; the same as every Eolent artifact of the release. */
+        val cliVersion: String get() = buildVersions["version"] ?: "unknown"
+
+        private val USAGE =
+            """
+            eolent <command> [--json] [--dry-run]
+
+              help       This text.
+              version    The version of the command line, and the launcher's pin when started by it.
+              new <Name> [--here] [--database postgresql|mysql] [--package <package>]
+                         Creates an application: a Gradle build on this Eolent version with the platform modules, a host,
+                         development settings (own key, a seeded tenant and administrator), a test on a real database,
+                         the development database (compose.yaml), AGENTS.md, eolent.json and the launcher pinned to
+                         this version. In a new folder <Name>, or with --here in the current folder (empty apart from
+                         hidden files). Never overwrites a file: one that is already the same is skipped.
+
+            Commands that change an application (module add, entity add, migrations, web, mcp) come with the next
+            releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
+            nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
+
+            """.trimIndent()
+    }
+}
+
+/** The command line split into words: positional words, flags, options with a value, and the first problem found. */
+internal data class Args(
+    val positional: List<String>,
+    val flags: Set<String>,
+    val options: Map<String, String>,
+    val problem: String?,
+) {
+    val json: Boolean get() = "--json" in flags
+    val dryRun: Boolean get() = "--dry-run" in flags
+    val help: Boolean get() = "--help" in flags
+
+    fun flag(name: String): Boolean = "--$name" in flags
+
+    fun option(name: String): String? = options["--$name"]
+
+    companion object {
+        private val knownFlags = setOf("--json", "--dry-run", "--help", "--here")
+        private val knownOptions = setOf("--database", "--package")
+
+        fun parse(words: List<String>): Args {
+            val positional = mutableListOf<String>()
+            val flags = mutableSetOf<String>()
+            val options = mutableMapOf<String, String>()
+            var problem: String? = null
+            var index = 0
+            while (index < words.size) {
+                val word = words[index]
+                when {
+                    word in knownFlags -> flags += word
+
+                    // A value never starts with --: `--database --json` is a missing value, and --json still counts.
+                    word in knownOptions && index + 1 < words.size && !words[index + 1].startsWith("--") -> options[word] = words[++index]
+
+                    word in knownOptions -> problem = problem ?: "the option $word needs a value"
+
+                    word.startsWith("--") -> problem = problem ?: "unknown option $word"
+
+                    else -> positional += word
+                }
+                index++
+            }
+            return Args(positional, flags, options, problem)
+        }
+    }
+}

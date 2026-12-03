@@ -88,7 +88,15 @@ public class MessageLocalizer(
     private val byCulture = mutableMapOf<String, MutableMap<String, String>>()
     private val spelling = mutableMapOf<String, String>()
     private val defaultCultureOfKey = mutableMapOf<String, String>()
-    private val formats = ConcurrentHashMap<Pair<String, String>, MessageFormat>()
+
+    // Every message compiled once, when the localizer is built: a message that ICU cannot build fails at startup, not on
+    // the first error response that needs it, and its argument names are not parsed again on every request.
+    private class Compiled(
+        val format: MessageFormat,
+        val arguments: Set<String>,
+    )
+
+    private val compiled = mutableMapOf<Pair<String, String>, Compiled>()
 
     // Each broken message is reported once, not on every request that meets it.
     private val reported: MutableSet<Pair<String, String>> = ConcurrentHashMap.newKeySet()
@@ -104,6 +112,8 @@ public class MessageLocalizer(
                 for ((key, message) in file.messages) {
                     require(messages.putIfAbsent(key, message) == null) { "The key $key is in two files of the culture ${file.culture}." }
                     defaultCultureOfKey.putIfAbsent(key, module.defaultCulture)
+                    compiled[culture to key] =
+                        Compiled(MessageFormat(message, ULocale.forLanguageTag(file.culture)), MessageSyntax.arguments(message))
                 }
             }
         }
@@ -137,8 +147,8 @@ public class MessageLocalizer(
         arguments: Map<String, Any?> = emptyMap(),
     ): LocalizedText? {
         for (culture in fallback(key, context)) {
-            val message = byCulture[culture.lowercase()]?.get(key) ?: continue
-            format(culture, key, message, arguments)?.let { return LocalizedText(it, spelling.getValue(culture.lowercase())) }
+            if (byCulture[culture.lowercase()]?.containsKey(key) != true) continue
+            format(culture, key, arguments)?.let { return LocalizedText(it, spelling.getValue(culture.lowercase())) }
         }
         return null
     }
@@ -165,7 +175,9 @@ public class MessageLocalizer(
         if (!Cultures.isValidTag(requested)) {
             throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("culture"))
         }
-        val resolved = Cultures.match(requested, cultures) ?: deploymentDefault
+        // A culture with no messages is served in the deployment default; a deployment default with no messages either is
+        // not claimed: the messages are then English, and so is the culture the answer names.
+        val resolved = Cultures.match(requested, cultures) ?: Cultures.match(deploymentDefault, cultures) ?: LocalizationContext.ENGLISH
         val context = LocalizationContext(resolved, null, deploymentDefault)
         val messages =
             keys.sorted().associateWith { key ->
@@ -190,35 +202,32 @@ public class MessageLocalizer(
     private fun format(
         culture: String,
         key: String,
-        message: String,
         arguments: Map<String, Any?>,
     ): String? {
+        val message = compiled.getValue(culture.lowercase() to key)
         // A null value counts as missing: ICU would show it as the placeholder {name}, which the specification forbids.
-        val missing = MessageSyntax.arguments(message).filter { arguments[it] == null }
+        val missing = message.arguments.filter { arguments[it] == null }
         if (missing.isNotEmpty()) {
-            if (reported.add(
-                    culture.lowercase() to key,
-                )
-            ) {
-                logger.log(
-                    System.Logger.Level.WARNING,
-                    "The message $key ($culture) needs the arguments $missing, which were not supplied",
-                )
-            }
+            report(culture, key, "needs the arguments $missing, which were not supplied", null)
             return null
         }
-        val format = formats.computeIfAbsent(culture.lowercase() to key) { MessageFormat(message, ULocale.forLanguageTag(culture)) }
         return try {
             // An ICU MessageFormat is not thread-safe.
-            synchronized(format) { format.format(arguments) }
+            synchronized(message.format) { message.format.format(arguments) }
         } catch (exception: IllegalArgumentException) {
-            if (reported.add(
-                    culture.lowercase() to key,
-                )
-            ) {
-                logger.log(System.Logger.Level.WARNING, "The message $key ($culture) could not be formatted", exception)
-            }
+            report(culture, key, "could not be formatted", exception)
             null
+        }
+    }
+
+    private fun report(
+        culture: String,
+        key: String,
+        problem: String,
+        exception: Exception?,
+    ) {
+        if (reported.add(culture.lowercase() to key)) {
+            logger.log(System.Logger.Level.WARNING, "The message $key ($culture) $problem", exception)
         }
     }
 

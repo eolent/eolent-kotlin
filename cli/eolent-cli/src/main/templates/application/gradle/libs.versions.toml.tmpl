@@ -1,0 +1,21 @@
+# Every version of the build. Eolent artifacts share one version; Spring-managed libraries take theirs from the
+# Spring Boot BOM.
+[versions]
+eolent = "{{EolentVersion}}"
+kotlin = "{{KotlinVersion}}"
+spring-boot = "{{SpringBootVersion}}"
+
+[libraries]
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+eolent-kernel-web = { module = "com.eolentislabs.eolent:eolent-kernel-web", version.ref = "eolent" }
+eolent-kernel-data = { module = "com.eolentislabs.eolent:eolent-kernel-data-{{database}}", version.ref = "eolent" }
+eolent-tenants = { module = "com.eolentislabs.eolent:eolent-tenants", version.ref = "eolent" }
+eolent-identity = { module = "com.eolentislabs.eolent:eolent-identity", version.ref = "eolent" }
+eolent-audit = { module = "com.eolentislabs.eolent:eolent-audit", version.ref = "eolent" }
+eolent-localization = { module = "com.eolentislabs.eolent:eolent-localization", version.ref = "eolent" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
+kotlin-jpa = { id = "org.jetbrains.kotlin.plugin.jpa", version.ref = "kotlin" }
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

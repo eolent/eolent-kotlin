@@ -1,0 +1,3 @@
+com.eolentislabs.eolent.data.EolentDataAutoConfiguration
+com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
+com.eolentislabs.eolent.data.EolentSettingsAutoConfiguration

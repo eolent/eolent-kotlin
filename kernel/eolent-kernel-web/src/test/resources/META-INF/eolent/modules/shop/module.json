@@ -1,0 +1,7 @@
+{
+  "manifestVersion": "0.2",
+  "name": "shop",
+  "version": "1.0.0",
+  "errors": [{ "code": "Shop.Orders.Closed", "status": 409, "arguments": ["number"] }],
+  "localization": { "defaultCulture": "en", "resources": ["i18n/en.json", "i18n/cs.json"] }
+}

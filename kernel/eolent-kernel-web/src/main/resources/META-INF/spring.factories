@@ -1,0 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=com.eolentislabs.eolent.web.openapi.EolentOpenApiDefaults
+org.springframework.context.ApplicationListener=com.eolentislabs.eolent.web.openapi.EolentOpenApiExport

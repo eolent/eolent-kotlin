@@ -1,0 +1,33 @@
+package {{Package}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.boot.ApplicationRunner
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Profile
+import java.util.UUID
+
+/**
+ * Development only (profile `dev`): prints a token of the seeded administrator. It prints nothing once the application
+ * signs people in at an identity provider, because then there is no own key and no [OwnTokenIssuer].
+ */
+@Configuration
+@Profile("dev")
+class DevTokens {
+    @Bean
+    fun printDevToken(tokens: ObjectProvider<OwnTokenIssuer>) =
+        ApplicationRunner {
+            val issuer = tokens.ifAvailable ?: return@ApplicationRunner
+            val admin = Caller(PrincipalKind.USER, UUID.fromString(ADMINISTRATOR), UUID.fromString(TENANT))
+            println("DEV TOKEN admin@{{name}}.example: ${issuer.issue(admin)}")
+        }
+
+    companion object {
+        /** The development tenant and its administrator, as seeded in application-dev.properties. */
+        const val TENANT = "{{DevTenantId}}"
+        const val ADMINISTRATOR = "{{DevAdministratorId}}"
+    }
+}

@@ -9,7 +9,7 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantContext
  * Records the changes of audited entities in the outbox of the current unit of work (hub `spec/audit.md` section 1), so
  * an entry is committed with its change or not at all. The data layer records creates, updates, deletes and restores;
  * module code records custom actions with [recordAction]. Nothing is recorded for an entity whose manifest turns
- * `auditing` off.
+ * `auditing` off, and nothing at all when the audit module, which declares the audit events, is not installed.
  */
 public class AuditTrail(
     private val modules: ModuleSet,
@@ -34,7 +34,8 @@ public class AuditTrail(
         val manifest = requireNotNull(modules.find(module)) { "The module \"$module\" is not installed." }
         val declared =
             requireNotNull(manifest.entities.find { it.name == entity }) { "The module \"$module\" declares no entity \"$entity\"." }
-        if (!declared.auditing) return
+        // Checked first: a misspelt entity is a programming error whether or not the audit module is installed.
+        if (!declared.auditing || modules.find(AUDIT_MODULE) == null) return
         val tenantId = if (declared.tenancy == ManifestTenancy.TENANT_SCOPED) TenantContext.requireTenantId() else null
         outbox.add(factory.createChange(kind, "${manifest.pascalName}.$entity", resourceId, tenantId, changes, action))
     }
@@ -57,6 +58,7 @@ public class AuditTrail(
     }
 
     private companion object {
+        const val AUDIT_MODULE = "audit"
         const val MAX_ACTION = 100
         const val ASCII = 128
     }

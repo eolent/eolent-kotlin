@@ -1,0 +1,164 @@
+{
+  "manifestVersion": "0.2",
+  "name": "tenants",
+  "version": "0.1.0-alpha.2",
+  "displayName": "Tenants",
+  "description": "Tenant management and host administration: create, rename, suspend and reactivate the tenants of a deployment, and tell tenant resolution which tenants exist.",
+  "permissions": [
+    {
+      "name": "Tenants.Tenants",
+      "displayName": "Tenant management",
+      "scope": "host"
+    },
+    {
+      "name": "Tenants.Tenants.Read",
+      "displayName": "Read tenants",
+      "parent": "Tenants.Tenants",
+      "scope": "host"
+    },
+    {
+      "name": "Tenants.Tenants.Create",
+      "displayName": "Create tenants",
+      "parent": "Tenants.Tenants",
+      "scope": "host"
+    },
+    {
+      "name": "Tenants.Tenants.Update",
+      "displayName": "Rename tenants and change their slug",
+      "parent": "Tenants.Tenants",
+      "scope": "host"
+    },
+    {
+      "name": "Tenants.Tenants.Suspend",
+      "displayName": "Suspend and reactivate tenants",
+      "parent": "Tenants.Tenants",
+      "scope": "host"
+    },
+    {
+      "name": "Tenants.Tenants.Switch",
+      "displayName": "Act within a tenant",
+      "parent": "Tenants.Tenants",
+      "scope": "host"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Tenant",
+      "tenancy": "none",
+      "auditing": true,
+      "description": "A tenant of the deployment: id, slug, name and status."
+    },
+    {
+      "name": "ReleasedSlug",
+      "tenancy": "none",
+      "description": "A slug that a rename gave up, held for a cooldown so another instance cannot still map it to the old tenant."
+    },
+    {
+      "name": "PendingAdministrator",
+      "tenancy": "none",
+      "sensitiveProperties": [
+        "email"
+      ],
+      "description": "The address of the first administrator of a new tenant, kept only until the identity module takes it over."
+    }
+  ],
+  "events": [
+    {
+      "name": "tenants.tenant.created",
+      "direction": "publishes",
+      "entity": "Tenant",
+      "description": "A tenant was created."
+    },
+    {
+      "name": "tenants.tenant.updated",
+      "direction": "publishes",
+      "entity": "Tenant",
+      "description": "A tenant was renamed or its slug changed."
+    },
+    {
+      "name": "tenants.tenant.suspended",
+      "direction": "publishes",
+      "entity": "Tenant",
+      "description": "A tenant was suspended."
+    },
+    {
+      "name": "tenants.tenant.reactivated",
+      "direction": "publishes",
+      "entity": "Tenant",
+      "description": "A tenant was reactivated."
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "tenantsTenantsList",
+      "method": "GET",
+      "path": "/api/v1/tenants",
+      "description": "The tenants of the deployment, newest first; filter[status]=active or suspended; q searches slug and name.",
+      "permission": "Tenants.Tenants.Read",
+      "tenancy": "none",
+      "entity": "Tenant"
+    },
+    {
+      "operationId": "tenantsTenantsCreate",
+      "method": "POST",
+      "path": "/api/v1/tenants",
+      "description": "Create a tenant, optionally naming its first administrator.",
+      "permission": "Tenants.Tenants.Create",
+      "tenancy": "none",
+      "entity": "Tenant"
+    },
+    {
+      "operationId": "tenantsTenantsGet",
+      "method": "GET",
+      "path": "/api/v1/tenants/{tenantId}",
+      "description": "One tenant.",
+      "permission": "Tenants.Tenants.Read",
+      "tenancy": "none",
+      "entity": "Tenant"
+    },
+    {
+      "operationId": "tenantsTenantsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/tenants/{tenantId}",
+      "description": "Rename a tenant or change its slug (JSON Merge Patch).",
+      "permission": "Tenants.Tenants.Update",
+      "tenancy": "none",
+      "entity": "Tenant"
+    },
+    {
+      "operationId": "tenantsTenantsReactivate",
+      "method": "POST",
+      "path": "/api/v1/tenants/{tenantId}/actions/reactivate",
+      "description": "Reactivate a suspended tenant. Reactivating an active tenant changes nothing.",
+      "permission": "Tenants.Tenants.Suspend",
+      "tenancy": "none",
+      "entity": "Tenant"
+    },
+    {
+      "operationId": "tenantsTenantsSuspend",
+      "method": "POST",
+      "path": "/api/v1/tenants/{tenantId}/actions/suspend",
+      "description": "Suspend a tenant: its data is kept and its users cannot use tenant-scoped operations. Suspending a suspended tenant changes nothing.",
+      "permission": "Tenants.Tenants.Suspend",
+      "tenancy": "none",
+      "entity": "Tenant"
+    }
+  ],
+  "errors": [
+    {
+      "code": "Tenants.Tenants.SlugTaken",
+      "status": 409,
+      "description": "A tenant with this slug exists, or gave it up less than the cooldown ago.",
+      "arguments": [
+        "slug"
+      ]
+    }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": [
+      "i18n/en.json",
+      "i18n/cs.json"
+    ]
+  }
+}

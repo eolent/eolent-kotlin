@@ -42,12 +42,20 @@ public data class ValidationItem(
  * subclasses, each of which keeps the rules of its kind of error. The constructor is protected so those rules cannot
  * be bypassed by throwing the base type.
  *
- * [detail] MUST NOT echo secrets (section 6). For a 5xx the web layer never shows [detail] or the cause.
+ * The response's `detail` is the localized message `<code>.Detail`, formatted with [arguments], which also become
+ * extension properties of the problem details (hub `spec/localization.md` section 4). [detail] is not shown: it is the
+ * English text for logs. Neither may echo secrets (section 6).
  */
 public abstract class EolentException protected constructor(
     public val type: ErrorType,
     public val detail: String? = null,
     cause: Throwable? = null,
+    /**
+     * The named arguments of the code's messages; a module lists them in the manifest's `errors` entry. A message whose
+     * argument is missing or null is not shown (no placeholder ever is), so a null for an optional argument drops the
+     * response's `detail` unless another culture's message does not use it.
+     */
+    public val arguments: Map<String, Any?> = emptyMap(),
 ) : RuntimeException(detail ?: type.code.value, cause)
 
 /**
@@ -59,7 +67,8 @@ public class PlatformException(
     type: ErrorType,
     detail: String? = null,
     cause: Throwable? = null,
-) : EolentException(type, detail, cause) {
+    arguments: Map<String, Any?> = emptyMap(),
+) : EolentException(type, detail, cause, arguments) {
     init {
         require(type.code.isPlatform) { "${type.code} is not a platform code; use ModuleException." }
         require(type.code != PlatformErrors.VALIDATION.code) { "Use ValidationException for ${type.code}." }
@@ -110,7 +119,8 @@ public class NotFoundException : EolentException(PlatformErrors.NOT_FOUND)
 public class ModuleException(
     type: ErrorType,
     detail: String? = null,
-) : EolentException(type, detail) {
+    arguments: Map<String, Any?> = emptyMap(),
+) : EolentException(type, detail, arguments = arguments) {
     init {
         require(!type.code.isPlatform) { "Module conditions use a module code, not ${type.code}." }
         require(type.status == HttpStatuses.CONFLICT || type.status == HttpStatuses.UNPROCESSABLE_CONTENT) {

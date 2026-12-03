@@ -1,0 +1,92 @@
+# Configuration reference
+
+Every setting of the Eolent artifacts, under `eolent.*`, as Spring Boot reads them (`application.properties`, environment variables such as `EOLENT_JWT_ISSUER_URI`, command line). A setting that is not set has the default shown. Durations take Spring's forms (`30s`, `1h`, `PT1H`).
+
+Settings marked **development** are for development, tests and samples: a host started with the profile `production` or `prod` refuses to start with them.
+
+## Tokens: `eolent.jwt.*`
+
+The host verifies bearer tokens with one key source. With none set, every token is refused.
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.jwt.issuer-uri` | none | the identity provider's issuer; its keys come from its discovery document, and a token's `iss` must equal it |
+| `eolent.jwt.jwk-set-uri` | none | the provider's key set, instead of `issuer-uri` (the issuer is then not checked) |
+| `eolent.jwt.secret` | none | a shared HS256 key of at least 32 bytes, for tokens the application signs itself (`OwnTokenIssuer`); never together with the two above |
+| `eolent.jwt.audience` | none | when set, a token must name it in `aud`. Recommended with a provider that issues tokens for other applications too |
+
+## Tenancy: `eolent.tenancy.*`
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.tenancy.base-domain` | none | `<slug>.<base-domain>` selects a tenant by the request's host name; unset turns this off |
+| `eolent.tenancy.reserved-labels` | empty | labels of the host name that never select a tenant, for example `api,www` |
+| `eolent.tenancy.fixed-tenant-id` | none | the one tenant of a single-tenant deployment |
+
+## Permissions: `eolent.access.*`
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.access.host-principals-may-hold-tenant-permissions` | `false` | lets host roles name tenant permissions, which count while the host operator acts within a tenant (for operators that read a tenant's data, and the conformance suite's `hostSwitch`); a grant of a tenant never reaches a host operator |
+
+## Lists: `eolent.list.*`
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.list.cursor-key` | a new random key at each start | the AES-256 key of list cursors, 32 bytes in Base64, the same on every instance (`openssl rand -base64 32`). Unset, cursors end with a restart and do not work across instances, and the host logs a warning |
+| `eolent.list.cursor-lifetime` | `1h` | how long a cursor is valid |
+
+## Events: `eolent.events.*`
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.events.schema-base-uri` | none | resolves a relative `dataSchema` of a manifest event; ends with `/` |
+
+## The API description without a database: `eolent.openapi.export`
+
+`--eolent.openapi.export=<file>` starts the host on a free port without touching a database, writes the description it serves at `/openapi/v1.json` to the file (without `servers`) and exits with 0, before any seed or bootstrap runs; exit 1 when it could not. While exporting, Flyway, the framework's and the modules' migrations and the outbox loop are off, Hibernate reads no JDBC metadata, and the database (`postgresql` or `mysql`) and Hibernate's dialect come from `spring.datasource.url`, which must name one; the application's own settings for these are overridden for that run only. The export always takes a free port (it overrides `server.port`, also one given on the command line), so it runs next to a host that is up. The context is built as usual: a bean of the application's own that connects to a database or another service while it is created makes the export fail; open such connections lazily. An application made with `eolent new` has the Gradle task `eolentOpenApi` (`build/openapi/v1.json`).
+
+## Data: `eolent.data.*`
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.data.migrate` | `true` | migrate the framework's own tables (`eolent_outbox`, `eolent_idempotency`, `eolent_sequence`, `eolent_setting`) at startup, with their own Flyway history |
+| `eolent.data.outbox.dispatch` | `true` | run the loop that delivers committed events in this process |
+| `eolent.data.outbox.poll-interval` | `1s` | how long the loop waits for a commit before it looks for due events anyway |
+| `eolent.data.outbox.prune-interval` | `1h` | how often delivered events past their retention are removed |
+| `eolent.data.vendor` | — | `postgresql` or `mysql` when the database must not be asked; unset, the data layer reads it from a connection (the export below sets it from `spring.datasource.url`) |
+
+Each platform module migrates its own tables at startup, with a Flyway history of its own (`eolent_<module>_schema_history`).
+
+## Tenants: `eolent.tenants.*`
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.tenants.seed[n].id`, `.slug`, `.name` | none | tenants the deployment must have, created at startup when missing |
+| `eolent.tenants.seed[n].administrator-email` | none | the address of that tenant's first administrator: the identity module invites it, and the first sign-in with that verified address binds the invitation |
+| `eolent.tenants.directory-cache-duration` | `10s` | how long an instance remembers a tenant it resolved; another instance serves a suspended tenant's users for up to this long |
+| `eolent.tenants.slug-reuse-cooldown` | the directory cache plus 30 seconds, at least a minute | how long a slug that a rename gave up stays taken, so no instance still maps it to the old tenant |
+| `eolent.tenants.pending-administrator-lifetime` | `24h` | how long the address of a new tenant's first administrator waits for the identity module |
+
+## Identity: `eolent.identity.*`
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.identity.sign-in.auto-provision` | `false` | a person who signs in with no invitation gets a user with no role; off, only invited people sign in |
+| `eolent.identity.sign-in.auto-provision-limit-per-minute` | `60` | the most users auto-provisioning creates per tenant per minute, per instance; over it the sign-in answers 429 |
+| `eolent.identity.sign-in.principal-cache-duration` | `30s` (0 to 60) | how long an instance remembers which user a token belongs to; another instance refuses a disabled user within this time |
+| `eolent.identity.sign-in.last-seen-interval` | `1h` | how rarely a user's last sign-in is written |
+| `eolent.identity.sign-in.claims.*` | `iss`, `sub`, `tenant_id`, `email`, `email_verified`, `name` | the names of the provider's claims (`issuer`, `subject`, `tenant`, `email`, `email-verified`, `name`) |
+| `eolent.identity.sign-in.principal-id-issuers` | none | **development**: issuers whose tokens carry the principal id as `sub` and pass as they are (`urn:eolent:own-token-issuer` for `OwnTokenIssuer`) |
+| `eolent.identity.bootstrap.host-operators[n].issuer`, `.subject`, `.display-name` | none | the first host operators of a new installation, by the issuer and subject of their tokens; created with the host administrator role only while there is no host operator |
+| `eolent.identity.seed[n].tenant-id`, `.principal-id`, `.email` (required) | none | **development**: users created at startup, active, with these ids |
+| `eolent.identity.seed[n].administrator`, `.permissions` | `false`, empty | the seeded user is the tenant's administrator, or holds these permissions through a role `seed:<principal-id>` |
+| `eolent.identity.host-seed[n].principal-id` (required) | none | **development**: host operators created at startup, with this id |
+| `eolent.identity.host-seed[n].issuer`, `.subject` | `urn:eolent:own-token-issuer`, the principal id | the issuer and subject the operator's tokens carry; set both for an operator of an identity provider |
+| `eolent.identity.host-seed[n].display-name`, `.administrator`, `.permissions` | none, `false`, empty | the seeded operator is the host administrator, or holds these permissions (tenant permissions count only with `eolent.access.host-principals-may-hold-tenant-permissions`) |
+
+A seed entry without its required settings stops the host at startup with a message that names them.
+
+## Localization
+
+The localization module declares the setting `Localization.DefaultCulture` (default `en`, a tenant may override it). Its values are stored in the application's database (table `eolent_setting`); there is no API to change them yet.

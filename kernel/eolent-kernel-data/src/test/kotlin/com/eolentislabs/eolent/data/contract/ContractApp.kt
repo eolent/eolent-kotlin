@@ -1,0 +1,173 @@
+package com.eolentislabs.eolent.data.contract
+
+import com.eolentislabs.eolent.data.TenantScopedEntity
+import com.eolentislabs.eolent.data.UniqueViolations
+import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
+import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.manifest.ManifestReader
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import jakarta.persistence.Version
+import org.hibernate.resource.jdbc.spi.StatementInspector
+import org.springframework.boot.SpringBootConfiguration
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.testcontainers.containers.JdbcDatabaseContainer
+import org.testcontainers.mysql.MySQLContainer
+import org.testcontainers.postgresql.PostgreSQLContainer
+import java.nio.ByteBuffer
+import java.time.Clock
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** The application of the data contracts: Boot's auto-configuration with Eolent's, on one real database. */
+@SpringBootConfiguration(proxyBeanMethods = false)
+@EnableAutoConfiguration
+open class ContractApp {
+    /** The events of the contract module, as the web layer would provide them. */
+    @Bean
+    open fun contractEvents(): EventEnvelopeFactory =
+        EventEnvelopeFactory(CONTRACT_MODULES, UuidV7Generator(Clock.systemUTC()), Clock.systemUTC())
+
+    companion object {
+        const val NOTE_CREATED = "contract.note.created"
+
+        val CONTRACT_MODULES: ModuleSet =
+            ModuleSet.of(
+                listOf(
+                    ManifestReader.read(
+                        """
+                        {
+                          "manifestVersion": "0.2", "name": "contract", "version": "1.0.0",
+                          "entities": [{ "name": "Note" }],
+                          "events": [{ "name": "$NOTE_CREATED", "direction": "publishes", "entity": "Note" }]
+                        }
+                        """,
+                        "contract",
+                    ),
+                ),
+            )
+    }
+}
+
+/** A counter without a version: lost updates are prevented only by the serializable transaction. */
+@Entity
+@Table(name = "contract_counter")
+open class ContractCounter(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false) open var hits: Int = 0,
+) : TenantScopedEntity()
+
+/** A tenant-scoped entity, as a module declares one. */
+@Entity
+@Table(name = "contract_note")
+open class ContractNote(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 200) open var title: String = "",
+    @field:Column(nullable = false, length = 50) open var code: String = "",
+    @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
+) : TenantScopedEntity() {
+    @field:Version
+    open var version: Long = 0
+
+    /** What module code cannot do from outside: name a tenant for the row. */
+    fun claimTenant(tenant: UUID): ContractNote = apply { tenantId = tenant }
+}
+
+/** An entity that is not tenant-scoped: no tenant needed. */
+@Entity
+@Table(name = "contract_label")
+open class ContractLabel(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 100) open var name: String = "",
+)
+
+/** The database of this run: -Peolent.db=postgres:18 (or mysql:9.7, ...); one container for every test class. */
+object ContractDatabase {
+    val image: String = System.getProperty("eolent.db")?.takeIf { it.isNotBlank() } ?: "postgres:18"
+    val isMySql: Boolean = image.startsWith("mysql:")
+
+    private val container: JdbcDatabaseContainer<*> by lazy {
+        val db: JdbcDatabaseContainer<*> =
+            when {
+                image.startsWith("postgres:") -> PostgreSQLContainer(image)
+                isMySql -> MySQLContainer(image)
+                else -> error("Unknown database image $image")
+            }
+        db.also { it.start() }
+    }
+
+    fun register(registry: DynamicPropertyRegistry) {
+        registry.add("spring.datasource.url") { container.jdbcUrl }
+        registry.add("spring.datasource.username") { container.username }
+        registry.add("spring.datasource.password") { container.password }
+        registry.add("spring.flyway.locations") { "classpath:db/migration/${if (isMySql) "mysql" else "postgresql"}" }
+        registry.add("spring.jpa.open-in-view") { "false" }
+        // The contracts drive the dispatcher themselves, with their own clock.
+        registry.add("eolent.data.outbox.dispatch") { "false" }
+        registry.add("spring.jpa.properties.hibernate.session_factory.statement_inspector") { StatementCapture::class.java.name }
+    }
+
+    /** An instant as raw JDBC binds it: MySQL keeps instants as datetime(6) in UTC. */
+    fun instant(instant: Instant): Any =
+        if (isMySql) {
+            java.time.LocalDateTime.ofInstant(
+                instant,
+                java.time.ZoneOffset.UTC,
+            )
+        } else {
+            java.time.OffsetDateTime.ofInstant(instant, java.time.ZoneOffset.UTC)
+        }
+
+    /** A UUID as raw JDBC binds it: MySQL keeps UUIDs as binary(16), so the driver needs the bytes. */
+    fun bind(uuid: UUID): Any =
+        if (isMySql) {
+            ByteBuffer
+                .allocate(16)
+                .putLong(uuid.mostSignificantBits)
+                .putLong(uuid.leastSignificantBits)
+                .array()
+        } else {
+            uuid
+        }
+}
+
+/** The SQL Hibernate sends, for the checks of the generated statements. */
+class StatementCapture : StatementInspector {
+    override fun inspect(sql: String): String = sql.also { statements += it }
+
+    companion object {
+        val statements: MutableList<String> = CopyOnWriteArrayList()
+    }
+}
+
+/** A document numbered from a gap-free series when it is saved. */
+@Entity
+@Table(name = "contract_invoice")
+open class ContractInvoice(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 100) open var series: String = "",
+) : TenantScopedEntity(),
+    com.eolentislabs.eolent.kernel.numbering.RequiresNumber {
+    @field:Column(length = 50)
+    open var number: String? = null
+
+    // Null unless a new invoice asks for a number: an invoice loaded from the database never does.
+    @field:jakarta.persistence.Transient
+    private var waitingFor: String? = null
+
+    /** A new invoice that waits for the next number of its series. */
+    fun numbered(): ContractInvoice = apply { waitingFor = series }
+
+    override val numberSequenceKey: String? get() = waitingFor
+
+    override fun assignNumber(counter: Long) {
+        number = "INV-$counter"
+        waitingFor = null
+    }
+}

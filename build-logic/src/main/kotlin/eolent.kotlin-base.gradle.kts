@@ -13,7 +13,8 @@ kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_25
         allWarningsAsErrors = true
-        freeCompilerArgs.addAll("-Xjsr305=strict")
+        // -java-parameters: Spring binds request parameters and constructor arguments by name.
+        freeCompilerArgs.addAll("-Xjsr305=strict", "-java-parameters")
     }
 }
 
@@ -22,6 +23,9 @@ val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 dependencies {
     // The Spring Boot BOM manages every Spring, Hibernate, Jackson, JUnit and Testcontainers version.
     "implementation"(platform(catalog.findLibrary("spring-boot-bom").get()))
+    // Tests run on exactly the versions an application gets from the Spring Boot BOM; conflict resolution would otherwise
+    // pick a newer one a dependency asks for (swagger-core asks for a newer Jackson). Not part of what is published.
+    "testImplementation"(enforcedPlatform(catalog.findLibrary("spring-boot-bom").get()))
     "testImplementation"("org.junit.jupiter:junit-jupiter")
     "testImplementation"("org.jetbrains.kotlin:kotlin-test-junit5")
     "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")

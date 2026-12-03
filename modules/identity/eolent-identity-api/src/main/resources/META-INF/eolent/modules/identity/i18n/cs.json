@@ -1,0 +1,22 @@
+{
+  "Identity.Users.EmailTaken.Title": "E-mailová adresa je již použita",
+  "Identity.Users.EmailTaken.Detail": "Uživatel s e-mailovou adresou {email} již v tomto tenantovi existuje.",
+  "Identity.Roles.NameTaken.Title": "Název role je již použit",
+  "Identity.Roles.NameTaken.Detail": "Role s názvem {name} již v tomto tenantovi existuje.",
+  "Identity.Roles.SystemRole.Title": "Role administrátora je vestavěná",
+  "Identity.Roles.SystemRole.Detail": "Role administrátora má všechna oprávnění, nelze ji měnit ani smazat.",
+  "Identity.Roles.InUse.Title": "Role se používá",
+  "Identity.Roles.InUse.Detail": "Před smazáním roli odeberte uživatelům, kteří ji mají.",
+  "Identity.Roles.LastAdministrator.Title": "Posledního administrátora nelze odebrat",
+  "Identity.Roles.LastAdministrator.Detail": "Tenant potřebuje alespoň jednoho aktivního administrátora.",
+  "Identity.HostOperators.AlreadyExists.Title": "Správce platformy je již zaregistrován",
+  "Identity.HostOperators.AlreadyExists.Detail": "Správce platformy s tímto vydavatelem a subjektem již existuje.",
+  "Identity.HostRoles.NameTaken.Title": "Název role správce platformy je již použit",
+  "Identity.HostRoles.NameTaken.Detail": "Role správce platformy s názvem {name} již existuje.",
+  "Identity.HostRoles.SystemRole.Title": "Role hlavního správce platformy je vestavěná",
+  "Identity.HostRoles.SystemRole.Detail": "Role hlavního správce má všechna oprávnění platformy, nelze ji měnit ani smazat.",
+  "Identity.HostRoles.InUse.Title": "Role správce platformy se používá",
+  "Identity.HostRoles.InUse.Detail": "Před smazáním roli odeberte správcům, kteří ji mají.",
+  "Identity.HostRoles.LastAdministrator.Title": "Posledního hlavního správce platformy nelze odebrat",
+  "Identity.HostRoles.LastAdministrator.Detail": "Platforma potřebuje alespoň jednoho aktivního hlavního správce."
+}

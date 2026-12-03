@@ -1,0 +1,148 @@
+package com.eolentislabs.eolent.tenants.api
+
+import com.eolentislabs.eolent.data.EolentSchema
+import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
+import com.eolentislabs.eolent.data.ModuleSchema
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
+import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
+import com.eolentislabs.eolent.tenants.application.ReservedSlugs
+import com.eolentislabs.eolent.tenants.application.TenantCacheInvalidator
+import com.eolentislabs.eolent.tenants.application.TenantProvisioner
+import com.eolentislabs.eolent.tenants.application.TenantQueries
+import com.eolentislabs.eolent.tenants.application.TenantSeed
+import com.eolentislabs.eolent.tenants.application.TenantService
+import com.eolentislabs.eolent.tenants.application.TenantStores
+import com.eolentislabs.eolent.tenants.application.TenantsOptions
+import com.eolentislabs.eolent.tenants.infrastructure.CachedTenantDirectory
+import com.eolentislabs.eolent.tenants.infrastructure.JdbcPendingAdministratorStore
+import com.eolentislabs.eolent.tenants.infrastructure.JdbcReleasedSlugStore
+import com.eolentislabs.eolent.tenants.infrastructure.JdbcTenantStore
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.boot.ApplicationRunner
+import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.time.Clock
+import java.time.Duration
+import java.util.Locale
+import java.util.UUID
+import javax.sql.DataSource
+
+/** Settings of the tenants module (`eolent.tenants.*`). */
+@ConfigurationProperties("eolent.tenants")
+public data class TenantsProperties(
+    val directoryCacheDuration: Duration = TenantsOptions().directoryCacheDuration,
+    val slugReuseCooldown: Duration? = null,
+    val pendingAdministratorLifetime: Duration = TenantsOptions().pendingAdministratorLifetime,
+    /** Tenants the deployment must have, created at startup when missing. */
+    val seed: List<Seed> = emptyList(),
+) {
+    public data class Seed(
+        val id: UUID? = null,
+        val slug: String = "",
+        val name: String = "",
+        val administratorEmail: String? = null,
+    )
+}
+
+/**
+ * The tenants module: its tables, the tenant directory that tenant resolution reads (unless the host declares a
+ * `TenantDirectory` of its own), the use cases and the operations. The tenants of `eolent.tenants.seed` are created at
+ * startup when they are missing.
+ */
+@AutoConfiguration(after = [EolentUnitOfWorkAutoConfiguration::class])
+@EnableConfigurationProperties(TenantsProperties::class)
+@Import(TenantsController::class)
+public class TenantsAutoConfiguration {
+    @Bean
+    public fun eolentTenantsSchema(): ModuleSchema = ModuleSchema("tenants")
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantsOptions(properties: TenantsProperties): TenantsOptions =
+        TenantsOptions(properties.directoryCacheDuration, properties.slugReuseCooldown, properties.pendingAdministratorLifetime)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantStores(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): TenantStores {
+        val jdbc = JdbcClient.create(dataSource)
+        return TenantStores(
+            JdbcTenantStore(jdbc, schema.vendor),
+            JdbcReleasedSlugStore(jdbc, schema.vendor),
+            JdbcPendingAdministratorStore(jdbc, schema.vendor),
+        )
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(TenantDirectory::class)
+    public fun eolentTenantDirectory(
+        stores: TenantStores,
+        options: TenantsOptions,
+        clock: ObjectProvider<Clock>,
+    ): CachedTenantDirectory = CachedTenantDirectory(stores.tenants, options, clock.getIfAvailable { Clock.systemUTC() })
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantService(
+        stores: TenantStores,
+        unitOfWork: UnitOfWork,
+        ids: IdGenerator,
+        clock: ObjectProvider<Clock>,
+        tenancy: ObjectProvider<TenancyOptions>,
+        directory: ObjectProvider<CachedTenantDirectory>,
+        options: TenantsOptions,
+        audit: ObjectProvider<AuditTrail>,
+    ): TenantService {
+        val reserved =
+            tenancy
+                .getIfAvailable { TenancyOptions() }
+                .reservedLabels
+                .map { it.lowercase(Locale.ROOT) }
+                .toSet()
+        return TenantService(
+            stores,
+            unitOfWork,
+            ids,
+            clock.getIfAvailable { Clock.systemUTC() },
+            ReservedSlugs { it in reserved },
+            directory.ifAvailable ?: TenantCacheInvalidator.NONE,
+            options,
+            audit.ifAvailable,
+        )
+    }
+
+    /** The reads, and the tenants module's contracts for others: TenantLookup and TenantAdministratorHandover. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantQueries(
+        stores: TenantStores,
+        clock: ObjectProvider<Clock>,
+        options: TenantsOptions,
+    ): TenantQueries = TenantQueries(stores, clock.getIfAvailable { Clock.systemUTC() }, options)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantProvisioner(
+        service: TenantService,
+        stores: TenantStores,
+    ): TenantProvisioner = TenantProvisioner(service, stores.tenants)
+
+    @Bean
+    public fun eolentTenantsSeed(
+        provisioner: TenantProvisioner,
+        properties: TenantsProperties,
+    ): ApplicationRunner =
+        ApplicationRunner {
+            properties.seed.forEach { provisioner.ensure(TenantSeed(it.id, it.slug, it.name, it.administratorEmail)) }
+        }
+}

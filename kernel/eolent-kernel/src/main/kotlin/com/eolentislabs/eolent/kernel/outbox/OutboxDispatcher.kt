@@ -48,6 +48,10 @@ public class OutboxDispatcher(
      * @return how many messages were deleted.
      */
     public fun pruneDelivered(): Int {
+        // Like a round: system work, never started from a request's scope.
+        check(TenantContext.currentTenantId == null && TenantContext.currentCaller == null) {
+            "Pruning the outbox is system work, outside any tenant or caller scope; start it from a scheduler thread."
+        }
         if (options.retainDelivered.isZero || options.retainDelivered.isNegative) return 0
         val before = clock.instant() - options.retainDelivered
         var total = 0
