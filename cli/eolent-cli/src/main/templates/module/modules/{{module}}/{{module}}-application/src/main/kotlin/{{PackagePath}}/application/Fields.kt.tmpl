@@ -56,13 +56,21 @@ object Fields {
             else -> invalid(name)
         }
 
+    /** A number that fits the column `numeric(precision, scale)`: at most precision - scale digits before the point, scale after it. */
     fun decimal(
         body: Map<String, Any?>,
         name: String,
+        precision: Int,
+        scale: Int,
     ): BigDecimal? =
         when (val value = body[name]) {
             null -> null
-            is Number, is String -> runCatching { BigDecimal(value.toString()) }.getOrElse { invalid(name) }
+            is Number, is String -> {
+                val number = runCatching { BigDecimal(value.toString()) }.getOrElse { invalid(name) }
+                val digits = number.stripTrailingZeros()
+                val fits = digits.scale() <= scale && digits.precision() - digits.scale() <= precision - scale
+                if (fits) number else invalid(name)
+            }
             else -> invalid(name)
         }
 

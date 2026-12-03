@@ -183,6 +183,12 @@ internal class EntityCode(
     /** The field that names, sorts and filters the rows: the first required text field. */
     val display: EntityField = fields.first { it.type == FieldType.STRING && it.required }
 
+    /**
+     * Whether the naming field gets an index: a btree entry has a size limit (MySQL 3072 bytes, PostgreSQL about 2700) and
+     * utf8mb4 takes up to 4 bytes a character, so a longer naming field is left without one (`--field name:string:required:<n>`).
+     */
+    val displayIndexed: Boolean = display.length <= DISPLAY_INDEX_MAX
+
     /** The entities whose ids the fields hold. */
     val references: List<String> = fields.mapNotNull { it.reference }.distinct()
 
@@ -242,7 +248,12 @@ internal class EntityCode(
         field: EntityField,
         source: String,
     ): String {
-        val max = if (field.type == FieldType.STRING) ", $entity.MAX_${EntityNames.upperSnake(field.name)}" else ""
+        val max =
+            when (field.type) {
+                FieldType.STRING -> ", $entity.MAX_${EntityNames.upperSnake(field.name)}"
+                FieldType.DECIMAL -> ", ${field.precision}, ${field.scale}"
+                else -> ""
+            }
         val function =
             when (field.type) {
                 FieldType.STRING -> "text"
@@ -305,3 +316,6 @@ internal class EntityCode(
             FieldType.GUID -> "\"0192f000-0000-7000-8000-000000000001\""
         }
 }
+
+/** The longest naming field that is indexed (4 bytes a character fits both databases' index entry limits). */
+internal const val DISPLAY_INDEX_MAX = 500

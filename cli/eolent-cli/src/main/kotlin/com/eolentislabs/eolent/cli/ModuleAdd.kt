@@ -261,7 +261,11 @@ internal class EntityAdd(
             )
         }
         val values = module.values() + names(module, entity, plural!!) + code.values()
-        val engine = TemplateEngine(values, if (code.references.isEmpty()) emptySet() else setOf("References"))
+        val engine =
+            TemplateEngine(
+                values,
+                setOfNotNull("References".takeIf { code.references.isNotEmpty() }, "DisplayIndexed".takeIf { code.displayIndexed }),
+            )
         plan.template("entity", engine)
         Manifests.addEntity(manifest, module, entity, plural)
         plan.change(

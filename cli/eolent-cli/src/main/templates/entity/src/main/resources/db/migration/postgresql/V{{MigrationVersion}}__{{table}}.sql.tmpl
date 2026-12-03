@@ -9,4 +9,5 @@ create table {{table}} (
     lock_version bigint not null
 );
 create index ix_{{table}}_tenant on {{table}} (tenant_id, created_at, id);
-create index ix_{{table}}_{{displayColumn}} on {{table}} (tenant_id, {{displayColumn}});
+{{#DisplayIndexed}}create index ix_{{table}}_{{displayColumn}} on {{table}} (tenant_id, {{displayColumn}});
+{{/DisplayIndexed}}

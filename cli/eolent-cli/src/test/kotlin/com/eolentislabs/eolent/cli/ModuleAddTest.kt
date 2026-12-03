@@ -130,6 +130,27 @@ class ModuleAddTest {
         assertFalse(app.resolve("modules/tracker/tracker-api/build.gradle.kts").exists())
     }
 
+    @Test
+    fun `a long naming field has no index, and a decimal is read with its precision and scale`() {
+        eolent(app, "module", "add", "Tracker", "--entity", "Project")
+        val (code, report) =
+            eolent(app, "entity", "add", "Note", "--module", "Tracker", "--field", "body:string:required:2000", "--field", "cost:decimal")
+        assertEquals(0, code, report.toString())
+        val pg = app.resolve("src/main/resources/db/migration/postgresql/V2__tracker_note.sql").readText()
+        assertFalse(pg.contains("ix_tracker_note_body"))
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V2__tracker_note.sql").readText()
+        assertTrue(mysql.contains("index ix_tracker_note_tenant (tenant_id, created_at, id)\n)"))
+        assertFalse(mysql.contains("ix_tracker_note_body"))
+        val service =
+            app
+                .resolve("modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application")
+                .toFile()
+                .walk()
+                .filter { it.isFile }
+                .joinToString("\n") { it.readText() }
+        assertTrue(service.contains("Fields.decimal(body, \"cost\", 18, 4)"), service)
+    }
+
     private val ticketFields =
         arrayOf(
             "--field",
@@ -167,9 +188,9 @@ class ModuleAddTest {
             pg.contains("title varchar(120) not null,") && pg.contains("cost numeric(10, 2),") &&
                 pg.contains("closed_at timestamp(6) with time zone,"),
         )
-        assertTrue(
-            app.resolve("src/main/resources/db/migration/mysql/V2__tracker_ticket.sql").readText().contains("project_id binary(16),"),
-        )
+        assertTrue(pg.contains("create index ix_tracker_ticket_title on tracker_ticket (tenant_id, title);"))
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V2__tracker_ticket.sql").readText()
+        assertTrue(mysql.contains("project_id binary(16),") && mysql.contains("index ix_tracker_ticket_title (tenant_id, title)\n"))
         val store =
             app.resolve(
                 "modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaTicketStore.kt",
