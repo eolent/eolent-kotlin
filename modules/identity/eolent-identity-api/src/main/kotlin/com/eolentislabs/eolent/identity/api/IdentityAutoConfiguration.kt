@@ -22,6 +22,7 @@ import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
@@ -172,6 +173,15 @@ public class IdentityUsersConfiguration {
             }
             properties.seed.forEach { seed ->
                 TenantContext.inTenant(seed.tenantId) {
+                    // The handler of a new tenant may create the tenant's administrator role at the same moment: the
+                    // seed that loses the race on a unique constraint is repeated and finds what the other made.
+                    repeat(SEED_ATTEMPTS - 1) {
+                        try {
+                            return@inTenant assignments.seed(seed.principalId, seed.email, seed.administrator, seed.permissions)
+                        } catch (_: UniqueViolationException) {
+                            // Lost the race: the next attempt reads afresh.
+                        }
+                    }
                     assignments.seed(seed.principalId, seed.email, seed.administrator, seed.permissions)
                 }
             }
@@ -179,6 +189,7 @@ public class IdentityUsersConfiguration {
 }
 
 private const val DEFAULT_CACHE_SECONDS = 30L
+private const val SEED_ATTEMPTS = 3
 
 /** The settings of the identity module (`eolent.identity`). */
 @ConfigurationProperties("eolent.identity")

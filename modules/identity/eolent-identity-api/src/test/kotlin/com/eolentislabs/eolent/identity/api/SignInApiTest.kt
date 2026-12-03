@@ -216,7 +216,7 @@ class SignInApiTest
         }
 
         companion object {
-            private const val PARALLEL = 8
+            private const val PARALLEL = 16
 
             @JvmStatic
             @DynamicPropertySource

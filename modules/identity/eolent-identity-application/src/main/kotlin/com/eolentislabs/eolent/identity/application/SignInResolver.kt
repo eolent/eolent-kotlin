@@ -98,6 +98,8 @@ public class SignInResolver(
         signIn: SignIn,
     ): SignInResult {
         val invited = checkNotNull(stores.principals.findByEmail(email))
+        // A parallel first request of the same person bound it between this request's two reads: it is this person's.
+        if (invited.issuer == signIn.issuer && invited.subject == signIn.subject) return signedInAgain(outbox, invited, null)
         if (invited.status != PrincipalStatus.INVITED || invited.subject != null) {
             // The address belongs to a person who is bound already (another account) or disabled: no second way in.
             return if (invited.status == PrincipalStatus.DISABLED) SignInResult(null, invited.id) else SignInResult.REFUSED
@@ -123,7 +125,11 @@ public class SignInResolver(
         // so such a person, like one with no address, gets a placeholder. A verified address somebody else holds was
         // handled as an invitation; any other holder of the address means no way in.
         val address = verified ?: PlaceholderAddress.of(signIn.issuer, signIn.subject)
-        if (stores.principals.findByEmail(address) != null) return SignInResult.REFUSED
+        stores.principals.findByEmail(address)?.let { holder ->
+            // A parallel first request of the same person created it between this request's two reads.
+            val ours = holder.issuer == signIn.issuer && holder.subject == signIn.subject
+            return if (ours) signedInAgain(outbox, holder, null) else SignInResult.REFUSED
+        }
         // The budget is spent where a user is about to be created, not on a sign-in refused for its address.
         if (!limiter.tryAcquire(TenantContext.requireTenantId())) return SignInResult.REFUSED
         val now = rules.now()

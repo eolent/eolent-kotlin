@@ -127,7 +127,24 @@ class AutoProvisionApiTest
             assertEquals(0, retired.get("roleIds").size())
         }
 
+        @Test
+        fun `the first requests of one person, arriving together, create one user`() {
+            val subject = "jo-${UUID.randomUUID()}"
+            val token = providerToken(subject, "jo@alpha.example", verified = true)
+            val statuses =
+                java.util.concurrent.Executors.newFixedThreadPool(PARALLEL).use { pool ->
+                    pool.invokeAll((1..PARALLEL).map { java.util.concurrent.Callable { access(token) } }).map { it.get() }
+                }
+            assertEquals(List(PARALLEL) { 200 }, statuses)
+            assertEquals(
+                1,
+                jdbc.queryForObject("select count(*) from eolent_identity_principal where subject = ?", Int::class.java, subject),
+            )
+        }
+
         companion object {
+            private const val PARALLEL = 16
+
             @JvmStatic
             @DynamicPropertySource
             fun database(registry: DynamicPropertyRegistry) = TestDatabase.register(registry)
