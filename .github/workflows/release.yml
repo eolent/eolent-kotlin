@@ -147,11 +147,16 @@ jobs:
             "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC&name=eolent-kotlin-$VERSION")
           echo "Deployment $id"
           for i in $(seq 1 120); do
-            state=$(curl -fsS -X POST -H "$auth" "https://central.sonatype.com/api/v1/publisher/status?id=$id" | jq -r .deploymentState)
+            # The request first, on its own: a refused or failed status request stops here with its own error, instead of
+            # an empty state that would be polled until the hour is over.
+            body=$(curl -fsS -X POST -H "$auth" "https://central.sonatype.com/api/v1/publisher/status?id=$id") ||
+              { echo "The status request of deployment $id failed."; exit 1; }
+            state=$(jq -r '.deploymentState // empty' <<< "$body")
+            [[ -n "$state" ]] || { echo "The Portal's answer names no state: $body"; exit 1; }
             echo "$state"
             case "$state" in
               PUBLISHED) exit 0 ;;
-              FAILED) curl -fsS -X POST -H "$auth" "https://central.sonatype.com/api/v1/publisher/status?id=$id" | jq .; exit 1 ;;
+              FAILED) jq . <<< "$body"; exit 1 ;;
             esac
             sleep 30
           done
