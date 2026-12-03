@@ -66,13 +66,19 @@ class HealthControllerTest {
                     }
                 }
             } as javax.sql.DataSource
-        kotlin.test.assertNull(DatabaseReadiness { source(true) }.check())
-        kotlin.test.assertEquals(ReadinessReasons.DATABASE_UNAVAILABLE, DatabaseReadiness { source(false) }.check())
-        kotlin.test.assertEquals(ReadinessReasons.DATABASE_UNAVAILABLE, DatabaseReadiness { source(null) }.check())
-        kotlin.test.assertNull(DatabaseReadiness { null }.check(), "an application without a database is not held back")
+        kotlin.test.assertNull(DatabaseReadiness { listOf(source(true)) }.check())
+        kotlin.test.assertEquals(ReadinessReasons.DATABASE_UNAVAILABLE, DatabaseReadiness { listOf(source(false)) }.check())
+        kotlin.test.assertEquals(ReadinessReasons.DATABASE_UNAVAILABLE, DatabaseReadiness { listOf(source(null)) }.check())
+        kotlin.test.assertNull(DatabaseReadiness { emptyList() }.check(), "an application without a database is not held back")
+        // Several data sources, none primary: every one is checked, and one that does not answer is enough.
+        kotlin.test.assertNull(DatabaseReadiness { listOf(source(true), source(true)) }.check())
         kotlin.test.assertEquals(
             ReadinessReasons.DATABASE_UNAVAILABLE,
-            DatabaseReadiness { error("two data sources, none primary") }.check(),
+            DatabaseReadiness { listOf(source(true), source(false)) }.check(),
+        )
+        kotlin.test.assertEquals(
+            ReadinessReasons.DATABASE_UNAVAILABLE,
+            DatabaseReadiness { error("the sources could not be listed") }.check(),
             "a failed lookup is the database's reason, not an escaped exception",
         )
     }
