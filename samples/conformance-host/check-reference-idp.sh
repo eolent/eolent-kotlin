@@ -8,7 +8,7 @@
 # The host runs under the production profile with reference-idp.properties only, so nothing for development is set.
 # Each run creates its own second organisation (a random name), so it can run again on the same stack.
 # Usage: samples/conformance-host/check-reference-idp.sh <path of deploy/reference-idp>
-#   (from the repository root, after ./gradlew :samples:conformance-host:bootJar; Docker for a PostgreSQL; curl, jq)
+#   (from the repository root, after ./gradlew :samples:conformance-host:bootJar; Docker for a PostgreSQL; curl, jq, python3)
 set -euo pipefail
 
 idp="$(cd "${1:?usage: check-reference-idp.sh <path of eolent-dotnet/deploy/reference-idp>}" && pwd)"
@@ -34,8 +34,10 @@ expect() { if [ "$1" = "$2" ]; then ok "$3 ($1)"; else bad "$3: expected $2, got
 # --- 1. the provider's settings for a host, from its own script ---------------------------------------------------
 settings="$("$idp/host-env.sh")"
 value() { sed -n "s/^$1=//p" <<<"$settings"; }
+for key in Authentication__Authority Authentication__Audience Tenants__Bootstrap__Id Identity__Bootstrap__HostOperators__0__Subject; do
+  [ -n "$(value "$key")" ] || { echo "host-env.sh gave no $key: is the stack up and bootstrapped?" >&2; exit 1; }
+done
 issuer="$(value Authentication__Authority)"
-[ -n "$issuer" ] || { echo "host-env.sh gave no issuer: is the stack up and bootstrapped?" >&2; exit 1; }
 
 # --- 2. a PostgreSQL and the host -----------------------------------------------------------------------------------
 docker run -d --name "$pg" -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 127.0.0.1::5432 postgres:18 >/dev/null
@@ -47,7 +49,8 @@ for _ in $(seq 1 90); do
 done
 [ "$ready" = 1 ] || { echo "PostgreSQL did not answer within 90 seconds" >&2; exit 1; }
 
-hostport=18090
+# A free port, so the checks never reach another process that listens on a fixed one.
+hostport="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
 base="http://127.0.0.1:$hostport"
 EOLENT_PORT=$hostport \
 EOLENT_DB_URL="jdbc:postgresql://127.0.0.1:$port/eolent" \
@@ -59,11 +62,13 @@ EOLENT_HOST_OPERATOR_SUBJECT="$(value Identity__Bootstrap__HostOperators__0__Sub
   java -jar "$jar" --spring.config.location=classpath:/reference-idp.properties --spring.profiles.active=production \
   >"$work/host.log" 2>&1 &
 hostpid=$!
+started=0
 for _ in $(seq 1 90); do
-  curl -fsS -o /dev/null "$base/health/ready" 2>/dev/null && break
   kill -0 "$hostpid" 2>/dev/null || { echo "the host exited while starting" >&2; exit 1; }
+  curl -fsS -o /dev/null "$base/health/ready" 2>/dev/null && { started=1; break; }
   sleep 1
 done
+[ "$started" = 1 ] || { echo "the host did not answer within 90 seconds" >&2; exit 1; }
 
 # --- 3. calls --------------------------------------------------------------------------------------------------------
 # call TOKEN METHOD PATH [JSON] [extra curl args...]: prints the status, leaves the body in $work/body
