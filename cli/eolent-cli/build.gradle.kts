@@ -76,6 +76,8 @@ tasks.jar {
             "Main-Class" to "com.eolentislabs.eolent.cli.MainKt",
             "Implementation-Title" to "eolent-cli",
             "Implementation-Version" to project.version,
+            // jackson-core ships classes for Java 17+ under META-INF/versions/17; without this they would be ignored.
+            "Multi-Release" to "true",
         )
     }
     val runtime = configurations.runtimeClasspath
@@ -98,7 +100,10 @@ tasks.jar {
     }
     // What the jar bundles, by coordinates; their licences are checked by checkLicense like every published dependency.
     from(bundledList)
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    // Two bundled libraries shipping the same file (a META-INF/services registration, say) fails the build instead of
+    // silently keeping one. Directories repeat in every jar and are not files.
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    includeEmptyDirs = false
 }
 
 java { withSourcesJar() }

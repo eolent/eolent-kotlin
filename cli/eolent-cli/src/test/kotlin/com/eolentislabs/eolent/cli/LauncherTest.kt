@@ -104,7 +104,30 @@ class LauncherTest {
         assertEquals(5, result.code)
         assertTrue(result.err.contains("not the pinned"))
         assertFalse(cached().exists())
+        assertEquals(emptyList(), Files.list(cached().parent).use { files -> files.map { it.fileName.toString() }.toList() })
         assertEquals("", result.out)
+    }
+
+    @Test
+    fun `a jar missing from a file repository is a failed download, exit 4, and leaves nothing`() {
+        val empty = work.resolve("empty-repository").createDirectories()
+        val result = run(launcher(), "version", properties = listOf("-Deolent.repository=${empty.toUri()}"))
+        assertEquals(4, result.code, result.err)
+        assertTrue(result.err.contains("Could not copy"))
+        assertEquals(emptyList(), Files.list(cached().parent).use { files -> files.map { it.fileName.toString() }.toList() })
+    }
+
+    @Test
+    fun `takes a plain folder as the repository, as EOLENT_REPOSITORY`() {
+        val result = run(launcher(), "version", properties = emptyList(), environment = mapOf("EOLENT_REPOSITORY" to repository.toString()))
+        assertEquals(0, result.code, result.err)
+    }
+
+    @Test
+    fun `refuses a repository that is neither a URL nor a folder with exit 4`() {
+        val result = run(launcher(), "version", properties = listOf("-Deolent.repository=ftp://eolent-repository.test/"))
+        assertEquals(4, result.code, result.err)
+        assertTrue(result.err.contains("neither a URL nor a folder"))
     }
 
     @Test

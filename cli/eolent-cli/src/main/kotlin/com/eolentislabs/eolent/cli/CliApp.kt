@@ -58,12 +58,17 @@ class CliApp(
         workingDirectory: Path,
     ): Report {
         val pin = System.getProperty("eolent.launcher.sha256")
+        val pinned = System.getProperty("eolent.launcher.version")
+        // A launcher pinned to one version that started a jar of another would mean a broken cache or repository.
+        val matches = pinned == null || pinned == cliVersion
+        val launcher = pin?.let { "started by the launcher pinned to $pinned, SHA-256 $it" }
         val steps =
             listOf(
-                ReportStep("check", "eolent-cli $cliVersion", "done", pin?.let { "started by the launcher, SHA-256 $it" }),
+                ReportStep("check", "eolent-cli $cliVersion", if (matches) "done" else "failed", launcher),
                 ReportStep("check", workingDirectory.toString(), "done", "working directory"),
             )
-        return Report("version", ok = true, dryRun = args.dryRun, steps = steps, error = null)
+        val error = if (matches) null else "the launcher is pinned to $pinned but started eolent-cli $cliVersion"
+        return Report("version", ok = matches, dryRun = args.dryRun, steps = steps, error = error)
     }
 
     private fun usageError(

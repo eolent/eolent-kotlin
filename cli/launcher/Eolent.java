@@ -11,7 +11,8 @@
 // This file is compiled by the JDK before any of it runs, so it is held to JDK 11 syntax and APIs (CI compiles it with
 // --release 11): on JDK 11 to 24 it can still say that Eolent needs JDK 25. JDK 8 to 10 cannot run a source file at all.
 //
-// Nothing is written to stdout before the command line runs: stdout is the MCP channel of `eolent mcp`.
+// Nothing is written to stdout before the command line runs: stdout is the MCP channel of `eolent mcp`. The command line
+// reads the pin it was started with from the system properties eolent.launcher.version and eolent.launcher.sha256.
 // Exit codes of its own: 3 the JDK is too old, 4 the download failed, 5 the hash does not match, 6 no pinned version.
 
 import java.io.IOException;
@@ -73,9 +74,15 @@ public final class Eolent {
         Files.createDirectories(folder);
         Path part = Files.createTempFile(folder, "eolent-cli-", ".part");
         try {
-            download(part);
+            // Every refusal below deletes the part file itself: stop() exits the JVM, which runs no finally block.
+            String failure = download(part);
+            if (failure != null) {
+                Files.deleteIfExists(part);
+                stop(4, failure);
+            }
             String found = sha256(part);
             if (!SHA256.equals(found)) {
+                Files.deleteIfExists(part);
                 stop(5, "The downloaded eolent-cli " + VERSION + " has SHA-256 " + found + ", not the pinned " + SHA256
                     + ". It was not run. Check EOLENT_REPOSITORY and the network; never change the pin to make it pass.");
             }
@@ -87,16 +94,23 @@ public final class Eolent {
         }
     }
 
-    private static void download(Path target) throws IOException, InterruptedException {
+    /** Writes the jar to the target; returns why it could not, or null. */
+    private static String download(Path target) throws InterruptedException {
         String repository = setting("eolent.repository", "EOLENT_REPOSITORY", CENTRAL);
-        if (!repository.endsWith("/")) {
-            repository = repository + "/";
+        URI uri;
+        try {
+            uri = repositoryUri(repository).resolve(PATH + VERSION + "/eolent-cli-" + VERSION + ".jar");
+        } catch (IllegalArgumentException e) {
+            return "The repository " + repository + " is neither a URL nor a folder: " + e.getMessage();
         }
-        URI uri = URI.create(repository + PATH + VERSION + "/eolent-cli-" + VERSION + ".jar");
-        log("Downloading eolent-cli " + VERSION + " from " + uri.getHost() + " (once per version).");
+        log("Downloading eolent-cli " + VERSION + " from " + (uri.getHost() != null ? uri.getHost() : uri) + " (once per version).");
         if ("file".equals(uri.getScheme())) {
-            Files.copy(Path.of(uri), target, StandardCopyOption.REPLACE_EXISTING);
-            return;
+            try {
+                Files.copy(Path.of(uri), target, StandardCopyOption.REPLACE_EXISTING);
+                return null;
+            } catch (IOException e) {
+                return "Could not copy " + uri + ": " + e + ".";
+            }
         }
         HttpClient client = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
@@ -108,12 +122,19 @@ public final class Eolent {
         try {
             response = client.send(request, HttpResponse.BodyHandlers.ofFile(target));
         } catch (IOException e) {
-            stop(4, "Could not download " + uri + ": " + e + ". Behind a proxy, set https.proxyHost (JAVA_TOOL_OPTIONS) or HTTPS_PROXY.");
-            return;
+            return "Could not download " + uri + ": " + e + ". Behind a proxy, set https.proxyHost (JAVA_TOOL_OPTIONS) or HTTPS_PROXY.";
         }
-        if (response.statusCode() != 200) {
-            stop(4, "Could not download " + uri + ": HTTP " + response.statusCode() + ".");
+        return response.statusCode() == 200 ? null : "Could not download " + uri + ": HTTP " + response.statusCode() + ".";
+    }
+
+    // A URL with a scheme of two letters or more (https:, file:), else a folder: C:\staging on Windows, /srv/staging.
+    static URI repositoryUri(String repository) {
+        URI uri = repository.matches("^[A-Za-z][A-Za-z0-9+.-]+:.*") ? URI.create(repository) : Path.of(repository).toUri();
+        if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme()) && !"file".equals(uri.getScheme())) {
+            throw new IllegalArgumentException("only https, http and file repositories are supported");
         }
+        String text = uri.toString();
+        return text.endsWith("/") ? uri : URI.create(text + "/");
     }
 
     // HttpClient uses no proxy unless it is given one. The JDK's selector honours https.proxyHost, http.proxyHost and
@@ -122,9 +143,12 @@ public final class Eolent {
         boolean configured = System.getProperty("https.proxyHost") != null || System.getProperty("http.proxyHost") != null
             || Boolean.getBoolean("java.net.useSystemProxies");
         if (!configured) {
-            String name = "https".equals(scheme) ? "HTTPS_PROXY" : "HTTP_PROXY";
-            String value = System.getenv(name) != null ? System.getenv(name) : System.getenv(name.toLowerCase(java.util.Locale.ROOT));
-            if (value != null && !value.isBlank()) {
+            // An https download takes HTTPS_PROXY, else HTTP_PROXY (many environments set only that one); http takes HTTP_PROXY.
+            String value = "https".equals(scheme) ? environment("HTTPS_PROXY") : null;
+            if (value == null) {
+                value = environment("HTTP_PROXY");
+            }
+            if (value != null) {
                 URI proxy = URI.create(value.contains("://") ? value : "http://" + value);
                 int port = proxy.getPort() > 0 ? proxy.getPort() : 80;
                 return ProxySelector.of(InetSocketAddress.createUnresolved(proxy.getHost(), port));
@@ -166,6 +190,14 @@ public final class Eolent {
             hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
         }
         return hex.toString();
+    }
+
+    private static String environment(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) {
+            value = System.getenv(name.toLowerCase(java.util.Locale.ROOT));
+        }
+        return value == null || value.isBlank() ? null : value;
     }
 
     private static String setting(String property, String variable, String fallback) {
