@@ -53,7 +53,11 @@ public class EolentApiAutoConfiguration {
         properties: EolentProperties,
         clock: Clock,
     ): ListCursors {
-        val configured = properties.list.cursorKey?.let { Base64.getDecoder().decode(it) }
+        // An empty value counts as unset (an environment file's `EOLENT_CURSOR_KEY=`): a random key and the warning below.
+        val configured =
+            properties.list.cursorKey
+                ?.ifBlank { null }
+                ?.let { Base64.getDecoder().decode(it) }
         if (configured == null) {
             log.log(
                 System.Logger.Level.WARNING,
