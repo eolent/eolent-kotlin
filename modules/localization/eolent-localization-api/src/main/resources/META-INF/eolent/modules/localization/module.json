@@ -2,7 +2,7 @@
   "$schema": "../module.schema.json",
   "manifestVersion": "0.2",
   "name": "localization",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "displayName": "Localization",
   "description": "Serves the interface messages of every installed module and holds the default culture of the deployment and of each tenant.",
   "settings": [

@@ -1,0 +1,159 @@
+name: Release
+
+# Builds, stages and checks every published artifact, writes the software bill of materials and attests where the build
+# came from, on every version tag and on request. Nothing is published unless the repository variable PUBLISH_ENABLED is
+# "true" AND a person approves the "release" environment; the artifacts are then signed (PGP) and uploaded to the Central
+# Portal of Maven Central. See docs/releasing.md.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Also publish to Maven Central (only from a tag; still needs PUBLISH_ENABLED and the approval of the release environment)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    name: build, stage and check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: The version of the build
+        id: version
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties | head -n 1)
+          [[ -n "$version" ]] || { echo "No version= line in gradle.properties."; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # A tag names the version the artifacts carry: they must agree, so a tag cannot publish another version.
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+            echo "The tag $GITHUB_REF_NAME does not match the version $version in gradle.properties."
+            exit 1
+          fi
+      # The trademark gate of the hub's release checklist: until the maintainer records the clearance (the repository
+      # variable TRADEMARK_CLEARED is "true"), only X.Y.Z-alpha.N is built here, so a stable version stops at the first step.
+      - name: The trademark gate
+        env:
+          TRADEMARK_CLEARED: ${{ vars.TRADEMARK_CLEARED }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [[ "$TRADEMARK_CLEARED" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
+            echo "Only an alpha version (X.Y.Z-alpha.N) is released before the trademark clearance; $VERSION is not one."
+            exit 1
+          fi
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      # The database tests run in the CI workflow, which must be green on this commit (the publish job checks it).
+      - name: Build, unit tests, licences
+        run: >
+          ./gradlew build checkLicense
+          -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test
+          -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test
+      - run: ./gradlew publishAllPublicationsToStagingRepository
+      - name: Check the staged artifacts (files, checksums, POM metadata, versions, no database driver)
+        run: python3 tools/release/check-publication.py build/staging-deploy "${{ steps.version.outputs.version }}"
+      - name: Software bill of materials (CycloneDX)
+        run: ./gradlew cyclonedxBom
+      - uses: actions/upload-artifact@v7
+        with:
+          name: staged
+          path: |
+            build/staging-deploy
+            build/reports/cyclonedx/bom.json
+          if-no-files-found: error
+
+  # The attestation has its own job, so the build runs without the permission to write attestations.
+  attest:
+    name: attest the origin of the artifacts
+    needs: stage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: staged
+      - name: Attest the origin of the artifacts (GitHub artifact attestation, signed without a key of ours)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            staging-deploy/**/*.jar
+            staging-deploy/**/*.pom
+
+  publish:
+    name: publish to Maven Central
+    needs: [stage, attest]
+    # Only a version tag publishes, never a branch: the variable (set once the one-time setup of docs/releasing.md is done;
+    # it does not lift the trademark gate of the stage job) must be on, a pushed tag publishes, and a manual run publishes
+    # only when asked to. The environment's required reviewer approves each publication.
+    if: ${{ !cancelled() && !failure() && vars.PUBLISH_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish) }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The tag must point at a commit whose CI run succeeded: the release does not run the database tests again.
+      - name: CI is green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status completed --json conclusion --jq '[.[].conclusion] | if length == 0 then "none" elif all(. == "success") then "success" else "failed" end')
+          if [[ "$conclusion" != "success" ]]; then
+            echo "The CI workflow has not succeeded on $GITHUB_SHA ($conclusion). Fix it, then tag a green commit."
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: staged
+      # Maven Central requires a PGP signature of every file. The key lives only in the secrets of the release environment.
+      - name: Sign the artifacts
+        env:
+          SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
+          printf '%s' "$SIGNING_KEY" | gpg --batch --import
+          find staging-deploy -type f ! -name '*.md5' ! -name '*.sha1' ! -name '*.sha256' ! -name '*.sha512' -print0 |
+            while IFS= read -r -d '' file; do
+              printf '%s' "$SIGNING_PASSWORD" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign "$file"
+            done
+          rm -rf "$GNUPGHOME"
+      - name: The bundle
+        run: cd staging-deploy && zip -qr "$RUNNER_TEMP/bundle.zip" .
+      # The Central Portal's publisher API: the upload validates the bundle and, with publishingType AUTOMATIC, publishes it
+      # when the validation passes. The token is a user token of the Portal, in the release environment only.
+      - name: Upload to the Central Portal and wait for the publication
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          VERSION: ${{ needs.stage.outputs.version }}
+        run: |
+          auth="Authorization: Bearer $(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)"
+          id=$(curl -fsS -X POST -H "$auth" -F "bundle=@$RUNNER_TEMP/bundle.zip" \
+            "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC&name=eolent-kotlin-$VERSION")
+          echo "Deployment $id"
+          for i in $(seq 1 120); do
+            state=$(curl -fsS -X POST -H "$auth" "https://central.sonatype.com/api/v1/publisher/status?id=$id" | jq -r .deploymentState)
+            echo "$state"
+            case "$state" in
+              PUBLISHED) exit 0 ;;
+              FAILED) curl -fsS -X POST -H "$auth" "https://central.sonatype.com/api/v1/publisher/status?id=$id" | jq .; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "The deployment $id did not finish within an hour: see the Central Portal."
+          exit 1

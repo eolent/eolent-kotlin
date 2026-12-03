@@ -20,3 +20,6 @@ dependencies {
     // this sample is an application, never a published artifact.
     runtimeOnly("com.mysql:mysql-connector-j")
 }
+
+// One name whatever the version, for the scripts and the CI jobs that start it.
+tasks.bootJar { archiveFileName = "conformance-host.jar" }

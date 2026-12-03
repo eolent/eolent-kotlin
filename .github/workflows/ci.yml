@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The manifest schema, the audit entry schema, the example manifests and their message files are copies of hub files at the commit in hub-ref.txt. A copy that
+      # The manifest schema, the audit entry schema, the example manifests and their message files are copies of hub files at the commit in hub-ref.txt (the localization module's manifest apart from its version). A copy that
       # differs from that commit fails here; moving to a newer hub commit changes hub-ref.txt and the copies together.
       - name: Compare the copies with the hub at hub-ref.txt
         run: |
@@ -55,7 +55,9 @@ jobs:
           check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
           check spec/audit-entry.schema.json modules/audit/eolent-audit-infrastructure/src/main/resources/com/eolentislabs/eolent/audit/infrastructure/audit-entry.schema.json
-          check spec/examples/localization.module.json modules/localization/eolent-localization-api/src/main/resources/META-INF/eolent/modules/localization/module.json
+          # A module's manifest carries the version of this repository's packages (hub ADR 0004): everything else is the hub's.
+          manifest() { diff <(jq -S 'del(.version, ."$schema")' "hub/$1") <(jq -S 'del(.version, ."$schema")' "$2") > /dev/null || { echo "::error file=$2::$2 differs from $1 at hub commit $ref (beyond its version)"; status=1; }; }
+          manifest spec/examples/localization.module.json modules/localization/eolent-localization-api/src/main/resources/META-INF/eolent/modules/localization/module.json
           for example in hub/spec/examples/*.module.json; do
             check "spec/examples/$(basename "$example")" "kernel/eolent-kernel/src/test/resources/hub-examples/$(basename "$example")"
           done
@@ -102,7 +104,7 @@ jobs:
       - name: Start the sample host
         run: |
           EOLENT_DB_URL=jdbc:postgresql://localhost:5432/eolent EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" \
-            nohup java -jar samples/conformance-host/build/libs/conformance-host-*[0-9T].jar --server.port=18080 > "$RUNNER_TEMP/host.log" 2>&1 &
+            nohup java -jar samples/conformance-host/build/libs/conformance-host.jar --server.port=18080 > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:18080/health/ready > /dev/null && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       - uses: pnpm/action-setup@v6
@@ -206,7 +208,7 @@ jobs:
       # development host: its signing key and its data are public.
       - name: Start the sample host
         run: |
-          EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" nohup java -jar samples/conformance-host/build/libs/conformance-host-*[0-9T].jar > "$RUNNER_TEMP/host.log" 2>&1 &
+          EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       # The hub's suite at the commit in hub-ref.txt, with every principal required.
