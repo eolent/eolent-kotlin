@@ -61,3 +61,35 @@ class AudienceTest {
         assertNull(authenticator.authenticate(token("other")))
     }
 }
+
+class TokenClaimsMappingTest {
+    private val secret = "a test key of at least thirty-two bytes for HS256"
+    private val decoder = assertNotNull(EolentSecurityAutoConfiguration.jwtDecoder(EolentProperties.Jwt(secret = secret)))
+    private val principal = "5f7b9d13-4c6e-4a8f-9bad-2e3f40516273"
+
+    private val token: String =
+        com.nimbusds.jwt
+            .SignedJWT(
+                com.nimbusds.jose.JWSHeader(com.nimbusds.jose.JWSAlgorithm.HS256),
+                com.nimbusds.jwt.JWTClaimsSet
+                    .Builder()
+                    .subject("the provider's own id")
+                    .expirationTime(java.util.Date(System.currentTimeMillis() + 300_000))
+                    .build(),
+            ).apply {
+                sign(
+                    com.nimbusds.jose.crypto
+                        .MACSigner(secret.toByteArray()),
+                )
+            }.serialize()
+
+    @Test
+    fun `the mapping decides the principal, refuses with null, and a failure of its own is not a refusal`() {
+        assertNull(JwtBearerAuthenticator(decoder).authenticate(token), "a subject that is not a UUID is nobody")
+        val mapped = JwtBearerAuthenticator(decoder) { it + (EolentClaims.SUBJECT to principal) }.authenticate(token)
+        assertTrue(mapped?.id.toString() == principal, mapped.toString())
+        assertNull(JwtBearerAuthenticator(decoder) { null }.authenticate(token))
+        assertFailsWith<IllegalStateException> { JwtBearerAuthenticator(decoder) { error("database down") }.authenticate(token) }
+        assertNull(JwtBearerAuthenticator(decoder) { error("never called") }.authenticate("not a token"))
+    }
+}

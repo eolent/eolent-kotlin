@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.sql.ResultSet
+import java.time.Instant
 import java.util.Locale
 import java.util.UUID
 
@@ -18,11 +19,41 @@ public class JdbcPrincipalStore(
     private val jdbc: JdbcClient,
     private val vendor: SqlVendor,
 ) : PrincipalStore {
-    private fun tenant(): Any? = vendor.uuid(TenantContext.requireTenantId())
+    private val tenant: Any? get() = vendor.uuid(TenantContext.requireTenantId())
 
     override fun get(id: UUID): Principal? = one("id = ?", vendor.uuid(id))
 
     override fun findByEmail(email: String): Principal? = one("email = ?", email)
+
+    override fun findBySubject(
+        issuer: String,
+        subject: String,
+    ): Principal? =
+        jdbc
+            .sql("$SELECT where tenant_id = ? and issuer = ? and subject = ?")
+            .params(listOf(tenant, issuer, subject))
+            .query(::principal)
+            .optional()
+            .orElse(null)
+
+    override fun touch(
+        id: UUID,
+        at: Instant,
+        notBefore: Instant,
+    ): Boolean =
+        jdbc
+            .sql(
+                "update eolent_identity_principal set last_seen_at = ? where tenant_id = ? and id = ? and status <> ? " +
+                    "and (last_seen_at is null or last_seen_at <= ?)",
+            ).params(
+                listOf(
+                    vendor.instant(at),
+                    tenant,
+                    vendor.uuid(id),
+                    PrincipalStatus.DISABLED.apiName,
+                    vendor.instant(notBefore),
+                ),
+            ).update() == 1
 
     override fun list(
         limit: Int,
@@ -77,29 +108,47 @@ public class JdbcPrincipalStore(
             ).update()
     }
 
+    // The time of the last sign-in only moves forward: a save of a user read before a sign-in wrote it (touch) keeps the
+    // newer time, and a user with none keeps what the row has.
     override fun update(
         principal: Principal,
         expectedVersion: String,
-    ): Boolean =
-        jdbc
+    ): Boolean {
+        val seen = principal.lastSeenAt
+        val lastSeen =
+            if (seen ==
+                null
+            ) {
+                ""
+            } else {
+                "last_seen_at = case when last_seen_at is null or last_seen_at < ? then ? else last_seen_at end, "
+            }
+        return jdbc
             .sql(
-                "update eolent_identity_principal set display_name = ?, status = ?, updated_at = ?, version = ? " +
-                    "where tenant_id = ? and id = ? and version = ?",
+                "update eolent_identity_principal set email = ?, display_name = ?, status = ?, source = ?, issuer = ?, subject = ?, " +
+                    "${lastSeen}updated_at = ?, version = ? where tenant_id = ? and id = ? and version = ?",
             ).params(
                 listOf(
+                    principal.email,
                     principal.displayName,
                     principal.status.apiName,
-                    vendor.instant(principal.updatedAt),
-                    principal.version,
-                    tenant(),
-                    vendor.uuid(principal.id),
-                    expectedVersion,
-                ),
+                    principal.source,
+                    principal.issuer,
+                    principal.subject,
+                ) + (if (seen == null) emptyList() else listOf(vendor.instant(seen), vendor.instant(seen))) +
+                    listOf(
+                        vendor.instant(principal.updatedAt),
+                        principal.version,
+                        tenant,
+                        vendor.uuid(principal.id),
+                        expectedVersion,
+                    ),
             ).update() == 1
+    }
 
     private fun conditions(filter: PrincipalFilter): Pair<String, List<Any?>> {
         val clauses = mutableListOf("tenant_id = ?")
-        val values = mutableListOf<Any?>(tenant())
+        val values = mutableListOf<Any?>(tenant)
         if (filter.statuses.isNotEmpty()) {
             clauses += "status in (" + filter.statuses.joinToString(", ") { "?" } + ")"
             values.addAll(filter.statuses.map { it.apiName })
@@ -127,7 +176,7 @@ public class JdbcPrincipalStore(
     ): Principal? =
         jdbc
             .sql("$SELECT where tenant_id = ? and $condition")
-            .params(listOf(tenant(), value))
+            .params(listOf(tenant, value))
             .query(::principal)
             .optional()
             .orElse(null)

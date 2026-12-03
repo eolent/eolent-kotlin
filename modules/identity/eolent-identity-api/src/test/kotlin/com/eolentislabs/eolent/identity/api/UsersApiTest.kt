@@ -379,7 +379,45 @@ class UsersApiTest
             assertNull(boss.get("lastSeenAt").takeUnless { it.isNull })
         }
 
+        @Test
+        fun `two invitations of one administrator arriving together both succeed and make one user`() {
+            val path = "/api/v1/tenants/$TENANT/administrators"
+            repeat(ROUNDS) { round ->
+                val email = "together.$round@alpha.example"
+                val statuses =
+                    java.util.concurrent.Executors.newFixedThreadPool(PARALLEL).use { pool ->
+                        pool
+                            .invokeAll(
+                                (1..PARALLEL).map {
+                                    java.util.concurrent.Callable {
+                                        call(
+                                            "POST",
+                                            path,
+                                            mapOf("email" to email),
+                                            OPERATOR,
+                                        ).status
+                                    }
+                                },
+                            ).map { it.get() }
+                    }
+                assertEquals(List(PARALLEL) { 204 }, statuses, email)
+                val found = call("GET", "/api/v1/users?q=together.$round", caller = ADMIN).body!!.get("items").items()
+                assertEquals(1, found.size, email)
+                assertEquals(
+                    listOf(administratorRole()),
+                    found
+                        .single()
+                        .get("roleIds")
+                        .items()
+                        .map { it.stringValue() },
+                )
+            }
+        }
+
         companion object {
+            private const val PARALLEL = 4
+            private const val ROUNDS = 3
+
             @JvmStatic
             @DynamicPropertySource
             fun database(registry: DynamicPropertyRegistry) = TestDatabase.register(registry)

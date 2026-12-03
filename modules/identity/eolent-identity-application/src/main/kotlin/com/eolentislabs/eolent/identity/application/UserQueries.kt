@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
@@ -66,7 +67,8 @@ public class TenantCreatedSubscriber(
 /**
  * The one act of a host operator that writes tenant data (hub ADR 0011): inviting the administrator of a tenant that
  * has none, or another one. The tenant must exist; the tenant is established for exactly this write, and it is recorded
- * as an action entry of the tenant's log, committed with the invitation.
+ * as an action entry of the tenant's log, committed with the invitation. Two invitations of one address that arrive
+ * together both succeed: the one that loses the race on the address is repeated and finds the user the other created.
  */
 public class TenantAdministratorInvitations(
     private val tenants: TenantLookup,
@@ -82,11 +84,21 @@ public class TenantAdministratorInvitations(
         if (tenants.get(tenantId) == null) throw NotFoundException()
         // The host operator acts in the tenant for exactly this write, as itself: it stays the actor of the entry.
         // This operation is the one exception to the switch permission (its own host permission guards it).
+        val address = checkNotNull(email)
         TenantContext.run(tenantId, TenantContext.currentCaller) {
-            unitOfWork.run { outbox ->
-                assignments.stageAdministrator(checkNotNull(email), outbox)
-                audit?.recordAction(outbox, UserRules.MODULE, UserRules.ENTITY, null, "invite-administrator")
+            try {
+                stage(address)
+            } catch (lost: UniqueViolationException) {
+                if (lost.constraintName != PrincipalStore.EMAIL_CONSTRAINT) throw lost
+                stage(address)
             }
+        }
+    }
+
+    private fun stage(email: String) {
+        unitOfWork.runRetryingConflicts { outbox ->
+            assignments.stageAdministrator(email, outbox)
+            audit?.recordAction(outbox, UserRules.MODULE, UserRules.ENTITY, null, "invite-administrator")
         }
     }
 }

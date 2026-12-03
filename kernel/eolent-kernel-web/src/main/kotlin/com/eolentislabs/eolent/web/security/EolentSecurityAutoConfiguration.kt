@@ -63,8 +63,12 @@ import javax.crypto.spec.SecretKeySpec
 public class EolentSecurityAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
-    public fun eolentBearerAuthenticator(properties: EolentProperties): BearerAuthenticator =
-        jwtDecoder(properties.jwt)?.let(::JwtBearerAuthenticator) ?: BearerAuthenticator.NONE
+    public fun eolentBearerAuthenticator(
+        properties: EolentProperties,
+        mapping: ObjectProvider<TokenClaimsMapping>,
+    ): BearerAuthenticator =
+        jwtDecoder(properties.jwt)?.let { JwtBearerAuthenticator(it, mapping.getIfAvailable { TokenClaimsMapping.UNCHANGED }) }
+            ?: BearerAuthenticator.NONE
 
     @Bean
     @ConditionalOnMissingBean
