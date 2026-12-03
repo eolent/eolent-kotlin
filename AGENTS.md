@@ -16,6 +16,7 @@ gradle/libs.versions.toml   every version that the Spring Boot BOM does not mana
 build-logic/                convention plugins: eolent.kotlin-base (toolchain, warnings as errors, ktlint), eolent.kotlin-library (explicit API)
 allowed-licenses.json       licences ADR 0005 allows; read by ./gradlew checkLicense
 license-ignored-packages.json  the Jakarta EE API jars accepted one by one in hub ADR 0014, by name and version; checkLicense also checks the version
+dotnet-ref.txt              the eolent-dotnet commit whose deploy/reference-idp (ZITADEL and its claim target) the reference identity provider job runs
 hub-ref.txt                 the hub commit this code is checked against; copies of hub files (the manifest schema, the example manifests) match it, and CI compares them
 kernel/eolent-kernel        the kernel: no web and no persistence framework
 kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, request checks, API conventions, OpenAPI at /openapi/v1.json (auto-configured)
@@ -63,6 +64,13 @@ EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env java -jar samples/conformance-host/bui
 # in a checkout of the hub at hub-ref.txt:
 set -a; . /tmp/tokens.env; set +a
 EOLENT_BASE_URL=http://localhost:8080 EOLENT_FIXTURES=<this repo>/samples/conformance-host/conformance-fixtures.json EOLENT_REQUIRE_ALL_PRINCIPALS=1 node --test conformance/tests/*.test.mjs
+```
+
+The sample also runs against the reference identity provider, ZITADEL from eolent-dotnet's `deploy/reference-idp` at the commit in `dotnet-ref.txt` (CI job **reference identity provider**). `samples/conformance-host/check-reference-idp.sh <path of deploy/reference-idp>` starts it under the `production` profile with `reference-idp.properties` alone (no seed, no own key): the first administrator signs in by the tenants seed's invitation, a second user by an invitation, the provider's host user is the bootstrapped host operator and creates a second tenant, and the two tenants stay apart. Locally, after `up.sh` and `bootstrap.sh` in that folder:
+
+```bash
+./gradlew :samples:conformance-host:bootJar
+samples/conformance-host/check-reference-idp.sh ../eolent-dotnet/deploy/reference-idp
 ```
 
 The fixtures' switching operator reads a tenant's widgets once it acts within the tenant, so its host-level role names `Widgets.Widgets.Read`. That counts only with `eolent.access.host-principals-may-hold-tenant-permissions=true` (off by default; the sample turns it on), and only within the resolved tenant; a grant stored for a tenant never reaches a host principal.

@@ -70,6 +70,40 @@ jobs:
           done
           exit $status
 
+  # The reference identity provider (KOTLIN-SPRING-PLAN K6): ZITADEL and its claim target, from eolent-dotnet's
+  # deploy/reference-idp at the commit in dotnet-ref.txt. The sample host runs under the production profile with
+  # reference-idp.properties only, signs people in with the provider's tokens and keeps two tenants apart
+  # (samples/conformance-host/check-reference-idp.sh).
+  reference-idp:
+    name: reference identity provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: eolent-dotnet at dotnet-ref.txt (the reference identity provider lives there)
+        run: |
+          ref=$(tr -d '[:space:]' < dotnet-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "dotnet-ref.txt must hold the 40 character commit of eolent/eolent-dotnet."; exit 1; }
+          git init -q "$RUNNER_TEMP/dotnet"
+          git -C "$RUNNER_TEMP/dotnet" fetch -q --depth 1 https://github.com/eolent/eolent-dotnet.git "$ref"
+          git -C "$RUNNER_TEMP/dotnet" checkout -q FETCH_HEAD
+          echo "IDP=$RUNNER_TEMP/dotnet/deploy/reference-idp" >> "$GITHUB_ENV"
+      - run: "$IDP/up.sh"
+      - run: "$IDP/bootstrap.sh"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :samples:conformance-host:bootJar
+      - run: samples/conformance-host/check-reference-idp.sh "$IDP"
+      - name: The logs of the stack
+        if: failure()
+        run: "$IDP/up.sh logs"
+      - name: Remove the stack
+        if: always()
+        run: "$IDP/up.sh reset"
+
   conformance:
     name: conformance (sample, ${{ matrix.db }})
     runs-on: ubuntu-latest
