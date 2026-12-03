@@ -13,7 +13,7 @@ import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Health, the localization resources and the application's own tokens, on the secured test application. */
+/** Health and the application's own tokens, on the secured test application. */
 @SpringBootTest(
     classes = [SecuredApplication::class],
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -50,23 +50,6 @@ class PlatformTest {
         val ready = get("/health/ready")
         assertEquals(200, ready.status.value())
         assertEquals("ready", mapper.readTree(ready.responseBody).get("status").stringValue())
-    }
-
-    @Test
-    fun `the resources operation serves a culture with its fallback, publicly, and caches by entity tag`() {
-        val czech = get("/api/v1/localization/resources/cs-CZ")
-        assertEquals(200, czech.status.value())
-        val body = mapper.readTree(czech.responseBody)
-        assertEquals("cs", body.get("culture").stringValue())
-        assertEquals("cs", czech.responseHeaders.getFirst("Content-Language"))
-        assertEquals("public, max-age=300", czech.responseHeaders.cacheControl)
-        assertEquals("Nenalezeno", body.at("/messages/Eolent.NotFound.Title").stringValue())
-        val etag = czech.responseHeaders.eTag!!
-        assertEquals(304, get("/api/v1/localization/resources/cs-CZ", "If-None-Match" to etag).status.value())
-        assertEquals("en", mapper.readTree(get("/api/v1/localization/resources/de").responseBody).get("culture").stringValue())
-        val invalid = get("/api/v1/localization/resources/not_a_culture")
-        assertEquals(400, invalid.status.value())
-        assertEquals("culture", mapper.readTree(invalid.responseBody).at("/errors/0/parameter").stringValue())
     }
 
     @Test

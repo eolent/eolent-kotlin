@@ -19,17 +19,18 @@ license-ignored-packages.json  the Jakarta EE API jars accepted one by one in hu
 hub-ref.txt                 the hub commit this code is checked against; copies of hub files (the manifest schema, the example manifests) match it, and CI compares them
 kernel/eolent-kernel        the kernel: no web and no persistence framework
 kernel/eolent-kernel-web    Spring MVC: module discovery, problem details, request checks, API conventions, OpenAPI at /openapi/v1.json (auto-configured)
-kernel/eolent-kernel-data   Hibernate and JDBC: tenant partitioning that fails closed (TenantScopedEntity), UnitOfWork with the outbox in its transaction, the outbox store, writer and dispatch loop, unique violations; its tests are the shared data contracts
+kernel/eolent-kernel-data   Hibernate and JDBC: tenant partitioning that fails closed (TenantScopedEntity), UnitOfWork with the outbox in its transaction, the outbox store, writer and dispatch loop, unique violations, the setting store (eolent_setting) and the Settings the modules' settings are read with; its tests are the shared data contracts
 kernel/eolent-kernel-data-postgresql, -data-mysql   the kernel's tables per vendor (db/eolent/<vendor>, own Flyway history eolent_schema_history) and Flyway's vendor support; the PostgreSQL one brings the driver, the MySQL one never does
 modules/audit/              the audit module: the log written from the audit events (a copy of the hub's audit-entry.schema.json checks each entry), read through auditAuditLogsList and auditAuditLogsGet
 modules/identity/           the identity module: a tenant's users (invited, active, disabled), its roles and their grants, role assignments (a caller gives only what it holds; the last administrator who can act stays), each new tenant's administrator role and first administrator, the host's invitation of a tenant administrator, the development seed eolent.identity.seed (refused under a production or prod profile), and sign-in: its TokenClaimsMapping turns an identity provider's token into the user of the tenant the token names (the bound subject, else the invitation of the verified address, else auto-provisioning when eolent.identity.sign-in.auto-provision is on; a disabled user is refused), unless the host brings its own mapping; tokens of eolent.identity.sign-in.principal-id-issuers pass as they are (tests and samples; refused under a production profile); and the host side: the deployment's operators (a token with no tenant claim signs in as the operator registered with its issuer and subject), host roles with host permissions, the built-in host administrator role (every host permission; the deployment keeps an active holder), the bootstrap of the first operators (eolent.identity.bootstrap.host-operators, only while there is none) and the development host seed eolent.identity.host-seed (refused under a production profile); its RoleGrants, tenant and host, is the access check's source unless the host brings its own
+modules/localization/       the localization module (eolent-localization-contracts, -application, -api, and the artifact eolent-localization): the public operation localizationResourcesGet and the setting Localization.DefaultCulture, which decides the deployment's and a tenant's default culture where a setting store exists; without the module the default is en
 modules/tenants/            the tenants module (hub ADR 0004 layers: eolent-tenants-domain, -contracts, -application, -infrastructure, -api, and the artifact eolent-tenants)
 tools/platform-openapi      not published: compares the host's /openapi/v1.json with eolent-react's platform.v1.json (pending.txt: operations not built yet)
 react-ref.txt               the eolent-react commit whose platform.v1.json the comparison uses
 samples/conformance-host    not published: the smallest host, in memory, that the hub's conformance suite runs against in CI
 ```
 
-Planned (K5 to K6 of the plan): the localization module, `kernel/eolent-kernel-testing` and `kernel/eolent-architecture`.
+Planned (K6 of the plan): `kernel/eolent-kernel-testing` and `kernel/eolent-architecture`.
 
 ## Platform modules
 

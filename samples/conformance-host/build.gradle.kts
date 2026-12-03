@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":kernel:eolent-kernel-data-mysql"))
     implementation(project(":modules:tenants:eolent-tenants"))
     implementation(project(":modules:audit:eolent-audit"))
+    implementation(project(":modules:localization:eolent-localization"))
     implementation(project(":modules:identity:eolent-identity"))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")

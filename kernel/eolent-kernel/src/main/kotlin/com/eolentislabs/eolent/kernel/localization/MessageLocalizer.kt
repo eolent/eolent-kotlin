@@ -175,7 +175,9 @@ public class MessageLocalizer(
         if (!Cultures.isValidTag(requested)) {
             throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("culture"))
         }
-        val resolved = Cultures.match(requested, cultures) ?: deploymentDefault
+        // A culture with no messages is served in the deployment default; a deployment default with no messages either is
+        // not claimed: the messages are then English, and so is the culture the answer names.
+        val resolved = Cultures.match(requested, cultures) ?: Cultures.match(deploymentDefault, cultures) ?: LocalizationContext.ENGLISH
         val context = LocalizationContext(resolved, null, deploymentDefault)
         val messages =
             keys.sorted().associateWith { key ->
