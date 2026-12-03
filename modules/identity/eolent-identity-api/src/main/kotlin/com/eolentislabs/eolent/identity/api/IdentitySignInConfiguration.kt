@@ -11,6 +11,7 @@ import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
 import com.eolentislabs.eolent.web.security.TokenClaimsMapping
+import org.springframework.beans.factory.InitializingBean
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean
@@ -54,7 +55,6 @@ public class IdentitySignInConfiguration {
         )
     }
 
-    /** Checks the settings at startup: a host with wrong ones does not start. */
     @Bean
     @ConditionalOnMissingBean(TokenClaimsMapping::class)
     public fun eolentIdentitySignIn(
@@ -62,13 +62,22 @@ public class IdentitySignInConfiguration {
         cache: PrincipalCache,
         tenants: TenantLookup,
         properties: IdentityProperties,
-        environment: Environment,
         host: HostAccess,
-    ): IdentitySignIn {
-        val problems = problems(properties.signIn, environment.acceptsProfiles(Profiles.of("production", "prod")))
-        check(problems.isEmpty()) { problems.joinToString(" ") }
-        return IdentitySignIn(resolver, cache, tenants, properties.signIn, host)
-    }
+    ): IdentitySignIn = IdentitySignIn(resolver, cache, tenants, properties.signIn, host)
+
+    /**
+     * Checks the settings of sign-in at startup, also for a host that brings its own [TokenClaimsMapping]: a host with
+     * wrong ones, or with principal-id issuers under a production profile, does not start.
+     */
+    @Bean
+    public fun eolentIdentitySignInCheck(
+        properties: IdentityProperties,
+        environment: Environment,
+    ): InitializingBean =
+        InitializingBean {
+            val problems = problems(properties.signIn, environment.acceptsProfiles(Profiles.of("production", "prod")))
+            check(problems.isEmpty()) { problems.joinToString(" ") }
+        }
 
     internal companion object {
         private val MAX_CACHE: Duration = Duration.ofSeconds(60)
