@@ -19,7 +19,7 @@ cd deploy
 cp .env.example .env
 ```
 
-Fill in `.env`: the domain (`SITE_ADDRESS`), a database password{{#MySql}} and the database's root password (`DATABASE_ROOT_PASSWORD`, for the backup scripts; it is set when the database volume is first created, so for a volume made before this setting existed, set it inside the container with `ALTER USER 'root'@'%' IDENTIFIED BY '...'` or recreate the volume after a backup){{/MySql}} and a cursor key (`openssl rand -hex 24`, `openssl rand -base64 32`), the identity provider (`EOLENT_JWT_ISSUER_URI`, `EOLENT_JWT_AUDIENCE`), and for the first start the first tenant and its administrator's address and the first host operator. `.env` holds secrets and is never committed.
+Fill in `.env`: the domain (`SITE_ADDRESS`), a database password{{#MySql}} and the database's root password (`DATABASE_ROOT_PASSWORD`, for the backup scripts; it is set only when the database volume is first created: a volume made without it has a random root password nobody knows, so take a dump with the application's user (`mysqldump -u app`), recreate the volume with the setting, and load the dump){{/MySql}} and a cursor key (`openssl rand -hex 24`, `openssl rand -base64 32`), the identity provider (`EOLENT_JWT_ISSUER_URI`, `EOLENT_JWT_AUDIENCE`), and for the first start the first tenant and its administrator's address and the first host operator. `.env` holds secrets and is never committed.
 
 ## 3. Start
 
@@ -47,10 +47,10 @@ bash restore-drill.sh               # restores the newest dump into a scratch da
 
 - **`backup.sh`** takes a consistent dump while the application runs. `--to <folder>` and `--keep <days>` change the folder and the retention; the time stamp in the file name orders the dumps, and the newest is never removed.
 {{#PostgreSql}}
-  The dump and the row counts of the manifest come from one snapshot, so the drill compares every table's rows exactly.
+  The dump and the row counts of the manifest come from one snapshot, so the drill compares every table's name and row count exactly (not the values in the rows).
 {{/PostgreSql}}
 {{#MySql}}
-  `mysqldump --single-transaction` takes its own snapshot, which a separate count cannot share, so the manifest holds what the application's writes do not change: every table, and the rows of the migration histories.
+  `mysqldump --single-transaction` takes its own snapshot, which a separate count cannot share, so the manifest holds what the application's writes do not change: every table, and the rows of the migration histories. **On MySQL the drill does not compare the rows of the application's tables**: its PASS means the dump restores, every table is there, the migrations match and a tenant exists.
 {{/MySql}}
 - **`restore-drill.sh`** is the proof. It restores into a scratch database next to the live one (the live data is never touched) and says PASS only when the checksum, the restore and the manifest match and a tenant exists. **A backup that was never restored is a hope: run the drill after every backup.**
 - **Schedule them**, for example every night with cron, and make a failure reach a person (the `||` part prints one line only when something failed, which cron mails or your monitoring reads):
