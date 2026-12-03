@@ -29,7 +29,14 @@ curl -s -X POST -H "Authorization: Bearer $EOLENT_TOKEN_TENANT_A" -H 'Content-Ty
 curl -s -H "Authorization: Bearer $EOLENT_TOKEN_TENANT_B" http://localhost:18080/api/v1/widgets | jq '.items | length'
 ```
 
-Tenant A's widget is not in tenant B's list: every tenant-scoped row carries its tenant, and a query without a tenant fails instead of reading across tenants. On MySQL instead, start `mysql:9.7` and set `EOLENT_DB_URL='jdbc:mysql://localhost:3306/eolent?allowPublicKeyRetrieval=true&useSSL=false'`.
+Tenant A's widget is not in tenant B's list: every tenant-scoped row carries its tenant, and a query without a tenant fails instead of reading across tenants.
+
+On MySQL instead of PostgreSQL, start the database with the sample's user and database, and point the host at it:
+
+```bash
+docker run -d --name eolent-db -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=eolent -e MYSQL_USER=eolent -e MYSQL_PASSWORD=eolent -p 3306:3306 mysql:9.7
+EOLENT_DB_URL='jdbc:mysql://localhost:3306/eolent?allowPublicKeyRetrieval=true&useSSL=false' EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env java -jar samples/conformance-host/build/libs/conformance-host.jar --server.port=18080
+```
 
 The React kit's sample application runs against this host too: in a checkout of [eolent-react](https://github.com/eolent/eolent-react), after `pnpm install`, run `EOLENT_API_URL=http://localhost:18080 EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env pnpm --filter @eolent/sample-app dev` and open http://localhost:5173.
 
@@ -54,14 +61,15 @@ dependencies {
 }
 ```
 
-The artifacts are on Maven Central from the release of `0.1.0-alpha.1` on. Until then, `./gradlew publishToMavenLocal` in a clone puts them in your local repository (add `mavenLocal()` to your repositories).
+Every `com.eolentislabs.eolent` artifact carries the same version, the one in this repository's `gradle.properties` (`0.1.0-alpha.1` as this page is written); use one version for all of them. The artifacts are on Maven Central from the release of `0.1.0-alpha.1` on. Until then, `./gradlew publishToMavenLocal` in a clone puts them in your local repository (add `mavenLocal()` to your repositories).
 
 ### Settings
 
 | Property | What |
 |---|---|
 | `spring.datasource.*` | your database |
-| `eolent.jwt.issuer-uri` (or `jwk-set-uri`) and `eolent.jwt.audience` | the identity provider whose tokens the host accepts; `eolent.jwt.secret` instead for a host that signs its own tokens (development) |
+| `eolent.jwt.issuer-uri` (or `jwk-set-uri`) | the identity provider whose tokens the host accepts; `eolent.jwt.secret` instead for a host that signs its own tokens (development) |
+| `eolent.jwt.audience` | optional, recommended: a token must name this audience (your provider's project or API id), so a token issued for another application is refused |
 | `eolent.list.cursor-key` | a base64 key of 32 bytes for list cursors, the same on every instance; without it each start makes a new one, and cursors end with a restart |
 | `eolent.tenants.seed[0].*` | a first tenant created at startup (`id`, `slug`, `name`, `administrator-email`: the invitation of its first administrator) |
 | `eolent.identity.bootstrap.host-operators[0].*` | the first host operator (`issuer`, `subject` of their token), created only while there is none |

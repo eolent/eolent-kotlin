@@ -26,7 +26,7 @@ The staged files, the SBOM and the attestation are the artifacts of the run. To 
 1. The repository variable **`PUBLISH_ENABLED`** is `true`.
 2. The **`release` environment** has a required reviewer (the maintainer), who approves every publication.
 
-Only a version tag publishes: a pushed tag, or a manual run started from a tag with `publish` on, never a branch. The publish job also refuses to run unless the CI workflow succeeded on the tagged commit, since the release does not run the database tests again. It then signs every staged file with the PGP key of the `release` environment, zips the staging as a bundle, uploads it to the Central Portal's publisher API with `publishingType=AUTOMATIC` (the Portal validates it and publishes it when the validation passes) and waits until the deployment is `PUBLISHED`, or fails with the Portal's answer.
+Only a version tag publishes: a pushed tag, or a manual run started from a tag with `publish` on, never a branch. The publish job also refuses to run unless the CI workflow succeeded on the tagged commit, since the release does not run the database tests again. It asks that every CI run of the commit succeeded: a commit that has a failed run, even one followed by a green one, is not released; merge a fresh commit and tag that. It then signs every staged file with the PGP key of the `release` environment, zips the staging as a bundle, uploads it to the Central Portal's publisher API with `publishingType=AUTOMATIC` (the Portal validates it and publishes it when the validation passes) and waits until the deployment is `PUBLISHED`, or fails with the Portal's answer.
 
 A published version cannot be changed or removed from Maven Central. A mistake is fixed with a new version.
 
