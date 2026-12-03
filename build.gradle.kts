@@ -25,7 +25,10 @@ subprojects {
 // ADR 0005 rule 4: the licences of every published artifact's runtime dependencies, transitive ones included,
 // are checked on every pull request against allowed-licenses.json; for the command line (cli/) that is what its jar bundles. The tools/ projects are never published.
 licenseReport {
+    // The root project comes first: plugin 3.1 reads its own settings from the first project of the list. The root has
+    // no runtimeClasspath, so it adds no dependencies to the report.
     projects =
+        arrayOf(rootProject) +
         subprojects
             .filter {
                 it.path.startsWith(
