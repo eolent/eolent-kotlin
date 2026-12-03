@@ -37,11 +37,13 @@ public class RoleQueries(
 /**
  * The [RoleGrants] of the permission checks (hub `spec/permissions.md` section 1) from the roles the identity module
  * keeps: a principal holds the permissions of the roles it was given in the tenant, and is the tenant's administrator when
- * it holds the administrator role. Host roles are not kept here yet: a host principal holds no grant of this store.
- * A grant that names a permission no installed module declares counts for nothing (the evaluator drops it).
+ * it holds the administrator role. A host operator holds the permissions of its host roles ([host]), and is the host
+ * administrator when it holds that role; a disabled user or operator holds nothing. A grant that names a permission no
+ * installed module declares counts for nothing (the evaluator drops it).
  */
 public class IdentityRoleGrants(
     private val assignments: RoleAssignmentStore,
+    private val host: HostRoleAssignmentStore? = null,
 ) : RoleGrants {
     override fun tenantGrants(
         tenantId: UUID,
@@ -58,7 +60,12 @@ public class IdentityRoleGrants(
         userId: UUID,
     ): Boolean = assignments.isAdministrator(tenantId, userId)
 
-    override fun hostGrants(principalId: UUID): Set<PermissionName> = emptySet()
+    override fun hostGrants(principalId: UUID): Set<PermissionName> =
+        host
+            ?.permissionsOf(principalId)
+            .orEmpty()
+            .mapNotNull { runCatching { PermissionName(it) }.getOrNull() }
+            .toSet()
 
-    override fun isHostAdministrator(principalId: UUID): Boolean = false
+    override fun isHostAdministrator(principalId: UUID): Boolean = host?.isAdministrator(principalId) ?: false
 }

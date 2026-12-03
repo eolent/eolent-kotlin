@@ -226,6 +226,105 @@
       "tenancy": "tenantScoped"
     },
     {
+      "operationId": "identityHostOperatorsList",
+      "method": "GET",
+      "path": "/api/v1/host/operators",
+      "description": "The host operators of the deployment, newest first, with the host roles they hold.",
+      "permission": "Identity.HostOperators.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsCreate",
+      "method": "POST",
+      "path": "/api/v1/host/operators",
+      "description": "Register a host operator by the issuer and subject that the identity provider sends for the person; it holds no role until one is given.",
+      "permission": "Identity.HostOperators.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsDisable",
+      "method": "POST",
+      "path": "/api/v1/host/operators/{operatorId}/actions/disable",
+      "description": "Disable a host operator. The last active host administrator cannot be disabled.",
+      "permission": "Identity.HostOperators.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsEnable",
+      "method": "POST",
+      "path": "/api/v1/host/operators/{operatorId}/actions/enable",
+      "description": "Enable a disabled host operator again.",
+      "permission": "Identity.HostOperators.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsRolesUnassign",
+      "method": "DELETE",
+      "path": "/api/v1/host/operators/{operatorId}/roles/{roleId}",
+      "description": "Take a host role from a host operator. The last active host administrator keeps the administrator role.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostOperatorsRolesAssign",
+      "method": "PUT",
+      "path": "/api/v1/host/operators/{operatorId}/roles/{roleId}",
+      "description": "Give a host role to a host operator.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostOperator"
+    },
+    {
+      "operationId": "identityHostRolesList",
+      "method": "GET",
+      "path": "/api/v1/host/roles",
+      "description": "The host roles of the deployment, newest first, with their permissions.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityHostRolesCreate",
+      "method": "POST",
+      "path": "/api/v1/host/roles",
+      "description": "Create a host role with no permissions.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityHostRolesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/host/roles/{roleId}",
+      "description": "Delete a host role nobody holds. The host administrator role cannot be deleted.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityHostRolesGrantsAdd",
+      "method": "POST",
+      "path": "/api/v1/host/roles/{roleId}/grants",
+      "description": "Grant host permissions to a host role: single permissions of host scope, all or nothing.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
+      "operationId": "identityHostRolesGrantsRemove",
+      "method": "DELETE",
+      "path": "/api/v1/host/roles/{roleId}/grants/{permission}",
+      "description": "Take a permission from a host role.",
+      "permission": "Identity.HostRoles.Manage",
+      "tenancy": "none",
+      "entity": "HostRole"
+    },
+    {
       "operationId": "identityPermissionsList",
       "method": "GET",
       "path": "/api/v1/permissions",

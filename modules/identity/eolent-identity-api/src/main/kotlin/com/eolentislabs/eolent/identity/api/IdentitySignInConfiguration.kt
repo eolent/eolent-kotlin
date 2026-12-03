@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.identity.application.AutoProvisionLimiter
+import com.eolentislabs.eolent.identity.application.HostAccess
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.identity.application.PrincipalCache
 import com.eolentislabs.eolent.identity.application.SignInResolver
@@ -62,10 +63,11 @@ public class IdentitySignInConfiguration {
         tenants: TenantLookup,
         properties: IdentityProperties,
         environment: Environment,
+        host: HostAccess,
     ): IdentitySignIn {
         val problems = problems(properties.signIn, environment.acceptsProfiles(Profiles.of("production", "prod")))
         check(problems.isEmpty()) { problems.joinToString(" ") }
-        return IdentitySignIn(resolver, cache, tenants, properties.signIn)
+        return IdentitySignIn(resolver, cache, tenants, properties.signIn, host)
     }
 
     internal companion object {

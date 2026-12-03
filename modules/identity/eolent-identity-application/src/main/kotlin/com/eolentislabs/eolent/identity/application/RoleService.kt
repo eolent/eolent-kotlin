@@ -244,12 +244,14 @@ internal object RoleValidation {
     }
 
     /**
-     * The permissions of a grant request: 1 to [MAX_GRANTS], each a declared permission of tenant scope
-     * (`Eolent.Validation.UnknownValue` at its pointer otherwise: a host permission is never part of a tenant role).
+     * The permissions of a grant request: 1 to [MAX_GRANTS], each a declared permission of [scope]
+     * (`Eolent.Validation.UnknownValue` at its pointer otherwise: a host permission is never part of a tenant role, nor
+     * a tenant permission of a host role).
      */
     fun permissions(
         permissions: List<String>?,
         catalog: PermissionCatalog,
+        scope: PermissionScope = PermissionScope.TENANT,
     ): List<GivenPermission> {
         if (permissions.isNullOrEmpty() || permissions.size > MAX_GRANTS) {
             throw ValidationException(listOf(item(PlatformErrors.Items.INVALID, "/permissions")))
@@ -260,7 +262,7 @@ internal object RoleValidation {
             val pointer = "/permissions/$index"
             val name = text.takeIf { it.length <= MAX_PERMISSION_LENGTH }?.let { runCatching { PermissionName(it) }.getOrNull() }
             if (name == null || name !in catalog ||
-                catalog.definitionOf(name).scope != PermissionScope.TENANT
+                catalog.definitionOf(name).scope != scope
             ) {
                 items += item(PlatformErrors.Items.UNKNOWN_VALUE, pointer)
             } else {
