@@ -110,7 +110,7 @@ jobs:
   web-project:
     name: web project (generated application)
     # The web project of a generated application as a user builds it: eolent web add, module add and entity add with
-    # --ui (a field of every type and a reference, so a picker), npm install, eolent web sync, then the web project's
+    # --ui (a module of two words, so the operation ids are Kotlin's own, a field of every type and a reference, so a picker), npm install, eolent web sync, then the web project's
     # type check and tests. @eolent/web is packed from eolent-react at react-ref.txt (EOLENT_WEB_PACKAGE), so a change
     # of either side is checked against the other before a release.
     runs-on: ubuntu-latest
@@ -160,11 +160,11 @@ jobs:
           java launcher/Eolent.java new Tickets
           cd Tickets
           java eolent/Eolent.java web add
-          java eolent/Eolent.java module add Tracker --entity Project --ui
-          java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
+          java eolent/Eolent.java module add TimeTracking --entity Project --ui
+          java eolent/Eolent.java entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
             --field projectId:guid:ref=Project --ui
-          java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
+          java eolent/Eolent.java entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
             --field projectId:guid:ref=Project --ui --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[] | select(.action == "edit") | .status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
