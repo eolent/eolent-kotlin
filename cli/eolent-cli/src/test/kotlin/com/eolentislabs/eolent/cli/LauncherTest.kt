@@ -1,0 +1,212 @@
+package com.eolentislabs.eolent.cli
+
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Runs the launcher as a user does, `java Eolent.java ...` in a process of its own, with the command line's jar from a
+ * repository the test lays out: a file: repository (as the release's staging repository), and over HTTP through a proxy.
+ */
+class LauncherTest {
+    private val version = System.getProperty("eolent.cli.version")
+    private val jar = Path.of(System.getProperty("eolent.cli.jar"))
+    private val source = Path.of(System.getProperty("eolent.launcher.source"))
+    private val work = Files.createTempDirectory("eolent-launcher-test")
+    private val home = work.resolve("home")
+    private val repository = work.resolve("repository")
+    private val servers = mutableListOf<HttpServer>()
+
+    init {
+        val folder = repository.resolve("com/eolentislabs/eolent/eolent-cli/$version").createDirectories()
+        Files.copy(jar, folder.resolve("eolent-cli-$version.jar"))
+    }
+
+    @AfterTest
+    fun stop() {
+        servers.forEach { it.stop(0) }
+        work.toFile().deleteRecursively()
+    }
+
+    private val pin = sha256(jar)
+
+    private fun launcher(sha: String = pin): Path {
+        val text = TemplateEngine(mapOf("Version" to version, "Sha256" to sha)).render(source.readText())
+        return work
+            .resolve("pinned-${sha.take(8)}")
+            .createDirectories()
+            .resolve("Eolent.java")
+            .also { it.writeText(text) }
+    }
+
+    private data class Run(
+        val code: Int,
+        val out: String,
+        val err: String,
+    )
+
+    private fun run(
+        launcher: Path,
+        vararg args: String,
+        properties: List<String> = listOf("-Deolent.repository=${repository.toUri()}"),
+        environment: Map<String, String> = emptyMap(),
+    ): Run {
+        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val command = listOf(java, "-Duser.home=$home") + properties + listOf(launcher.toString()) + args
+        val process =
+            ProcessBuilder(command)
+                .redirectOutput(work.resolve("out.txt").toFile())
+                .redirectError(work.resolve("err.txt").toFile())
+                .also { builder ->
+                    builder.environment().keys.removeAll(
+                        listOf("EOLENT_REPOSITORY", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"),
+                    )
+                    builder.environment().putAll(environment)
+                }.start()
+        check(process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "the launcher did not finish" }
+        return Run(process.exitValue(), work.resolve("out.txt").readText(), work.resolve("err.txt").readText())
+    }
+
+    private fun cached() = home.resolve(".eolent/cli/$version/eolent-cli-$version.jar")
+
+    @Test
+    fun `downloads the pinned jar once, checks it and runs the command line in the same JVM`() {
+        val launcher = launcher()
+        val first = run(launcher, "version", "--json")
+        assertEquals(0, first.code, first.err)
+        assertTrue(first.out.trimStart().startsWith("{"), "stdout must hold only the report: ${first.out}")
+        assertTrue(first.out.contains("SHA-256 $pin"), "the pin reaches the command line: ${first.out}")
+        assertTrue(first.err.contains("Downloading eolent-cli $version"))
+        assertTrue(cached().exists())
+
+        val second = run(launcher, "version", "--json")
+        assertEquals(0, second.code, second.err)
+        assertFalse(second.err.contains("Downloading"), "the second start uses the cache: ${second.err}")
+    }
+
+    @Test
+    fun `refuses a jar whose hash is not the pinned one and keeps nothing`() {
+        val result = run(launcher("0".repeat(SHA_LENGTH)), "version")
+        assertEquals(5, result.code)
+        assertTrue(result.err.contains("not the pinned"))
+        assertFalse(cached().exists())
+        assertEquals("", result.out)
+    }
+
+    @Test
+    fun `replaces a cached jar that no longer matches the pin`() {
+        cached().parent.createDirectories()
+        cached().writeText("tampered")
+        val result = run(launcher(), "version", "--json")
+        assertEquals(0, result.code, result.err)
+        assertTrue(result.err.contains("does not match the pinned hash"))
+        assertEquals(pin, sha256(cached()))
+    }
+
+    @Test
+    fun `a copy without a pin starts nothing`() {
+        val unpinned = work.resolve("unpinned").createDirectories().resolve("Eolent.java")
+        Files.copy(source, unpinned)
+        val result = run(unpinned, "version")
+        assertEquals(6, result.code)
+        assertTrue(result.err.contains("no pinned version"))
+    }
+
+    @Test
+    fun `passes the exit code of the command line on`() {
+        assertEquals(2, run(launcher(), "frobnicate").code)
+    }
+
+    @Test
+    fun `downloads over HTTP through the proxy that http_proxyHost names`() {
+        val proxied = CopyOnWriteArrayList<String>()
+        val proxy = proxy(serve(), proxied)
+        val result =
+            run(
+                launcher(),
+                "version",
+                properties =
+                    listOf(
+                        "-Deolent.repository=http://eolent-repository.test/",
+                        "-Dhttp.proxyHost=127.0.0.1",
+                        "-Dhttp.proxyPort=${proxy.address.port}",
+                        "-Dhttp.nonProxyHosts=none.invalid",
+                    ),
+            )
+        assertEquals(0, result.code, result.err)
+        assertEquals(listOf("http://eolent-repository.test/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"), proxied)
+    }
+
+    @Test
+    fun `falls back to the HTTP_PROXY environment variable`() {
+        val proxied = CopyOnWriteArrayList<String>()
+        val proxy = proxy(serve(), proxied)
+        val result =
+            run(
+                launcher(),
+                "version",
+                properties = listOf("-Deolent.repository=http://eolent-repository.test/"),
+                environment = mapOf("HTTP_PROXY" to "http://127.0.0.1:${proxy.address.port}"),
+            )
+        assertEquals(0, result.code, result.err)
+        assertEquals(1, proxied.size)
+    }
+
+    /** The repository over HTTP. */
+    private fun serve(): HttpServer =
+        server { exchange ->
+            val file = repository.resolve(exchange.requestURI.path.removePrefix("/"))
+            if (Files.isRegularFile(file)) {
+                exchange.sendResponseHeaders(OK, Files.size(file))
+                exchange.responseBody.use { Files.copy(file, it) }
+            } else {
+                exchange.sendResponseHeaders(NOT_FOUND, -1)
+            }
+        }
+
+    /** A forward proxy: records the absolute URI it is asked for and fetches the path from the repository server. */
+    private fun proxy(
+        target: HttpServer,
+        seen: MutableList<String>,
+    ): HttpServer =
+        server { exchange ->
+            seen += exchange.requestURI.toString()
+            val upstream = URI("http://127.0.0.1:${target.address.port}${exchange.requestURI.path}").toURL().openStream()
+            val bytes = upstream.use { it.readAllBytes() }
+            exchange.sendResponseHeaders(OK, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+
+    private fun server(handler: (com.sun.net.httpserver.HttpExchange) -> Unit): HttpServer =
+        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange -> exchange.use(handler) }
+            start()
+            servers += this
+        }
+
+    private companion object {
+        const val TIMEOUT_SECONDS = 60L
+        const val SHA_LENGTH = 64
+        const val OK = 200
+        const val NOT_FOUND = 404
+
+        fun sha256(file: Path): String =
+            java.util.HexFormat
+                .of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)))
+    }
+}

@@ -1,0 +1,187 @@
+// The Eolent launcher for the Kotlin stack: runs the Eolent command line with the JDK alone, without a global install.
+//
+//     java Eolent.java <command> [options]
+//
+// It downloads one pinned version of com.eolentislabs.eolent:eolent-cli from Maven Central (or the Maven repository that
+// EOLENT_REPOSITORY names: a staging repository, a company mirror), checks the SHA-256 pinned below, keeps the jar in
+// ~/.eolent/cli/<version>/ and runs it in this JVM. The pin lives in this file only: nothing fetches a hash, so whoever
+// could change the jar on a repository cannot also change the value it is checked against. The plugin's copy and an
+// application's copy (written by `eolent new`) each carry the version and hash they start.
+//
+// This file is compiled by the JDK before any of it runs, so it is held to JDK 11 syntax and APIs (CI compiles it with
+// --release 11): on JDK 11 to 24 it can still say that Eolent needs JDK 25. JDK 8 to 10 cannot run a source file at all.
+//
+// Nothing is written to stdout before the command line runs: stdout is the MCP channel of `eolent mcp`.
+// Exit codes of its own: 3 the JDK is too old, 4 the download failed, 5 the hash does not match, 6 no pinned version.
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
+import java.net.URI;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.jar.JarFile;
+
+public final class Eolent {
+    // The pin. A copy that still has the placeholders below starts nothing.
+    private static final String VERSION = "{{Version}}";
+    private static final String SHA256 = "{{Sha256}}";
+
+    private static final int MINIMUM_JDK = 25;
+    private static final String CENTRAL = "https://repo1.maven.org/maven2/";
+    private static final String PATH = "com/eolentislabs/eolent/eolent-cli/";
+
+    private Eolent() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (Runtime.version().feature() < MINIMUM_JDK) {
+            stop(3, "Eolent needs JDK " + MINIMUM_JDK + " or later; this is JDK " + Runtime.version()
+                + ". Put a JDK " + MINIMUM_JDK + " first on the PATH (java -version shows which one runs).");
+        }
+        if (VERSION.startsWith("{{") || !SHA256.matches("[0-9a-f]{64}")) {
+            stop(6, "This launcher has no pinned version and hash. Use the copy from the Eolent plugin or from an application.");
+        }
+        Path jar = cachedJar();
+        System.setProperty("eolent.launcher.version", VERSION);
+        System.setProperty("eolent.launcher.sha256", SHA256);
+        run(jar, args);
+    }
+
+    private static Path cachedJar() throws IOException, InterruptedException {
+        Path folder = Path.of(System.getProperty("user.home"), ".eolent", "cli", VERSION);
+        Path jar = folder.resolve("eolent-cli-" + VERSION + ".jar");
+        if (Files.isRegularFile(jar)) {
+            String found = sha256(jar);
+            if (SHA256.equals(found)) {
+                return jar;
+            }
+            log("The cached " + jar + " does not match the pinned hash (" + found + "); downloading it again.");
+        }
+        Files.createDirectories(folder);
+        Path part = Files.createTempFile(folder, "eolent-cli-", ".part");
+        try {
+            download(part);
+            String found = sha256(part);
+            if (!SHA256.equals(found)) {
+                stop(5, "The downloaded eolent-cli " + VERSION + " has SHA-256 " + found + ", not the pinned " + SHA256
+                    + ". It was not run. Check EOLENT_REPOSITORY and the network; never change the pin to make it pass.");
+            }
+            // Two first starts may race: each writes its own part file, and the rename makes the jar appear whole.
+            Files.move(part, jar, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            return jar;
+        } finally {
+            Files.deleteIfExists(part);
+        }
+    }
+
+    private static void download(Path target) throws IOException, InterruptedException {
+        String repository = setting("eolent.repository", "EOLENT_REPOSITORY", CENTRAL);
+        if (!repository.endsWith("/")) {
+            repository = repository + "/";
+        }
+        URI uri = URI.create(repository + PATH + VERSION + "/eolent-cli-" + VERSION + ".jar");
+        log("Downloading eolent-cli " + VERSION + " from " + uri.getHost() + " (once per version).");
+        if ("file".equals(uri.getScheme())) {
+            Files.copy(Path.of(uri), target, StandardCopyOption.REPLACE_EXISTING);
+            return;
+        }
+        HttpClient client = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .connectTimeout(Duration.ofSeconds(20))
+            .proxy(proxy(uri.getScheme()))
+            .build();
+        HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofMinutes(5)).GET().build();
+        HttpResponse<Path> response;
+        try {
+            response = client.send(request, HttpResponse.BodyHandlers.ofFile(target));
+        } catch (IOException e) {
+            stop(4, "Could not download " + uri + ": " + e + ". Behind a proxy, set https.proxyHost (JAVA_TOOL_OPTIONS) or HTTPS_PROXY.");
+            return;
+        }
+        if (response.statusCode() != 200) {
+            stop(4, "Could not download " + uri + ": HTTP " + response.statusCode() + ".");
+        }
+    }
+
+    // HttpClient uses no proxy unless it is given one. The JDK's selector honours https.proxyHost, http.proxyHost and
+    // java.net.useSystemProxies; the environment variables that other tools read are the fallback when none is set.
+    static ProxySelector proxy(String scheme) {
+        boolean configured = System.getProperty("https.proxyHost") != null || System.getProperty("http.proxyHost") != null
+            || Boolean.getBoolean("java.net.useSystemProxies");
+        if (!configured) {
+            String name = "https".equals(scheme) ? "HTTPS_PROXY" : "HTTP_PROXY";
+            String value = System.getenv(name) != null ? System.getenv(name) : System.getenv(name.toLowerCase(java.util.Locale.ROOT));
+            if (value != null && !value.isBlank()) {
+                URI proxy = URI.create(value.contains("://") ? value : "http://" + value);
+                int port = proxy.getPort() > 0 ? proxy.getPort() : 80;
+                return ProxySelector.of(InetSocketAddress.createUnresolved(proxy.getHost(), port));
+            }
+        }
+        return ProxySelector.getDefault();
+    }
+
+    private static void run(Path jar, String[] args) throws Exception {
+        String mainClass;
+        try (JarFile file = new JarFile(jar.toFile())) {
+            mainClass = file.getManifest().getMainAttributes().getValue("Main-Class");
+        }
+        URLClassLoader loader = new URLClassLoader(new URL[] {jar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
+        Thread.currentThread().setContextClassLoader(loader);
+        Method main = loader.loadClass(mainClass).getMethod("main", String[].class);
+        try {
+            main.invoke(null, (Object) args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+        }
+    }
+
+    static String sha256(Path file) throws IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        byte[] buffer = new byte[65536];
+        try (InputStream in = Files.newInputStream(file)) {
+            for (int read = in.read(buffer); read >= 0; read = in.read(buffer)) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest.digest()) {
+            hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
+        }
+        return hex.toString();
+    }
+
+    private static String setting(String property, String variable, String fallback) {
+        String value = System.getProperty(property);
+        if (value == null || value.isBlank()) {
+            value = System.getenv(variable);
+        }
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private static void log(String message) {
+        System.err.println("eolent launcher: " + message);
+    }
+
+    private static void stop(int code, String message) {
+        log(message);
+        System.exit(code);
+    }
+}

@@ -63,6 +63,15 @@ jobs:
       - run: ./gradlew publishAllPublicationsToStagingRepository
       - name: Check the staged artifacts (files, checksums, POM metadata, versions, no database driver)
         run: python3 tools/release/check-publication.py build/staging-deploy "${{ steps.version.outputs.version }}"
+      # The command line's SHA-256 is what the Eolent plugin pins in its copy of the launcher (cli/launcher/Eolent.java).
+      # Written here for the plugin's pin-update and the release checklist to compare; the launcher never reads it.
+      - name: The command line's SHA-256 (for the plugin's launcher pin)
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          jar="build/staging-deploy/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"
+          mkdir -p build/cli-pin
+          sha256sum "$jar" | cut -d' ' -f1 | tee "build/cli-pin/eolent-cli-$version.jar.sha256"
+          echo "eolent-cli $version SHA-256: $(cat "build/cli-pin/eolent-cli-$version.jar.sha256")" >> "$GITHUB_STEP_SUMMARY"
       - name: Software bill of materials (CycloneDX)
         run: ./gradlew cyclonedxBom
       - uses: actions/upload-artifact@v7
@@ -71,6 +80,7 @@ jobs:
           path: |
             build/staging-deploy
             build/reports/cyclonedx/bom.json
+            build/cli-pin
           if-no-files-found: error
 
   # The attestation has its own job, so the build runs without the permission to write attestations.
