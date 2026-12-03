@@ -61,3 +61,6 @@ tasks.register<JavaExec>("eolentOpenApi") {
     argumentProviders += CommandLineArgumentProvider { listOf("--spring.profiles.active=dev", "--eolent.openapi.export=${target.get().asFile}") }
     outputs.file(target)
 }
+
+// One name whatever the version, for the image (Dockerfile) and scripts.
+tasks.bootJar { archiveFileName = "app.jar" }

@@ -1,0 +1,22 @@
+# SITE_ADDRESS is a domain (Caddy then gets and renews a certificate) or `:80` (plain http, for a test). Caddy is the only
+# public service: it terminates TLS and passes the API and its description to the host.
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+
+	# The API and its description go to the host. Nothing else of the host is reachable from outside: not /health
+	# (the operator reads it inside the network) and no other path.
+	@api path /api/* /openapi/*
+	handle @api {
+		reverse_proxy host:8080
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}

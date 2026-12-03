@@ -1,0 +1,41 @@
+# Deploying {{Name}}
+
+The reference deployment is **one machine with Docker**: {{DatabaseTitle}}, a one-shot migration, the host, and Caddy in front of them with HTTPS. `deploy/` sets it up. It is not high availability: a restart of the host is a short outage, and there is one database. That is the right size for a first deployment and for many small ones.
+
+## What you need
+
+- A Linux machine with Docker and the compose plugin, ports 80 and 443 reachable, and a domain that points at it.
+- An identity provider (OpenID Connect) with an application for this API: its issuer URL and the API's audience. The reference provider of eolent-dotnet's `deploy/reference-idp` is for local use only.
+- This repository on the machine (or the image built elsewhere and tagged, see "Upgrade and roll back").
+
+## 1. Migrations are yours
+
+The application owns its tables: write each change as a Flyway migration in `src/main/resources/db/migration/{{database}}/` (`V1__first.sql`, `V2__...`), look at it, and commit it. The deployment applies exactly the migrations in the image it runs, and nothing else; Eolent's own tables come with the Eolent version in `gradle/libs.versions.toml`.
+
+## 2. Settings
+
+```bash
+cd deploy
+cp .env.example .env
+```
+
+Fill in `.env`: the domain (`SITE_ADDRESS`), a database password and a cursor key (`openssl rand -hex 24`, `openssl rand -base64 32`), the identity provider (`EOLENT_JWT_ISSUER_URI`, `EOLENT_JWT_AUDIENCE`), and for the first start the first tenant and its administrator's address and the first host operator. `.env` holds secrets and is never committed.
+
+## 3. Start
+
+```bash
+docker compose up -d --build
+docker compose ps        # migrate: exited (0); database and host: running (healthy); caddy: running
+```
+
+What happens, in this order: the database starts and becomes healthy; `migrate` (the host image with `--eolent.data.migrate-only=true`) applies the migrations and exits; only then does `host` start (with Flyway and Eolent's migrations off: it only checks); `caddy` gets the certificate and passes `/api` and `/openapi` to the host. Only `caddy` is published. The host creates the first tenant and invites its administrator; the first sign-in with that verified address binds the invitation.
+
+Check it from outside: `curl https://<domain>/openapi/v1.json`. The host's readiness is for the operator inside the network: `docker compose exec host wget -qO- http://127.0.0.1:8080/health/ready`.
+
+## 4. Upgrade and roll back
+
+Build and tag the image of a release (`APP_VERSION=1.2.0 docker compose build`), set `APP_VERSION` in `.env`, and `docker compose up -d`: `migrate` runs the new migrations first. Rolling back the image is safe only when the newer migrations are backward compatible (add, never rename or drop in the same release); otherwise restore the backup taken before the upgrade.
+
+## What this does not cover yet
+
+Backup, the restore drill and the recovery after the database volume is lost come with the next version of this kit. Until then, back the database volume up with your own tooling. Telemetry and more than one instance of the host behind a load balancer are not part of this kit.

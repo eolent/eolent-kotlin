@@ -236,7 +236,24 @@ public class EolentSecurityAutoConfiguration {
             }
         }
 
-        fun jwtDecoder(jwt: EolentProperties.Jwt): JwtDecoder? {
+        fun jwtDecoder(configured: EolentProperties.Jwt): JwtDecoder? {
+            // The audience fails closed: named but empty next to an identity provider would silently accept tokens issued
+            // for any of the provider's applications, so it stops the start instead.
+            require(
+                configured.audience == null || configured.audience.isNotBlank() ||
+                    (configured.issuerUri.isNullOrBlank() && configured.jwkSetUri.isNullOrBlank()),
+            ) {
+                "eolent.jwt.audience is empty: set it to the id of this API at the identity provider (or remove the setting)."
+            }
+            // Any other empty value counts as unset: `EOLENT_JWT_ISSUER_URI=` in an environment file must not fail with
+            // "URI is not absolute".
+            val jwt =
+                configured.copy(
+                    issuerUri = configured.issuerUri?.ifBlank { null },
+                    jwkSetUri = configured.jwkSetUri?.ifBlank { null },
+                    secret = configured.secret?.ifBlank { null },
+                    audience = configured.audience?.ifBlank { null },
+                )
             require(jwt.secret == null || (jwt.jwkSetUri == null && jwt.issuerUri == null)) {
                 "eolent.jwt: set the identity provider's keys (jwk-set-uri or issuer-uri) or a secret, not both."
             }

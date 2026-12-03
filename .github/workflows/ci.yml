@@ -98,6 +98,38 @@ jobs:
           java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
 
+  deployment-kit:
+    name: deployment kit (${{ matrix.database }})
+    # The deployment kit of a generated application (deploy/, Dockerfile): the image builds with this commit's Eolent
+    # artifacts, the stack comes up in order (database, migrate exits 0, host healthy), Caddy passes /openapi and not
+    # /health, only Caddy is published, the first tenant of .env is created, and a second start changes nothing
+    # (tools/cli/check-deployment-kit.sh).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [postgresql, mysql]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew publishAllPublicationsToStagingRepository
+      - name: eolent new, with the launcher pinned to the command line of this commit
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          jar="build/staging-deploy/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"
+          sha=$(sha256sum "$jar" | cut -d' ' -f1)
+          mkdir -p "$RUNNER_TEMP/launcher"
+          sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
+          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Tickets --database ${{ matrix.database }}
+      - run: tools/cli/check-deployment-kit.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
+      - name: The stack's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/deployment-kit.log"
+
   hub-copy:
     name: hub copies
     runs-on: ubuntu-latest

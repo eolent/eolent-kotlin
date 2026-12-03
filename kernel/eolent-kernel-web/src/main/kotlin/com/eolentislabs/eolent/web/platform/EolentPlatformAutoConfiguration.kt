@@ -5,9 +5,12 @@ import com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Condition
+import org.springframework.context.annotation.ConditionContext
+import org.springframework.context.annotation.Conditional
+import org.springframework.core.type.AnnotatedTypeMetadata
 import java.time.Clock
 
 /** The platform endpoints of a host: health and the issuer of its own tokens. The localization resources are the localization module's. */
@@ -28,9 +31,17 @@ public class EolentPlatformAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty("eolent.jwt.secret")
+    @Conditional(JwtSecretSet::class)
     public fun eolentOwnTokenIssuer(
         properties: EolentProperties,
         clock: Clock,
     ): OwnTokenIssuer = OwnTokenIssuer(checkNotNull(properties.jwt.secret), clock)
+}
+
+/** `eolent.jwt.secret` is set and not empty: an empty value counts as unset, as for every `eolent.jwt.*` setting. */
+internal class JwtSecretSet : Condition {
+    override fun matches(
+        context: ConditionContext,
+        metadata: AnnotatedTypeMetadata,
+    ): Boolean = !context.environment.getProperty("eolent.jwt.secret").isNullOrBlank()
 }
