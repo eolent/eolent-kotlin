@@ -21,10 +21,10 @@ public class EolentPlatformAutoConfiguration {
         clock: Clock,
     ): HealthController = HealthController(checks.orderedStream().toList(), clock)
 
-    /** `/health/ready` checks the application's database, when it has one. */
+    /** `/health/ready` checks the application's database, when it has one (or one primary among several). */
     @Bean
     public fun eolentDatabaseReadiness(dataSource: ObjectProvider<javax.sql.DataSource>): ReadinessCheck =
-        DatabaseReadiness { dataSource.ifAvailable }
+        DatabaseReadiness { dataSource.ifUnique }
 
     @Bean
     @ConditionalOnMissingBean

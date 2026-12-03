@@ -70,5 +70,10 @@ class HealthControllerTest {
         kotlin.test.assertEquals(ReadinessReasons.DATABASE_UNAVAILABLE, DatabaseReadiness { source(false) }.check())
         kotlin.test.assertEquals(ReadinessReasons.DATABASE_UNAVAILABLE, DatabaseReadiness { source(null) }.check())
         kotlin.test.assertNull(DatabaseReadiness { null }.check(), "an application without a database is not held back")
+        kotlin.test.assertEquals(
+            ReadinessReasons.DATABASE_UNAVAILABLE,
+            DatabaseReadiness { error("two data sources, none primary") }.check(),
+            "a failed lookup is the database's reason, not an escaped exception",
+        )
     }
 }
