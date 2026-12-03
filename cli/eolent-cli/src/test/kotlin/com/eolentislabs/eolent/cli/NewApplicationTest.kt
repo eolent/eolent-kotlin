@@ -127,6 +127,20 @@ class NewApplicationTest {
     }
 
     @Test
+    fun `--here refuses a file of one's own inside a folder the template also writes`() {
+        val app = work.resolve("Tickets").createDirectories()
+        app
+            .resolve("src/main/kotlin")
+            .createDirectories()
+            .resolve("Legacy.kt")
+            .writeText("class Legacy")
+        val (code, report) = eolent(app, "new", "Tickets", "--here")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("src/main/kotlin/Legacy.kt"))
+        assertFalse(app.resolve("build.gradle.kts").exists())
+    }
+
+    @Test
     fun `MySQL brings the application's own driver and the MySQL data artifact`() {
         val (code, _) = eolent(work, "new", "Shop", "--database", "mysql", "--package", "eu.example.shop")
         assertEquals(0, code)

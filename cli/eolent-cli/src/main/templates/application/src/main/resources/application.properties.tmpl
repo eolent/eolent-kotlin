@@ -7,7 +7,7 @@ spring.threads.virtual.enabled=true
 spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/{{name}}}
 {{/PostgreSql}}
 {{#MySql}}
-spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
+spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/{{name}}}
 {{/MySql}}
 spring.datasource.username=${DB_USER:{{name}}}
 spring.datasource.password=${DB_PASSWORD:}
