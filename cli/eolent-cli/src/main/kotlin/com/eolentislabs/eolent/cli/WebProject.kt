@@ -6,6 +6,7 @@ import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -28,13 +29,20 @@ internal object EntityDefinitions {
 
     fun idParam(entity: String): String = entity.replaceFirstChar { it.lowercase(Locale.ROOT) } + "Id"
 
-    /** The definition, or the problem when a field refers to an entity whose definition is missing. */
+    /**
+     * The definition, or the problem when a field refers to an entity whose definition is missing and [strict] (`--ui`,
+     * whose picker needs the target's names). Without --ui a missing target (an entity made before definitions existed)
+     * is described from the manifest (its list's path) and the default naming field `name`, and [guessed] names it.
+     */
     fun of(
         module: ModuleNames,
+        manifest: JsonNode,
         entity: String,
         plural: String,
         code: EntityCode,
         fields: List<EntityField>,
+        strict: Boolean,
+        guessed: MutableList<String>,
     ): Pair<ObjectNode?, String?> {
         val references = nodes.objectNode()
         for (field in fields.filter { it.reference != null }) {
@@ -43,13 +51,7 @@ internal object EntityDefinitions {
                 if (target == entity) {
                     apiPath(plural) to code.display.name
                 } else {
-                    val file = module.app.root.resolve(path(module, target))
-                    val other =
-                        runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
-                            ?: return null to
-                                "${path(module, target)} is missing: the entity $target has no definition for the web project's " +
-                                "picker (it is written by entity add of this version)"
-                    other["apiPath"].asString() to displayOf(other)
+                    other(module, manifest, target, strict, guessed) ?: return null to missing(module, target)
                 }
             references.set(
                 field.name,
@@ -91,6 +93,43 @@ internal object EntityDefinitions {
         return definition to null
     }
 
+    // Another entity's list path and naming field: from its definition, else (without strict) from the manifest and the
+    // default naming field; null when strict and the definition is missing.
+    private fun other(
+        module: ModuleNames,
+        manifest: JsonNode,
+        target: String,
+        strict: Boolean,
+        guessed: MutableList<String>,
+    ): Pair<String, String>? {
+        val file = module.app.root.resolve(path(module, target))
+        val other = runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
+        return when {
+            other != null -> other["apiPath"].asString() to displayOf(other)
+            strict -> null
+            else -> listPath(manifest, target).also { guessed += target } to "name"
+        }
+    }
+
+    private fun missing(
+        module: ModuleNames,
+        target: String,
+    ): String =
+        "${path(module, target)} is missing: the entity $target has no definition for the web project's picker " +
+            "(entity add of this version writes it; write it by hand from definition.schema.json of @eolent/web)"
+
+    // The path of an entity's list, from its List operation in the manifest; the stack's convention when there is none.
+    private fun listPath(
+        manifest: JsonNode,
+        target: String,
+    ): String {
+        val list =
+            manifest["operations"]?.firstOrNull {
+                it["entity"]?.asString() == target && it["operationId"]?.asString().orEmpty().endsWith("List")
+            }
+        return list?.get("path")?.asString()?.removePrefix("/api/v1/") ?: apiPath("${target}s")
+    }
+
     fun text(definition: JsonNode): ByteArray =
         (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(definition) + "\n").toByteArray()
 
@@ -121,6 +160,9 @@ internal fun interface ToolRunner {
 internal object ProcessRunner : ToolRunner {
     private const val TIMEOUT_MINUTES = 15L
 
+    // A grandchild that keeps a stream open after the program ends does not hold the command.
+    private const val READER_SECONDS = 10L
+
     override fun run(
         command: List<String>,
         folder: Path,
@@ -130,15 +172,22 @@ internal object ProcessRunner : ToolRunner {
                 .getOrElse { return ToolResult(-1, "", "${command.first()} could not be started: ${it.message}") }
         process.outputStream.close()
         // Both streams are read while the program runs, so a full pipe never blocks it.
+        // Both streams are read on threads, so the timeout below covers a program that hangs with its streams open.
+        val stdout = StringBuilder()
         val stderr = StringBuilder()
-        val reader = Thread.ofVirtual().start { stderr.append(process.errorStream.bufferedReader().readText()) }
-        val stdout = process.inputStream.bufferedReader().readText()
+        val readers =
+            listOf(
+                Thread.ofVirtual().start { stdout.append(process.inputStream.bufferedReader().readText()) },
+                Thread.ofVirtual().start { stderr.append(process.errorStream.bufferedReader().readText()) },
+            )
         if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+            process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
-            return ToolResult(-1, stdout, "${command.first()} did not finish in $TIMEOUT_MINUTES minutes")
+            readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
+            return ToolResult(-1, "", "${command.first()} did not finish in $TIMEOUT_MINUTES minutes")
         }
-        reader.join()
-        return ToolResult(process.exitValue(), stdout, stderr.toString())
+        readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
+        return ToolResult(process.exitValue(), stdout.toString(), stderr.toString())
     }
 }
 

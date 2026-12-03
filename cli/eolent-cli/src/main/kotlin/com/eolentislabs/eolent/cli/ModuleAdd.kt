@@ -238,6 +238,9 @@ internal class EntityAdd(
     private val command: String = COMMAND,
     private val tool: WebTool? = null,
 ) {
+    // The entities a reference points at whose definition was missing, described from the manifest instead.
+    private val guessed = mutableListOf<String>()
+
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
         val plural = args.option("plural") ?: entity?.let { "${it}s" }
@@ -273,13 +276,19 @@ internal class EntityAdd(
             "the entity $entity, its permissions and operations",
         )
         val definitionPath = EntityDefinitions.path(module, entity)
+        val guesses =
+            guessed.map {
+                "check the picker names of $it in $definitionPath (no ${EntityDefinitions.path(module, it)}: " +
+                    "its list's path came from the manifest and its naming field is assumed to be name) before --ui"
+            }
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
         val next =
-            listOf(
-                "./gradlew build    (the generated test runs on a real database)",
-                "grant ${module.pascal}.$plural.Read, .Create and .Update to the roles that need them",
-            )
+            guesses +
+                listOf(
+                    "./gradlew build    (the generated test runs on a real database)",
+                    "grant ${module.pascal}.$plural.Read, .Create and .Update to the roles that need them",
+                )
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
@@ -301,7 +310,7 @@ internal class EntityAdd(
                 "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)"
         }
         uiProblem(module.app)?.let { return null to it }
-        return EntityDefinitions.of(module, entity, plural, code, fields)
+        return EntityDefinitions.of(module, manifest, entity, plural, code, fields, args.flag("ui"), guessed)
     }
 
     /** With --ui, after the backend's files: the entity's screens in the web project, written by eolent-web. */

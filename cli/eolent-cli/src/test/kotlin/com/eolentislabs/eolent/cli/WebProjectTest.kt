@@ -94,6 +94,26 @@ class WebProjectTest {
     }
 
     @Test
+    fun `a reference to an entity without a definition works for the backend, and stops --ui`() {
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Project").first)
+        Files.delete(app.resolve("modules/tracker/entities/Project.json"))
+        val fields = arrayOf("--field", "title:string:required:120", "--field", "projectId:guid:ref=Project")
+        app
+            .resolve("web")
+            .createDirectories()
+            .resolve("package.json")
+            .writeText("{}")
+        val (refused, why) = eolent("entity", "add", "Ticket", "--module", "Tracker", *fields, "--ui")
+        assertEquals(1, refused)
+        assertTrue(why["error"].asString().contains("Project.json is missing"))
+        val (code, report) = eolent("entity", "add", "Ticket", "--module", "Tracker", *fields)
+        assertEquals(0, code, report.toString())
+        val project = definition("Ticket")["references"]["projectId"]
+        assertEquals("projects", project["apiPath"].asString())
+        assertTrue(report["next"].any { it.asString().contains("check the picker names of Project") })
+    }
+
+    @Test
     fun `--ui needs the web project, and writes the screens through eolent-web`() {
         val (refused, report) = eolent("module", "add", "Tracker", "--entity", "Project", "--ui")
         assertEquals(1, refused)
