@@ -21,8 +21,9 @@ import java.util.UUID
  *
  * Native SQL and plain JDBC bypass all of this: they add the tenant condition themselves.
  *
- * An entity class and its members must be open for Hibernate's lazy proxies: declare them `open`, or let the Kotlin `jpa`
- * and `all-open` compiler plugins open the classes annotated `@Entity` and `@MappedSuperclass`.
+ * An entity class and its members must be open for Hibernate's lazy proxies: declare them `open`, or configure the Kotlin
+ * `jpa` and `all-open` compiler plugins in the application's build so they open the classes annotated `@Entity` and
+ * `@MappedSuperclass` (docs/getting-started.md shows the build).
  *
  * The table has a `tenant_id` column that is not null: `uuid` on PostgreSQL, `binary(16)` on MySQL.
  *

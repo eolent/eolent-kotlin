@@ -1,9 +1,13 @@
 package com.eolentislabs.eolent.identity.api
 
+import org.springframework.boot.context.properties.bind.BindException
+import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
 import org.springframework.mock.env.MockEnvironment
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** The settings of sign-in are checked at startup whichever mapping of tokens the host uses. */
 class SignInSettingsTest {
@@ -35,18 +39,18 @@ class SignInSettingsTest {
                 ).bind("eolent.identity", IdentityProperties::class.java)
 
         val host =
-            assertFailsWith<org.springframework.boot.context.properties.bind.BindException> {
+            assertFailsWith<BindException> {
                 bind("eolent.identity.host-seed[0].issuer" to "x")
             }
-        kotlin.test.assertTrue(
+        assertTrue(
             generateSequence<Throwable>(host) { it.cause }.any { "principal-id" in it.message.orEmpty() },
             host.toString(),
         )
         val user =
-            assertFailsWith<org.springframework.boot.context.properties.bind.BindException> {
+            assertFailsWith<BindException> {
                 bind("eolent.identity.seed[0].email" to "a@b.example")
             }
-        kotlin.test.assertTrue(
+        assertTrue(
             generateSequence<Throwable>(user) { it.cause }.any {
                 "missing: tenant-id, principal-id" in
                     it.message.orEmpty()

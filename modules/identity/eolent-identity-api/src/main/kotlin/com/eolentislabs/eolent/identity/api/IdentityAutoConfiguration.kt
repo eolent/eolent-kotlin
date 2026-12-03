@@ -181,6 +181,7 @@ public class IdentityUsersConfiguration {
                 "eolent.identity.seed is for development and tests: a production host does not start with it."
             }
             properties.seed.forEach { seed ->
+                // The required values are checked when the settings are bound (Seed's init): these never fail.
                 TenantContext.inTenant(checkNotNull(seed.tenantId)) {
                     // The handler of a new tenant may create the tenant's administrator role at the same moment: the
                     // seed that loses the race on a unique constraint is repeated and finds what the other made.
@@ -260,7 +261,7 @@ public data class IdentityProperties(
             requireNotNull(principalId) { "eolent.identity.host-seed: every entry needs principal-id (the sub of the operator's tokens)." }
         }
 
-        /** [principalId], present by the check above. */
+        /** [principalId], present by the check above, which runs when the settings are bound. */
         val id: UUID get() = checkNotNull(principalId)
     }
 

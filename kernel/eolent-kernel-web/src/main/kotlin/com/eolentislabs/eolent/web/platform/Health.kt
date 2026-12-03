@@ -132,21 +132,21 @@ public class HealthController(
 
 /**
  * The application's database answers: a connection from the pool that is valid within two seconds. Registered by the
- * platform auto-configuration whenever the application has a `DataSource`.
+ * platform auto-configuration for the application's one `DataSource` (or its primary one); an application with several
+ * and no primary declares its own [ReadinessCheck] for each.
  */
 public class DatabaseReadiness(
     private val dataSource: () -> javax.sql.DataSource?,
 ) : ReadinessCheck {
     // Any failure to get or check a connection means "not ready": the reason is the closed one, never the exception.
+    // The lookup is inside the try too: a failure to find the source is "not ready" for the database, with its reason.
     @Suppress("TooGenericExceptionCaught")
-    override fun check(): String? {
-        val source = dataSource() ?: return null
-        return try {
-            source.connection.use { if (it.isValid(VALID_SECONDS)) null else ReadinessReasons.DATABASE_UNAVAILABLE }
+    override fun check(): String? =
+        try {
+            dataSource()?.connection?.use { if (it.isValid(VALID_SECONDS)) null else ReadinessReasons.DATABASE_UNAVAILABLE }
         } catch (_: Exception) {
             ReadinessReasons.DATABASE_UNAVAILABLE
         }
-    }
 
     private companion object {
         const val VALID_SECONDS = 2
