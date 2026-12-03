@@ -47,3 +47,17 @@ dependencies {
 }
 
 tasks.test { useJUnitPlatform() }
+
+// The API description, without a database or Docker: the host starts in Eolent's export mode, writes its
+// /openapi/v1.json to build/openapi/v1.json and exits. The web project generates its typed client from that file.
+tasks.register<JavaExec>("eolentOpenApi") {
+    group = "eolent"
+    description = "Writes the API description to build/openapi/v1.json without a database."
+    val target = layout.buildDirectory.file("openapi/v1.json")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = "{{Package}}.{{Name}}ApplicationKt"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    // The development profile gives the keys the host needs to start; its seeds never run, the export stops before.
+    argumentProviders += CommandLineArgumentProvider { listOf("--spring.profiles.active=dev", "--eolent.openapi.export=${target.get().asFile}") }
+    outputs.file(target)
+}

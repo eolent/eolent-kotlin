@@ -74,6 +74,14 @@ public enum class SqlVendor(
     public companion object {
         private const val UUID_BYTES = 16
 
+        /** The vendor that [folder] names (`postgresql`, `mysql`), as `eolent.data.vendor` gives it. */
+        public fun named(folder: String): SqlVendor =
+            entries.firstOrNull { it.folder == folder.lowercase() }
+                ?: throw IllegalArgumentException("eolent.data.vendor is postgresql or mysql, not '$folder'.")
+
+        /** The vendor of a JDBC URL (`jdbc:postgresql:...`, `jdbc:mysql:...`), or null for another one. */
+        public fun ofUrl(url: String): SqlVendor? = entries.firstOrNull { url.startsWith("jdbc:${it.folder}:") }
+
         /** The vendor of [dataSource]; anything but PostgreSQL and MySQL is refused. */
         public fun of(dataSource: DataSource): SqlVendor {
             val product = dataSource.connection.use { it.metaData.databaseProductName }

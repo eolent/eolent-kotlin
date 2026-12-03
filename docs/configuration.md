@@ -42,6 +42,10 @@ The host verifies bearer tokens with one key source. With none set, every token 
 |---|---|---|
 | `eolent.events.schema-base-uri` | none | resolves a relative `dataSchema` of a manifest event; ends with `/` |
 
+## The API description without a database: `eolent.openapi.export`
+
+`--eolent.openapi.export=<file>` starts the host on a free port without touching a database, writes the description it serves at `/openapi/v1.json` to the file (without `servers`) and exits with 0, before any seed or bootstrap runs; exit 1 when it could not. While exporting, Flyway, the framework's and the modules' migrations and the outbox loop are off, Hibernate reads no JDBC metadata, and the database (`postgresql` or `mysql`) and Hibernate's dialect come from `spring.datasource.url`, which must name one; the application's own settings for these are overridden for that run only. The export always takes a free port (it overrides `server.port`, also one given on the command line), so it runs next to a host that is up. The context is built as usual: a bean of the application's own that connects to a database or another service while it is created makes the export fail; open such connections lazily. An application made with `eolent new` has the Gradle task `eolentOpenApi` (`build/openapi/v1.json`).
+
 ## Data: `eolent.data.*`
 
 | Setting | Default | What |
@@ -50,6 +54,7 @@ The host verifies bearer tokens with one key source. With none set, every token 
 | `eolent.data.outbox.dispatch` | `true` | run the loop that delivers committed events in this process |
 | `eolent.data.outbox.poll-interval` | `1s` | how long the loop waits for a commit before it looks for due events anyway |
 | `eolent.data.outbox.prune-interval` | `1h` | how often delivered events past their retention are removed |
+| `eolent.data.vendor` | — | `postgresql` or `mysql` when the database must not be asked; unset, the data layer reads it from a connection (the export below sets it from `spring.datasource.url`) |
 
 Each platform module migrates its own tables at startup, with a Flyway history of its own (`eolent_<module>_schema_history`).
 

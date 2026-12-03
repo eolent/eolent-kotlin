@@ -37,6 +37,11 @@ public data class EolentDataProperties(
     /** Migrate the kernel's own tables (`eolent_outbox`, ...) at startup, with their own Flyway history. */
     val migrate: Boolean = true,
     val outbox: Outbox = Outbox(),
+    /**
+     * The database, `postgresql` or `mysql`, when it must not be asked: the export of the API description sets it from
+     * the JDBC URL so that nothing connects. Unset, the data layer reads it from a connection.
+     */
+    val vendor: String? = null,
 ) {
     public data class Outbox(
         /** Run the dispatch loop in this process. */
@@ -69,7 +74,8 @@ public class EolentUnitOfWorkAutoConfiguration {
         // on its Flyway initializer, so the application's own migrations run before the kernel's. Flyway refuses a first
         // migration of a schema that already has tables; the kernel's history is baselined instead, so this order works.
         entityManagerFactory.ifAvailable
-        return EolentSchema(dataSource, SqlVendor.of(dataSource), modules.orderedStream().toList()).also {
+        val vendor = properties.vendor?.let(SqlVendor::named) ?: SqlVendor.of(dataSource)
+        return EolentSchema(dataSource, vendor, modules.orderedStream().toList()).also {
             if (properties.migrate) it.migrate()
         }
     }
