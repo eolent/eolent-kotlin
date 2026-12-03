@@ -70,6 +70,70 @@ jobs:
           done
           exit $status
 
+  # The React kit's sample application in a real browser against this sample host (KOTLIN-SPRING-PLAN K6): eolent-react
+  # at the commit in react-ref.txt runs its own end-to-end tests (pnpm e2e: sign-in with the host's tokens, widgets,
+  # the backend's validation error, the audit log, a user with no permissions, Czech and dark, sign-out), with the sample
+  # host where they expect eolent-dotnet's sample backend.
+  web-sample:
+    name: web sample (eolent-react's browser tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: eolent-react at react-ref.txt
+        run: |
+          ref=$(tr -d '[:space:]' < react-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "react-ref.txt must hold the 40 character commit of eolent/eolent-react."; exit 1; }
+          git init -q react
+          git -C react fetch -q --depth 1 https://github.com/eolent/eolent-react.git "$ref"
+          git -C react checkout -q FETCH_HEAD
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :samples:conformance-host:bootJar
+      # The sample's database: public development credentials.
+      - name: Start PostgreSQL
+        run: |
+          docker run -d --name db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 postgres:18
+          for i in $(seq 1 60); do docker exec db pg_isready -U eolent -d eolent -h 127.0.0.1 > /dev/null 2>&1 && exit 0; sleep 2; done
+          docker logs db; exit 1
+      - name: Start the sample host
+        run: |
+          EOLENT_DB_URL=jdbc:postgresql://localhost:5432/eolent EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" \
+            nohup java -jar samples/conformance-host/build/libs/conformance-host-*[0-9T].jar --server.port=18080 > "$RUNNER_TEMP/host.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:18080/health/ready > /dev/null && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/host.log"; exit 1
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: react/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: react/pnpm-lock.yaml
+      - name: Install eolent-react and the browser
+        working-directory: react
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: eolent-react's end-to-end tests against the sample host
+        working-directory: react
+        env:
+          EOLENT_API_URL: http://localhost:18080
+          EOLENT_SAMPLE_TOKENS_FILE: ${{ runner.temp }}/tokens.env
+        run: pnpm e2e
+      - name: The host's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/host.log"
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: react/e2e/playwright-report
+
   # The reference identity provider (KOTLIN-SPRING-PLAN K6): ZITADEL and its claim target, from eolent-dotnet's
   # deploy/reference-idp at the commit in dotnet-ref.txt. The sample host runs under the production profile with
   # reference-idp.properties only, signs people in with the provider's tokens and keeps two tenants apart

@@ -27,7 +27,7 @@ modules/identity/           the identity module: a tenant's users (invited, acti
 modules/localization/       the localization module (eolent-localization-contracts, -application, -api, and the artifact eolent-localization): the public operation localizationResourcesGet and the setting Localization.DefaultCulture, which decides the deployment's and a tenant's default culture where a setting store exists; without the module the default is en
 modules/tenants/            the tenants module (hub ADR 0004 layers: eolent-tenants-domain, -contracts, -application, -infrastructure, -api, and the artifact eolent-tenants)
 tools/platform-openapi      not published: compares the host's /openapi/v1.json with eolent-react's platform.v1.json (pending.txt: operations not built yet)
-react-ref.txt               the eolent-react commit whose platform.v1.json the comparison uses
+react-ref.txt               the eolent-react commit whose platform.v1.json the comparison uses and whose browser tests the web sample job runs
 samples/conformance-host    not published: the smallest host, in memory, that the hub's conformance suite runs against in CI
 ```
 
@@ -64,6 +64,12 @@ EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env java -jar samples/conformance-host/bui
 # in a checkout of the hub at hub-ref.txt:
 set -a; . /tmp/tokens.env; set +a
 EOLENT_BASE_URL=http://localhost:8080 EOLENT_FIXTURES=<this repo>/samples/conformance-host/conformance-fixtures.json EOLENT_REQUIRE_ALL_PRINCIPALS=1 node --test conformance/tests/*.test.mjs
+```
+
+The React kit's sample application runs in a real browser against the sample host too (CI job **web sample**): eolent-react at the commit in `react-ref.txt` runs its own end-to-end tests (`pnpm e2e`) with `EOLENT_API_URL` at the sample host and `EOLENT_SAMPLE_TOKENS_FILE` at the tokens it wrote. Locally, with the sample host on port 18080 as above and a checkout of eolent-react:
+
+```bash
+EOLENT_API_URL=http://localhost:18080 EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env pnpm e2e   # in eolent-react, after pnpm install
 ```
 
 The sample also runs against the reference identity provider, ZITADEL from eolent-dotnet's `deploy/reference-idp` at the commit in `dotnet-ref.txt` (CI job **reference identity provider**). `samples/conformance-host/check-reference-idp.sh <path of deploy/reference-idp>` starts it under the `production` profile with `reference-idp.properties` alone (no seed, no own key): the first administrator signs in by the tenants seed's invitation, a second user by an invitation, the provider's host user is the bootstrapped host operator and creates a second tenant, and the two tenants stay apart. Locally, after `up.sh` and `bootstrap.sh` in that folder:
