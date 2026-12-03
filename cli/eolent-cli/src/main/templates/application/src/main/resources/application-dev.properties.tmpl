@@ -1,6 +1,10 @@
 # Development only (--spring.profiles.active=dev). These keys were made at random by `eolent new` for this application;
 # they are not secret enough for anything but your machine. A production profile refuses the seeds below.
 spring.datasource.password=${DB_PASSWORD:{{name}}}
+{{#MySql}}
+# The compose database has no TLS certificate: only here, plain connections and the server's public key.
+spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
+{{/MySql}}
 eolent.list.cursor-key={{DevCursorKey}}
 # The application signs its own tokens (OwnTokenIssuer); their subject is the principal id.
 eolent.jwt.secret={{DevJwtSecret}}

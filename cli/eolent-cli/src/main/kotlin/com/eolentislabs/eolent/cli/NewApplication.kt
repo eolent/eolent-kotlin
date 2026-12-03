@@ -74,27 +74,36 @@ internal class NewApplication(
     }
 
     /**
-     * With --here the folder must be empty apart from hidden files and what this command writes, so a repeated run is
-     * allowed and anything else stops it before a file is written.
+     * With --here the folder must be empty apart from hidden files and folders, a top-level `build/` (what building the
+     * application leaves) and the files this command writes, compared by their full paths: a file of one's own under
+     * `src/` would otherwise end up compiled into the new application.
      */
     private fun refuseForeignEntries(
         target: Path,
         files: List<Pair<String, ByteArray>>,
     ): String? {
         if (!args.flag("here") || !Files.isDirectory(target)) return null
-        val ours = files.map { it.first.substringBefore('/') }.toSet()
+        val ours = files.map { it.first }.toSet()
         val foreign =
-            Files.list(target).use { entries ->
-                entries
-                    .map { it.fileName.toString() }
-                    .filter { !it.startsWith(".") && it !in ours && it !in BUILD_OUTPUT }
-                    .sorted()
+            Files.walk(target).use { paths ->
+                paths
+                    .filter { Files.isRegularFile(it) }
+                    .map { target.relativize(it).toString().replace('\\', '/') }
+                    .filter { path ->
+                        val segments = path.split('/')
+                        segments.none { it.startsWith(".") } && segments.first() !in BUILD_OUTPUT && path !in ours
+                    }.sorted()
                     .toList()
             }
-        return if (foreign.isEmpty()) {
-            null
-        } else {
-            "--here needs a folder that is empty apart from hidden files; this one has ${foreign.joinToString()}"
+        return when {
+            foreign.isEmpty() -> {
+                null
+            }
+
+            else -> {
+                "--here needs a folder that is empty apart from hidden files; this one has ${foreign.take(SHOWN).joinToString()}" +
+                    if (foreign.size > SHOWN) " and ${foreign.size - SHOWN} more" else ""
+            }
         }
     }
 
@@ -182,6 +191,7 @@ internal class NewApplication(
         const val LAUNCHER = "META-INF/eolent/launcher/Eolent.java"
         const val CURSOR_KEY_BYTES = 32
         const val JWT_SECRET_BYTES = 48
+        const val SHOWN = 5
 
         // The development tenant and administrator: the ids of the hub's example fixtures, so the conformance suite's
         // fixture files fit a generated application.
