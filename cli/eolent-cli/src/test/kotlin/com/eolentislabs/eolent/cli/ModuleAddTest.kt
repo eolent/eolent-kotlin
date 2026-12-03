@@ -138,7 +138,7 @@ class ModuleAddTest {
         assertEquals(0, code, report.toString())
         val pg = app.resolve("src/main/resources/db/migration/postgresql/V2__tracker_note.sql").readText()
         assertFalse(pg.contains("ix_tracker_note_body"))
-        val mysql = app.resolve("src/main/resources/db/migration/mysql/V2__tracker_note.sql").readText()
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V2__tracker_note.sql").readText().replace("\r\n", "\n")
         assertTrue(mysql.contains("index ix_tracker_note_tenant (tenant_id, created_at, id)\n)"))
         assertFalse(mysql.contains("ix_tracker_note_body"))
         val service =
@@ -189,7 +189,7 @@ class ModuleAddTest {
                 pg.contains("closed_at timestamp(6) with time zone,"),
         )
         assertTrue(pg.contains("create index ix_tracker_ticket_title on tracker_ticket (tenant_id, title);"))
-        val mysql = app.resolve("src/main/resources/db/migration/mysql/V2__tracker_ticket.sql").readText()
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V2__tracker_ticket.sql").readText().replace("\r\n", "\n")
         assertTrue(mysql.contains("project_id binary(16),") && mysql.contains("index ix_tracker_ticket_title (tenant_id, title)\n"))
         val store =
             app.resolve(
