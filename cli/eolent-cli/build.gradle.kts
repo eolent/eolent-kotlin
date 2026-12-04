@@ -129,9 +129,13 @@ val applicationTemplate by tasks.registering(Sync::class) {
     into("META-INF/eolent/templates/module") { from(layout.projectDirectory.dir("src/main/templates/module")) }
     // The files `eolent entity add` (and `module add` for its first entity) writes.
     into("META-INF/eolent/templates/entity") { from(layout.projectDirectory.dir("src/main/templates/entity")) }
-    // The user documents of this version, for eolent mcp's search_docs and read_doc (eolent-docs/<file>).
+    // The user documents of this version, for eolent mcp's search_docs and read_doc (eolent-docs/<file>): every docs/*.md
+    // but releasing.md, which is for this repository's maintainers.
     into("META-INF/eolent/docs") {
-        from(rootProject.layout.projectDirectory.dir("docs")) { include("getting-started.md", "configuration.md", "stability.md") }
+        from(rootProject.layout.projectDirectory.dir("docs")) {
+            include("*.md")
+            exclude("releasing.md")
+        }
     }
     val base = layout.buildDirectory.dir("generated/templates/META-INF/eolent/templates")
     doLast {

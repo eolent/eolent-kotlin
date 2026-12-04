@@ -32,6 +32,8 @@ internal class WriteTools(
         if (name == "new_application" && Arguments.flag(arguments, "web") && !result.isError) {
             val app = if (Arguments.flag(arguments, "here")) files.root else files.root.resolve(Arguments.text(arguments, "name")!!)
             val auth = Arguments.text(arguments, "auth") ?: "oidc"
+            // A dry run made no application folder for web add to run in: the plan names the step instead.
+            if (dryRun) return Results.of(combine(result, plannedWeb(auth)), error = false)
             return run(listOf("web", "add", "--auth", auth), dryRun, app, before = result)
         }
         return result
@@ -45,14 +47,38 @@ internal class WriteTools(
         Inputs.problem(name, arguments)?.let { return null to it }
         val words =
             when (name) {
-                "new_application" -> listOf("new", text("name")!!) + Inputs.flag(arguments, "here")
-                "add_module" -> listOf("module", "add", text("name")!!, "--entity", text("entity")!!) + Inputs.entityWords(arguments)
-                "add_entity" -> listOf("entity", "add", text("entity")!!, "--module", text("module")!!) + Inputs.entityWords(arguments)
-                "add_web_project" -> listOf("web", "add")
-                "sync_web_client" -> listOf("web", "sync")
-                "add_migration" -> listOf("migrations", "add", text("name")!!)
-                "apply_migrations" -> listOf("migrations", "apply")
-                else -> return null to "no tool \"$name\""
+                "new_application" -> {
+                    listOf("new", text("name")!!) + Inputs.flag(arguments, "here")
+                }
+
+                "add_module" -> {
+                    listOf("module", "add", text("name")!!, "--entity", text("entity")!!) + Inputs.entityWords(arguments, false)
+                }
+
+                "add_entity" -> {
+                    listOf("entity", "add", text("entity")!!, "--module", text("module")!!) +
+                        Inputs.entityWords(arguments, true)
+                }
+
+                "add_web_project" -> {
+                    listOf("web", "add")
+                }
+
+                "sync_web_client" -> {
+                    listOf("web", "sync")
+                }
+
+                "add_migration" -> {
+                    listOf("migrations", "add", text("name")!!)
+                }
+
+                "apply_migrations" -> {
+                    listOf("migrations", "apply")
+                }
+
+                else -> {
+                    return null to "no tool \"$name\""
+                }
             }
         return words to null
     }
@@ -74,6 +100,12 @@ internal class WriteTools(
         val combined = before?.let { combine(it, report) } ?: report
         return Results.of(combined, error = code != 0)
     }
+
+    private fun plannedWeb(auth: String): JsonNode =
+        AppFiles.mapper.createObjectNode().also {
+            it.put("dryRun", true)
+            it.put("planned", withTools("eolent web add --auth $auth") + ", once the application exists")
+        }
 
     // new_application with web answers both reports, the application's first.
     private fun combine(
@@ -168,12 +200,20 @@ internal object Inputs {
         }
     }
 
-    /** The command line words of an entity's options: plural, fields, ui, delete and the operations. */
-    fun entityWords(arguments: Map<String, Any?>): List<String> {
+    /**
+     * The command line words of an entity's options: plural, fields and ui, and with [operations] (add_entity's schema
+     * declares them, add_module's does not) delete and the operations.
+     */
+    fun entityWords(
+        arguments: Map<String, Any?>,
+        operations: Boolean,
+    ): List<String> {
         val words = mutableListOf<String>()
         Arguments.text(arguments, "plural")?.let { words += listOf("--plural", it) }
         fields(arguments["fields"]).forEach { words += listOf("--field", it) }
-        for (name in listOf("ui", "delete", "noCreate", "noUpdate")) words += flag(arguments, name)
+        words += flag(arguments, "ui")
+        if (!operations) return words
+        for (name in listOf("delete", "noCreate", "noUpdate")) words += flag(arguments, name)
         Arguments.text(arguments, "deletePermission")?.let { words += listOf("--delete-permission", it) }
         return words
     }
