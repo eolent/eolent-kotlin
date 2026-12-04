@@ -172,9 +172,10 @@ internal object ProcessRunner : ToolRunner {
                 .getOrElse { return ToolResult(-1, "", "${command.first()} could not be started: ${it.message}") }
         process.outputStream.close()
         // Both streams are read while the program runs, so a full pipe never blocks it.
-        // Both streams are read on threads, so the timeout below covers a program that hangs with its streams open.
-        val stdout = StringBuilder()
-        val stderr = StringBuilder()
+        // Both streams are read on threads, so the timeout below covers a program that hangs with its streams open; the
+        // buffers are synchronized because a reader may still append after its join gives up.
+        val stdout = StringBuffer()
+        val stderr = StringBuffer()
         val readers =
             listOf(
                 Thread.ofVirtual().start { stdout.append(process.inputStream.bufferedReader().readText()) },
