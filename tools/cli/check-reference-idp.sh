@@ -70,10 +70,9 @@ start_host() {
 # The application's local run against the provider: host-env.sh's names (Authentication__Authority, Tenants__Bootstrap__*,
 # Identity__Bootstrap__*) read by application-local-idp.properties, the database by the base file's DB_* names.
 start_local_host() {
-  local line
-  while IFS= read -r line; do
-    if [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then export "${line?}"; fi
-  done < <("$idp/host-env.sh")
+  # Word for word the command of the generated AGENTS.md (its values hold no spaces).
+  # shellcheck disable=SC2046
+  export $("$idp/host-env.sh")
   export PORT="$HOST_PORT" EOLENT_CURSOR_KEY="$CURSOR_KEY"
   cd "$app"
   echo "--- host (local-idp)"
