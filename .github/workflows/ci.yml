@@ -117,21 +117,25 @@ jobs:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
           docker compose up -d
-          # The database has no health check: the first apply is retried while it starts (MySQL takes a while).
-          for attempt in $(seq 1 30); do
-            java eolent/Eolent.java migrations apply && break
-            [ "$attempt" = 30 ] && exit 1
-            sleep 3
+          # compose.yaml names the database, its user and password after the application (tickets). The database has no
+          # health check, so wait until it answers over TCP: during its first start each image runs a temporary server on
+          # the socket only. A failing apply then fails the step at once.
+          if [ "${{ matrix.database }}" = postgresql ]; then
+            ready='pg_isready -h 127.0.0.1 -U tickets -d tickets'
+            history() { docker compose exec -T database psql -U tickets -d tickets -tAc "$1"; }
+          else
+            ready='mysql -h127.0.0.1 -utickets -ptickets tickets -e "select 1"'
+            history() { docker compose exec -T database mysql -h127.0.0.1 -utickets -ptickets tickets -N -e "$1"; }
+          fi
+          for attempt in $(seq 1 60); do
+            docker compose exec -T database sh -c "$ready" >/dev/null 2>&1 && break
+            [ "$attempt" = 60 ] && { docker compose logs database; exit 1; }
+            sleep 2
           done
+          java eolent/Eolent.java migrations apply
           # A repeat has nothing to apply.
           java eolent/Eolent.java migrations apply
-          if [ "${{ matrix.database }}" = postgresql ]; then
-            docker compose exec -T database psql -U tickets -d tickets -tAc \
-              "select count(*) from flyway_schema_history where version = '3' and success" | grep -qx 1
-          else
-            docker compose exec -T database mysql -utickets -ptickets tickets -N -e \
-              "select count(*) from flyway_schema_history where version = '3' and success" | grep -qx 1
-          fi
+          history "select count(*) from flyway_schema_history where version = '3' and success" | grep -qx 1
           docker compose down -v
       # No database runs in this job (the tests used Testcontainers): the export must not need one.
       - name: The API description without a database

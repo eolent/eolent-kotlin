@@ -83,6 +83,11 @@ internal class MigrationsCommand(
         pascal: String,
     ): Report {
         val name = EntityNames.words(pascal).joinToString("_")
+        val halves = Migrations.all(app.root).filter { it.second == name }
+        if (halves.map { it.first }.distinct().size > 1) {
+            val where = halves.joinToString(" and ") { "V${it.first} in ${Migrations.folder(it.third)}" }
+            return failed("migrations add", "$pascal has two versions ($where): give both halves the same one; nothing was written")
+        }
         val version = Migrations.version(app.root, name)
         val taken = Migrations.all(app.root).filter { it.first == version && it.second != name }
         val steps =

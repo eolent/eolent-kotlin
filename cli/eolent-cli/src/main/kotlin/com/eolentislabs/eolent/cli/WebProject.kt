@@ -184,7 +184,8 @@ internal object ProcessRunner : ToolRunner {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
             readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
-            return ToolResult(-1, "", "${command.first()} did not finish in $TIMEOUT_MINUTES minutes")
+            // What the program wrote before it was stopped stays in the result, so its last lines can be reported.
+            return ToolResult(-1, stdout.toString(), "$stderr\n${command.first()} did not finish in $TIMEOUT_MINUTES minutes")
         }
         readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
         return ToolResult(process.exitValue(), stdout.toString(), stderr.toString())

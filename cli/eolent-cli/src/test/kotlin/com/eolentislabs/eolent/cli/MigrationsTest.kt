@@ -76,6 +76,15 @@ class MigrationsTest {
     }
 
     @Test
+    fun `a pair whose halves have different versions stops add`() {
+        migration("postgresql", "V3__fix.sql").also { it.parent.createDirectories() }.writeText("")
+        migration("mysql", "V5__fix.sql").also { it.parent.createDirectories() }.writeText("")
+        val (code, report) = eolent("migrations", "add", "Fix")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("V3 in src/main/resources/db/migration/postgresql and V5"), report.toString())
+    }
+
+    @Test
     fun `the command line is checked`() {
         assertEquals(2, eolent("migrations").first)
         assertEquals(2, eolent("migrations", "add").first)
