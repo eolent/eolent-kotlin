@@ -4,7 +4,10 @@
 # The image builds from the application's Dockerfile with this commit's Eolent artifacts (copied in as
 # .eolent-repository); the stack comes up in order (database healthy, migrate exits 0, host healthy); Caddy passes
 # /openapi to the host and nothing else (not /health); neither the database nor the host is published; the first
-# tenant of .env is in the database; a second `up` (a repeated migration, a restarted host) changes nothing.
+# tenant of .env is in the database; a second `up` (a repeated migration, a restarted host) changes nothing. When the
+# application has a web project (web/, `eolent web add`, installed so that it has its lock file), the public service is
+# the profile `web`: Caddy serves the web project's built files at / (and a record's address, a single page application)
+# and still passes /api and /openapi to the host.
 set -euo pipefail
 app=$(cd "$1" && pwd)
 staging=$(cd "$2" && pwd)
@@ -13,13 +16,22 @@ cd "$app"
 rm -rf .eolent-repository && cp -R "$staging" .eolent-repository
 database=$(jq -r .database eolent.json)
 tenant=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10
+profile=api
+[[ ! -f web/package.json ]] || profile=web
+# A web project that signs in at a provider is built with the issuer and its client there (the image refuses to build
+# without them). The check has no provider: these values reach compose's interpolation of the web image's build
+# arguments only, not .env, so the host still runs without a key source.
+if [[ "$profile" == web ]] && grep -q '"oidc-client-ts"' web/package.json; then
+  export EOLENT_JWT_ISSUER_URI=https://idp.example.test WEB_CLIENT_ID=kit-check WEB_SCOPE="openid profile"
+fi
 
 cd deploy
 # The settings of the check replace the example's lines of the same name (not appended after them), and there is no
 # identity provider in CI: without a key source the host refuses every token, and nothing here needs one.
-grep -vE '^(SITE_ADDRESS|HTTP_PORT|HTTPS_PORT|DATABASE_PASSWORD|DATABASE_ROOT_PASSWORD|EOLENT_CURSOR_KEY|EOLENT_JWT_ISSUER_URI|EOLENT_JWT_AUDIENCE)=' .env.example > .env
+grep -vE '^(COMPOSE_PROFILES|SITE_ADDRESS|HTTP_PORT|HTTPS_PORT|DATABASE_PASSWORD|DATABASE_ROOT_PASSWORD|EOLENT_CURSOR_KEY|EOLENT_JWT_ISSUER_URI|EOLENT_JWT_AUDIENCE)=' .env.example > .env
 {
   echo "COMPOSE_PROJECT_NAME=eolent-kit-check"
+  echo "COMPOSE_PROFILES=$profile"
   echo "SITE_ADDRESS=:80"
   echo "HTTP_PORT=$port"
   echo "HTTPS_PORT=18443"
@@ -53,6 +65,27 @@ code=$(curl -s -o /tmp/openapi.json -w '%{http_code}' "http://localhost:$port/op
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$port/health/ready")
 [[ "$code" == 404 ]] || fail "/health/ready is reachable from outside ($code)"
 echo "ok    Caddy passes /openapi to the host and not /health"
+
+if [[ "$profile" == web ]]; then
+  title=$(jq -r .name ../eolent.json)
+  for page in / /projects/0192f000-0000-7000-8000-000000000001; do
+    code=$(curl -s -o /tmp/page.html -w '%{http_code}' "http://localhost:$port$page")
+    [[ "$code" == 200 ]] && grep -q "<title>$title</title>" /tmp/page.html && grep -q '<div id="root">' /tmp/page.html \
+      || fail "Caddy does not serve the web project's page at $page ($code)"
+  done
+  script=$(grep -o 'src="/assets/[^"]*\.js"' /tmp/page.html | head -n 1 | sed 's/^src="//; s/"$//')
+  [[ -n "$script" ]] || fail "the web project's page names no built script"
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$port$script")
+  [[ "$code" == 200 ]] || fail "Caddy does not serve the web project's script $script ($code)"
+  [[ -z "$(compose ps -q caddy)" ]] || fail "the profile web runs the caddy service of the profile api too"
+  # Its health check asks Caddy's admin endpoint, which web/Caddyfile must leave on.
+  for _ in $(seq 1 30); do
+    [[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q web)")" == healthy ]] && break
+    sleep 2
+  done
+  [[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q web)")" == healthy ]] || fail "the web service is not healthy"
+  echo "ok    Caddy serves the web project at / (its index for a record's address, its built script) and passes the API"
+fi
 
 # `docker port` lists only the ports published on the machine (compose port answers even for an unpublished one).
 [[ -z "$(docker port "$(compose ps -q database)")" ]] || fail "the database is published: $(docker port "$(compose ps -q database)")"

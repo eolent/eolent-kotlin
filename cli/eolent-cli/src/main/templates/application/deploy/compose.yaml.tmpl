@@ -78,9 +78,13 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # The only public service: TLS, and the API and its description passed to the host (Caddyfile); nothing else of the
-  # host is reachable, not /health either. The web project comes with `eolent web add`.
+  # The only public service is one of these two, chosen by COMPOSE_PROFILES in .env (api by default; both publish ports
+  # 80 and 443, so never both). `caddy` (profile api): TLS, and the API and its description passed to the host
+  # (Caddyfile); nothing else of the host is reachable, not /health either. `web` (profile web, once the application has
+  # a web project: `eolent web add`): the web project built into a Caddy image as static files at /, with the same TLS
+  # and the same proxy (web/Dockerfile, web/Caddyfile).
   caddy:
+    profiles: ["api"]
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
@@ -91,6 +95,39 @@ services:
       - "${HTTPS_PORT:-443}:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      # 127.0.0.1: busybox wget tries ::1 first for localhost, and Caddy's admin endpoint listens on IPv4 only.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      - host
+
+  web:
+    profiles: ["web"]
+    build:
+      context: ../web
+      # Vite puts the sign-in settings into the files, so they are build arguments. A web project that signs in at the
+      # identity provider (`eolent web add`) refuses to build without them; one with the application's own sign-in
+      # (`--auth own`) needs none.
+      args:
+        VITE_AUTHORITY: ${EOLENT_JWT_ISSUER_URI:-}
+        VITE_CLIENT_ID: ${WEB_CLIENT_ID:-}
+        VITE_SCOPE: ${WEB_SCOPE:-}
+    image: {{name}}-web:${APP_VERSION:-local}
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      # The browser talks to the identity provider: web/Caddyfile's Content-Security-Policy allows it.
+      AUTHENTICATION_AUTHORITY: ${EOLENT_JWT_ISSUER_URI:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:

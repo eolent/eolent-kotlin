@@ -153,13 +153,20 @@ jobs:
           jq -e '(.paths | length) > 0 and (has("servers") | not)' build/openapi/v1.json
 
   web-project:
-    name: web project (generated application)
+    name: web project (generated application, ${{ matrix.auth }} sign-in)
     # The web project of a generated application as a user builds it: eolent web add, module add and entity add with
     # --ui (a module of two words, so the operation ids are Kotlin's own, a field of every type and a reference, so a picker), npm install, eolent web sync, then the web project's
     # type check and tests. @eolent/web is packed from eolent-react at react-ref.txt (EOLENT_WEB_PACKAGE), so a change
-    # of either side is checked against the other before a release.
+    # of either side is checked against the other before a release. With the application's own sign-in (the dev
+    # profile's tokens, the seeded tenant and administrator) a browser then drives the screens against the host on
+    # PostgreSQL (tools/cli/check-web-browser.sh). For both, the deployment kit is checked with the web project behind
+    # Caddy (tools/cli/check-deployment-kit.sh, profile web).
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        auth: [oidc, own]
     steps:
       - uses: actions/checkout@v7
       - name: eolent-react at react-ref.txt
@@ -204,7 +211,7 @@ jobs:
         run: |
           java launcher/Eolent.java new Tickets
           cd Tickets
-          java eolent/Eolent.java web add
+          java eolent/Eolent.java web add --auth ${{ matrix.auth }}
           java eolent/Eolent.java module add TimeTracking --entity Project --ui
           java eolent/Eolent.java entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
@@ -224,13 +231,45 @@ jobs:
       - name: The web project's type check and tests
         working-directory: ${{ runner.temp }}/Tickets/web
         run: npm run typecheck && npm test
+      # The kit's web service for a web project that signs in at a provider: the image builds with the issuer and the
+      # client of deploy/.env (Vite puts the issuer into the files) and refuses to build without the client id.
+      - name: The deployment kit's web image with the identity provider's settings
+        if: matrix.auth == 'oidc'
+        working-directory: ${{ runner.temp }}/Tickets/deploy
+        run: |
+          grep -vE '^(COMPOSE_PROFILES|EOLENT_JWT_ISSUER_URI)=' .env.example > .env
+          printf '%s\n' COMPOSE_PROJECT_NAME=eolent-web-image COMPOSE_PROFILES=web DATABASE_PASSWORD=unused \
+            EOLENT_JWT_ISSUER_URI=https://idp.example.test WEB_CLIENT_ID=web-client "WEB_SCOPE=openid profile" >> .env
+          docker compose build web
+          docker run --rm --entrypoint sh tickets-web:local -c 'grep -rlq "https://idp.example.test" /srv/assets'
+          sed -i 's/^WEB_CLIENT_ID=.*/WEB_CLIENT_ID=/' .env
+          if docker compose build web > "$RUNNER_TEMP/no-client.log" 2>&1; then echo "The web image built without a client id."; exit 1; fi
+          grep -q "Set VITE_AUTHORITY, VITE_CLIENT_ID and VITE_SCOPE" "$RUNNER_TEMP/no-client.log"
+          rm .env
+      - name: The web project in a browser against the host (dev profile, PostgreSQL)
+        if: matrix.auth == 'own'
+        env:
+          EOLENT_BROWSER_RESULTS: ${{ runner.temp }}/browser-results
+        run: tools/cli/check-web-browser.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
+      - name: The deployment kit with the web project behind Caddy
+        run: tools/cli/check-deployment-kit.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
+      - name: The browser check's logs and traces
+        if: failure() && matrix.auth == 'own'
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-browser-results
+          path: ${{ runner.temp }}/browser-results
+          if-no-files-found: ignore
+      - name: The stack's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/deployment-kit.log" || true
 
   deployment-kit:
     name: deployment kit (${{ matrix.database }})
     # The deployment kit of a generated application (deploy/, Dockerfile): the image builds with this commit's Eolent
     # artifacts, the stack comes up in order (database, migrate exits 0, host healthy), Caddy passes /openapi and not
     # /health, only Caddy is published, the first tenant of .env is created, and a second start changes nothing
-    # (tools/cli/check-deployment-kit.sh).
+    # (tools/cli/check-deployment-kit.sh). The same check with a web project (profile web) runs in the web project job.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

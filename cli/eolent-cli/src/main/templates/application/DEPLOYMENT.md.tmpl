@@ -21,20 +21,22 @@ cp .env.example .env
 
 Fill in `.env`: the domain (`SITE_ADDRESS`), a database password{{#MySql}} and the database's root password (`DATABASE_ROOT_PASSWORD`, for the backup scripts; it is set only when the database volume is first created: a volume made without it has a random root password nobody knows, so take a dump with the application's user (`mysqldump -u app`), recreate the volume with the setting, and load the dump){{/MySql}} and a cursor key (`openssl rand -hex 24`, `openssl rand -base64 32`), the identity provider (`EOLENT_JWT_ISSUER_URI`, `EOLENT_JWT_AUDIENCE`), and for the first start the first tenant and its administrator's address and the first host operator. `.env` holds secrets and is never committed.
 
+`COMPOSE_PROFILES` chooses the public service: `api` (the default) is Caddy passing `/api` and `/openapi` to the host; `web`, once the application has a web project (`eolent web add`, then `npm install` in `web/` so that its lock file exists), is Caddy serving the web project's built files at `/` and passing the same paths to the host (the image of `web/Dockerfile` and `web/Caddyfile`). A web project that signs in at the identity provider is built with the issuer and `WEB_CLIENT_ID` and `WEB_SCOPE` (its client there, with the redirect URI `https://<domain>/callback`); one with the application's own sign-in (`--auth own`) needs neither. To switch a running deployment from one public service to the other, remove the old one first, while `.env` still names its profile (both publish ports 80 and 443): `docker compose rm -sf caddy` (or `web`), then change `COMPOSE_PROFILES` and `docker compose up -d --build`.
+
 ## 3. Start
 
 ```bash
 docker compose up -d --build
-docker compose ps        # migrate: exited (0); database and host: running (healthy); caddy: running
+docker compose ps        # migrate: exited (0); database and host: running (healthy); caddy (or web): running
 ```
 
-What happens, in this order: the database starts and becomes healthy; `migrate` (the host image with `--eolent.data.migrate-only=true`) applies the migrations and exits; only then does `host` start (with Flyway and Eolent's migrations off: it only checks); `caddy` gets the certificate and passes `/api` and `/openapi` to the host. Only `caddy` is published. The host creates the first tenant and invites its administrator; the first sign-in with that verified address binds the invitation.
+What happens, in this order: the database starts and becomes healthy; `migrate` (the host image with `--eolent.data.migrate-only=true`) applies the migrations and exits; only then does `host` start (with Flyway and Eolent's migrations off: it only checks); `caddy` (or `web`, with the web project at `/`) gets the certificate and passes `/api` and `/openapi` to the host. Only that one is published. The host creates the first tenant and invites its administrator; the first sign-in with that verified address binds the invitation.
 
 Check it from outside: `curl https://<domain>/openapi/v1.json`. The host's readiness is for the operator inside the network: `docker compose exec host wget -qO- http://127.0.0.1:8080/health/ready`.
 
 ## 4. Upgrade and roll back
 
-Build and tag the image of a release (`APP_VERSION=1.2.0 docker compose build`), set `APP_VERSION` in `.env`, and `docker compose up -d`: `migrate` runs the new migrations first. Rolling back the image is safe only when the newer migrations are backward compatible (add, never rename or drop in the same release); otherwise restore the backup taken before the upgrade.
+Build and tag the image of a release (`APP_VERSION=1.2.0 docker compose build`), set `APP_VERSION` in `.env`, and `docker compose up -d`: `migrate` runs the new migrations first. A `.env` written before the kit had `COMPOSE_PROFILES` starts no public service: add `COMPOSE_PROFILES=api` (or `web`) to it. Rolling back the image is safe only when the newer migrations are backward compatible (add, never rename or drop in the same release); otherwise restore the backup taken before the upgrade.
 
 ## 5. Backups, and proof that they can be restored
 

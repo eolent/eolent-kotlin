@@ -10,3 +10,7 @@ out/
 
 # JVM heap dumps of a build that ran out of memory
 *.hprof
+
+# The browser check of tools/cli/web-browser
+node_modules/
+test-results/
