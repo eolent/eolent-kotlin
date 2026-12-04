@@ -79,5 +79,17 @@ tasks.register<JavaExec>("eolentOpenApi") {
     outputs.file(target)
 }
 
+// Applies the migrations to the database of the development settings (or DB_URL, DB_USER, DB_PASSWORD): the host starts
+// in Eolent's migrate-only mode, applies this application's Flyway migrations and Eolent's tables, and exits before it
+// seeds or serves anything (`eolent migrations apply` runs it).
+tasks.register<JavaExec>("eolentMigrate") {
+    group = "eolent"
+    description = "Applies the migrations to the development database and exits."
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = "{{Package}}.{{Name}}ApplicationKt"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    args("--spring.profiles.active=dev", "--eolent.data.migrate-only=true")
+}
+
 // One name whatever the version, for the image (Dockerfile) and scripts.
 tasks.bootJar { archiveFileName = "app.jar" }

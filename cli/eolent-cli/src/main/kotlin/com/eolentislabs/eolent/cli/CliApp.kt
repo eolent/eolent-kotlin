@@ -59,6 +59,7 @@ class CliApp internal constructor(
             args.positional.first() == "new" -> NewApplication(args, workingDirectory).run()
             words == "module add" -> ModuleAdd(args, workingDirectory, WebTool(runner)).run()
             words == "entity add" -> EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
+            args.positional.first() == "migrations" -> MigrationsCommand(args, workingDirectory, runner).run()
             args.positional.first() == "web" -> WebCommand(args, workingDirectory, WebTool(runner), runner).run()
             else -> usageError(args, "unknown command '$words'")
         }
@@ -142,14 +143,21 @@ class CliApp internal constructor(
                          module. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
 
+              migrations add <Name>
+                         An empty migration for a change written by hand, with the next free version, in both databases'
+                         folders (src/main/resources/db/migration/postgresql and mysql). entity add writes its table itself.
+              migrations apply
+                         Applies the migrations to the development database (or DB_URL, DB_USER, DB_PASSWORD) through the
+                         application's ./gradlew eolentMigrate, and stops before the host serves anything.
+
               web add [--auth oidc|own]
                          The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
                          pointed at the host on port 8081. Runs @eolent/web through npx: needs Node.js 22.18 or newer.
               web sync   Writes the host's API description (./gradlew eolentOpenApi, no database) and regenerates the web
                          project's typed client from it. Run it after every change of the API.
 
-            Commands that change an application further (migrations, mcp) come with the next releases. Every command takes --json (one JSON report on stdout) and --dry-run (change
-            nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
+            The MCP server (eolent mcp) comes with a next release. Every command takes --json (one JSON report on stdout)
+            and --dry-run (change nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
 
             """.trimIndent()
     }

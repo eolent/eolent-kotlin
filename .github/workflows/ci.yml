@@ -97,9 +97,46 @@ jobs:
           java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
             --field reporter:long --field externalId:guid --field projectId:guid:ref=Project
+      - name: eolent migrations add, a change written by hand in both databases' files (the build below runs it)
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java eolent/Eolent.java migrations add AddTicketNote
+          for vendor in postgresql mysql; do
+            echo "alter table tracker_ticket add column note varchar(200);" >> src/main/resources/db/migration/$vendor/V3__add_ticket_note.sql
+          done
+          java eolent/Eolent.java migrations add AddTicketNote --json > "$RUNNER_TEMP/migrations.json"
+          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/migrations.json"
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
+      - name: eolent migrations apply, on the development database
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          docker compose up -d
+          # compose.yaml names the database, its user and password after the application (tickets). The database has no
+          # health check, so wait until it answers over TCP: during its first start each image runs a temporary server on
+          # the socket only. A failing apply then fails the step at once.
+          if [ "${{ matrix.database }}" = postgresql ]; then
+            ready='pg_isready -h 127.0.0.1 -U tickets -d tickets'
+            history() { docker compose exec -T database psql -U tickets -d tickets -tAc "$1"; }
+          else
+            ready='mysql -h127.0.0.1 -utickets -ptickets tickets -e "select 1"'
+            history() { docker compose exec -T database mysql -h127.0.0.1 -utickets -ptickets tickets -N -e "$1"; }
+          fi
+          for attempt in $(seq 1 60); do
+            docker compose exec -T database sh -c "$ready" >/dev/null 2>&1 && break
+            [ "$attempt" = 60 ] && { docker compose logs database; exit 1; }
+            sleep 2
+          done
+          java eolent/Eolent.java migrations apply
+          # A repeat has nothing to apply.
+          java eolent/Eolent.java migrations apply
+          history "select count(*) from flyway_schema_history where version = '3' and success" | grep -qx 1
+          docker compose down -v
       # No database runs in this job (the tests used Testcontainers): the export must not need one.
       - name: The API description without a database
         working-directory: ${{ runner.temp }}/Tickets

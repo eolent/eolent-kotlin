@@ -12,7 +12,7 @@ An application on Eolent {{EolentVersion}} (Kotlin, Spring Boot 4, Spring MVC on
 settings.gradle.kts, build.gradle.kts, gradle/libs.versions.toml   the build; every version in the catalog
 src/main/kotlin/{{PackagePath}}/          the application
 src/main/resources/application.properties   settings of every environment; application-dev.properties: development only (own key, seeds)
-src/main/resources/db/migration/{{database}}/   the application's own migrations (Flyway, V1__name.sql, ...)
+src/main/resources/db/migration/<vendor>/   the application's own migrations (Flyway, V1__name.sql, ...), the same versions for postgresql and mysql
 src/main/resources/META-INF/eolent/modules/<module>/module.json   the manifests of the application's own modules
 compose.yaml                         the development database
 eolent/Eolent.java                   the launcher of the Eolent command line, pinned to this application's version
@@ -31,4 +31,6 @@ eolent/Eolent.java                   the launcher of the Eolent command line, pi
 
 ```bash
 ./gradlew build      # compile (warnings are errors) and the tests on a real database (Docker)
+java eolent/Eolent.java migrations add <Name>   # an empty migration pair for a change written by hand
+java eolent/Eolent.java migrations apply        # the migrations on the development database (docker compose up -d)
 ```
