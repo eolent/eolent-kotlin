@@ -9,6 +9,7 @@
     { "moduleLicense": "Eclipse Distribution License - v 1.0" },
     { "moduleLicense": "PostgreSQL License" },
     { "moduleLicense": "Unicode-3.0" },
+    { "moduleLicense": "MIT-0" },
     { "moduleLicense": null, "moduleName": "org.jetbrains:annotations" }
   ]
 }

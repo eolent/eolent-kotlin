@@ -1,0 +1,562 @@
+[
+  {
+    "name": "add_entity",
+    "description": "Adds an entity to an existing module: files in every layer, registration, endpoints, permissions and manifest; then runs the module\u0027s tests so the manifest gets its operations. Does not create a migration.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "description": "The entity name, singular, starting with a capital letter.",
+          "type": "string"
+        },
+        "module": {
+          "description": "The module to add it to.",
+          "type": "string"
+        },
+        "fields": {
+          "description": "The fields. The first text field names a row in lookups; omit for one required text field called name.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "description": "The field name: letters and digits, starting with a letter.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "description": "One of string, int, long, decimal, bool, date, datetime, guid.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required": {
+                "description": "True when a value is required (default false).",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "length": {
+                "description": "The longest text, for a string field (default 100).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "precision": {
+                "description": "The number of digits of a decimal field (default 18).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "scale": {
+                "description": "The number of digits after the decimal point, for a decimal field (default 4).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, and with ui it needs its screens too, which then offer a picker of it. Not for the first entity of add_module.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ]
+          },
+          "default": null
+        },
+        "plural": {
+          "description": "The plural of the entity.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "prefix": {
+          "description": "The prefix of the module\u0027s projects, when two modules share a name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "ui": {
+          "description": "Also write the screens of the entity (list, create form, detail, texts, tests) into the web project and register them; needs web/. Run eolent web sync afterwards.",
+          "type": "boolean",
+          "default": false
+        },
+        "delete": {
+          "description": "Also write the delete operation (DELETE with If-Match, the Delete permission, the service method and the store\u0027s Remove); with ui, the detail screen gets a Remove button.",
+          "type": "boolean",
+          "default": false
+        },
+        "noCreate": {
+          "description": "Leave out the native create (POST): no endpoint, no Create permission, and with ui no create form. The service keeps CreateAsync for the application\u0027s own code.",
+          "type": "boolean",
+          "default": false
+        },
+        "noUpdate": {
+          "description": "Leave out the native update (PATCH): no endpoint, no Update permission, and with ui a read-only detail. The service keeps UpdateAsync.",
+          "type": "boolean",
+          "default": false
+        },
+        "deletePermission": {
+          "description": "With delete: the permission of the delete operation and of the Remove button, as one word (for example Moderate gives \u003CModule\u003E.\u003CPlural\u003E.Moderate); Delete when omitted.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "entity",
+        "module"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "add_migration",
+    "description": "Creates an EF Core migration in the host project (needs dotnet-ef).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The migration name: letters and digits.",
+          "type": "string"
+        },
+        "provider": {
+          "description": "postgresql (default) or sqlserver.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "add_module",
+    "description": "Creates a module with one entity from the eolent-module template and wires it into the host. In an application of your own the module has the application\u0027s prefix, outside the Eolent. namespace (the template\u0027s --external true, which this sets itself).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The module name.",
+          "type": "string"
+        },
+        "entity": {
+          "description": "The first entity, singular.",
+          "type": "string"
+        },
+        "plural": {
+          "description": "The plural of the entity.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "prefix": {
+          "description": "The first part of the project names (default: that of the host).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "fields": {
+          "description": "The fields of the first entity, as for add_entity. The first text field names a row in lookups; omit for one required text field called name.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "description": "The field name: letters and digits, starting with a letter.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "description": "One of string, int, long, decimal, bool, date, datetime, guid.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required": {
+                "description": "True when a value is required (default false).",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "length": {
+                "description": "The longest text, for a string field (default 100).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "precision": {
+                "description": "The number of digits of a decimal field (default 18).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "scale": {
+                "description": "The number of digits after the decimal point, for a decimal field (default 4).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, and with ui it needs its screens too, which then offer a picker of it. Not for the first entity of add_module.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ]
+          },
+          "default": null
+        },
+        "ui": {
+          "description": "Also write the screens of the first entity into the web project (needs web/).",
+          "type": "boolean",
+          "default": false
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "name",
+        "entity"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "add_web_project",
+    "description": "Creates the web project (web/) of an existing application from the eolent-web template: sign-in, the shell, the module registry and a typed client. Needed before add_entity or add_module with ui. Does not run npm.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "eolentVersion": {
+          "description": "The Eolent package version to use.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "get_manifest",
+    "description": "The module.json of a module as written: permissions, entities, events and operations.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module: its name in the folders (Billing) or in the manifest (billing).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "module"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_module_guide",
+    "description": "The AGENTS.md and llms.txt of a module: its layout, how to add things, and the rules that are easy to break.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "module"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "list_modules",
+    "description": "The modules of the application: folder, prefix, manifest name and version, entities and dependencies.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "list_operations",
+    "description": "The operations declared in the manifests, flat, with method, path, permission, tenancy and entity. Filter by module, entity or permission.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "Only this module.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "entity": {
+          "description": "Only operations of this entity.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "permission": {
+          "description": "Only operations that need this permission.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "new_application",
+    "description": "Creates an application from the eolent-saas template in a new folder under the server\u0027s root, or with here in the server\u0027s root itself. Needs: dotnet new install Eolent.Templates.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The application name: letters and digits, starting with a capital letter.",
+          "type": "string"
+        },
+        "eolentVersion": {
+          "description": "The Eolent package version to use.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "web": {
+          "description": "Also create the web project (web/) of the application: sign-in (at the identity provider, or a password form with auth own), the shell and a typed client.",
+          "type": "boolean",
+          "default": false
+        },
+        "auth": {
+          "description": "How people sign in: oidc (an external identity provider, the default) or own (the host issues and checks its own tokens for the application\u0027s accounts: no identity provider, no identity module, a deployment kit with TOKENS_SIGNINGKEY).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "here": {
+          "description": "Make the application in the server\u0027s root folder itself instead of a new folder named after it (the root must be empty apart from hidden files such as .git; the name still names the projects).",
+          "type": "boolean",
+          "default": false
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "read_doc",
+    "description": "Reads a document, or one section of it, by the path that search_docs returned.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The path as search_docs gave it.",
+          "type": "string"
+        },
+        "heading": {
+          "description": "The heading of one section (as search_docs gave it), or omit for the whole document.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "search_docs",
+    "description": "Searches the Markdown and text documents the server can see (AGENTS.md, llms.txt, README.md of the application and, in a packaged tool, the Eolent documents of this version and the API reference of the kernel packages: a type or member name such as ConflictRetry, IGrantStore or MapEolentAccess finds its section; and, when the packages of the web project are installed, the README of each @eolent/* kit package: a name such as AuthSession, createClientFor or parseError finds its section). Ranked sections with a snippet.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "description": "Words to look for.",
+          "type": "string"
+        },
+        "limit": {
+          "description": "The most results (1 to 20, default 5).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "sync_web_client",
+    "description": "Has the host write its OpenAPI description to web/openapi/v1.json and generates the web project\u0027s typed client from it. Run it after add_entity with ui, so the screens type-check. Needs npm install done in web/.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  }
+]

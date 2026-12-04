@@ -343,6 +343,8 @@ jobs:
           check() { cmp -s "hub/$1" "$2" || { echo "::error file=$2::$2 differs from $1 at hub commit $ref"; status=1; }; }
           check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
+          # The tools of eolent mcp (names, inputs, annotations); McpServerTest compares the server with this copy.
+          check spec/tooling/tools.v1.json cli/eolent-cli/src/test/resources/hub-spec/tools.v1.json
           check spec/audit-entry.schema.json modules/audit/eolent-audit-infrastructure/src/main/resources/com/eolentislabs/eolent/audit/infrastructure/audit-entry.schema.json
           # A module's manifest carries the version of this repository's packages (hub ADR 0004): everything else is the hub's.
           # Compared as JSON (jq -S), not byte for byte: the formatting and the order of keys do not count.
