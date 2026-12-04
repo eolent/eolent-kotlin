@@ -158,7 +158,7 @@ class WebProjectTest {
         assertEquals(0, code, report.toString())
         val add = runs.last()
         val expected =
-            listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.4")
+            listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.5")
         assertTrue(add.containsAll(expected))
         assertEquals(1, eolent("web", "sync").first, "no web project yet")
         app

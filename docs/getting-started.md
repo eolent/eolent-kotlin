@@ -2,7 +2,7 @@
 
 This page takes you from nothing to an Eolent application of your own on Kotlin and Spring Boot, built from the artifacts on Maven Central (group `com.eolentislabs.eolent`). There is no project generator for the Kotlin stack yet, and no generator of web screens: you write the project from the files below. Section 1 shows a finished host first, the sample of this repository; skip it if you want to start your own straight away.
 
-The version on this page is `0.1.0-alpha.2`. Every `com.eolentislabs.eolent` artifact of a release carries the same version (the one in this repository's `gradle.properties`); use one version for all of them.
+The version on this page is `0.2.0-alpha.5`. Every `com.eolentislabs.eolent` artifact of a release carries the same version (the one in this repository's `gradle.properties`); use one version for all of them.
 
 ## 0. What you need
 
@@ -78,7 +78,7 @@ allOpen {
 
 repositories { mavenCentral() }
 
-val eolent = "0.1.0-alpha.2"
+val eolent = "0.2.0-alpha.5"
 
 dependencies {
     implementation(platform("org.springframework.boot:spring-boot-dependencies:4.2.0"))

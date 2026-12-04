@@ -4,7 +4,7 @@ Every artifact of `kernel/*`, `modules/*/*` and the command line `cli/eolent-cli
 
 ## The version line
 
-The version is the `version=` line of `gradle.properties`, and every module manifest carries the same one (`./gradlew checkManifestVersions`, part of `check`). The first alphas are `0.1.0-alpha.N`: `0.1.0-alpha.1` first, tried by a Claude dry run, then fixed as needed. Once that passes, this repository joins the version line of eolent-dotnet and eolent-react, so one release of the platform carries one number on every stack (the maintainer's decision of 2026-12-03).
+The version is the `version=` line of `gradle.properties`, and every module manifest carries the same one (`./gradlew checkManifestVersions`, part of `check`). The first alphas are `0.1.0-alpha.N`: `0.1.0-alpha.1` first, tried by a Claude dry run, then fixed as needed. Once that passes, this repository joins the version line of eolent-dotnet and eolent-react, so one release of the platform carries one number on every stack (the maintainer's decision of 2026-12-03). It joined with `0.2.0-alpha.5`, after `0.1.0-alpha.2` (2026-12-04).
 
 ## What the pipeline does
 
@@ -41,7 +41,7 @@ A published version cannot be changed or removed from Maven Central. A mistake i
 ## To release
 
 1. In a pull request: set `version=` in `gradle.properties` and the `version` of every module manifest (`checkManifestVersions` fails on one left behind), and write the release notes. All checks green.
-2. Tag the merge commit `v<version>` (for example `v0.1.0-alpha.1`) and push the tag. A tag that differs from the version stops the workflow.
+2. Tag the merge commit `v<version>` (for example `v0.2.0-alpha.5`) and push the tag. A tag that differs from the version stops the workflow.
 3. Read the `stage` job: the staging check's line, the SBOM and the attestation.
 4. With `PUBLISH_ENABLED` on, approve the `release` environment. The artifacts appear on Maven Central after the Portal's validation (the job waits for it), and in search some time later.
 
