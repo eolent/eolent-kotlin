@@ -72,6 +72,12 @@ if [[ "$profile" == web ]]; then
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$port$script")
   [[ "$code" == 200 ]] || fail "Caddy does not serve the web project's script $script ($code)"
   [[ -z "$(compose ps -q caddy)" ]] || fail "the profile web runs the caddy service of the profile api too"
+  # Its health check asks Caddy's admin endpoint, which web/Caddyfile must leave on.
+  for _ in $(seq 1 30); do
+    [[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q web)")" == healthy ]] && break
+    sleep 2
+  done
+  [[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q web)")" == healthy ]] || fail "the web service is not healthy"
   echo "ok    Caddy serves the web project at / (its index for a record's address, its built script) and passes the API"
 fi
 
