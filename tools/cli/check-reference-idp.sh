@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # An application made with `eolent new` against the reference identity provider (CI job "reference identity provider
 # (generated application)"; the checks: tools/reference-idp/check.sh):
-#   tools/cli/check-reference-idp.sh <application folder> <staging repository> <path of deploy/reference-idp>
+#   tools/cli/check-reference-idp.sh <application folder> <staging repository> <path of deploy/reference-idp> [local-idp]
+# With local-idp it runs the application as its AGENTS.md "Run it locally" says instead: the local-idp profile with
+# host-env.sh's settings in the environment, the host migrating on start; nothing from deploy/.env.example.
 # The application (PostgreSQL) runs as its deployment kit runs it, without Docker for the host: its jar under the
 # production profile (the image's SPRING_PROFILES_ACTIVE and SERVER_PORT), the database by the compose file's Spring
 # names (SPRING_DATASOURCE_*; the database is check.sh's own PostgreSQL with its user, not the compose service and its
@@ -12,6 +14,8 @@ set -euo pipefail
 app=$(cd "$1" && pwd)
 staging=$(cd "$2" && pwd)
 idp="$3"
+mode="${4:-deployment}"
+[[ "$mode" == deployment || "$mode" == local-idp ]] || { echo "the fourth argument is local-idp or nothing" >&2; exit 2; }
 [[ "$(jq -r .database "$app/eolent.json")" == postgresql ]] || { echo "the check runs an application made with --database postgresql" >&2; exit 2; }
 (cd "$app" && ./gradlew --no-daemon -q bootJar -Peolent.repository="$staging")
 
@@ -33,6 +37,7 @@ env_file() {
 }
 
 start_host() {
+  [[ "$mode" == deployment ]] || start_local_host
   local env line
   env="$(env_file \
     "DATABASE_PASSWORD=$DB_PASSWORD" \
@@ -60,6 +65,19 @@ start_host() {
   java -jar build/libs/app.jar --eolent.data.migrate-only=true
   echo "--- host"
   SPRING_FLYWAY_ENABLED=false EOLENT_DATA_MIGRATE=false exec java -jar build/libs/app.jar
+}
+
+# The application's local run against the provider: host-env.sh's names (Authentication__Authority, Tenants__Bootstrap__*,
+# Identity__Bootstrap__*) read by application-local-idp.properties, the database by the base file's DB_* names.
+start_local_host() {
+  local line
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then export "${line?}"; fi
+  done < <("$idp/host-env.sh")
+  export PORT="$HOST_PORT" EOLENT_CURSOR_KEY="$CURSOR_KEY"
+  cd "$app"
+  echo "--- host (local-idp)"
+  exec java -jar build/libs/app.jar --spring.profiles.active=local-idp
 }
 
 # shellcheck source=../reference-idp/check.sh
