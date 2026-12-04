@@ -203,10 +203,13 @@ class McpServerTest {
 
             ## Run it
 
+            ````markdown
             ```bash
             # in another terminal:
-            zebracorn start
             ```
+            # still code:
+            zebracorn start
+            ````
             """.trimIndent()
         val found = DocIndex(null, mapOf("guide.md" to text)).search("zebracorn", 1)["results"][0]
         assertEquals("Run it", found["heading"].asString())

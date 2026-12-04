@@ -9,7 +9,8 @@ A module of an application on Eolent, in the layers of hub ADR 0004: five Gradle
 and the artifact project `{{module}}` that the host depends on. `module.json` is its manifest (permissions, entities,
 operations); the host checks it against the code at startup and refuses to start when they disagree.
 
-Say here, in two sentences, what the module is for and who uses it.
+(To write, by the module's author: what the module is for and who uses it, in two sentences. Until then this guide
+says nothing about its purpose.)
 
 ## Layout
 
@@ -35,8 +36,9 @@ application's `src/test/kotlin/`.
    PATCH, no permission, no manifest row), `--ui` (the screens in the web project; then `eolent web sync`).
    `--dry-run` lists the steps first.
 2. **The screens of an entity made before the web project existed**: run the same `entity add` again, with the same
-   fields and options, plus `--ui`. Every file that exists is skipped as already the same; only the screens are
-   written. Then `java eolent/Eolent.java web sync`.
+   fields and options, plus `--ui`. A file that is already the same is skipped; if a file was changed by hand, the
+   command stops before it writes anything and names the file: reconcile it, then run the command again. Then
+   `java eolent/Eolent.java web sync`.
 3. **A property of an existing entity**: by hand, in this order: a migration (`java eolent/Eolent.java migrations add <Name>`,
    MCP tool `add_migration`; write the change in both databases' files), the domain entity, the use case and `Fields`
    for the body, the controller's response, `entities/<Entity>.json`, the test. Then `eolent web sync` if there is a web project.

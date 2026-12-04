@@ -105,7 +105,7 @@ internal class WriteTools(
     private fun plannedWeb(auth: String): JsonNode =
         AppFiles.mapper.createObjectNode().also {
             it.put("dryRun", true)
-            it.put("planned", withTools("eolent web add --auth $auth") + ", once the application exists")
+            it.put("planned", withTools("eolent web add --auth $auth", allowDatabase) + ", once the application exists")
         }
 
     // new_application with web answers both reports, the application's first.
@@ -139,7 +139,7 @@ internal class WriteTools(
          */
         fun withTools(
             text: String,
-            allowDatabase: Boolean = true,
+            allowDatabase: Boolean,
         ): String {
             val named = toolOfCommand.filter { (command, _) -> contains(text, command) }.map { it.second }.distinct()
             val tools = if (allowDatabase) named else named - "apply_migrations"

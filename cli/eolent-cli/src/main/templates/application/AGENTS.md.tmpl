@@ -36,9 +36,10 @@ java eolent/Eolent.java web sync                # the web project's typed client
 `java eolent/Eolent.java help` explains the fields and the options. `--delete` adds DELETE with If-Match
 (`--delete-permission <Word>` names its permission), `--no-create` and `--no-update` leave out POST or PATCH, and `--ui`
 writes the entity's screens into the web project. For an entity made before the web project existed, run the same
-`entity add` again, with the same fields and options, plus `--ui`: the files that exist are skipped and only the screens
-are written. A reference (`ref=Entity`) is optional and has no foreign key. Each module's own `AGENTS.md` says how to
-change it by hand.
+`entity add` again, with the same fields and options, plus `--ui`: a file that is already the same is skipped; a file
+changed by hand makes the command stop before it writes anything, and it names the file. Reconcile that file, then run
+the command again. A reference (`ref=Entity`) is optional and has no foreign key. Each module's own `AGENTS.md` says how to
+change it by hand; its first lines and its `llms.txt` have a sentence marked "To write" for the module's purpose.
 
 ## Run it locally
 
