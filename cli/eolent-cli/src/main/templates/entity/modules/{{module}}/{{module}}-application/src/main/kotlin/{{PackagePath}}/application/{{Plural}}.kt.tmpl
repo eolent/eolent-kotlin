@@ -15,7 +15,8 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * The use cases of {{pluralWords}}. Every change commits through the unit of work with its audit entry, so a change and
+ * The use cases of {{pluralWords}}. Create and update stay here even when the API leaves them out (--no-create,
+ * --no-update), for the application's own code. Every change commits through the unit of work with its audit entry, so a change and
  * its entry are saved together or not at all.
  */
 class {{Plural}}(
@@ -66,6 +67,21 @@ class {{Plural}}(
             after
         }
 
+{{#Delete}}
+    /** Deletes a {{entityWords}}; [ifMatch] checks the version the caller read before anything is deleted. */
+    fun delete(
+        id: String,
+        ifMatch: ({{Entity}}) -> Unit,
+    ) {
+        unitOfWork.run { outbox ->
+            val before = find(id)
+            ifMatch(before)
+            store.remove(before.id)
+            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.DELETE, before.id.toString(), AuditChanges.between(shown(before), null))
+        }
+    }
+
+{{/Delete}}
     /** A page of [query] (one more than its limit, so the caller knows whether another page follows), and the total. */
     fun list(
         query: {{Entity}}Query,
