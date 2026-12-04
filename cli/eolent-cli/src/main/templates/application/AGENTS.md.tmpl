@@ -18,6 +18,31 @@ compose.yaml                         the development database
 eolent/Eolent.java                   the launcher of the Eolent command line, pinned to this application's version
 ```
 
+## Run it locally
+
+Needs JDK 25 and Docker. With the development profile's own tokens (no identity provider), as README.md shows:
+`docker compose up -d`, then `./gradlew bootRun --args='--spring.profiles.active=dev'`; the host prints a development token.
+
+With the **reference identity provider** (a local ZITADEL that gives every token the `tenant_id` claim; local use only),
+as people sign in for real:
+
+```bash
+git clone --depth 1 https://github.com/eolent/eolent-dotnet && cd eolent-dotnet/deploy/reference-idp   # curl, jq and openssl are needed
+IDP="$PWD"; ./up.sh && ./bootstrap.sh     # about a minute the first time: the tenant Acme, admin@acme.test and a host operator
+cd <this application's folder>
+docker compose up -d                      # the development database
+java eolent/Eolent.java migrations apply  # the migrations (eolentMigrate): the host also applies them when it starts
+( export $("$IDP/host-env.sh"); ./gradlew bootRun --args='--spring.profiles.active=local-idp' )   # http://localhost:8081
+# in another terminal:
+TOKEN=$("$IDP/login.sh" admin@acme.test)
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/v1/me/access   # the tenant Acme; the administrator holds every permission
+```
+
+`src/main/resources/application-local-idp.properties` maps the settings `host-env.sh` prints to Eolent's. The first
+sign-in of `admin@acme.test` binds the invitation of the tenant seed by the verified e-mail; anyone else needs an
+invitation from that administrator (`POST /api/v1/users`). The passwords are in `.stack/secrets/users.tsv` of the
+provider's folder: never paste them into a conversation. `./up.sh down` there stops the provider and keeps its data.
+
 ## Rules
 
 - A tenant-scoped entity extends `TenantScopedEntity`; native SQL and JDBC add the tenant condition themselves.

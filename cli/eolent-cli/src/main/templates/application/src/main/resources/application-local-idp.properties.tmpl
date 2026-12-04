@@ -1,0 +1,27 @@
+# Development with the reference identity provider of eolent-dotnet's deploy/reference-idp (a local ZITADEL; local use
+# only), instead of the dev profile's own tokens:
+#   ( export $(<deploy/reference-idp>/host-env.sh); ./gradlew bootRun --args='--spring.profiles.active=local-idp' )
+# host-env.sh prints the provider's settings under the names the .NET host reads; this file maps them to Eolent's.
+# Nothing is seeded but the tenant Acme and the invitation of its administrator (admin@acme.test), whose first sign-in
+# binds it; a production profile never reads this file.
+spring.datasource.password=${DB_PASSWORD:{{name}}}
+{{#MySql}}
+# The compose database has no TLS certificate: only here, plain connections and the server's public key.
+spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
+{{/MySql}}
+# Without EOLENT_CURSOR_KEY every start makes a new key of list cursors (the host warns): enough on one machine.
+eolent.list.cursor-key=${EOLENT_CURSOR_KEY:}
+# The provider's issuer (its keys come from its discovery document) and this API's id there.
+eolent.jwt.issuer-uri=${Authentication__Authority}
+eolent.jwt.audience=${Authentication__Audience}
+# Only invited people sign in.
+eolent.identity.sign-in.auto-provision=${Identity__AutoProvision:false}
+# The provider's host user is the first host operator: it creates further tenants through the API.
+eolent.identity.bootstrap.host-operators[0].issuer=${Identity__Bootstrap__HostOperators__0__Issuer}
+eolent.identity.bootstrap.host-operators[0].subject=${Identity__Bootstrap__HostOperators__0__Subject}
+eolent.identity.bootstrap.host-operators[0].display-name=${Identity__Bootstrap__HostOperators__0__DisplayName:HostOperator}
+# The first tenant, with the id the provider puts into its users' tokens, and its administrator's invitation.
+eolent.tenants.seed[0].id=${Tenants__Bootstrap__Id}
+eolent.tenants.seed[0].slug=${Tenants__Bootstrap__Slug}
+eolent.tenants.seed[0].name=${Tenants__Bootstrap__Name}
+eolent.tenants.seed[0].administrator-email=${Tenants__Bootstrap__AdministratorEmail}
