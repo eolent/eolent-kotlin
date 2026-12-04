@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # An application made with `eolent new` against the reference identity provider (CI job "reference identity provider
 # (generated application)"; the checks: tools/reference-idp/check.sh):
-#   tools/cli/check-reference-idp.sh <application folder> <staging repository> <path of deploy/reference-idp>
+#   tools/cli/check-reference-idp.sh <application folder> <staging repository> <path of deploy/reference-idp> [local-idp]
+# With local-idp it runs the application by the commands of its AGENTS.md "Run it locally" instead (start_local_host):
+# migrations apply, then bootRun with the local-idp profile and host-env.sh's settings; nothing from deploy/.env.example.
 # The application (PostgreSQL) runs as its deployment kit runs it, without Docker for the host: its jar under the
 # production profile (the image's SPRING_PROFILES_ACTIVE and SERVER_PORT), the database by the compose file's Spring
 # names (SPRING_DATASOURCE_*; the database is check.sh's own PostgreSQL with its user, not the compose service and its
@@ -12,6 +14,8 @@ set -euo pipefail
 app=$(cd "$1" && pwd)
 staging=$(cd "$2" && pwd)
 idp="$3"
+mode="${4:-deployment}"
+[[ "$mode" == deployment || "$mode" == local-idp ]] || { echo "the fourth argument is local-idp or nothing" >&2; exit 2; }
 [[ "$(jq -r .database "$app/eolent.json")" == postgresql ]] || { echo "the check runs an application made with --database postgresql" >&2; exit 2; }
 (cd "$app" && ./gradlew --no-daemon -q bootJar -Peolent.repository="$staging")
 
@@ -33,6 +37,7 @@ env_file() {
 }
 
 start_host() {
+  [[ "$mode" == deployment ]] || start_local_host
   local env line
   env="$(env_file \
     "DATABASE_PASSWORD=$DB_PASSWORD" \
@@ -60,6 +65,23 @@ start_host() {
   java -jar build/libs/app.jar --eolent.data.migrate-only=true
   echo "--- host"
   SPRING_FLYWAY_ENABLED=false EOLENT_DATA_MIGRATE=false exec java -jar build/libs/app.jar
+}
+
+# The application's local run against the provider, by the commands of the generated AGENTS.md ("Run it locally"):
+# `java eolent/Eolent.java migrations apply`, then `export $("$IDP/host-env.sh")` and
+# `./gradlew bootRun --args='--spring.profiles.active=local-idp'`, with no EOLENT_CURSOR_KEY. What differs, and why:
+# the database is check.sh's (DB_URL, DB_USER, DB_PASSWORD, which the profiles read) instead of `docker compose up -d`'s,
+# the port is a free one (PORT) instead of 8081, and the Eolent artifacts come from the staging repository.
+start_local_host() {
+  cd "$app"
+  unset EOLENT_CURSOR_KEY
+  export PORT="$HOST_PORT"
+  echo "--- migrations apply"
+  EOLENT_REPOSITORY="$staging" java eolent/Eolent.java migrations apply
+  echo "--- host (local-idp, bootRun)"
+  # shellcheck disable=SC2046
+  export $("$idp/host-env.sh")
+  exec ./gradlew --no-daemon -q bootRun -Peolent.repository="$staging" --args='--spring.profiles.active=local-idp'
 }
 
 # shellcheck source=../reference-idp/check.sh

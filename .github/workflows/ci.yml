@@ -494,6 +494,8 @@ jobs:
           sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
           cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Tickets --database postgresql
       - run: tools/cli/check-reference-idp.sh "$RUNNER_TEMP/Tickets" build/staging-deploy "$IDP"
+      - name: The same application run locally (the local-idp profile and host-env.sh, as its AGENTS.md says)
+        run: tools/cli/check-reference-idp.sh "$RUNNER_TEMP/Tickets" build/staging-deploy "$IDP" local-idp
       - name: The logs of the stack
         if: failure()
         run: "$IDP/up.sh logs"
