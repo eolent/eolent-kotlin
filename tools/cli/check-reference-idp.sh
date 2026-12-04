@@ -4,7 +4,8 @@
 #   tools/cli/check-reference-idp.sh <application folder> <staging repository> <path of deploy/reference-idp>
 # The application (PostgreSQL) runs as its deployment kit runs it, without Docker for the host: its jar under the
 # production profile (the image's SPRING_PROFILES_ACTIVE and SERVER_PORT), the database by the compose file's Spring
-# names, a migration of its own first (the migrate service: --eolent.data.migrate-only=true) and the host after it
+# names (SPRING_DATASOURCE_*; the database is check.sh's own PostgreSQL with its user, not the compose service and its
+# user app, which the deployment kit's job covers), a migration of its own first (the migrate service: --eolent.data.migrate-only=true) and the host after it
 # with Flyway off, and every other setting from the lines of deploy/.env.example, filled in as a deployer fills .env:
 # the provider, the first tenant and its administrator's invitation, the first host operator. No seed, no own key.
 set -euo pipefail
@@ -24,7 +25,8 @@ env_file() {
   for pair in "$@"; do
     key="${pair%%=*}"
     grep -qE "^#?$key=" "$file" || { echo "deploy/.env.example has no line $key" >&2; return 1; }
-    awk -v key="$key" -v line="$pair" 'BEGIN { pattern = "^#?" key "=" } $0 ~ pattern { print line; next } { print }' "$file" > "$file.new"
+    # Through the environment, not awk -v, which would read backslashes in the value as escapes.
+    KEY="$key" LINE="$pair" awk 'BEGIN { pattern = "^#?" ENVIRON["KEY"] "=" } $0 ~ pattern { print ENVIRON["LINE"]; next } { print }' "$file" > "$file.new"
     mv "$file.new" "$file"
   done
   echo "$file"
