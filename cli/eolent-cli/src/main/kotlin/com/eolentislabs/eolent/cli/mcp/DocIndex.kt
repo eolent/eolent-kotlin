@@ -100,8 +100,9 @@ internal class DocIndex(
         body: String,
         terms: List<String>,
     ): String {
-        val lower = body.lowercase()
-        val at = terms.map { lower.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: 0
+        // On the body itself: lowercase() can change a text's length (İ becomes two characters), so an offset in a
+        // lowercased copy may not fit the body.
+        val at = terms.mapNotNull { term -> body.indexOf(term, ignoreCase = true).takeIf { it >= 0 } }.minOrNull() ?: 0
         val start = maxOf(0, at - SNIPPET_BEFORE)
         return body.substring(start, minOf(body.length, start + SNIPPET_LENGTH)).replace(Regex("\\s+"), " ").trim()
     }

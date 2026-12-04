@@ -168,6 +168,13 @@ class McpServerTest {
     }
 
     @Test
+    fun `a snippet fits a text that lowercasing makes longer`() {
+        val index = DocIndex(null, mapOf("guide.md" to "# Guide\n\n" + "\u0130".repeat(200) + " zebracorn here\n"))
+        val snippet = index.search("zebracorn", 1)["results"][0]["snippet"].asString()
+        assertTrue(snippet.contains("zebracorn"), snippet)
+    }
+
+    @Test
     fun `secrets are taken out of what the tools return`() {
         val text =
             "jdbc:postgresql://db/app?user=app&password=hunter2 DB_PASSWORD=s3cret spring.datasource.password=p@ss " +
