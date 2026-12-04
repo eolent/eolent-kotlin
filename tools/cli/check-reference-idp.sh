@@ -16,9 +16,10 @@ idp="$3"
 
 # env_file KEY=VALUE...: deploy/.env.example with each KEY's line (commented out or not) set to VALUE, as a .env; a
 # KEY the example lacks stops the check, since a deployer would not know to set it.
+# It holds secrets, so it lives in the run's folder (WORK), which ends with the run.
 env_file() {
   local file pair key
-  file="$(mktemp)"
+  file="$(mktemp "$WORK/env.XXXXXX")"
   cp "$app/deploy/.env.example" "$file"
   for pair in "$@"; do
     key="${pair%%=*}"

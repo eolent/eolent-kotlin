@@ -14,14 +14,16 @@
 # Each run creates its own second organisation (a random name), so it can run again on the same stack.
 #
 # The caller sets idp (the folder deploy/reference-idp) and defines start_host, which this runs in the background with
-# its output in the host's log; it starts the host in the foreground (exec, so stopping it stops the host) from these
-# variables:
+# its output in the host's log; it starts the host in the foreground (exec, so stopping it stops the host). This sets,
+# and start_host reads, these variables (the caller sets none of them):
 #   HOST_PORT                                 the port to listen on, on 127.0.0.1
 #   DB_URL DB_USER DB_PASSWORD                a PostgreSQL, empty
 #   CURSOR_KEY                                a key of list cursors
 #   IDP_ISSUER IDP_AUDIENCE                   the provider's issuer and this API's id there
 #   FIRST_TENANT_ID FIRST_TENANT_SLUG FIRST_TENANT_NAME FIRST_ADMINISTRATOR_EMAIL
-#                                             the first tenant to seed (its id is the one the provider's tokens name)
+#                                             the first tenant to seed: always the provider's Acme (its id is the one
+#                                             the provider's tokens name), whose users the checks sign in with
+#   WORK                                      a folder of this run, deleted when it ends (for the host's files)
 #   HOST_OPERATOR_SUBJECT                     the subject of the first host operator (its issuer is IDP_ISSUER)
 # Needs Docker (a PostgreSQL), curl, jq, openssl and python3.
 set -euo pipefail
@@ -29,6 +31,7 @@ set -euo pipefail
 [ -n "${idp:-}" ] && declare -F start_host >/dev/null || { echo "set idp and define start_host before sourcing check.sh" >&2; exit 2; }
 idp="$(cd "$idp" && pwd)"
 work="$(mktemp -d)"
+export WORK="$work"
 pg="eolent-kotlin-idp-pg-$$"
 hostpid=""
 failed=0
