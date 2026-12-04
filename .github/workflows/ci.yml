@@ -429,7 +429,7 @@ jobs:
   # The reference identity provider (KOTLIN-SPRING-PLAN K6): ZITADEL and its claim target, from eolent-dotnet's
   # deploy/reference-idp at the commit in dotnet-ref.txt. The sample host runs under the production profile with
   # reference-idp.properties only, signs people in with the provider's tokens and keeps two tenants apart
-  # (samples/conformance-host/check-reference-idp.sh).
+  # (samples/conformance-host/check-reference-idp.sh, the checks in tools/reference-idp/check.sh).
   reference-idp:
     name: reference identity provider
     runs-on: ubuntu-latest
@@ -453,6 +453,47 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew :samples:conformance-host:bootJar
       - run: samples/conformance-host/check-reference-idp.sh "$IDP"
+      - name: The logs of the stack
+        if: failure()
+        run: "$IDP/up.sh logs"
+      - name: Remove the stack
+        if: always()
+        run: "$IDP/up.sh reset"
+
+  reference-idp-generated:
+    name: reference identity provider (generated application)
+    # The same checks as the job above (tools/reference-idp/check.sh) against an application made by `eolent new`
+    # (tools/cli/check-reference-idp.sh): its jar under the production profile, migrated first as the kit's migrate
+    # service does, with only the lines of its deploy/.env.example filled in for the provider: no seed, no own key.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: eolent-dotnet at dotnet-ref.txt (the reference identity provider lives there)
+        run: |
+          ref=$(tr -d '[:space:]' < dotnet-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "dotnet-ref.txt must hold the 40 character commit of eolent/eolent-dotnet."; exit 1; }
+          git init -q "$RUNNER_TEMP/dotnet"
+          git -C "$RUNNER_TEMP/dotnet" fetch -q --depth 1 https://github.com/eolent/eolent-dotnet.git "$ref"
+          git -C "$RUNNER_TEMP/dotnet" checkout -q FETCH_HEAD
+          echo "IDP=$RUNNER_TEMP/dotnet/deploy/reference-idp" >> "$GITHUB_ENV"
+      - run: "$IDP/up.sh"
+      - run: "$IDP/bootstrap.sh"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew publishAllPublicationsToStagingRepository
+      - name: eolent new, with the launcher pinned to the command line of this commit
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          jar="build/staging-deploy/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"
+          sha=$(sha256sum "$jar" | cut -d' ' -f1)
+          mkdir -p "$RUNNER_TEMP/launcher"
+          sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
+          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Tickets --database postgresql
+      - run: tools/cli/check-reference-idp.sh "$RUNNER_TEMP/Tickets" build/staging-deploy "$IDP"
       - name: The logs of the stack
         if: failure()
         run: "$IDP/up.sh logs"

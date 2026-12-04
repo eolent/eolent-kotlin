@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# An application made with `eolent new` against the reference identity provider (CI job "reference identity provider
+# (generated application)"; the checks: tools/reference-idp/check.sh):
+#   tools/cli/check-reference-idp.sh <application folder> <staging repository> <path of deploy/reference-idp>
+# The application (PostgreSQL) runs as its deployment kit runs it, without Docker for the host: its jar under the
+# production profile (the image's SPRING_PROFILES_ACTIVE and SERVER_PORT), the database by the compose file's Spring
+# names (SPRING_DATASOURCE_*; the database is check.sh's own PostgreSQL with its user, not the compose service and its
+# user app, which the deployment kit's job covers), a migration of its own first (the migrate service: --eolent.data.migrate-only=true) and the host after it
+# with Flyway off, and every other setting from the lines of deploy/.env.example, filled in as a deployer fills .env:
+# the provider, the first tenant and its administrator's invitation, the first host operator. No seed, no own key.
+set -euo pipefail
+app=$(cd "$1" && pwd)
+staging=$(cd "$2" && pwd)
+idp="$3"
+[[ "$(jq -r .database "$app/eolent.json")" == postgresql ]] || { echo "the check runs an application made with --database postgresql" >&2; exit 2; }
+(cd "$app" && ./gradlew --no-daemon -q bootJar -Peolent.repository="$staging")
+
+# env_file KEY=VALUE...: deploy/.env.example with each KEY's line (commented out or not) set to VALUE, as a .env; a
+# KEY the example lacks stops the check, since a deployer would not know to set it.
+# It holds secrets, so it lives in the run's folder (WORK), which ends with the run.
+env_file() {
+  local file pair key
+  file="$(mktemp "$WORK/env.XXXXXX")"
+  cp "$app/deploy/.env.example" "$file"
+  for pair in "$@"; do
+    key="${pair%%=*}"
+    grep -qE "^#?$key=" "$file" || { echo "deploy/.env.example has no line $key" >&2; return 1; }
+    # Through the environment, not awk -v, which would read backslashes in the value as escapes.
+    KEY="$key" LINE="$pair" awk 'BEGIN { pattern = "^#?" ENVIRON["KEY"] "=" } $0 ~ pattern { print ENVIRON["LINE"]; next } { print }' "$file" > "$file.new"
+    mv "$file.new" "$file"
+  done
+  echo "$file"
+}
+
+start_host() {
+  local env line
+  env="$(env_file \
+    "DATABASE_PASSWORD=$DB_PASSWORD" \
+    "EOLENT_CURSOR_KEY=$CURSOR_KEY" \
+    "EOLENT_JWT_ISSUER_URI=$IDP_ISSUER" \
+    "EOLENT_JWT_AUDIENCE=$IDP_AUDIENCE" \
+    "EOLENT_TENANTS_SEED_0_ID=$FIRST_TENANT_ID" \
+    "EOLENT_TENANTS_SEED_0_SLUG=$FIRST_TENANT_SLUG" \
+    "EOLENT_TENANTS_SEED_0_NAME=$FIRST_TENANT_NAME" \
+    "EOLENT_TENANTS_SEED_0_ADMINISTRATOR_EMAIL=$FIRST_ADMINISTRATOR_EMAIL" \
+    "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_ISSUER=$IDP_ISSUER" \
+    "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_SUBJECT=$HOST_OPERATOR_SUBJECT" \
+    "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_DISPLAY_NAME=Host operator")"
+  echo "--- the .env of the check"
+  grep -vE '^(#|$)' "$env" | sed -E 's/^(DATABASE_PASSWORD|EOLENT_CURSOR_KEY)=.*/\1=(set)/'
+  # As compose reads an env_file: KEY=VALUE lines, the rest of the line is the value (no quotes, no expansion).
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then export "${line?}"; fi
+  done < "$env"
+  rm -f "$env"
+  export SPRING_PROFILES_ACTIVE=production SERVER_PORT="$HOST_PORT" \
+    SPRING_DATASOURCE_URL="$DB_URL" SPRING_DATASOURCE_USERNAME="$DB_USER" SPRING_DATASOURCE_PASSWORD="$DATABASE_PASSWORD"
+  cd "$app"
+  echo "--- migrate"
+  java -jar build/libs/app.jar --eolent.data.migrate-only=true
+  echo "--- host"
+  SPRING_FLYWAY_ENABLED=false EOLENT_DATA_MIGRATE=false exec java -jar build/libs/app.jar
+}
+
+# shellcheck source=../reference-idp/check.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../reference-idp/check.sh"
