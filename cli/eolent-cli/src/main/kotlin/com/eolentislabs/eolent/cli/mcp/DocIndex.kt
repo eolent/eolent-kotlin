@@ -152,8 +152,18 @@ internal class DocIndex(
             sections += Section(path, heading, joined, terms, maxOf(1, terms.values.sum()))
             body.clear()
         }
+        // A line that starts with # inside a fenced code block is code (a shell comment), not a heading.
+        var fence: String? = null
         for (line in text.replace("\r\n", "\n").split('\n')) {
-            if (line.startsWith('#') && line.trimStart('#').startsWith(' ')) {
+            // As CommonMark: the block closes on a line of the opening character alone, at least as long as the opening.
+            val marker = FENCE.find(line.trimStart())?.value
+            val open = fence
+            if (open == null) {
+                fence = marker
+            } else if (closes(open, line.trim())) {
+                fence = null
+            }
+            if (fence == null && line.startsWith('#') && line.trimStart('#').startsWith(' ')) {
                 flush()
                 heading = line.trimStart('#').trim()
             } else {
@@ -163,12 +173,19 @@ internal class DocIndex(
         flush()
     }
 
+    // A closing fence: only the opening's character, at least as many as it has.
+    private fun closes(
+        open: String,
+        line: String,
+    ): Boolean = line.length >= open.length && line.all { it == open[0] }
+
     companion object {
         private val nodes = JsonNodeFactory.instance
 
         // The packed documents never change while the server runs; the application's are read again on every search,
         // as a client edits them between calls.
         private val packedOnce by lazy { packedDocuments() }
+        private val FENCE = Regex("^(```+|~~~+)")
         private val WORD = Regex("""[\p{L}\p{Nd}]+""")
         private val LINK = Regex("""]\(([^)#\s]+)(?:#[^)]*)?\)""")
         private val GUIDES = setOf("agents.md", "llms.txt", "readme.md")

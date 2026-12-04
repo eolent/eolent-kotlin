@@ -18,6 +18,7 @@ import java.nio.file.Path
 internal class WriteTools(
     private val files: AppFiles,
     private val runner: ToolRunner,
+    private val allowDatabase: Boolean = false,
 ) {
     fun call(
         name: String,
@@ -96,7 +97,7 @@ internal class WriteTools(
         val report =
             runCatching { AppFiles.mapper.readTree(text) }.getOrNull()
                 ?: return Results.failed("the command did not answer with a report: ${text.trim()}")
-        nameTools(report)
+        nameTools(report, allowDatabase)
         val combined = before?.let { combine(it, report) } ?: report
         return Results.of(combined, error = code != 0)
     }
@@ -104,7 +105,7 @@ internal class WriteTools(
     private fun plannedWeb(auth: String): JsonNode =
         AppFiles.mapper.createObjectNode().also {
             it.put("dryRun", true)
-            it.put("planned", withTools("eolent web add --auth $auth") + ", once the application exists")
+            it.put("planned", withTools("eolent web add --auth $auth", allowDatabase) + ", once the application exists")
         }
 
     // new_application with web answers both reports, the application's first.
@@ -132,10 +133,20 @@ internal class WriteTools(
                 "eolent new" to "new_application",
             )
 
-        /** [text] with the tools of the commands it names: a client of this server calls tools, not a command line. */
-        fun withTools(text: String): String {
-            val tools = toolOfCommand.filter { (command, _) -> contains(text, command) }.map { it.second }.distinct()
-            return if (tools.isEmpty()) text else "$text [tool: ${tools.joinToString()}]"
+        /**
+         * [text] with the tools of the commands it names: a client of this server calls tools, not a command line. Without
+         * [allowDatabase] apply_migrations is not offered, so the text says to ask the person to run the command instead.
+         */
+        fun withTools(
+            text: String,
+            allowDatabase: Boolean,
+        ): String {
+            val named = toolOfCommand.filter { (command, _) -> contains(text, command) }.map { it.second }.distinct()
+            val tools = if (allowDatabase) named else named - "apply_migrations"
+            val withheld = !allowDatabase && "apply_migrations" in named
+            return text +
+                (if (tools.isEmpty()) "" else " [tool: ${tools.joinToString()}]") +
+                (if (withheld) " [ask the person to run it: this server applies no migrations without --allow-database]" else "")
         }
 
         // "eolent new" must not match "eolent newer": the command ends at the end or before a character that is no letter.
@@ -144,12 +155,15 @@ internal class WriteTools(
             command: String,
         ): Boolean = Regex(Regex.escape(command) + "(?![\\p{L}\\p{Nd}])").containsMatchIn(text)
 
-        private fun nameTools(report: JsonNode) {
+        private fun nameTools(
+            report: JsonNode,
+            allowDatabase: Boolean,
+        ) {
             if (report !is ObjectNode) return
-            report["error"]?.takeIf { it.isString }?.let { report.put("error", withTools(it.asString())) }
+            report["error"]?.takeIf { it.isString }?.let { report.put("error", withTools(it.asString(), allowDatabase)) }
             (report["next"] as? ArrayNode)?.let { next ->
                 for (i in 0 until next.size()) {
-                    next[i].takeIf { it.isString }?.let { next.set(i, withTools(it.asString())) }
+                    next[i].takeIf { it.isString }?.let { next.set(i, withTools(it.asString(), allowDatabase)) }
                 }
             }
         }

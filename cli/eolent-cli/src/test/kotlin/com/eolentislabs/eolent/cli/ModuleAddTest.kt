@@ -95,9 +95,13 @@ class ModuleAddTest {
     @Test
     fun `a repeat skips everything, and a second module takes the next migration version`() {
         eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
+        // The module's guides ask their author to fill them in; a repeat keeps them as edited.
+        val guide = app.resolve("modules/tracker/AGENTS.md")
+        guide.writeText(guide.readText().replace(Regex("\\(To write[^)]*\\)"), "Tickets of the help desk."))
         val (again, report) = eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
-        assertEquals(0, again)
+        assertEquals(0, again, report.toString())
         assertEquals(setOf("skipped"), statuses(report))
+        assertTrue(guide.readText().contains("Tickets of the help desk."))
         val (code, _) = eolent(app, "module", "add", "TimeTracking", "--entity", "WorkItem")
         assertEquals(0, code)
         assertTrue(app.resolve("src/main/resources/db/migration/postgresql/V2__time_tracking_work_item.sql").exists())

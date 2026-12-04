@@ -177,9 +177,12 @@ class CliApp internal constructor(
                          its screens (list, create form, detail, texts, tests) go into the web project too.
                          Operations: --delete adds DELETE (If-Match) with the <Module>.<Plural>.Delete permission, or the
                          one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate); it does not look for
-                         rows of other entities that still refer to the deleted one (no foreign keys: check that yourself). --no-create and
-                         --no-update leave out POST or PATCH, their permission and manifest row, for rows made or changed
-                         by something else; the use cases keep create and update for the application's own code.
+                         rows of other entities that still refer to the deleted one (no foreign keys: check that
+                         yourself). --no-create and --no-update leave out POST or PATCH, their permission and manifest
+                         row, for rows made or changed by something else; the use cases keep create and update for the
+                         application's own code. For the screens of an entity made before the web project, run the
+                         same entity add again with --ui: a file that is already the same is skipped, and a file changed by
+                         hand stops the command before it writes anything.
 
               migrations add <Name>
                          An empty migration for a change written by hand, with the next free version, in both databases'

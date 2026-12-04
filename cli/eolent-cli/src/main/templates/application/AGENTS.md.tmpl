@@ -13,11 +13,33 @@ settings.gradle.kts, build.gradle.kts, gradle/libs.versions.toml   the build; ev
 src/main/kotlin/{{PackagePath}}/          the application
 src/main/resources/application.properties   settings of every environment; application-dev.properties: development only (own key, seeds)
 src/main/resources/db/migration/<vendor>/   the application's own migrations (Flyway, V1__name.sql, ...), the same versions for postgresql and mysql
-src/main/resources/META-INF/eolent/modules/<module>/module.json   the manifests of the application's own modules
+modules/<module>/                    the application's own modules (eolent module add), each with its AGENTS.md: the five layers, entities/<Entity>.json, and the manifest at <module>-api/src/main/resources/META-INF/eolent/modules/<module>/module.json
+web/                                 the web project (eolent web add), when there is one
 compose.yaml                         the development database
 eolent/Eolent.java                   the launcher of the Eolent command line, pinned to this application's version
 .mcp.json                            starts this application's `eolent` MCP server (java eolent/Eolent.java mcp) for a coding agent
 ```
+
+## Building it
+
+Each command below is also a tool of the MCP server (in parentheses); `--dry-run` lists the steps first, and a command never
+overwrites a file.
+
+```bash
+java eolent/Eolent.java module add <Module> --entity <Entity> --field title:string:required:200 ...   # a module and its first entity (add_module)
+java eolent/Eolent.java entity add <Entity> --module <Module> --field ... [--delete] [--no-create] [--no-update] [--ui]   # (add_entity)
+java eolent/Eolent.java migrations add <Name>   # a migration for a change written by hand (add_migration)
+java eolent/Eolent.java web add                 # the web project in web/ (add_web_project); then cd web && npm install
+java eolent/Eolent.java web sync                # the web project's typed client, after every change of the API (sync_web_client)
+```
+
+`java eolent/Eolent.java help` explains the fields and the options. `--delete` adds DELETE with If-Match
+(`--delete-permission <Word>` names its permission), `--no-create` and `--no-update` leave out POST or PATCH, and `--ui`
+writes the entity's screens into the web project. For an entity made before the web project existed, run the same
+`entity add` again, with the same fields and options, plus `--ui`: a file that is already the same is skipped; a file
+changed by hand makes the command stop before it writes anything, and it names the file. Reconcile that file, then run
+the command again. A reference (`ref=Entity`) is optional and has no foreign key. Each module's own `AGENTS.md` says how to
+change it by hand; its first lines and its `llms.txt` have a sentence marked "To write" for the module's purpose.
 
 ## Run it locally
 
@@ -42,7 +64,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/v1/me/access   
 `src/main/resources/application-local-idp.properties` maps the settings `host-env.sh` prints to Eolent's. The first
 sign-in of `admin@acme.test` binds the invitation of the tenant seed by the verified e-mail; anyone else needs an
 invitation from that administrator (`POST /api/v1/users`). The passwords are in `.stack/secrets/users.tsv` of the
-provider's folder: never paste them into a conversation. `./up.sh down` there stops the provider and keeps its data.
+provider's folder: never paste them into a conversation. `./up.sh down` there stops the provider and keeps its data;
+start it again with `./up.sh && ./bootstrap.sh` (bootstrap.sh is safe to repeat and starts the claim target, without
+which no token carries the tenant).
 Like the dev profile, local-idp is for the compose database only: its default password is the application's name and,
 on MySQL, it connects without TLS. Never point DB_URL at a shared database with it.
 

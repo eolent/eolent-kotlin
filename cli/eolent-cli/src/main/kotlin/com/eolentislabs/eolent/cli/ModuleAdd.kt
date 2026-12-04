@@ -62,18 +62,22 @@ internal class FilePlan(
     private val files = mutableListOf<Pair<String, ByteArray>>()
     val steps = mutableListOf<ReportStep>()
 
+    /** A new file. With [whenMissing] (a guide its author is asked to edit) an existing one is kept as it is. */
     fun add(
         path: String,
         content: ByteArray,
+        whenMissing: Boolean = false,
     ) {
         val file = root.resolve(path)
+        val exists = Files.exists(file)
         steps +=
             when {
-                !Files.exists(file) -> ReportStep("edit", path, if (dryRun) "planned" else "done")
+                !exists -> ReportStep("edit", path, if (dryRun) "planned" else "done")
                 Files.readAllBytes(file).contentEquals(content) -> ReportStep("edit", path, "skipped", "already the same")
+                whenMissing -> ReportStep("edit", path, "skipped", "kept as it is (written only when missing)")
                 else -> ReportStep("edit", path, FAILED, "exists with other content; not overwritten")
             }
-        files += path to content
+        if (!exists || !whenMissing) files += path to content
     }
 
     /** A file that may change (the manifest, the build files): written when [content] differs. */
@@ -114,9 +118,12 @@ internal class FilePlan(
         engine: TemplateEngine,
     ) {
         Templates.index(name).forEach { path ->
+            val target = engine.render(path).removeSuffix(".tmpl")
             add(
-                engine.render(path).removeSuffix(".tmpl"),
+                target,
                 engine.render(String(Templates.resource("${Templates.ROOT}/$name/$path"), Charsets.UTF_8)).toByteArray(),
+                // A module's guides ask their author to fill them in: a repeat keeps them as they are.
+                whenMissing = name == "module" && target.substringAfterLast('/') in GUIDES,
             )
         }
     }
@@ -149,6 +156,7 @@ internal class FilePlan(
 
     companion object {
         const val FAILED = "failed"
+        private val GUIDES = setOf("AGENTS.md", "llms.txt")
     }
 }
 
