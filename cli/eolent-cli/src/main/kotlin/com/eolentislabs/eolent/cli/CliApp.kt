@@ -54,24 +54,47 @@ class CliApp internal constructor(
     ): Report {
         val words = args.positional.take(2).joinToString(" ")
         return when {
-            args.positional.first() == "help" -> help(args)
+            args.positional.first() == "help" -> {
+                help(args)
+            }
 
-            args.positional.first() == "version" -> version(args, workingDirectory)
+            args.positional.first() == "version" -> {
+                version(args, workingDirectory)
+            }
 
-            args.positional.first() == "new" -> NewApplication(args, workingDirectory).run()
+            args.positional.first() == "new" -> {
+                NewApplication(args, workingDirectory).run()
+            }
 
-            words == "module add" -> ModuleAdd(args, workingDirectory, WebTool(runner)).run()
+            words == "module add" -> {
+                ModuleAdd(args, workingDirectory, WebTool(runner)).run()
+            }
 
-            words == "entity add" -> EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
+            words == "entity add" -> {
+                EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
+            }
 
             // Main starts the server itself (it writes no report); here only its usage problems are left.
-            args.positional.first() == "mcp" -> usageError(args, "eolent mcp takes only --root <folder> and --allow-database")
+            // (Args.parse's own problems are reported before this.)
+            args.positional.first() == "mcp" -> {
+                val extra = args.positional.drop(1).joinToString(" ")
+                usageError(
+                    args,
+                    "eolent mcp takes only --root <folder> and --allow-database" + if (extra.isEmpty()) "" else ", not \"$extra\"",
+                )
+            }
 
-            args.positional.first() == "migrations" -> MigrationsCommand(args, workingDirectory, runner).run()
+            args.positional.first() == "migrations" -> {
+                MigrationsCommand(args, workingDirectory, runner).run()
+            }
 
-            args.positional.first() == "web" -> WebCommand(args, workingDirectory, WebTool(runner), runner).run()
+            args.positional.first() == "web" -> {
+                WebCommand(args, workingDirectory, WebTool(runner), runner).run()
+            }
 
-            else -> usageError(args, "unknown command '$words'")
+            else -> {
+                usageError(args, "unknown command '$words'")
+            }
         }
     }
 

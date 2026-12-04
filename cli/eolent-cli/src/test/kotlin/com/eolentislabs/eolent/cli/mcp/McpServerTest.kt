@@ -179,7 +179,7 @@ class McpServerTest {
         val text =
             "jdbc:postgresql://db/app?user=app&password=hunter2 DB_PASSWORD=s3cret spring.datasource.password=p@ss " +
                 "eolent.jwt.secret=abc Authorization: Bearer eyJ.x.y" +
-                """ {"out":"password: \"q w\" api_key: 'k1' db.password: \"zz\""}"""
+                """ {"out":"password: \"q w\" api_key: 'k1' db.password: \"zz\" \"clientSecret\": \"cs1\""} {"password": "pw2"}"""
         val redacted = Redactor.redact(text)
         for (secret in listOf(
             "hunter2",
@@ -190,6 +190,8 @@ class McpServerTest {
             "q w",
             "k1",
             "zz",
+            "cs1",
+            "pw2",
         )) {
             assertFalse(redacted.contains(secret), redacted)
         }
