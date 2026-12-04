@@ -375,39 +375,8 @@ internal class EntityAdd(
             "path" to EntityNames.words(plural).joinToString("-"),
             "operationPrefix" to EntityNames.camel(module.kebab) + plural,
             "table" to table,
-            "MigrationVersion" to migrationVersion(table).toString(),
+            "MigrationVersion" to Migrations.version(workingDirectory, table).toString(),
         )
-    }
-
-    /** The version of this table's migration when it exists (a repeat), else one more than the highest of either folder. */
-    private fun migrationVersion(table: String): Int {
-        val names =
-            listOf("postgresql", "mysql").flatMap { vendor ->
-                val folder = workingDirectory.resolve("src/main/resources/db/migration/$vendor")
-                if (Files.isDirectory(folder)) {
-                    Files.list(folder).use { files ->
-                        files.map { it.fileName.toString() }.toList()
-                    }
-                } else {
-                    emptyList()
-                }
-            }
-        names
-            .firstNotNullOfOrNull {
-                MIGRATION.matchEntire(it)?.takeIf { m ->
-                    m.groupValues[2] == table
-                }
-            }?.let { return it.groupValues[1].toInt() }
-        return (
-            names
-                .mapNotNull {
-                    MIGRATION
-                        .matchEntire(it)
-                        ?.groupValues
-                        ?.get(1)
-                        ?.toInt()
-                }.maxOrNull() ?: 0
-        ) + 1
     }
 
     private fun failed(problem: String) = Report(command, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
@@ -418,7 +387,6 @@ internal class EntityAdd(
         /** `entity`, `add`, the name. */
         const val WORDS = 3
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
-        val MIGRATION = Regex("^V(\\d+)__(.+)\\.sql$")
     }
 }
 
