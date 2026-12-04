@@ -55,8 +55,11 @@ for _ in $(seq 1 180); do
   sleep 1
 done
 curl -sf -o /dev/null http://localhost:8081/health/ready || { echo "The host did not get ready on port 8081." >&2; exit 1; }
-token=$(sed -n 's/^DEV TOKEN [^:]*: //p' "$work/host.log" | head -n 1)
-[[ -n "$token" ]] || { echo "The host printed no DEV TOKEN." >&2; exit 1; }
+# The line DevTokens.kt of the application template prints with the dev profile: DEV TOKEN <address>: <token>.
+line=$(grep -m 1 '^DEV TOKEN [^ ]*: ' "$work/host.log" || true)
+[[ -n "$line" ]] || { echo "The host printed no line 'DEV TOKEN <address>: <token>' (src/main/kotlin/.../DevTokens.kt)." >&2; exit 1; }
+email=$(sed 's/^DEV TOKEN \([^ ]*\): .*/\1/' <<< "$line")
+token=$(sed 's/^DEV TOKEN [^ ]*: //' <<< "$line")
 echo "ok    the host is ready on port 8081 (dev profile, PostgreSQL)"
 
 (cd web && exec npm run dev -- --strictPort) > "$work/web.log" 2>&1 &
@@ -68,4 +71,4 @@ echo "ok    the web project's development server is up on port 5173"
 cd "$here/web-browser"
 npm ci --no-audit --no-fund > /dev/null
 [[ -n "${EOLENT_BROWSER_SKIP_INSTALL:-}" ]] || npx playwright install --with-deps chromium > /dev/null
-WEB_URL=http://localhost:5173 DEV_TOKEN="$token" PLAYWRIGHT_OUTPUT="$work/results" npx playwright test
+WEB_URL=http://localhost:5173 DEV_TOKEN="$token" ADMIN_EMAIL="$email" APP_NAME="$(jq -r .name "$app/eolent.json")" PLAYWRIGHT_OUTPUT="$work/results" npx playwright test

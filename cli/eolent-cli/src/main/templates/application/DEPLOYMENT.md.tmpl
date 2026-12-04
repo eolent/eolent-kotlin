@@ -36,7 +36,7 @@ Check it from outside: `curl https://<domain>/openapi/v1.json`. The host's readi
 
 ## 4. Upgrade and roll back
 
-Build and tag the image of a release (`APP_VERSION=1.2.0 docker compose build`), set `APP_VERSION` in `.env`, and `docker compose up -d`: `migrate` runs the new migrations first. Rolling back the image is safe only when the newer migrations are backward compatible (add, never rename or drop in the same release); otherwise restore the backup taken before the upgrade.
+Build and tag the image of a release (`APP_VERSION=1.2.0 docker compose build`), set `APP_VERSION` in `.env`, and `docker compose up -d`: `migrate` runs the new migrations first. A `.env` written before the kit had `COMPOSE_PROFILES` starts no public service: add `COMPOSE_PROFILES=api` (or `web`) to it. Rolling back the image is safe only when the newer migrations are backward compatible (add, never rename or drop in the same release); otherwise restore the backup taken before the upgrade.
 
 ## 5. Backups, and proof that they can be restored
 

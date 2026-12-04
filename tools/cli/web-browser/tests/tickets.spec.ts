@@ -1,7 +1,9 @@
 // The browser check of the web project of a generated Kotlin application (tools/cli/check-web-browser.sh): the web
 // project made with `eolent web add --auth own`, the screens of `module add TimeTracking --entity Project --ui` and
 // `entity add Ticket ... --field projectId:guid:ref=Project --ui`, its Vite development server, and the host running
-// with the dev profile on PostgreSQL (the seeded tenant and its administrator).
+// with the dev profile on PostgreSQL (the seeded tenant and its administrator). The application's name (APP_NAME, the
+// tenant's name too) and the administrator's address (ADMIN_EMAIL) come from the script; the module and its entities
+// are the ones above.
 //
 // The generated host signs its own tokens but has no login: the web project's README says the application writes it
 // (POST /api/v1/login answering { token }). Until it does, the browser's login call is answered here with the token the
@@ -18,17 +20,15 @@ const env = (name: string): string => {
   return value;
 };
 
-const administrator = "admin@tickets.example";
-
 async function signIn(page: Page, answer: { status: number; body: unknown }): Promise<void> {
   await page.route("**/api/v1/login", (route) => route.fulfill({ status: answer.status, json: answer.body }));
   await page.goto("/");
-  await page.getByLabel("E-mail address").fill(administrator);
+  await page.getByLabel("E-mail address").fill(env("ADMIN_EMAIL"));
   await page.getByLabel("Password").fill("the application's own login checks it");
   await page.getByRole("button", { name: /sign in/i }).click();
 }
 
-const signInAsAdministrator = (page: Page): Promise<void> => signIn(page, { status: 200, body: { token: env("DEV_TOKEN"), email: administrator } });
+const signInAsAdministrator = (page: Page): Promise<void> => signIn(page, { status: 200, body: { token: env("DEV_TOKEN"), email: env("ADMIN_EMAIL") } });
 
 // Serial on purpose: the ticket test picks the project that the project test creates.
 test.describe.configure({ mode: "serial" });
@@ -44,7 +44,7 @@ test("the administrator sees the tenant and the module's menu", async ({ page })
   // The menu and the tenant's name come from the host (GET /api/v1/me/access), with the token of the seeded administrator.
   await expect(page.getByRole("link", { name: "Projects" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Tickets" }).first()).toBeVisible();
-  await expect(page.getByRole("banner")).toContainText("Tickets");
+  await expect(page.getByRole("banner")).toContainText(env("APP_NAME"));
 });
 
 test("the administrator creates a project and finds it again after a reload", async ({ page }) => {

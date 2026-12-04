@@ -329,7 +329,11 @@ internal class WebCommand(
                 "cd $WEB && npm install",
                 "eolent web sync",
                 "cd $WEB && npm run dev    (http://localhost:5173, with the host running)",
-                "deploy/.env: COMPOSE_PROFILES=web    (Caddy serves the web project, see DEPLOYMENT.md)",
+                if (auth == "own") {
+                    "deploy/.env: COMPOSE_PROFILES=web    (Caddy serves the web project, see DEPLOYMENT.md)"
+                } else {
+                    "deploy/.env: COMPOSE_PROFILES=web, WEB_CLIENT_ID and WEB_SCOPE    (Caddy serves the web project, see DEPLOYMENT.md)"
+                },
             )
         return Report("web add", ok = error == null, dryRun = false, steps = steps, error = error, next = next.takeIf { error == null })
     }
