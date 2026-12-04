@@ -223,6 +223,21 @@ jobs:
       - name: The web project's type check and tests
         working-directory: ${{ runner.temp }}/Tickets/web
         run: npm run typecheck && npm test
+      # The kit's web service for a web project that signs in at a provider: the image builds with the issuer and the
+      # client of deploy/.env (Vite puts the issuer into the files) and refuses to build without the client id.
+      - name: The deployment kit's web image with the identity provider's settings
+        if: matrix.auth == 'oidc'
+        working-directory: ${{ runner.temp }}/Tickets/deploy
+        run: |
+          grep -vE '^(COMPOSE_PROFILES|EOLENT_JWT_ISSUER_URI)=' .env.example > .env
+          printf '%s\n' COMPOSE_PROJECT_NAME=eolent-web-image COMPOSE_PROFILES=web DATABASE_PASSWORD=unused \
+            EOLENT_JWT_ISSUER_URI=https://idp.example.test WEB_CLIENT_ID=web-client "WEB_SCOPE=openid profile" >> .env
+          docker compose build web
+          docker run --rm --entrypoint sh tickets-web:local -c 'grep -rlq "https://idp.example.test" /srv/assets'
+          sed -i 's/^WEB_CLIENT_ID=.*/WEB_CLIENT_ID=/' .env
+          if docker compose build web > "$RUNNER_TEMP/no-client.log" 2>&1; then echo "The web image built without a client id."; exit 1; fi
+          grep -q "Set VITE_AUTHORITY, VITE_CLIENT_ID and VITE_SCOPE" "$RUNNER_TEMP/no-client.log"
+          rm .env
       - name: The web project in a browser against the host (dev profile, PostgreSQL)
         if: matrix.auth == 'own'
         env:
