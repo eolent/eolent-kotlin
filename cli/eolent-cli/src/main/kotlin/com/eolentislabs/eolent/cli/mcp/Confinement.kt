@@ -30,7 +30,7 @@ internal object Confinement {
         root: Path,
         file: Path,
     ): String? =
-        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && noLinkBetween(root, file)) {
+        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && noLinkBetween(root, file) && Files.size(file) <= MAX_BYTES) {
             // A file that is not UTF-8, or cannot be read, is skipped like one that is not there.
             try {
                 Files.readString(file)
@@ -40,4 +40,7 @@ internal object Confinement {
         } else {
             null
         }
+
+    /** The largest file the tools read (a guide, a document, a manifest): a larger one is treated as absent. */
+    const val MAX_BYTES = 1_000_000L
 }

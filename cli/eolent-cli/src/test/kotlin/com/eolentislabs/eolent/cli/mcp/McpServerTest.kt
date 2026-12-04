@@ -136,6 +136,18 @@ class McpServerTest {
                 "add_entity" to mapOf("entity" to "Project"),
                 "add_module" to mapOf("name" to "Tracker", "entity" to "Project", "dryRun" to "true"),
                 "add_migration" to mapOf("name" to "X", "dryRun" to 1),
+                "add_entity" to
+                    mapOf(
+                        "entity" to "Project",
+                        "module" to "Tracker",
+                        "fields" to listOf(mapOf("name" to "a", "type" to "string", "required" to "true")),
+                    ),
+                "add_entity" to
+                    mapOf(
+                        "entity" to "Project",
+                        "module" to "Tracker",
+                        "fields" to listOf(mapOf("name" to "a", "type" to "string", "length" to "120")),
+                    ),
             )
         for ((tool, arguments) in refusals) assertTrue(server().call(tool, arguments).isError, "$tool $arguments")
         assertTrue(runs.isEmpty())

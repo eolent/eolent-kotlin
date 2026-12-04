@@ -130,7 +130,7 @@ internal class DocIndex(
         file: Path,
         appRoot: Path,
     ) {
-        if (path in documents || Files.size(file) > MAX_BYTES) return
+        if (path in documents) return
         Confinement.readText(appRoot, file)?.let { addText(path, it) }
     }
 
@@ -174,7 +174,6 @@ internal class DocIndex(
         private val GUIDES = setOf("agents.md", "llms.txt", "readme.md")
         private val SKIPPED = setOf("build", ".gradle", "node_modules", ".git", ".idea", "out", "bin", ".kotlin")
         private val ALLOWED = setOf("md", "txt")
-        private const val MAX_BYTES = 1_000_000L
         private const val K1 = 1.4
         private const val B = 0.75
         private const val HALF = 0.5

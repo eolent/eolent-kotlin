@@ -245,12 +245,30 @@ internal object Inputs {
             val name = map["name"] as? String
             val type = map["type"] as? String
             if (name.isNullOrEmpty() || type.isNullOrEmpty()) return "every field needs a name and a type"
+            optionProblem(name, map)?.let { return it }
             if (listOf(name, type, map["reference"] as? String).any { it?.contains(':') == true }) {
                 return "the field \"$name\" has a ':' in its name, type or reference; each is one " +
                     "word (options are properties of the field)"
             }
         }
         return null
+    }
+
+    // A field option of the wrong JSON type ("required": "true", "length": "120") is refused, not dropped.
+    private fun optionProblem(
+        name: String,
+        field: Map<*, *>,
+    ): String? {
+        val notWhole =
+            listOf("length", "precision", "scale").firstOrNull { option ->
+                field[option].let { it != null && (it !is Number || it.toDouble() % 1 != 0.0) }
+            }
+        return when {
+            field["required"].let { it != null && it !is Boolean } -> "the field \"$name\": required is true or false"
+            notWhole != null -> "the field \"$name\": $notWhole is a whole number"
+            field["reference"].let { it != null && it !is String } -> "the field \"$name\": reference is an entity name"
+            else -> null
+        }
     }
 
     private fun fields(fields: Any?): List<String> =
