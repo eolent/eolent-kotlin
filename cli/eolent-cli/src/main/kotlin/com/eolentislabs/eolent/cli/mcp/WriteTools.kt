@@ -160,6 +160,10 @@ internal class WriteTools(
 internal object Inputs {
     private val providers = setOf("postgresql", "mysql")
 
+    // The boolean inputs of the write tools: a value that is not true, false or null (the text "true", 1) is refused, so
+    // a mistyped dryRun never falls back to a real run.
+    private val flags = listOf("dryRun", "web", "here", "ui", "delete", "noCreate", "noUpdate")
+
     fun flag(
         arguments: Map<String, Any?>,
         name: String,
@@ -173,7 +177,12 @@ internal object Inputs {
         val version = Arguments.text(arguments, "eolentVersion")
         val provider = Arguments.text(arguments, "provider")
         val required = requiredOf(name).firstOrNull { Arguments.text(arguments, it).isNullOrEmpty() }
+        val notBoolean = flags.firstOrNull { arguments[it] != null && arguments[it] !is Boolean }
         return when {
+            notBoolean != null -> {
+                "$notBoolean is true or false (a JSON boolean), not ${arguments[notBoolean]}"
+            }
+
             required != null -> {
                 "give $required"
             }

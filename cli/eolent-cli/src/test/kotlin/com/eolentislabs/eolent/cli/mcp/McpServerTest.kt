@@ -134,6 +134,8 @@ class McpServerTest {
                 "add_migration" to mapOf("name" to "X", "provider" to "sqlserver"),
                 "new_application" to mapOf("name" to "Other", "eolentVersion" to "9.9.9"),
                 "add_entity" to mapOf("entity" to "Project"),
+                "add_module" to mapOf("name" to "Tracker", "entity" to "Project", "dryRun" to "true"),
+                "add_migration" to mapOf("name" to "X", "dryRun" to 1),
             )
         for ((tool, arguments) in refusals) assertTrue(server().call(tool, arguments).isError, "$tool $arguments")
         assertTrue(runs.isEmpty())
@@ -179,7 +181,7 @@ class McpServerTest {
         val text =
             "jdbc:postgresql://db/app?user=app&password=hunter2 DB_PASSWORD=s3cret spring.datasource.password=p@ss " +
                 "eolent.jwt.secret=abc Authorization: Bearer eyJ.x.y" +
-                """ {"out":"password: \"q w\" api_key: 'k1' db.password: \"zz\" \"clientSecret\": \"cs1\""} {"password": "pw2"}"""
+                """ {"out":"password: \"q w\" api_key: 'k1' db.password: \"zz\" \"clientSecret\": \"cs1\""} {"password": "pw2"} GITHUB_TOKEN=gh1 aws.private-key=pk1"""
         val redacted = Redactor.redact(text)
         for (secret in listOf(
             "hunter2",
@@ -191,6 +193,8 @@ class McpServerTest {
             "k1",
             "zz",
             "cs1",
+            "gh1",
+            "pk1",
             "pw2",
         )) {
             assertFalse(redacted.contains(secret), redacted)
