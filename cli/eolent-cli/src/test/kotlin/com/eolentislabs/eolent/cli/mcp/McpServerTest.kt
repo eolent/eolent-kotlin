@@ -178,9 +178,21 @@ class McpServerTest {
     fun `secrets are taken out of what the tools return`() {
         val text =
             "jdbc:postgresql://db/app?user=app&password=hunter2 DB_PASSWORD=s3cret spring.datasource.password=p@ss " +
-                "eolent.jwt.secret=abc Authorization: Bearer eyJ.x.y"
+                "eolent.jwt.secret=abc Authorization: Bearer eyJ.x.y" +
+                """ {"out":"password: \"q w\" api_key: 'k1' db.password: \"zz\""}"""
         val redacted = Redactor.redact(text)
-        for (secret in listOf("hunter2", "s3cret", "p@ss", "abc ", "eyJ")) assertFalse(redacted.contains(secret), redacted)
+        for (secret in listOf(
+            "hunter2",
+            "s3cret",
+            "p@ss",
+            "abc ",
+            "eyJ",
+            "q w",
+            "k1",
+            "zz",
+        )) {
+            assertFalse(redacted.contains(secret), redacted)
+        }
         assertNull(Regex("password=[^*]").find(redacted), redacted)
     }
 

@@ -14,7 +14,12 @@ internal object Redactor {
         )
 
     // Spring and environment settings: spring.datasource.password=..., DB_PASSWORD=..., eolent.jwt.secret=...
-    private val setting = Regex("""(?i)\b([\w.-]*(?:password|secret|signing-?key|cursor-?key|api-?key)[\w.-]*)\s*[=:]\s*([^\s"\\,;&]+)""")
+    // The value is quoted (YAML's password: "x", also as escaped inside a JSON string) or bare.
+    private val setting =
+        Regex(
+            """(?i)\b([\w.-]*(?:password|secret|signing[-_]?key|cursor[-_]?key|api[-_]?key)[\w.-]*)\s*[=:]\s*""" +
+                """(\\"(?:(?!\\").)*\\"|"[^"]*"|'[^']*'|[^\s"\\,;&]+)""",
+        )
 
     private val header = Regex("""(?i)\b(authorization|bearer|basic)\b[:\s]+[^\s"\\]+(\s+[^\s"\\]+)?""")
 

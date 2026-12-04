@@ -13,8 +13,10 @@ import java.io.OutputStream
 import java.io.PrintStream
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.locks.ReentrantLock
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
+import kotlin.concurrent.withLock
 import kotlin.concurrent.write
 
 /**
@@ -30,6 +32,10 @@ internal class McpCommand(
     // Every call holds the read lock; the end of input takes the write lock, so a write tool in progress (files half
     // written, npm running) finishes before the process exits.
     private val calls = ReentrantReadWriteLock()
+
+    // Write tools run one at a time: two in one folder could take the same migration version or interleave their edits
+    // of the shared build files and manifests. Read tools stay concurrent.
+    private val writes = ReentrantLock()
 
     /** The tools a client gets: the read and write tools, and apply_migrations only with --allow-database. */
     fun tools(): List<McpSchema.Tool> = ToolSpecs.read + ToolSpecs.write + listOfNotNull(ToolSpecs.applyMigrations.takeIf { allowDatabase })
@@ -77,7 +83,18 @@ internal class McpCommand(
                         .build(),
                 )
         for (tool in tools()) {
-            server = server.toolCall(tool) { _, request -> calls.read { call(request.name(), request.arguments()) } }
+            server =
+                server.toolCall(tool) { _, request ->
+                    calls.read {
+                        if (tool in
+                            ToolSpecs.read
+                        ) {
+                            call(request.name(), request.arguments())
+                        } else {
+                            writes.withLock { call(request.name(), request.arguments()) }
+                        }
+                    }
+                }
         }
         val running = server.build()
         closed.await()
