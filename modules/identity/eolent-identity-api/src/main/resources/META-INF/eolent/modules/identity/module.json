@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "identity",
-  "version": "0.1.0-alpha.2",
+  "version": "0.2.0-alpha.5",
   "displayName": "Identity",
   "description": "The users of a tenant (invited, active, disabled), its roles, the permissions of its roles and who holds them. It supplies the grants the permission checker reads and tells a caller what it may do.",
   "dependencies": [
