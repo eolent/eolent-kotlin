@@ -29,5 +29,15 @@ internal object Confinement {
     fun readText(
         root: Path,
         file: Path,
-    ): String? = if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && noLinkBetween(root, file)) Files.readString(file) else null
+    ): String? =
+        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && noLinkBetween(root, file)) {
+            // A file that is not UTF-8, or cannot be read, is skipped like one that is not there.
+            try {
+                Files.readString(file)
+            } catch (_: java.io.IOException) {
+                null
+            }
+        } else {
+            null
+        }
 }

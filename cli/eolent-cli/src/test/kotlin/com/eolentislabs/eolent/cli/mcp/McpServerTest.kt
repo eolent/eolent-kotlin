@@ -159,6 +159,15 @@ class McpServerTest {
     }
 
     @Test
+    fun `a document that is not UTF-8 is skipped, and the other tools never read the documents`() {
+        Files.write(app.resolve("README.md"), "# Caf\u00e9\n\nna\u00efve zebracorn\n".toByteArray(Charsets.ISO_8859_1))
+        assertFalse(call("list_modules").first)
+        val (error, found) = call("search_docs", mapOf("query" to "ticket belongs"))
+        assertFalse(error, found.toString())
+        assertEquals("AGENTS.md", found!!["results"][0]["path"].asString())
+    }
+
+    @Test
     fun `secrets are taken out of what the tools return`() {
         val text =
             "jdbc:postgresql://db/app?user=app&password=hunter2 DB_PASSWORD=s3cret spring.datasource.password=p@ss " +

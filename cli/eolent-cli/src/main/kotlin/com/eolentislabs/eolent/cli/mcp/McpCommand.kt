@@ -35,7 +35,7 @@ internal class McpCommand(
         val files = AppFiles(root)
         val given = arguments.orEmpty()
         return when {
-            ToolSpecs.read.any { it.name() == name } -> ReadTools(files, DocIndex(files.appRoot)).call(name, given)
+            ToolSpecs.read.any { it.name() == name } -> ReadTools(files) { DocIndex(files.appRoot) }.call(name, given)
             tools().any { it.name() == name } -> WriteTools(files, runner).call(name, given)
             else -> Results.failed("no tool \"$name\"")
         }

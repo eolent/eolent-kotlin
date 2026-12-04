@@ -211,7 +211,7 @@ internal class DocIndex(
             appRoot: Path,
         ): List<Path> =
             LINK
-                .findAll(Files.readString(llms))
+                .findAll(Confinement.readText(appRoot, llms).orEmpty())
                 .map { it.groupValues[1] }
                 .filter { !it.contains("://") }
                 .map { llms.parent.resolve(it).normalize() }

@@ -8,8 +8,11 @@ import tools.jackson.databind.node.ObjectNode
 /** The read tools: the application's modules, manifests and operations, its module guides and the documents. */
 internal class ReadTools(
     private val files: AppFiles,
-    private val docs: DocIndex,
+    index: () -> DocIndex,
 ) {
+    // Only search_docs and read_doc need the index, which reads every document.
+    private val docs by lazy(index)
+
     fun call(
         name: String,
         arguments: Map<String, Any?>,
