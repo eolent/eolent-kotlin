@@ -14,7 +14,7 @@ import kotlin.math.ln
  */
 internal class DocIndex(
     appRoot: Path?,
-    packed: Map<String, String> = packedDocuments(),
+    packed: Map<String, String> = packedOnce,
 ) {
     private val documents = linkedMapOf<String, String>()
     private val sections = mutableListOf<Section>()
@@ -164,6 +164,10 @@ internal class DocIndex(
 
     companion object {
         private val nodes = JsonNodeFactory.instance
+
+        // The packed documents never change while the server runs; the application's are read again on every search,
+        // as a client edits them between calls.
+        private val packedOnce by lazy { packedDocuments() }
         private val WORD = Regex("""[\p{L}\p{Nd}]+""")
         private val LINK = Regex("""]\(([^)#\s]+)(?:#[^)]*)?\)""")
         private val GUIDES = setOf("agents.md", "llms.txt", "readme.md")

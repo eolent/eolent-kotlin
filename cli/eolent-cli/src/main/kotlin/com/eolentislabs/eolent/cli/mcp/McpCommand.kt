@@ -13,6 +13,9 @@ import java.io.OutputStream
 import java.io.PrintStream
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 /**
  * `eolent mcp [--root <folder>] [--allow-database]`: the development-time MCP server over stdin and stdout. Stdout
@@ -24,6 +27,10 @@ internal class McpCommand(
     private val allowDatabase: Boolean,
     private val runner: ToolRunner,
 ) {
+    // Every call holds the read lock; the end of input takes the write lock, so a write tool in progress (files half
+    // written, npm running) finishes before the process exits.
+    private val calls = ReentrantReadWriteLock()
+
     /** The tools a client gets: the read and write tools, and apply_migrations only with --allow-database. */
     fun tools(): List<McpSchema.Tool> = ToolSpecs.read + ToolSpecs.write + listOfNotNull(ToolSpecs.applyMigrations.takeIf { allowDatabase })
 
@@ -70,11 +77,11 @@ internal class McpCommand(
                         .build(),
                 )
         for (tool in tools()) {
-            server = server.toolCall(tool) { _, request -> call(request.name(), request.arguments()) }
+            server = server.toolCall(tool) { _, request -> calls.read { call(request.name(), request.arguments()) } }
         }
         val running = server.build()
         closed.await()
-        running.closeGracefully()
+        calls.write { running.closeGracefully() }
         return 0
     }
 
