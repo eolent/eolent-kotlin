@@ -240,6 +240,7 @@ internal class EntityAdd(
 ) {
     // The entities a reference points at whose definition was missing, described from the manifest instead.
     private val guessed = mutableListOf<String>()
+    private val operations = EntityOperations.of(args)
 
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
@@ -262,14 +263,16 @@ internal class EntityAdd(
         val code = EntityCode(entity!!, fields)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
-        val values = module.values() + names(module, entity, plural) + code.values()
-        val engine =
-            TemplateEngine(
-                values,
-                setOfNotNull("References".takeIf { code.references.isNotEmpty() }, "DisplayIndexed".takeIf { code.displayIndexed }),
-            )
-        plan.template("entity", engine)
-        Manifests.addEntity(manifest, module, entity, plural)
+        val values = module.values() + names(module, entity, plural) + code.values() + operations.values()
+        val references = code.references.isNotEmpty()
+        val flags =
+            setOfNotNull(
+                "References".takeIf { references },
+                "CreateReferences".takeIf { references && operations.create },
+                "DisplayIndexed".takeIf { code.displayIndexed },
+            ) + operations.flags()
+        plan.template("entity", TemplateEngine(values, flags))
+        Manifests.addEntity(manifest, module, entity, plural, operations)
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
             Manifests.text(manifest),
@@ -287,7 +290,7 @@ internal class EntityAdd(
             guesses +
                 listOf(
                     "./gradlew build    (the generated test runs on a real database)",
-                    "grant ${module.pascal}.$plural.Read, .Create and .Update to the roles that need them",
+                    "grant ${operations.permissions().joinToString { "${module.pascal}.$plural.$it" }} to the roles that need them",
                 )
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
@@ -310,7 +313,7 @@ internal class EntityAdd(
                 "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)"
         }
         uiProblem(module.app)?.let { return null to it }
-        return EntityDefinitions.of(module, manifest, entity, plural, code, fields, args.flag("ui"), guessed)
+        return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed)
     }
 
     /** With --ui, after the backend's files: the entity's screens in the web project, written by eolent-web. */
@@ -356,7 +359,7 @@ internal class EntityAdd(
             !plural!!.matches(PASCAL) -> "the plural '$plural' must be PascalCase"
             command == COMMAND && args.option("module") == null -> "give the module: --module <Module>"
             command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
-            else -> fieldProblem
+            else -> fieldProblem ?: operations.problem(args)
         }
 
     private fun names(
@@ -387,6 +390,63 @@ internal class EntityAdd(
         /** `entity`, `add`, the name. */
         const val WORDS = 3
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
+    }
+}
+
+/**
+ * Which native operations an entity has: list and get always; create and update unless left out (`--no-create`,
+ * `--no-update`: rows made or changed by something else, the use cases stay for the application's code); delete only
+ * with `--delete`, gated by `<Module>.<Plural>.Delete` or the permission `--delete-permission` names.
+ */
+internal data class EntityOperations(
+    val create: Boolean = true,
+    val update: Boolean = true,
+    val delete: Boolean = false,
+    val deletePermission: String = DELETE,
+) {
+    /** The last parts of the entity's permissions, Read first. */
+    fun permissions(): List<String> =
+        listOfNotNull("Read", "Create".takeIf { create }, "Update".takeIf { update }, deletePermission.takeIf { delete })
+
+    /** The template flags: each operation, Body (a request body), IfMatch (a precondition). */
+    fun flags(): Set<String> =
+        setOfNotNull(
+            "Create".takeIf { create },
+            "Update".takeIf { update },
+            "Delete".takeIf { delete },
+            "Body".takeIf { create || update },
+            "IfMatch".takeIf { update || delete },
+        )
+
+    fun values(): Map<String, String> =
+        mapOf(
+            "DeletePermission" to deletePermission,
+            "OperationWords" to
+                listOfNotNull("list", "create".takeIf { create }, "get", "change".takeIf { update }, "delete".takeIf { delete })
+                    .let { it.dropLast(1).joinToString(", ") + " and " + it.last() },
+        )
+
+    fun problem(args: Args): String? {
+        val named = args.option("delete-permission")
+        return when {
+            named == null -> null
+            !delete -> "--delete-permission names the permission of the delete operation: give --delete too"
+            !named.matches(Regex("^[A-Z][A-Za-z0-9]*$")) -> "--delete-permission is one PascalCase word, like Moderate"
+            named in setOf("Read", "Create", "Update") -> "--delete-permission $named is already the entity's $named permission"
+            else -> null
+        }
+    }
+
+    companion object {
+        const val DELETE = "Delete"
+
+        fun of(args: Args): EntityOperations =
+            EntityOperations(
+                create = !args.flag("no-create"),
+                update = !args.flag("no-update"),
+                delete = args.flag("delete"),
+                deletePermission = args.option("delete-permission") ?: DELETE,
+            )
     }
 }
 
@@ -421,27 +481,27 @@ internal object Manifests {
         module: ModuleNames,
         entity: String,
         plural: String,
+        operations: EntityOperations = EntityOperations(),
     ) {
         val group = "${module.pascal}.$plural"
         val permissions = manifest.withArray("permissions")
         addOnce(permissions, "name", nodes.objectNode().put("name", group).put("displayName", plural))
-        for (action in listOf(
-            "Read",
-            "Create",
-            "Update",
-        )) {
+        for (action in operations.permissions()) {
             addOnce(permissions, "name", nodes.objectNode().put("name", "$group.$action").put("parent", group))
         }
         addOnce(manifest.withArray("entities"), "name", nodes.objectNode().put("name", entity))
         val prefix = EntityNames.camel(module.kebab) + plural
         val path = "/api/v1/${EntityNames.words(plural).joinToString("-")}"
         val item = "$path/{${entity.replaceFirstChar { it.lowercase(Locale.ROOT) }}Id}"
-        for ((suffix, method, at, action) in listOf(
-            listOf("List", "GET", path, "Read"),
-            listOf("Create", "POST", path, "Create"),
-            listOf("Get", "GET", item, "Read"),
-            listOf("Update", "PATCH", item, "Update"),
-        )) {
+        val all =
+            listOfNotNull(
+                listOf("List", "GET", path, "Read"),
+                listOf("Create", "POST", path, "Create").takeIf { operations.create },
+                listOf("Get", "GET", item, "Read"),
+                listOf("Update", "PATCH", item, "Update").takeIf { operations.update },
+                listOf("Delete", "DELETE", item, operations.deletePermission).takeIf { operations.delete },
+            )
+        for ((suffix, method, at, action) in all) {
             addOnce(
                 manifest.withArray("operations"),
                 "operationId",

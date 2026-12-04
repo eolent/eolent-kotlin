@@ -3,6 +3,13 @@ package {{Package}}.contracts
 /** The permissions of the {{pluralWords}}, as the {{Module}} module's manifest declares them. */
 object {{Plural}}Permissions {
     const val READ = "{{Module}}.{{Plural}}.Read"
+{{#Create}}
     const val CREATE = "{{Module}}.{{Plural}}.Create"
+{{/Create}}
+{{#Update}}
     const val UPDATE = "{{Module}}.{{Plural}}.Update"
+{{/Update}}
+{{#Delete}}
+    const val DELETE = "{{Module}}.{{Plural}}.{{DeletePermission}}"
+{{/Delete}}
 }

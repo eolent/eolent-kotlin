@@ -2,7 +2,13 @@ package {{AppPackage}}
 
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
+{{^Create}}
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+{{/Create}}
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+{{^Create}}
+import {{Package}}.application.{{Plural}}
+{{/Create}}
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
@@ -25,10 +31,14 @@ class {{Plural}}ApiTest
     constructor(
         private val client: RestTestClient,
         private val tokens: OwnTokenIssuer,
+{{^Create}}
+        private val {{plural}}: {{Plural}},
+{{/Create}}
     ) {
         private val token =
             tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
 
+{{#Create}}
         private fun create(display: String): Pair<String, String> {
             val result =
                 client
@@ -44,9 +54,19 @@ class {{Plural}}ApiTest
             val id = assertNotNull(result.responseBody)["id"].toString()
             return id to assertNotNull(result.responseHeaders.eTag)
         }
+{{/Create}}
+{{^Create}}
+        // The API has no create (--no-create): the row is made by the use case, as the application's own code would.
+        private fun create(display: String): Pair<String, String> {
+            val body = mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to display)
+            val id = TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{plural}}.create(body) }.id.toString()
+            val read = client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java)
+            return id to assertNotNull(read.responseHeaders.eTag)
+        }
+{{/Create}}
 
         @Test
-        fun `create, read, list and change a {{entityWords}}`() {
+        fun `create, read{{#Update}}, list and change{{/Update}}{{^Update}} and list{{/Update}} a {{entityWords}}`() {
             val (id, etag) = create("first")
             client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
             client.get().uri("/api/v1/{{path}}?filter[{{display}}]=first").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
@@ -61,6 +81,7 @@ class {{Plural}}ApiTest
                     .returnResult(Map::class.java)
             val items = assertNotNull(found.responseBody)["items"] as List<*>
             assertEquals(listOf("first"), items.map { (it as Map<*, *>)["{{display}}"] }.distinct())
+{{#Update}}
             client
                 .patch()
                 .uri("/api/v1/{{path}}/$id")
@@ -71,10 +92,15 @@ class {{Plural}}ApiTest
                 .exchange()
                 .expectStatus()
                 .isOk
+{{/Update}}
+{{^Update}}
+            assertNotNull(etag)
+{{/Update}}
         }
 
+{{#Update}}
         @Test
-        fun `a change from a stale version is refused, and {{display}} is required`() {
+        fun `a change from a stale version is refused`() {
             val (id, etag) = create("second")
             val patch = { version: String ->
                 client
@@ -88,6 +114,12 @@ class {{Plural}}ApiTest
             }
             patch(etag).expectStatus().isOk
             assertEquals(412, patch(etag).returnResult(String::class.java).status.value())
+        }
+
+{{/Update}}
+{{#Create}}
+        @Test
+        fun `{{display}} is required`() {
             client
                 .post()
                 .uri("/api/v1/{{path}}")
@@ -99,7 +131,55 @@ class {{Plural}}ApiTest
                 .isBadRequest
         }
 
-{{#References}}
+{{/Create}}
+{{^Create}}
+        @Test
+        fun `the API has no create`() {
+            client
+                .post()
+                .uri("/api/v1/{{path}}")
+                .header("Authorization", "Bearer $token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "none"))
+                .exchange()
+                .expectStatus()
+                .is4xxClientError
+        }
+
+{{/Create}}
+{{^Update}}
+        @Test
+        fun `the API has no change`() {
+            val (id, etag) = create("fixed")
+            client
+                .patch()
+                .uri("/api/v1/{{path}}/$id")
+                .header("Authorization", "Bearer $token")
+                .header("If-Match", etag)
+                .contentType(MediaType.parseMediaType("application/merge-patch+json"))
+                .body(mapOf("{{display}}" to "x"))
+                .exchange()
+                .expectStatus()
+                .is4xxClientError
+        }
+
+{{/Update}}
+{{#Delete}}
+        @Test
+        fun `a {{entityWords}} is deleted with the version it was read at`() {
+            val (id, etag) = create("gone")
+            val delete = { version: String? ->
+                val request = client.delete().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token")
+                (if (version == null) request else request.header("If-Match", version)).exchange()
+            }
+            assertEquals(428, delete(null).returnResult(String::class.java).status.value())
+            assertEquals(412, delete("\"stale\"").returnResult(String::class.java).status.value())
+            delete(etag).expectStatus().isNoContent
+            client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().expectStatus().isNotFound
+        }
+
+{{/Delete}}
+{{#CreateReferences}}
         @Test
         fun `a reference to a row that does not exist is refused`() {
             client
@@ -113,7 +193,7 @@ class {{Plural}}ApiTest
                 .isBadRequest
         }
 
-{{/References}}
+{{/CreateReferences}}
         companion object {
             @JvmStatic
             @DynamicPropertySource

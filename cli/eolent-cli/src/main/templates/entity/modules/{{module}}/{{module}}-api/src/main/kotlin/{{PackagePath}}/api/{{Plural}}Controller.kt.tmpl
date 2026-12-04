@@ -13,18 +13,29 @@ import {{Package}}.application.{{Entity}}Query
 import {{Package}}.application.{{Entity}}Sort
 import {{Package}}.application.{{Plural}}
 import {{Package}}.domain.{{Entity}}
+{{#IfMatch}}
 import jakarta.servlet.http.HttpServletRequest
+{{/IfMatch}}
 import jakarta.servlet.http.HttpServletResponse
+{{#Delete}}
+import org.springframework.web.bind.annotation.DeleteMapping
+{{/Delete}}
 import org.springframework.web.bind.annotation.GetMapping
+{{#Update}}
 import org.springframework.web.bind.annotation.PatchMapping
+{{/Update}}
 import org.springframework.web.bind.annotation.PathVariable
+{{#Create}}
 import org.springframework.web.bind.annotation.PostMapping
+{{/Create}}
+{{#Body}}
 import org.springframework.web.bind.annotation.RequestBody
+{{/Body}}
 import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
 import java.util.UUID
 
-/** The {{pluralWords}} over HTTP (hub spec/api-conventions.md): list, create, get and change, each declared in the manifest. */
+/** The {{pluralWords}} over HTTP (hub spec/api-conventions.md): {{OperationWords}}, each declared in the manifest. */
 @RestController
 class {{Plural}}Controller(
     private val {{plural}}: {{Plural}},
@@ -52,6 +63,7 @@ class {{Plural}}Controller(
         return cursors.page(found.take(request.limit), request, found.size > request.limit, position, total)
     }
 
+{{#Create}}
     @PostMapping("/api/v1/{{path}}")
     @EolentOperation("{{operationPrefix}}Create", idempotent = true)
     fun create(
@@ -64,6 +76,7 @@ class {{Plural}}Controller(
         Versions.setETag(response, created.version)
         return created
     }
+{{/Create}}
 
     @GetMapping("/api/v1/{{path}}/{{{entity}}Id}")
     @EolentOperation("{{operationPrefix}}Get")
@@ -76,6 +89,7 @@ class {{Plural}}Controller(
         return found
     }
 
+{{#Update}}
     @PatchMapping("/api/v1/{{path}}/{{{entity}}Id}", consumes = ["application/merge-patch+json"])
     @EolentOperation("{{operationPrefix}}Update", ifMatch = true)
     fun update(
@@ -88,9 +102,28 @@ class {{Plural}}Controller(
         Versions.setETag(response, changed.version)
         return changed
     }
+{{/Update}}
+{{#Delete}}
+
+    @DeleteMapping("/api/v1/{{path}}/{{{entity}}Id}")
+    @EolentOperation("{{operationPrefix}}Delete", ifMatch = true)
+    fun delete(
+        @PathVariable {{entity}}Id: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        {{plural}}.delete({{entity}}Id) { current -> Versions.requireIfMatch(request, current.version) }
+        response.status = NO_CONTENT
+    }
+{{/Delete}}
 
     private companion object {
+{{#Create}}
         const val CREATED = 201
+{{/Create}}
+{{#Delete}}
+        const val NO_CONTENT = 204
+{{/Delete}}
         const val POSITION = 3
     }
 }

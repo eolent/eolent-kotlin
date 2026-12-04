@@ -52,6 +52,12 @@ class Jpa{{Entity}}Store(
         row.updatedAt = {{entity}}.updatedAt
     }
 
+{{#Delete}}
+    override fun remove(id: UUID) {
+        em.remove(em.find({{Entity}}Row::class.java, id) ?: throw ConcurrencyConflictException())
+    }
+
+{{/Delete}}
     override fun list(query: {{Entity}}Query): List<{{Entity}}> {
         val (where, parameters) = where(query, withPosition = true)
         val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
