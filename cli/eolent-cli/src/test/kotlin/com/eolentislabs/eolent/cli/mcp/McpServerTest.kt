@@ -181,19 +181,21 @@ class McpServerTest {
                 """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""",
                 """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_modules","arguments":{}}}""",
             )
+        // A slow machine must not fail the test: stop the server only if it hangs.
+        val watchdog = Thread { if (!process.waitFor(HANG_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly() }
+        watchdog.isDaemon = true
+        watchdog.start()
+        val stdout = process.inputStream.bufferedReader()
+        val answers = mutableListOf<JsonNode>()
         process.outputStream.bufferedWriter().use { writer ->
             requests.forEach { writer.write(it + "\n") }
             writer.flush()
-            // The answers come before stdin closes: the server stops at the end of its input.
-            Thread.sleep(ANSWER_MILLIS)
+            // The answers are read before stdin closes: the server stops at the end of its input.
+            while (answers.size < requests.size - 1) answers.add(mapper.readTree(stdout.readLine() ?: break))
         }
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
-        val answers =
-            process.inputStream
-                .bufferedReader()
-                .readLines()
-                .map { mapper.readTree(it) }
-        assertEquals(setOf(1, 2, 3), answers.map { it["id"].asInt() }.toSet(), "every line on stdout is a protocol message")
+        stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
+        assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
         assertEquals(12, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
@@ -205,7 +207,7 @@ class McpServerTest {
     }
 
     private companion object {
-        const val ANSWER_MILLIS = 3000L
+        const val HANG_SECONDS = 120L
         const val STOP_SECONDS = 20L
     }
 }
