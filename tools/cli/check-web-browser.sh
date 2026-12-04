@@ -6,7 +6,8 @@
 # TimeTracking with Project and Ticket and their screens. It starts PostgreSQL in Docker, the host with the dev profile
 # (its own tokens, the seeded tenant and administrator) on port 8081, and the web project's Vite development server on
 # port 5173 (which passes /api to the host), then runs the Playwright tests of tools/cli/web-browser against them.
-# EOLENT_BROWSER_RESULTS=<folder> keeps the logs and Playwright's traces of a failure there.
+# EOLENT_BROWSER_RESULTS=<folder> keeps the logs (the token redacted) and Playwright's screenshots of a failure there
+# (not its traces, which hold the token).
 set -euo pipefail
 app=$(cd "$1" && pwd)
 repository=()
@@ -28,7 +29,12 @@ cleanup() {
     if [[ -n "${EOLENT_BROWSER_RESULTS:-}" ]]; then
       mkdir -p "$EOLENT_BROWSER_RESULTS"
       cp "$work/host.log" "$work/web.log" "$EOLENT_BROWSER_RESULTS/" 2> /dev/null || true
-      [[ ! -d "$work/results" ]] || cp -R "$work/results/." "$EOLENT_BROWSER_RESULTS/" || true
+      # Playwright's traces record the requests with their Authorization header: only the screenshots and the error
+      # context are kept (a trace is for a local run, where nothing is uploaded).
+      if [[ -d "$work/results" ]]; then
+        find "$work/results" -name '*.zip' -delete || true
+        cp -R "$work/results/." "$EOLENT_BROWSER_RESULTS/" || true
+      fi
     fi
   fi
   docker rm -f "$pg" > /dev/null 2>&1 || true
