@@ -42,6 +42,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/v1/me/access   
 sign-in of `admin@acme.test` binds the invitation of the tenant seed by the verified e-mail; anyone else needs an
 invitation from that administrator (`POST /api/v1/users`). The passwords are in `.stack/secrets/users.tsv` of the
 provider's folder: never paste them into a conversation. `./up.sh down` there stops the provider and keeps its data.
+Like the dev profile, local-idp is for the compose database only: its default password is the application's name and,
+on MySQL, it connects without TLS. Never point DB_URL at a shared database with it.
 
 ## Rules
 
