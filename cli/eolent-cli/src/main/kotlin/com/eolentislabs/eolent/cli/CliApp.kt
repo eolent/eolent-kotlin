@@ -54,14 +54,47 @@ class CliApp internal constructor(
     ): Report {
         val words = args.positional.take(2).joinToString(" ")
         return when {
-            args.positional.first() == "help" -> help(args)
-            args.positional.first() == "version" -> version(args, workingDirectory)
-            args.positional.first() == "new" -> NewApplication(args, workingDirectory).run()
-            words == "module add" -> ModuleAdd(args, workingDirectory, WebTool(runner)).run()
-            words == "entity add" -> EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
-            args.positional.first() == "migrations" -> MigrationsCommand(args, workingDirectory, runner).run()
-            args.positional.first() == "web" -> WebCommand(args, workingDirectory, WebTool(runner), runner).run()
-            else -> usageError(args, "unknown command '$words'")
+            args.positional.first() == "help" -> {
+                help(args)
+            }
+
+            args.positional.first() == "version" -> {
+                version(args, workingDirectory)
+            }
+
+            args.positional.first() == "new" -> {
+                NewApplication(args, workingDirectory).run()
+            }
+
+            words == "module add" -> {
+                ModuleAdd(args, workingDirectory, WebTool(runner)).run()
+            }
+
+            words == "entity add" -> {
+                EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
+            }
+
+            // Main starts the server itself (it writes no report); here only its usage problems are left.
+            // (Args.parse's own problems are reported before this.)
+            args.positional.first() == "mcp" -> {
+                val extra = args.positional.drop(1).joinToString(" ")
+                usageError(
+                    args,
+                    "eolent mcp takes only --root <folder> and --allow-database" + if (extra.isEmpty()) "" else ", not \"$extra\"",
+                )
+            }
+
+            args.positional.first() == "migrations" -> {
+                MigrationsCommand(args, workingDirectory, runner).run()
+            }
+
+            args.positional.first() == "web" -> {
+                WebCommand(args, workingDirectory, WebTool(runner), runner).run()
+            }
+
+            else -> {
+                usageError(args, "unknown command '$words'")
+            }
         }
     }
 
@@ -143,7 +176,8 @@ class CliApp internal constructor(
                          module. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
                          Operations: --delete adds DELETE (If-Match) with the <Module>.<Plural>.Delete permission, or the
-                         one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate). --no-create and
+                         one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate); it does not look for
+                         rows of other entities that still refer to the deleted one (no foreign keys: check that yourself). --no-create and
                          --no-update leave out POST or PATCH, their permission and manifest row, for rows made or changed
                          by something else; the use cases keep create and update for the application's own code.
 
@@ -160,8 +194,12 @@ class CliApp internal constructor(
               web sync   Writes the host's API description (./gradlew eolentOpenApi, no database) and regenerates the web
                          project's typed client from it. Run it after every change of the API.
 
-            The MCP server (eolent mcp) comes with a next release. Every command takes --json (one JSON report on stdout)
-            and --dry-run (change nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
+              mcp [--root <folder>] [--allow-database]
+                         The development-time MCP server over stdin and stdout: tools to list the modules, manifests and
+                         operations, search and read the documents, and run the commands above. --allow-database adds the
+                         tool that applies migrations. An application's .mcp.json starts it: java eolent/Eolent.java mcp.
+
+            Every command but mcp takes --json (one JSON report on stdout) and --dry-run (change nothing, list the steps). Exit codes: 0 done, 1 a step failed, 2 the command line is wrong.
 
             """.trimIndent()
     }
@@ -186,9 +224,10 @@ internal data class Args(
     fun options(name: String): List<String> = options["--$name"].orEmpty()
 
     companion object {
-        private val knownFlags = setOf("--json", "--dry-run", "--help", "--here", "--ui", "--delete", "--no-create", "--no-update")
+        private val knownFlags =
+            setOf("--json", "--dry-run", "--help", "--here", "--ui", "--delete", "--no-create", "--no-update", "--allow-database")
         private val knownOptions =
-            setOf("--database", "--package", "--entity", "--plural", "--module", "--field", "--auth", "--delete-permission")
+            setOf("--database", "--package", "--entity", "--plural", "--module", "--field", "--auth", "--delete-permission", "--root")
 
         fun parse(words: List<String>): Args {
             val positional = mutableListOf<String>()

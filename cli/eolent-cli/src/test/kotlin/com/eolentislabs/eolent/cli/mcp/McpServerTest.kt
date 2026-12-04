@@ -1,0 +1,259 @@
+package com.eolentislabs.eolent.cli.mcp
+
+import com.eolentislabs.eolent.cli.ToolResult
+import com.eolentislabs.eolent.cli.ToolRunner
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper
+import io.modelcontextprotocol.spec.McpSchema
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** `eolent mcp`: the contract, the read and write tools, confinement and redaction, and the server over stdio. */
+class McpServerTest {
+    private val mapper = JsonMapper.builder().build()
+    private val work = Files.createTempDirectory("eolent-mcp-test")
+    private val app = work.resolve("Tickets")
+    private val runs = mutableListOf<List<String>>()
+    private val runner = ToolRunner { command, _ -> ToolResult(0, "", "").also { runs += command } }
+
+    init {
+        app.createDirectories()
+        app.resolve("eolent.json").writeText("""{"stack":"kotlin","name":"Tickets","package":"com.example.tickets"}""")
+        val anchor = "// The modules of this application (eolent module add writes"
+        app.resolve("settings.gradle.kts").writeText("$anchor their includes below this line).\n")
+        app.resolve("build.gradle.kts").writeText("$anchor one line per module below this one).\n")
+        app.resolve("AGENTS.md").writeText("# Tickets\n\n## Tenants\n\nEvery ticket belongs to one tenant.\n")
+    }
+
+    @AfterTest
+    fun clean() {
+        work.toFile().deleteRecursively()
+    }
+
+    private fun server(allowDatabase: Boolean = false) = McpCommand(app, allowDatabase, runner)
+
+    private fun call(
+        name: String,
+        arguments: Map<String, Any?> = emptyMap(),
+    ): Pair<Boolean, JsonNode?> {
+        val result = server().call(name, arguments)
+        val text = (result.content().single() as McpSchema.TextContent).text()
+        return result.isError to runCatching { mapper.readTree(text) }.getOrNull()
+    }
+
+    // What binds across stacks: the names, the input schemas without their descriptions, and the annotations.
+    private fun contract(tools: JsonNode): Map<String, JsonNode> =
+        tools.associate { tool ->
+            val copy = tool.deepCopy() as ObjectNode
+            copy.remove("description")
+            withoutDescriptions(copy["inputSchema"])
+            tool["name"].asString() to copy
+        }
+
+    private fun withoutDescriptions(node: JsonNode?) {
+        when (node) {
+            is ObjectNode -> {
+                node.remove("description")
+                node.forEach(::withoutDescriptions)
+            }
+
+            is ArrayNode -> {
+                node.forEach(::withoutDescriptions)
+            }
+
+            else -> {}
+        }
+    }
+
+    @Test
+    fun `the tools are the hub's contract, and apply_migrations only with --allow-database`() {
+        val hub = mapper.readTree(javaClass.getResource("/hub-spec/tools.v1.json")!!.readText())
+        val json = JacksonMcpJsonMapper(mapper)
+        val served = mapper.readTree(json.writeValueAsString(server().tools()))
+        assertEquals(contract(hub), contract(served))
+        assertEquals(12, served.size())
+        val withDatabase = server(allowDatabase = true).tools().map { it.name() }
+        assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
+        val (refused, _) = call("apply_migrations")
+        assertTrue(refused, "not offered, not answered")
+    }
+
+    @Test
+    fun `the write tools run the command line and name the tools beside the commands`() {
+        val fields = listOf(mapOf("name" to "title", "type" to "string", "required" to true, "length" to 120))
+        val (error, report) = call("add_module", mapOf("name" to "Tracker", "entity" to "Project", "fields" to fields, "dryRun" to true))
+        assertFalse(error, report.toString())
+        assertTrue(report!!["dryRun"].asBoolean())
+        assertFalse(app.resolve("modules/tracker").exists(), "a dry run writes nothing")
+        val (made, module) = call("add_module", mapOf("name" to "Tracker", "entity" to "Project", "fields" to fields))
+        assertFalse(made, module.toString())
+        val options =
+            mapOf(
+                "entity" to "Comment",
+                "module" to "Tracker",
+                "delete" to true,
+                "noUpdate" to true,
+                "deletePermission" to "Moderate",
+            )
+        val (entityError, entity) = call("add_entity", options)
+        assertFalse(entityError, entity.toString())
+        val (_, operations) = call("list_operations", mapOf("entity" to "Comment"))
+        assertEquals(
+            listOf("trackerCommentsList", "trackerCommentsCreate", "trackerCommentsGet", "trackerCommentsDelete"),
+            operations!!["operations"].toList().map { it["operationId"].asString() },
+        )
+        val (_, migration) = call("add_migration", mapOf("name" to "AddNote", "provider" to "mysql"))
+        assertTrue(migration!!["next"].any { it.asString().contains("[tool: apply_migrations]") }, migration.toString())
+        assertTrue(app.resolve("src/main/resources/db/migration/mysql/V3__add_note.sql").exists())
+        val (_, modules) = call("list_modules")
+        assertEquals(listOf("tracker"), modules!!["modules"].toList().map { it["module"].asString() })
+        assertEquals("tracker", call("get_manifest", mapOf("module" to "Tracker")).second!!["name"].asString())
+    }
+
+    @Test
+    fun `inputs the command line cannot check are refused before anything runs`() {
+        val refusals =
+            listOf(
+                "add_module" to mapOf("name" to "Tracker", "entity" to "Project", "prefix" to "Acme"),
+                "add_entity" to
+                    mapOf("entity" to "Project", "module" to "Tracker", "fields" to listOf(mapOf("name" to "a:b", "type" to "string"))),
+                "add_migration" to mapOf("name" to "X", "provider" to "sqlserver"),
+                "new_application" to mapOf("name" to "Other", "eolentVersion" to "9.9.9"),
+                "add_entity" to mapOf("entity" to "Project"),
+                "add_module" to mapOf("name" to "Tracker", "entity" to "Project", "dryRun" to "true"),
+                "add_migration" to mapOf("name" to "X", "dryRun" to 1),
+                "add_entity" to
+                    mapOf(
+                        "entity" to "Project",
+                        "module" to "Tracker",
+                        "fields" to listOf(mapOf("name" to "a", "type" to "string", "required" to "true")),
+                    ),
+                "add_entity" to
+                    mapOf(
+                        "entity" to "Project",
+                        "module" to "Tracker",
+                        "fields" to listOf(mapOf("name" to "a", "type" to "string", "length" to "120")),
+                    ),
+            )
+        for ((tool, arguments) in refusals) assertTrue(server().call(tool, arguments).isError, "$tool $arguments")
+        assertTrue(runs.isEmpty())
+        assertFalse(app.resolve("modules").exists())
+    }
+
+    @Test
+    fun `the read tools see the application's documents, and never through a link`() {
+        val (_, found) = call("search_docs", mapOf("query" to "ticket belongs"))
+        assertEquals("AGENTS.md", found!!["results"][0]["path"].asString())
+        val (_, read) = call("read_doc", mapOf("path" to "AGENTS.md", "heading" to "Tenants"))
+        assertTrue(read!!["text"].asString().contains("one tenant"))
+        assertTrue(call("read_doc", mapOf("path" to "../secret.md")).first)
+
+        assertFalse(call("add_module", mapOf("name" to "Tracker", "entity" to "Project")).first)
+        val outside = work.resolve("outside.md").also { it.writeText("# Outside\n\nzebracorn notes\n") }
+        Files.createSymbolicLink(app.resolve("modules/tracker/AGENTS.md"), outside)
+        Files.createSymbolicLink(app.resolve("README.md"), outside)
+        val (_, guide) = call("get_module_guide", mapOf("module" to "tracker"))
+        assertTrue(guide!!["AGENTS.md"].isNull, "a guide that is a link is not read")
+        assertTrue(call("search_docs", mapOf("query" to "zebracorn")).second!!["results"].isEmpty)
+        assertFalse(Confinement.noLinkBetween(app, outside))
+    }
+
+    @Test
+    fun `a document that is not UTF-8 is skipped, and the other tools never read the documents`() {
+        Files.write(app.resolve("README.md"), "# Caf\u00e9\n\nna\u00efve zebracorn\n".toByteArray(Charsets.ISO_8859_1))
+        assertFalse(call("list_modules").first)
+        val (error, found) = call("search_docs", mapOf("query" to "ticket belongs"))
+        assertFalse(error, found.toString())
+        assertEquals("AGENTS.md", found!!["results"][0]["path"].asString())
+    }
+
+    @Test
+    fun `a snippet fits a text that lowercasing makes longer`() {
+        val index = DocIndex(null, mapOf("guide.md" to "# Guide\n\n" + "\u0130".repeat(200) + " zebracorn here\n"))
+        val snippet = index.search("zebracorn", 1)["results"][0]["snippet"].asString()
+        assertTrue(snippet.contains("zebracorn"), snippet)
+    }
+
+    @Test
+    fun `secrets are taken out of what the tools return`() {
+        val text =
+            "jdbc:postgresql://db/app?user=app&password=hunter2 DB_PASSWORD=s3cret spring.datasource.password=p@ss " +
+                "eolent.jwt.secret=abc Authorization: Bearer eyJ.x.y" +
+                """ {"out":"password: \"q w\" api_key: 'k1' db.password: \"zz\" \"clientSecret\": \"cs1\""} {"password": "pw2"} GITHUB_TOKEN=gh1 aws.private-key=pk1"""
+        val redacted = Redactor.redact(text)
+        for (secret in listOf(
+            "hunter2",
+            "s3cret",
+            "p@ss",
+            "abc ",
+            "eyJ",
+            "q w",
+            "k1",
+            "zz",
+            "cs1",
+            "gh1",
+            "pk1",
+            "pw2",
+        )) {
+            assertFalse(redacted.contains(secret), redacted)
+        }
+        assertNull(Regex("password=[^*]").find(redacted), redacted)
+    }
+
+    @Test
+    fun `the jar serves the protocol on stdout and nothing else, and stops when stdin closes`() {
+        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val jar = System.getProperty("eolent.cli.jar")
+        val process = ProcessBuilder(java, "-jar", jar, "mcp", "--root", app.toString()).start()
+        val requests =
+            listOf(
+                """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},""" +
+                    """"clientInfo":{"name":"test","version":"1"}}}""",
+                """{"jsonrpc":"2.0","method":"notifications/initialized"}""",
+                """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""",
+                """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_modules","arguments":{}}}""",
+            )
+        // A slow machine must not fail the test: stop the server only if it hangs.
+        val watchdog = Thread { if (!process.waitFor(HANG_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly() }
+        watchdog.isDaemon = true
+        watchdog.start()
+        val stdout = process.inputStream.bufferedReader()
+        val answers = mutableListOf<JsonNode>()
+        process.outputStream.bufferedWriter().use { writer ->
+            requests.forEach { writer.write(it + "\n") }
+            writer.flush()
+            // The answers are read before stdin closes: the server stops at the end of its input.
+            while (answers.size < requests.size - 1) answers.add(mapper.readTree(stdout.readLine() ?: break))
+        }
+        assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
+        stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
+        assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
+        assertEquals(12, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(
+            "",
+            process.errorStream
+                .bufferedReader()
+                .readText()
+                .trim(),
+        )
+    }
+
+    private companion object {
+        const val HANG_SECONDS = 120L
+        const val STOP_SECONDS = 20L
+    }
+}

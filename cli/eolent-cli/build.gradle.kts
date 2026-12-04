@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 // The command line of the Kotlin stack. Published as ONE self-contained jar, so the launcher
 // (cli/launcher/Eolent.java) can check a single pinned SHA-256 and run it with the JDK alone: the jar bundles its runtime
 // dependencies (with their licence files under META-INF/licenses/) and its POM lists none.
@@ -10,8 +12,78 @@ plugins {
 description = "Eolent command line for the Kotlin stack: one self-contained jar, started by the Eolent launcher with the JDK alone."
 
 dependencies {
-    // Jackson 3 (version from the Spring Boot BOM): the --json report, later manifests and the MCP messages.
+    // Jackson 3 (version from the Spring Boot BOM): the --json report, the manifests and the MCP messages.
     implementation("tools.jackson.core:jackson-databind")
+    // eolent mcp: the official MCP Java SDK, its stdio transport and Jackson 3 mapping.
+    implementation(libs.mcp.core)
+    implementation(libs.mcp.json.jackson3)
+    // The SDK logs through SLF4J; without a provider it writes three warning lines on stderr at every start.
+    runtimeOnly("org.slf4j:slf4j-nop")
+    constraints {
+        // Reactor comes from the Spring Boot BOM (a release); the SDK alone would ask for a release candidate.
+        implementation("io.projectreactor:reactor-core") { version { require("3.9.0") } }
+        // One version of the schema validator in the CLI, the one the kernel is tested with.
+        implementation(libs.json.schema.validator)
+    }
+}
+
+// A pre-release (alpha, beta, milestone, release candidate, snapshot) bundled into the jar fails the build: the CLI
+// ships only released libraries.
+val checkReleasedDependencies by tasks.registering {
+    val components =
+        configurations.runtimeClasspath.flatMap { configuration ->
+            configuration.incoming.artifacts.resolvedArtifacts.map { artifacts ->
+                artifacts
+                    .map { it.id.componentIdentifier }
+                    .filterIsInstance<org.gradle.api.artifacts.component.ModuleComponentIdentifier>()
+                    .map { "${it.group}:${it.module}:${it.version}" }
+            }
+        }
+    inputs.property("components", components)
+    doLast {
+        val preRelease = Regex("""(?i)[.-](alpha|beta|m\d+|rc\d*|cr\d*|snapshot)([.-]?\d*)?$""")
+        val found = components.get().filter { preRelease.containsMatchIn(it.substringAfterLast(':')) }
+        check(found.isEmpty()) { "The CLI would bundle pre-release versions: $found" }
+    }
+}
+tasks.named("check") { dependsOn(checkReleasedDependencies) }
+
+// ServiceLoader registrations that several bundled jars ship under one name (jackson-core and jackson-dataformat-yaml
+// both register a TokenStreamFactory) are merged, not dropped: dropping either would break JSON or YAML at runtime.
+val mergedServices by tasks.registering {
+    val out = layout.buildDirectory.dir("merged-services")
+    val runtime = configurations.runtimeClasspath
+    inputs.files(runtime)
+    outputs.dir(out)
+    doLast {
+        val merged = sortedMapOf<String, MutableSet<String>>()
+        runtime.get().filter { it.name.endsWith(".jar") }.forEach { jar ->
+            ZipFile(jar).use { zip ->
+                zip
+                    .entries()
+                    .asSequence()
+                    .filter { !it.isDirectory && it.name.startsWith("META-INF/services/") }
+                    .forEach { entry ->
+                        val lines =
+                            zip
+                                .getInputStream(entry)
+                                .bufferedReader()
+                                .readLines()
+                                .map { it.trim() }
+                        merged.getOrPut(entry.name) { linkedSetOf() } += lines.filter { it.isNotEmpty() && !it.startsWith("#") }
+                    }
+            }
+        }
+        out.get().asFile.deleteRecursively()
+        merged.forEach { (name, lines) ->
+            out
+                .get()
+                .file(name)
+                .asFile
+                .apply { parentFile.mkdirs() }
+                .writeText(lines.joinToString("\n", postfix = "\n"))
+        }
+    }
 }
 
 // The versions a generated application builds with: this release's Eolent version and the Kotlin and Spring Boot versions
@@ -57,8 +129,30 @@ val applicationTemplate by tasks.registering(Sync::class) {
     into("META-INF/eolent/templates/module") { from(layout.projectDirectory.dir("src/main/templates/module")) }
     // The files `eolent entity add` (and `module add` for its first entity) writes.
     into("META-INF/eolent/templates/entity") { from(layout.projectDirectory.dir("src/main/templates/entity")) }
+    // The user documents of this version, for eolent mcp's search_docs and read_doc (eolent-docs/<file>): every docs/*.md
+    // but releasing.md, which is for this repository's maintainers.
+    into("META-INF/eolent/docs") {
+        from(rootProject.layout.projectDirectory.dir("docs")) {
+            include("*.md")
+            exclude("releasing.md")
+        }
+    }
     val base = layout.buildDirectory.dir("generated/templates/META-INF/eolent/templates")
     doLast {
+        val docs =
+            base
+                .get()
+                .asFile.parentFile
+                .resolve("docs")
+        docs.resolve("index.txt").writeText(
+            docs
+                .listFiles()
+                .orEmpty()
+                .filter { it.isFile && it.name != "index.txt" }
+                .map { it.name }
+                .sorted()
+                .joinToString("\n", postfix = "\n"),
+        )
         for (template in listOf("application", "module", "entity")) {
             val folder = base.get().dir(template).asFile
             val files =
@@ -134,10 +228,11 @@ tasks.jar {
             zipTree(jar).matching {
                 exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF")
                 exclude("module-info.class", "META-INF/versions/*/module-info.class")
-                exclude("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module")
+                exclude("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module", "META-INF/services/**")
             }
         }
     })
+    from(mergedServices)
     // Each bundled library's licence and notice files, kept apart so none overwrites another (Apache-2.0 section 4).
     runtime.get().filter { it.name.endsWith(".jar") }.forEach { jar ->
         from(zipTree(jar).matching { include("META-INF/LICENSE*", "META-INF/NOTICE*") }) {
