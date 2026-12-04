@@ -13,6 +13,11 @@ interface {{Entity}}Store {
     /** Saves a changed {{entityWords}}; a concurrent change since it was read is a ConcurrencyConflictException (412). */
     fun update({{entity}}: {{Entity}})
 
+{{#Delete}}
+    /** Deletes a {{entityWords}}; one deleted since it was read is a ConcurrencyConflictException (412). */
+    fun remove(id: UUID)
+
+{{/Delete}}
     fun list(query: {{Entity}}Query): List<{{Entity}}>
 
     fun count(query: {{Entity}}Query): Long

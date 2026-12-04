@@ -131,10 +131,10 @@ class CliApp internal constructor(
                          this version. In a new folder <Name>, or with --here in the current folder (empty apart from
                          hidden files). Never overwrites a file: one that is already the same is skipped.
 
-              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui]
+              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:<length>|:precision=P,S|:ref=Entity], type one of string, int,
@@ -142,6 +142,10 @@ class CliApp internal constructor(
                          text field names, sorts, filters and searches (q) the rows; ref= names an entity of the same
                          module. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
+                         Operations: --delete adds DELETE (If-Match) with the <Module>.<Plural>.Delete permission, or the
+                         one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate). --no-create and
+                         --no-update leave out POST or PATCH, their permission and manifest row, for rows made or changed
+                         by something else; the use cases keep create and update for the application's own code.
 
               migrations add <Name>
                          An empty migration for a change written by hand, with the next free version, in both databases'
@@ -182,8 +186,9 @@ internal data class Args(
     fun options(name: String): List<String> = options["--$name"].orEmpty()
 
     companion object {
-        private val knownFlags = setOf("--json", "--dry-run", "--help", "--here", "--ui")
-        private val knownOptions = setOf("--database", "--package", "--entity", "--plural", "--module", "--field", "--auth")
+        private val knownFlags = setOf("--json", "--dry-run", "--help", "--here", "--ui", "--delete", "--no-create", "--no-update")
+        private val knownOptions =
+            setOf("--database", "--package", "--entity", "--plural", "--module", "--field", "--auth", "--delete-permission")
 
         fun parse(words: List<String>): Args {
             val positional = mutableListOf<String>()

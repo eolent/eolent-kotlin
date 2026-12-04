@@ -41,6 +41,7 @@ internal object EntityDefinitions {
         plural: String,
         code: EntityCode,
         fields: List<EntityField>,
+        operations: EntityOperations,
         strict: Boolean,
         guessed: MutableList<String>,
     ): Pair<ObjectNode?, String?> {
@@ -85,10 +86,10 @@ internal object EntityDefinitions {
             field.reference?.let { node.put("reference", it) }
         }
         definition
-            .put("create", true)
-            .put("update", true)
-            .put("delete", false)
-            .put("deletePermission", "Delete")
+            .put("create", operations.create)
+            .put("update", operations.update)
+            .put("delete", operations.delete)
+            .put("deletePermission", operations.deletePermission)
         definition.set("references", references)
         return definition to null
     }
