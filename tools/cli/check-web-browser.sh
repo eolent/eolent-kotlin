@@ -22,6 +22,8 @@ cleanup() {
     if [[ -n "$pid" ]]; then pkill -P "$pid" 2> /dev/null || true; kill "$pid" 2> /dev/null || true; fi
   done
   if [[ "$status" != 0 ]]; then
+    # The log is printed and kept: not the administrator's token.
+    sed 's/^\(DEV TOKEN [^ ]*: \).*/\1<redacted>/' "$work/host.log" > "$work/host.redacted" 2> /dev/null && mv "$work/host.redacted" "$work/host.log" || true
     { echo "--- the host's log"; tail -n 60 "$work/host.log"; echo "--- the web server's log"; tail -n 30 "$work/web.log"; } >&2 2> /dev/null || true
     if [[ -n "${EOLENT_BROWSER_RESULTS:-}" ]]; then
       mkdir -p "$EOLENT_BROWSER_RESULTS"

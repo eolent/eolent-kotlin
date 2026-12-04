@@ -151,8 +151,8 @@ jobs:
     # type check and tests. @eolent/web is packed from eolent-react at react-ref.txt (EOLENT_WEB_PACKAGE), so a change
     # of either side is checked against the other before a release. With the application's own sign-in (the dev
     # profile's tokens, the seeded tenant and administrator) a browser then drives the screens against the host on
-    # PostgreSQL (tools/cli/check-web-browser.sh), and the deployment kit is checked with the web project behind Caddy
-    # (tools/cli/check-deployment-kit.sh, profile web).
+    # PostgreSQL (tools/cli/check-web-browser.sh). For both, the deployment kit is checked with the web project behind
+    # Caddy (tools/cli/check-deployment-kit.sh, profile web).
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
@@ -244,7 +244,6 @@ jobs:
           EOLENT_BROWSER_RESULTS: ${{ runner.temp }}/browser-results
         run: tools/cli/check-web-browser.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
       - name: The deployment kit with the web project behind Caddy
-        if: matrix.auth == 'own'
         run: tools/cli/check-deployment-kit.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
       - name: The browser check's logs and traces
         if: failure() && matrix.auth == 'own'
@@ -254,7 +253,7 @@ jobs:
           path: ${{ runner.temp }}/browser-results
           if-no-files-found: ignore
       - name: The stack's log
-        if: failure() && matrix.auth == 'own'
+        if: failure()
         run: cat "$RUNNER_TEMP/deployment-kit.log" || true
 
   deployment-kit:

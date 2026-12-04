@@ -18,6 +18,12 @@ database=$(jq -r .database eolent.json)
 tenant=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10
 profile=api
 [[ ! -f web/package.json ]] || profile=web
+# A web project that signs in at a provider is built with the issuer and its client there (the image refuses to build
+# without them). The check has no provider: these values reach compose's interpolation of the web image's build
+# arguments only, not .env, so the host still runs without a key source.
+if [[ "$profile" == web ]] && grep -q '"oidc-client-ts"' web/package.json; then
+  export EOLENT_JWT_ISSUER_URI=https://idp.example.test WEB_CLIENT_ID=kit-check WEB_SCOPE="openid profile"
+fi
 
 cd deploy
 # The settings of the check replace the example's lines of the same name (not appended after them), and there is no
