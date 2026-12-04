@@ -325,7 +325,12 @@ internal class WebCommand(
             listOf("--web", WEB, "--name", app.name, "--eolent-version", tool.kitVersion, "--api-url", API_URL, "--auth", auth)
         val (steps, error) = tool.run("add", arguments, app.root)
         val next =
-            listOf("cd $WEB && npm install", "eolent web sync", "cd $WEB && npm run dev    (http://localhost:5173, with the host running)")
+            listOf(
+                "cd $WEB && npm install",
+                "eolent web sync",
+                "cd $WEB && npm run dev    (http://localhost:5173, with the host running)",
+                "deploy/.env: COMPOSE_PROFILES=web    (Caddy serves the web project, see DEPLOYMENT.md)",
+            )
         return Report("web add", ok = error == null, dryRun = false, steps = steps, error = error, next = next.takeIf { error == null })
     }
 

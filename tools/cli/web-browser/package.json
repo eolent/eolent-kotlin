@@ -1,0 +1,13 @@
+{
+  "name": "eolent-web-browser-check",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The browser check of the web project of a generated Kotlin application (tools/cli/check-web-browser.sh); not part of any application.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}
