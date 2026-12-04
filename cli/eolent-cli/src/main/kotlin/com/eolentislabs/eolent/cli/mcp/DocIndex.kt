@@ -152,8 +152,16 @@ internal class DocIndex(
             sections += Section(path, heading, joined, terms, maxOf(1, terms.values.sum()))
             body.clear()
         }
+        // A line that starts with # inside a fenced code block is code (a shell comment), not a heading.
+        var fence: String? = null
         for (line in text.replace("\r\n", "\n").split('\n')) {
-            if (line.startsWith('#') && line.trimStart('#').startsWith(' ')) {
+            val marker = FENCE.find(line.trimStart())?.value
+            if (marker != null &&
+                (fence == null || marker.startsWith(fence))
+            ) {
+                fence = if (fence == null) marker.take(FENCE_LENGTH) else null
+            }
+            if (fence == null && line.startsWith('#') && line.trimStart('#').startsWith(' ')) {
                 flush()
                 heading = line.trimStart('#').trim()
             } else {
@@ -169,6 +177,8 @@ internal class DocIndex(
         // The packed documents never change while the server runs; the application's are read again on every search,
         // as a client edits them between calls.
         private val packedOnce by lazy { packedDocuments() }
+        private val FENCE = Regex("^(```+|~~~+)")
+        private const val FENCE_LENGTH = 3
         private val WORD = Regex("""[\p{L}\p{Nd}]+""")
         private val LINK = Regex("""]\(([^)#\s]+)(?:#[^)]*)?\)""")
         private val GUIDES = setOf("agents.md", "llms.txt", "readme.md")

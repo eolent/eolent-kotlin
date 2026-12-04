@@ -117,7 +117,10 @@ class McpServerTest {
             operations!!["operations"].toList().map { it["operationId"].asString() },
         )
         val (_, migration) = call("add_migration", mapOf("name" to "AddNote", "provider" to "mysql"))
-        assertTrue(migration!!["next"].any { it.asString().contains("[tool: apply_migrations]") }, migration.toString())
+        // Without --allow-database the tool is not offered, so the step asks the person instead of naming it.
+        val step = migration!!["next"].single { it.asString().contains("migrations apply") }.asString()
+        assertFalse(step.contains("[tool: apply_migrations]"), step)
+        assertTrue(step.contains("ask the person"), step)
         assertTrue(app.resolve("src/main/resources/db/migration/mysql/V3__add_note.sql").exists())
         val (_, modules) = call("list_modules")
         assertEquals(listOf("tracker"), modules!!["modules"].toList().map { it["module"].asString() })
@@ -164,6 +167,10 @@ class McpServerTest {
 
         assertFalse(call("add_module", mapOf("name" to "Tracker", "entity" to "Project")).first)
         val outside = work.resolve("outside.md").also { it.writeText("# Outside\n\nzebracorn notes\n") }
+        val (_, written) = call("get_module_guide", mapOf("module" to "tracker"))
+        assertTrue(written!!["AGENTS.md"].asString().contains("the Tracker module"), "module add writes the module's guide")
+        assertTrue(written["llms.txt"].asString().contains("module.json"), written.toString())
+        Files.delete(app.resolve("modules/tracker/AGENTS.md"))
         Files.createSymbolicLink(app.resolve("modules/tracker/AGENTS.md"), outside)
         Files.createSymbolicLink(app.resolve("README.md"), outside)
         val (_, guide) = call("get_module_guide", mapOf("module" to "tracker"))
@@ -186,6 +193,23 @@ class McpServerTest {
         val index = DocIndex(null, mapOf("guide.md" to "# Guide\n\n" + "\u0130".repeat(200) + " zebracorn here\n"))
         val snippet = index.search("zebracorn", 1)["results"][0]["snippet"].asString()
         assertTrue(snippet.contains("zebracorn"), snippet)
+    }
+
+    @Test
+    fun `a line with # inside a code block is not a heading`() {
+        val text =
+            """
+            # Guide
+
+            ## Run it
+
+            ```bash
+            # in another terminal:
+            zebracorn start
+            ```
+            """.trimIndent()
+        val found = DocIndex(null, mapOf("guide.md" to text)).search("zebracorn", 1)["results"][0]
+        assertEquals("Run it", found["heading"].asString())
     }
 
     @Test

@@ -1,0 +1,61 @@
+# AGENTS.md: the {{Module}} module
+
+Guidance for coding agents (and people) working on this module of {{AppName}}. Read the application's root `AGENTS.md`
+first; this file only adds what is specific to the module.
+
+## What the module is
+
+A module of an application on Eolent, in the layers of hub ADR 0004: five Gradle projects under `modules/{{module}}/`
+and the artifact project `{{module}}` that the host depends on. `module.json` is its manifest (permissions, entities,
+operations); the host checks it against the code at startup and refuses to start when they disagree.
+
+Say here, in two sentences, what the module is for and who uses it.
+
+## Layout
+
+| Project | Holds | May use |
+|---|---|---|
+| `{{module}}-domain` | the entities (`TenantScopedEntity`) and their rules | the kernel |
+| `{{module}}-contracts` | what other modules may use: the permission names | the kernel |
+| `{{module}}-application` | the use cases (`<Plural>`), the store ports (`<Entity>Store`), reading a body (`Fields`) | domain, contracts, the kernel's ports (`UnitOfWork`) |
+| `{{module}}-infrastructure` | the stores on JPA (`Jpa<Entity>Store`) | application, domain |
+| `{{module}}-api` | the controllers, the wiring (`<Entity>Configuration`) and `module.json` (`src/main/resources/META-INF/eolent/modules/{{module}}/`) | application, contracts |
+| `{{module}}` | the artifact: the layers together | |
+
+`entities/<Entity>.json` is each entity's definition for the web project (`@eolent/web`); the tables are the
+application's migrations (`src/main/resources/db/migration/<vendor>/`), and each entity's API test is in the
+application's `src/test/kotlin/`.
+
+## How to add things
+
+1. **An entity**: `java eolent/Eolent.java entity add <Entity> --module {{Module}} --field name:type[:required|:<length>|:precision=P,S|:ref=Entity] ...`
+   (MCP tool `add_entity`). It writes every layer, the permissions and operations in `module.json`, the migration for
+   both databases with the next free version, the definition and a test. Options: `--delete` (DELETE with If-Match;
+   `--delete-permission <Word>` names its permission instead of Delete), `--no-create` and `--no-update` (no POST or
+   PATCH, no permission, no manifest row), `--ui` (the screens in the web project; then `eolent web sync`).
+   `--dry-run` lists the steps first.
+2. **The screens of an entity made before the web project existed**: run the same `entity add` again, with the same
+   fields and options, plus `--ui`. Every file that exists is skipped as already the same; only the screens are
+   written. Then `java eolent/Eolent.java web sync`.
+3. **A property of an existing entity**: by hand, in this order: a migration (`java eolent/Eolent.java migrations add <Name>`,
+   MCP tool `add_migration`; write the change in both databases' files), the domain entity, the use case and `Fields`
+   for the body, the controller's response, `entities/<Entity>.json`, the test. Then `eolent web sync` if there is a web project.
+4. **An operation**: the controller method and its row in `module.json` (method, path, permission, operation id), and
+   its permission in `module.json` and the contracts' permission names.
+5. **A permission**: only in `module.json`, named `{{Module}}.<Plural>.<Word>`, and checked where the operation runs.
+
+## Rules that are easy to break
+
+- A tenant-scoped entity extends `TenantScopedEntity`; never write its tenant yourself. Native SQL and JDBC add the
+  tenant condition themselves.
+- Changes and their audit entries commit through `UnitOfWork` in the use case, never by saving outside it.
+- A change or a delete checks `If-Match` before it looks at the body; never set the version yourself.
+- A reference (`ref=`) is an id, with no foreign key: a delete does not look for rows that still refer to the deleted
+  one. Check that in the use case where it matters.
+- Never use another module's tables, entities or infrastructure; use its contracts and keep only its ids.
+- A migration that is applied anywhere is never changed; add a new one.
+
+## Tests
+
+`./gradlew build` in the application runs every module's tests on a real database (Docker). Write the module's rules as
+tests of the use cases; the generated `<Plural>ApiTest` checks the operations over HTTP.
