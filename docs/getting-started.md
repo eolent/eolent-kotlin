@@ -66,7 +66,7 @@ docker compose up -d                         # the development database
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 ```
 
-The host listens on port 8081 and prints a development token for the seeded administrator (`DEV TOKEN admin@tickets.example: ...`); `cd web && npm run dev` serves the screens on http://localhost:5173. Every command takes `--dry-run` (shows what it would write) and `--json`, and never overwrites a file; `java eolent/Eolent.java help` lists them, and `eolent mcp` is the MCP server for coding agents. The application's `AGENTS.md` says how to run it, sign in at an identity provider and add more.
+The host listens on port 8081 and prints a development token for the seeded administrator (`DEV TOKEN admin@tickets.example: ...`); `cd web && npm install && npm run dev` installs the web project's dependencies (the first time) and serves the screens on http://localhost:5173. Every command takes `--dry-run` (shows what it would write) and `--json`, and never overwrites a file; `java eolent/Eolent.java help` lists them, and `eolent mcp` is the MCP server for coding agents. The application's `AGENTS.md` says how to run it, sign in at an identity provider and add more.
 
 ## 2b. A new application by hand
 
