@@ -8,6 +8,7 @@ The Kotlin and Spring Boot implementation of [Eolent](https://github.com/eolent/
 
 - A kernel and the platform modules (identity, tenants, audit, localization) on Kotlin 2.4, Spring Boot 4.2 and JDK 25.
 - PostgreSQL and MySQL, both tested on every change.
+- The `eolent` command line and its MCP server: `eolent new`, `module add`, `entity add`, `migrations`, `web add` and `web sync` write an application, its modules, entities and web screens.
 - Checked by the [Eolent conformance suite](https://github.com/eolent/eolent/tree/main/conformance), the same black-box tests that the C# implementation passes, on both databases; the React kit's own browser tests run against it, and it signs people in with the reference identity provider.
 
 When this repository and the [specification](https://github.com/eolent/eolent/tree/main/spec) disagree, the specification wins.

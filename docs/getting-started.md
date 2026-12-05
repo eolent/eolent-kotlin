@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from nothing to an Eolent application of your own on Kotlin and Spring Boot, built from the artifacts on Maven Central (group `com.eolentislabs.eolent`). There is no project generator for the Kotlin stack yet, and no generator of web screens: you write the project from the files below. Section 1 shows a finished host first, the sample of this repository; skip it if you want to start your own straight away.
+This page takes you from nothing to an Eolent application of your own on Kotlin and Spring Boot, built from the artifacts on Maven Central (group `com.eolentislabs.eolent`). Section 1 shows a finished host first, the sample of this repository; skip it if you want to start your own straight away. Section 2 makes an application with the `eolent` command line, which writes the project, its modules, entities and web screens for you; section 3 onward shows the files a host is made of, written by hand, so that you know what the command line writes and can change it.
 
 The version on this page is `0.2.0-alpha.5`. Every `com.eolentislabs.eolent` artifact of a release carries the same version (the one in this repository's `gradle.properties`); use one version for all of them.
 
@@ -8,7 +8,8 @@ The version on this page is `0.2.0-alpha.5`. Every `com.eolentislabs.eolent` art
 
 - JDK 25 (`java -version` says 25).
 - Docker, for the database.
-- Gradle 9.9 once, to create the project's wrapper (`gradle --version`). Without it, install it from https://gradle.org/install (or `sdk install gradle 9.9.3`, `brew install gradle`).
+- Node.js 22.18 or newer, for the web project of section 2.
+- For section 2b only, Gradle 9.9 once, to create the project's wrapper (`gradle --version`); an application made by `eolent new` brings its wrapper. Without it, install it from https://gradle.org/install (or `sdk install gradle 9.9.3`, `brew install gradle`).
 - `curl`, `jq` and `openssl` for the calls below.
 
 ## 1. See it working: the sample host
@@ -43,9 +44,33 @@ EOLENT_DB_URL='jdbc:mysql://localhost:3306/eolent?allowPublicKeyRetrieval=true&u
 
 The React kit's sample application runs against this host too: in a checkout of [eolent-react](https://github.com/eolent/eolent-react), after `pnpm install`, run `EOLENT_API_URL=http://localhost:18080 EOLENT_SAMPLE_TOKENS_FILE=/tmp/tokens.env pnpm --filter @eolent/sample-app dev` and open http://localhost:5173.
 
-## 2. A new application
+## 2. A new application with the command line
 
-An Eolent application is a Spring Boot 4.2 application on Spring MVC with the Eolent artifacts on its classpath; they configure themselves. In an empty folder `tickets`:
+The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.5`, `a74f12b60295146fc5cc6297c571fc7f59860f7c941f0b0073542d8956ffef2c`, the hash in the summary of its release run):
+
+```bash
+mkdir tickets && cd tickets
+curl -fsSL https://raw.githubusercontent.com/eolent/eolent-kotlin/v0.2.0-alpha.5/cli/launcher/Eolent.java \
+  | sed -e 's/{{Version}}/0.2.0-alpha.5/' -e 's/{{Sha256}}/a74f12b60295146fc5cc6297c571fc7f59860f7c941f0b0073542d8956ffef2c/' > /tmp/Eolent.java
+java /tmp/Eolent.java new Tickets --here            # PostgreSQL; --database mysql for MySQL
+```
+
+With Claude Code, the [Eolent plugin](https://github.com/eolent/eolent-claude-plugin) carries a pinned copy of the launcher and runs these steps for you, on Kotlin or on .NET.
+
+`eolent new` writes a Gradle application with the platform modules, development settings, a test on a real database, the deployment kit, `AGENTS.md` and `.mcp.json`, and its own pinned copy of the launcher, `eolent/Eolent.java`; from then on, use that one:
+
+```bash
+java eolent/Eolent.java web add --auth own   # the web project, signing in with the host's own tokens (Node.js 22.18 or newer)
+java eolent/Eolent.java module add Tracking --entity Ticket --field title:string:required --ui
+docker compose up -d                         # the development database
+./gradlew bootRun --args='--spring.profiles.active=dev'
+```
+
+The host listens on port 8081 and prints a development token for the seeded administrator (`DEV TOKEN admin@tickets.example: ...`); `cd web && npm run dev` serves the screens on http://localhost:5173. Every command takes `--dry-run` (shows what it would write) and `--json`, and never overwrites a file; `java eolent/Eolent.java help` lists them, and `eolent mcp` is the MCP server for coding agents. The application's `AGENTS.md` says how to run it, sign in at an identity provider and add more.
+
+## 2b. A new application by hand
+
+The rest of this page writes an application without the command line, file by file. An Eolent application is a Spring Boot 4.2 application on Spring MVC with the Eolent artifacts on its classpath; they configure themselves. In an empty folder `tickets`:
 
 `settings.gradle.kts`:
 
@@ -215,7 +240,7 @@ A module is a manifest plus the code behind it. Here, a module `notes` with one 
 }
 ```
 
-The rules of names (module prefix, operation ids, permissions) are the hub's ([module author guide](https://github.com/eolent/eolent/blob/main/docs/module-author-guide.md), sections 1 and 3 onward; its section 2 describes the .NET command line, which the Kotlin stack does not have yet).
+The rules of names (module prefix, operation ids, permissions) are the hub's ([module author guide](https://github.com/eolent/eolent/blob/main/docs/module-author-guide.md), sections 1 and 3 onward; its section 2 describes the command line, which `eolent module add` and `entity add` of this stack follow too, see section 2).
 
 **The table**, in your own migration (`src/main/resources/db/migration/postgresql/V1__note.sql`; a tenant-scoped table has a `tenant_id` that is not null):
 
