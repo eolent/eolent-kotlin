@@ -5,7 +5,7 @@ The reference deployment is **one machine with Docker**: {{DatabaseTitle}}, a on
 ## What you need
 
 - A Linux machine with Docker and the compose plugin, ports 80 and 443 reachable, and a domain that points at it.
-- An identity provider (OpenID Connect) with an application for this API: its issuer URL and the API's audience. The reference provider of eolent-dotnet's `deploy/reference-idp` is for local use only.
+- An identity provider (OpenID Connect) with an application for this API: its issuer URL and the API's audience. Its access tokens must be JWTs that carry the audience, `tenant_id`, `email` and `email_verified`: `AGENTS.md`, "Sign in in production" and "Known gotchas with identity providers", says what to set up there (or what to ask whoever runs it). The reference provider of eolent-dotnet's `deploy/reference-idp` is for local use only.
 - This repository on the machine (or the image built elsewhere and tagged, see "Upgrade and roll back").
 
 ## 1. Migrations are yours
