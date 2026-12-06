@@ -50,34 +50,42 @@ public class HostGroupRoles(
     ) {
         if (!enabled) return
         val wanted = groups.mapNotNull(hostRoles::get).distinct().sorted()
-        val text =
-            JsonNodeFactory.instance
-                .arrayNode()
-                .also { array -> wanted.forEach(array::add) }
-                .toString()
+        val names = textOf(wanted)
         val now = clock.instant()
         // Only a token no newer than the one reconciled is answered here: a newer one always moves the stored iat on.
         val remembered = reconciled[operatorId]?.takeIf { it.until.isAfter(now) }
-        if (remembered != null && remembered.roles == text && issuedAt <= remembered.issuedAt) return
+        if (remembered != null && remembered.roles == names && issuedAt <= remembered.issuedAt) return
         val claimed =
             unitOfWork.runRetryingConflicts { outbox ->
-                // A newer token whose groups call for the roles reconciled last only moves the claim on.
+                // The roles the names resolve to now are recorded, so a host role created later is given with the next
+                // newer token; a newer token that resolves to the roles recorded last only moves the claim on.
+                val resolved = wanted.associateWith(::roleNamed)
+                val roles = resolved.values.filterNotNull().sortedBy { it.id }
+                val text = textOf(roles.map { it.id.toString() })
                 val last = stores.groupRoles.reconciled(operatorId)
-                stores.groupRoles.claim(operatorId, text, issuedAt) && (last == text || apply(outbox, operatorId, wanted, groups))
+                stores.groupRoles.claim(operatorId, text, issuedAt) &&
+                    (last == text || apply(outbox, operatorId, roles, groups, resolved.filterValues { it == null }.keys))
             }
         if (!claimed || memory.isZero) return
         if (reconciled.size >= MAX_ENTRIES) reconciled.clear()
-        reconciled[operatorId] = Remembered(text, issuedAt, now + memory)
+        reconciled[operatorId] = Remembered(names, issuedAt, now + memory)
     }
+
+    private fun textOf(values: Collection<String>): String =
+        JsonNodeFactory.instance
+            .arrayNode()
+            .also { array -> values.forEach(array::add) }
+            .toString()
 
     private fun apply(
         outbox: Outbox,
         operatorId: UUID,
-        wanted: List<String>,
+        roles: List<HostRole>,
         groups: Collection<String>,
+        missing: Set<String>,
     ): Boolean {
+        missing.forEach { log.log(System.Logger.Level.WARNING, "A group maps to the host role \"$it\", which does not exist; skipped.") }
         val found = stores.operators.get(operatorId) ?: return true
-        val roles = wanted.mapNotNull(::roleNamed)
         val target = roles.map { it.id }.toSet()
         val current = stores.groupRoles.rolesOf(operatorId)
         val added = target - current
@@ -119,18 +127,8 @@ public class HostGroupRoles(
         return true
     }
 
-    private fun roleNamed(name: String): HostRole? {
-        val role =
-            if (name ==
-                GroupRoleSettings.ADMINISTRATOR
-            ) {
-                stores.roles.administrator()
-            } else {
-                stores.roles.findByName(Role.normalize(name))
-            }
-        if (role == null) log.log(System.Logger.Level.WARNING, "A group maps to the host role \"$name\", which does not exist; skipped.")
-        return role
-    }
+    private fun roleNamed(name: String): HostRole? =
+        if (name == GroupRoleSettings.ADMINISTRATOR) stores.roles.administrator() else stores.roles.findByName(Role.normalize(name))
 
     private fun reportIfNoAdministrator(admin: HostRole) {
         if (stores.assignments.countHolders(admin.id, activeOnly = true) > 0) return
