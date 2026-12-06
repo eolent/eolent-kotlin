@@ -26,6 +26,14 @@ public class JdbcHostGroupRoleStore(
             ).params(listOf(groupRoles, issuedAt, vendor.uuid(operatorId), issuedAt))
             .update() == 1
 
+    override fun reconciled(operatorId: UUID): String? =
+        jdbc
+            .sql("select group_roles from eolent_identity_host_operator where id = ?")
+            .params(listOf(vendor.uuid(operatorId)))
+            .query { rs, _ -> rs.getString("group_roles") }
+            .list()
+            .firstOrNull()
+
     override fun rolesOf(operatorId: UUID): Set<UUID> =
         jdbc
             .sql("select role_id from eolent_identity_host_role_assignment where operator_id = ? and from_groups = ?")
@@ -38,13 +46,13 @@ public class JdbcHostGroupRoleStore(
         operatorId: UUID,
         roleId: UUID,
         at: Instant,
-    ) {
+    ): Boolean {
         val marked =
             jdbc
                 .sql("update eolent_identity_host_role_assignment set from_groups = ? where operator_id = ? and role_id = ?")
                 .params(listOf(true, vendor.uuid(operatorId), vendor.uuid(roleId)))
                 .update()
-        if (marked > 0) return
+        if (marked > 0) return false
         try {
             jdbc
                 .sql(
@@ -52,6 +60,7 @@ public class JdbcHostGroupRoleStore(
                         "values (?, ?, ?, ?, ?)",
                 ).params(listOf(vendor.uuid(operatorId), vendor.uuid(roleId), vendor.instant(at), false, true))
                 .update()
+            return true
         } catch (failure: DataIntegrityViolationException) {
             if (UniqueViolations.read(failure) == null) throw failure
             throw ConcurrencyConflictException()

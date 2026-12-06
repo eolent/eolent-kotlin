@@ -147,15 +147,21 @@ public interface GroupRoleStore {
         issuedAt: Long,
     ): Boolean
 
+    /** What the groups of the last token reconciled called for, as [claim] recorded it; null before the first. */
+    public fun reconciled(principalId: UUID): String?
+
     /** The roles [principalId] holds from groups. */
     public fun rolesOf(principalId: UUID): Set<UUID>
 
-    /** Gives [roleId] to [principalId] from groups: a new assignment, or one given by hand that the groups now also call for. */
+    /**
+     * Gives [roleId] to [principalId] from groups: a new assignment, or one given by hand that the groups now also call
+     * for. True only for a new assignment; marking one held by hand changes nothing the principal holds.
+     */
     public fun add(
         principalId: UUID,
         roleId: UUID,
         at: Instant,
-    )
+    ): Boolean
 
     /**
      * Takes what the groups gave of [roleId] from [principalId]: the assignment goes unless it was also given by hand.

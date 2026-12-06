@@ -29,6 +29,14 @@ public class JdbcGroupRoleStore(
             ).params(listOf(groupRoles, issuedAt, tenant(), vendor.uuid(principalId), issuedAt))
             .update() == 1
 
+    override fun reconciled(principalId: UUID): String? =
+        jdbc
+            .sql("select group_roles from eolent_identity_principal where tenant_id = ? and id = ?")
+            .params(listOf(tenant(), vendor.uuid(principalId)))
+            .query { rs, _ -> rs.getString("group_roles") }
+            .list()
+            .firstOrNull()
+
     override fun rolesOf(principalId: UUID): Set<UUID> =
         jdbc
             .sql("select role_id from eolent_identity_role_assignment where tenant_id = ? and principal_id = ? and from_groups = ?")
@@ -41,13 +49,13 @@ public class JdbcGroupRoleStore(
         principalId: UUID,
         roleId: UUID,
         at: Instant,
-    ) {
+    ): Boolean {
         val marked =
             jdbc
                 .sql("update eolent_identity_role_assignment set from_groups = ? where tenant_id = ? and principal_id = ? and role_id = ?")
                 .params(listOf(true, tenant(), vendor.uuid(principalId), vendor.uuid(roleId)))
                 .update()
-        if (marked > 0) return
+        if (marked > 0) return false
         try {
             jdbc
                 .sql(
@@ -55,6 +63,7 @@ public class JdbcGroupRoleStore(
                         "values (?, ?, ?, ?, ?, ?)",
                 ).params(listOf(vendor.uuid(principalId), vendor.uuid(roleId), tenant(), vendor.instant(at), false, true))
                 .update()
+            return true
         } catch (failure: DataIntegrityViolationException) {
             // Given in parallel: the change is repeated from a fresh read.
             if (UniqueViolations.read(failure) == null) throw failure
