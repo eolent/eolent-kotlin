@@ -70,6 +70,57 @@ which no token carries the tenant).
 Like the dev profile, local-idp is for the compose database only: its default password is the application's name and,
 on MySQL, it connects without TLS. Never point DB_URL at a shared database with it.
 
+## Sign in in production
+
+`DEPLOYMENT.md` deploys the application; this is what the identity provider must do for it. The reference provider is
+for local use only: in production the host verifies the tokens of **your** provider (`EOLENT_JWT_ISSUER_URI`, its
+issuer; `EOLENT_JWT_AUDIENCE`, the id of this API there). Whoever runs the provider (often a company's IT) prepares it
+once; the checks below say what to ask them for.
+
+- **The API** is an application or project at the provider; its id is the audience. Every access token the host
+  accepts names it in `aud`.
+- **The web project** (`COMPOSE_PROFILES=web`) is a **public client** (a user-agent or SPA application, authorization
+  code with PKCE, no secret) with the redirect URI `https://<domain>/callback` and the post-logout redirect URI
+  `https://<domain>` (the origin, without a path). Its id is `WEB_CLIENT_ID`. `WEB_SCOPE` is `openid profile email`,
+  the scope that puts the API's audience into the access token (ZITADEL:
+  `urn:zitadel:iam:org:project:id:<project id>:aud`) and `offline_access`, with the refresh token grant allowed for the
+  client (without it the session ends when the access token expires).
+- **The claims of the access token** (their names are settings, `eolent.identity.sign-in.claims.*`, if your provider
+  uses others): `tenant_id`, the tenant's UUID, for every person of a tenant (a host operator's token has none);
+  `email` and `email_verified`, because the first sign-in binds the invitation by the verified address.
+- **The first tenant** is created at the first start from `EOLENT_TENANTS_SEED_0_*` in `deploy/.env`. Use the
+  tenant id the provider puts into its people's `tenant_id`: the id in the seed and in the claim must be the same.
+  The first host operator is `EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_*`, the `iss` and `sub` of that person's
+  token.
+- Check it before the browser: get an access token for the administrator from the provider and call
+  `curl -H "Authorization: Bearer $TOKEN" https://<domain>/api/v1/me/access`. It names the tenant when the token is
+  right; a 401 is one of the gotchas below. Never paste a token or a password into a conversation: read them from a
+  file or a variable.
+
+### Known gotchas with identity providers
+
+Items marked (ZITADEL) or (reference setup) are specific to them; the others hold for any provider.
+
+- **The access token must be a JWT.** ZITADEL issues opaque tokens unless the application (and a machine user) is
+  created with the JWT token type; the host cannot verify an opaque one and answers 401.
+- **The audience has to be asked for (ZITADEL).** At ZITADEL the project id appears in `aud` only when the client
+  requests the scope `urn:zitadel:iam:org:project:id:<project id>:aud`. A token without it is refused (401).
+- **`tenant_id` is a claim that the provider must add.** Any provider needs a claim action or a token enrichment for
+  it; (ZITADEL) its own organisation claim is a number, not a tenant id. The reference setup adds `tenant_id` from
+  organisation metadata with an action; an organisation without that metadata gets tokens without it, and the host
+  takes such a token for a host principal's, which no host operator matches (401).
+- **`email` and `email_verified` must be in the access token.** ZITADEL puts them in the id token and userinfo only;
+  the reference setup's action adds them. An unverified address never binds an invitation.
+- **`sub` is the provider's id, not a UUID.** The identity module maps `(iss, sub)` to the person; do not use the
+  token's `sub` as an Eolent id.
+- **Nobody can sign in without an invitation** while `eolent.identity.sign-in.auto-provision` is off (the production
+  default): a valid token of a person with no invitation is 401. Invite first, then sign in.
+- **The issuer must match exactly.** The host compares the token's `iss` with `EOLENT_JWT_ISSUER_URI`, character for
+  character (a trailing slash, http against https, another host name or port all give 401), and fetches the
+  provider's keys from that address at the first token, so the host's container must reach it.
+- **Use an https issuer in production.** The host does not refuse a plain http issuer, but the keys and the tokens then
+  travel unprotected, and the web project's sign-in needs a secure page (https, or `localhost`).
+
 ## Rules
 
 - A tenant-scoped entity extends `TenantScopedEntity`; native SQL and JDBC add the tenant condition themselves.
