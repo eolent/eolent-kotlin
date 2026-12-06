@@ -113,6 +113,8 @@ public class HostOperatorService(
             val role = queries.role(roleId)
             administrators.requireHeld(held, role)
             val current = roleIdsOf(found)
+            // Held from groups only: now given by hand too, so the groups no longer take it.
+            if (role.id in current) stores.groupRoles.markByHand(found.id, role.id)
             if (role.id !in current) {
                 // The operator's version first, so parallel changes of its roles take turns, and the role's, so a delete
                 // of the role and this assignment take turns too: the later one finds the role gone, or held.

@@ -106,8 +106,17 @@ public class HostAudit(
         id: UUID,
         before: ObjectNode?,
         after: ObjectNode?,
+        actorExtensions: Map<String, String> = emptyMap(),
     ) {
-        audit?.recordChange(outbox, UserRules.MODULE, entity, kind, id.toString(), AuditChanges.between(before, after))
+        audit?.recordChange(
+            outbox,
+            UserRules.MODULE,
+            entity,
+            kind,
+            id.toString(),
+            AuditChanges.between(before, after),
+            actorExtensions = actorExtensions,
+        )
     }
 
     public companion object {

@@ -1,0 +1,157 @@
+package com.eolentislabs.eolent.identity.application
+
+import com.eolentislabs.eolent.identity.domain.HostOperator
+import com.eolentislabs.eolent.identity.domain.HostRole
+import com.eolentislabs.eolent.identity.domain.Role
+import com.eolentislabs.eolent.kernel.audit.AuditKind
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import tools.jackson.databind.node.JsonNodeFactory
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Host roles from the groups of a host operator's token (hub `spec/permissions.md` section 2): group name to host role
+ * name, [GroupRoleSettings.ADMINISTRATOR] for the built-in host administrator role. Only the tokens of host operators
+ * (no tenant claim) are reconciled here, so a tenant sign-in never gives a host role. Like [GroupRoles]: the newest token
+ * wins, an assignment given by hand stays, and a removal applies to the last host administrator too, which is reported.
+ */
+public class HostGroupRoles(
+    private val stores: HostStores,
+    private val unitOfWork: UnitOfWork,
+    private val rules: UserRules,
+    private val audit: HostAudit,
+    private val hostRoles: Map<String, String>,
+    private val clock: Clock,
+    private val memory: Duration = Duration.ofSeconds(DEFAULT_MEMORY_SECONDS),
+) {
+    private val log: System.Logger = System.getLogger(HostGroupRoles::class.java.name)
+
+    private data class Remembered(
+        val roles: String,
+        val until: Instant,
+    )
+
+    private val reconciled = ConcurrentHashMap<UUID, Remembered>()
+
+    /** Whether host roles from groups are on. */
+    public val enabled: Boolean get() = hostRoles.isNotEmpty()
+
+    /** Reconciles the operator [operatorId] with [groups], from a token issued at [issuedAt] (seconds). */
+    public fun reconcile(
+        operatorId: UUID,
+        groups: Collection<String>,
+        issuedAt: Long,
+    ) {
+        if (!enabled) return
+        val wanted = groups.mapNotNull(hostRoles::get).distinct().sorted()
+        val text =
+            JsonNodeFactory.instance
+                .arrayNode()
+                .also { array -> wanted.forEach(array::add) }
+                .toString()
+        val now = clock.instant()
+        if (reconciled[operatorId]?.takeIf { it.until.isAfter(now) }?.roles == text) return
+        val claimed =
+            unitOfWork.runRetryingConflicts { outbox ->
+                stores.groupRoles.claim(operatorId, text, issuedAt) && apply(outbox, operatorId, wanted, groups)
+            }
+        if (!claimed || memory.isZero) return
+        if (reconciled.size >= MAX_ENTRIES) reconciled.clear()
+        reconciled[operatorId] = Remembered(text, now + memory)
+    }
+
+    private fun apply(
+        outbox: Outbox,
+        operatorId: UUID,
+        wanted: List<String>,
+        groups: Collection<String>,
+    ): Boolean {
+        val found = stores.operators.get(operatorId) ?: return true
+        val roles = wanted.mapNotNull(::roleNamed)
+        val target = roles.map { it.id }.toSet()
+        val current = stores.groupRoles.rolesOf(operatorId)
+        val added = target - current
+        val removed = current - target
+        if (added.isEmpty() && removed.isEmpty()) return true
+        val before = roleIdsOf(found)
+        save(found)
+        val now = rules.now()
+        // A role's version is touched with the change, so a delete of the role and this assignment take turns.
+        roles.filter { it.id in added }.forEach { role ->
+            touch(role)
+            stores.groupRoles.add(operatorId, role.id, now)
+        }
+        removed.forEach { stores.groupRoles.remove(operatorId, it) }
+        audit.record(
+            outbox,
+            HostAudit.OPERATOR,
+            AuditKind.UPDATE,
+            found.id,
+            audit.shown(found, before),
+            audit.shown(found),
+            mapOf(
+                "x-component" to COMPONENT,
+                "x-group" to
+                    groups
+                        .filter(hostRoles::containsKey)
+                        .distinct()
+                        .sorted()
+                        .joinToString(","),
+            ),
+        )
+        stores.roles
+            .administrator()
+            ?.takeIf { it.id in removed }
+            ?.let(::reportIfNoAdministrator)
+        return true
+    }
+
+    private fun roleNamed(name: String): HostRole? {
+        val role =
+            if (name ==
+                GroupRoleSettings.ADMINISTRATOR
+            ) {
+                stores.roles.administrator()
+            } else {
+                stores.roles.findByName(Role.normalize(name))
+            }
+        if (role == null) log.log(System.Logger.Level.WARNING, "A group maps to the host role \"$name\", which does not exist; skipped.")
+        return role
+    }
+
+    private fun reportIfNoAdministrator(admin: HostRole) {
+        if (stores.assignments.countHolders(admin.id, activeOnly = true) > 0) return
+        log.log(
+            System.Logger.Level.WARNING,
+            "A removal from a group left the deployment without an active host administrator. " +
+                "Adding an operator to a group mapped to @administrator restores one.",
+        )
+    }
+
+    private fun save(found: HostOperator) {
+        val expected = found.version
+        found.updatedAt = rules.now()
+        found.version = UserRules.newVersion()
+        if (!stores.operators.update(found, expected)) throw ConcurrencyConflictException()
+    }
+
+    private fun touch(role: HostRole) {
+        val expected = role.version
+        role.updatedAt = rules.now()
+        role.version = UserRules.newVersion()
+        if (!stores.roles.update(role, expected)) throw ConcurrencyConflictException()
+    }
+
+    private fun roleIdsOf(found: HostOperator): List<UUID> = stores.assignments.roleIdsOf(listOf(found.id))[found.id].orEmpty()
+
+    private companion object {
+        const val COMPONENT = "identity.group-roles"
+        const val MAX_ENTRIES = 10_000
+        const val DEFAULT_MEMORY_SECONDS = 30L
+    }
+}

@@ -4,6 +4,9 @@ import com.eolentislabs.eolent.identity.application.AutoProvisionLimiter
 import com.eolentislabs.eolent.identity.application.GroupRoleSettings
 import com.eolentislabs.eolent.identity.application.GroupRoles
 import com.eolentislabs.eolent.identity.application.HostAccess
+import com.eolentislabs.eolent.identity.application.HostAudit
+import com.eolentislabs.eolent.identity.application.HostGroupRoles
+import com.eolentislabs.eolent.identity.application.HostStores
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.identity.application.PrincipalCache
 import com.eolentislabs.eolent.identity.application.SignInResolver
@@ -86,7 +89,28 @@ public class IdentitySignInConfiguration {
         properties: IdentityProperties,
         host: HostAccess,
         groupRoles: GroupRoles,
-    ): IdentitySignIn = IdentitySignIn(resolver, cache, tenants, properties.signIn, host, groupRoles)
+        hostGroupRoles: HostGroupRoles,
+    ): IdentitySignIn = IdentitySignIn(resolver, cache, tenants, properties.signIn, host, groupRoles, hostGroupRoles)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentHostGroupRoles(
+        stores: HostStores,
+        unitOfWork: UnitOfWork,
+        rules: UserRules,
+        audit: HostAudit,
+        properties: IdentityProperties,
+        clock: ObjectProvider<Clock>,
+    ): HostGroupRoles =
+        HostGroupRoles(
+            stores,
+            unitOfWork,
+            rules,
+            audit,
+            properties.signIn.groupRoles.hostRoles,
+            clock.getIfAvailable { Clock.systemUTC() },
+            properties.signIn.principalCacheDuration,
+        )
 
     /**
      * Checks the settings of sign-in at startup, also for a host that brings its own [TokenClaimsMapping]: a host with
@@ -124,6 +148,8 @@ public class IdentitySignInConfiguration {
                     .takeIf { signIn.groupRoles.maxTokenLifetime.seconds !in 1..MAX_CACHE.seconds },
                 "eolent.identity.sign-in.group-roles.tenant-roles: a group and a role name are not empty."
                     .takeIf { signIn.groupRoles.tenantRoles.any { (group, role) -> group.isBlank() || role.isBlank() } },
+                "eolent.identity.sign-in.group-roles.host-roles: a group and a role name are not empty."
+                    .takeIf { signIn.groupRoles.hostRoles.any { (group, role) -> group.isBlank() || role.isBlank() } },
             )
     }
 }

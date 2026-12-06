@@ -313,6 +313,8 @@ public data class IdentityProperties(
      */
     public data class GroupRoleMapping(
         val tenantRoles: Map<String, String> = emptyMap(),
+        /** Which host role each group of a host operator's token calls for, `@administrator` for the host administrator role. */
+        val hostRoles: Map<String, String> = emptyMap(),
         /** The longest a token that carries groups may live; 60 seconds at most (hub `spec/tokens.md` section 4). */
         val maxTokenLifetime: Duration = Duration.ofSeconds(DEFAULT_TOKEN_LIFETIME_SECONDS),
     )
