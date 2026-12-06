@@ -1,7 +1,13 @@
 package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.data.SqlVendor
+import com.eolentislabs.eolent.identity.application.GroupRoleSettings
+import com.eolentislabs.eolent.identity.application.GroupRoles
+import com.eolentislabs.eolent.identity.application.IdentityStores
+import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
@@ -20,6 +26,8 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.client.RestTestClient
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
@@ -49,6 +57,9 @@ class GroupRolesApiTest
         private val jdbc: JdbcTemplate,
         private val dispatcher: OutboxDispatcher,
         private val dataSource: DataSource,
+        private val stores: IdentityStores,
+        private val unitOfWork: UnitOfWork,
+        private val rules: UserRules,
     ) {
         private val mapper = JsonMapper.builder().build()
         private val vendor by lazy { SqlVendor.of(dataSource) }
@@ -184,6 +195,30 @@ class GroupRolesApiTest
             call("PUT", "/api/v1/users/$user/roles/$clerk")
             access(token(subject, emptyList<String>(), issuedAt = start + 1))
             assertEquals(listOf(clerk), roles(user))
+        }
+
+        @Test
+        fun `with the memory on, a newer token with the same roles still moves the claim on`() {
+            val clerk = role("Clerk")
+            val subject = person()
+            access(token(subject, listOf("clerks")))
+            val user = UUID.fromString(userOf(subject))
+            val remembering =
+                GroupRoles(
+                    stores,
+                    unitOfWork,
+                    rules,
+                    GroupRoleSettings(mapOf("clerks" to "Clerk")),
+                    Clock.systemUTC(),
+                    Duration.ofSeconds(30),
+                )
+            TenantContext.inTenant(TENANT) {
+                remembering.reconcile(user, listOf("clerks"), start + 1)
+                remembering.reconcile(user, listOf("clerks"), start + 3)
+                // Older than the last token seen: it must not take the role.
+                remembering.reconcile(user, emptyList(), start + 2)
+            }
+            assertEquals(listOf(clerk), roles(user.toString()))
         }
 
         @Test

@@ -55,12 +55,14 @@ public class GroupRoles(
 
     private data class Remembered(
         val roles: String,
+        val issuedAt: Long,
         val until: Instant,
     )
 
-    // What this instance reconciled last per tenant and user, for a short time: a token whose groups call for the same
-    // roles is answered here, without the database. Another instance may reconcile a newer token meanwhile; the
-    // database decides then, and this memory only delays a role being given again, never a removal.
+    // What this instance reconciled last per tenant and user, for a short time: a token issued no later than the one
+    // reconciled, whose groups call for the same roles, is answered here, without the database. A newer token always
+    // reaches the claim, so the stored iat moves on and an older token arriving later cannot change anything. Another
+    // instance may reconcile a newer token meanwhile; the database decides then.
     private val reconciled = ConcurrentHashMap<Pair<UUID, UUID>, Remembered>()
 
     /** Whether assignments from groups are on. */
@@ -81,17 +83,21 @@ public class GroupRoles(
                 .toString()
         val key = TenantContext.requireTenantId() to userId
         val now = clock.instant()
-        if (reconciled[key]?.takeIf { it.until.isAfter(now) }?.roles == text) return
+        val remembered = reconciled[key]?.takeIf { it.until.isAfter(now) }
+        if (remembered != null && remembered.roles == text && issuedAt <= remembered.issuedAt) return
         val claimed =
             unitOfWork.runRetryingConflicts { outbox ->
                 // The claim decides the order of tokens: an older one stops here and changes nothing. A newer one with the
                 // same roles only moves the claim on.
+                // A disabled user is never reconciled (the development issuers pass without the status check).
+                val user = stores.principals.get(userId)
+                if (user == null || user.status == PrincipalStatus.DISABLED) return@runRetryingConflicts false
                 val last = stores.groupRoles.reconciled(userId)
                 stores.groupRoles.claim(userId, text, issuedAt) && (last == text || apply(outbox, userId, wanted, groups))
             }
         if (!claimed || memory.isZero) return
         if (reconciled.size >= MAX_ENTRIES) reconciled.clear()
-        reconciled[key] = Remembered(text, now + memory)
+        reconciled[key] = Remembered(text, issuedAt, now + memory)
     }
 
     // Gives and takes what the groups call for; true once the claim is recorded, whether or not anything changed.

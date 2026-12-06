@@ -33,6 +33,7 @@ public class HostGroupRoles(
 
     private data class Remembered(
         val roles: String,
+        val issuedAt: Long,
         val until: Instant,
     )
 
@@ -55,7 +56,9 @@ public class HostGroupRoles(
                 .also { array -> wanted.forEach(array::add) }
                 .toString()
         val now = clock.instant()
-        if (reconciled[operatorId]?.takeIf { it.until.isAfter(now) }?.roles == text) return
+        // Only a token no newer than the one reconciled is answered here: a newer one always moves the stored iat on.
+        val remembered = reconciled[operatorId]?.takeIf { it.until.isAfter(now) }
+        if (remembered != null && remembered.roles == text && issuedAt <= remembered.issuedAt) return
         val claimed =
             unitOfWork.runRetryingConflicts { outbox ->
                 // A newer token whose groups call for the roles reconciled last only moves the claim on.
@@ -64,7 +67,7 @@ public class HostGroupRoles(
             }
         if (!claimed || memory.isZero) return
         if (reconciled.size >= MAX_ENTRIES) reconciled.clear()
-        reconciled[operatorId] = Remembered(text, now + memory)
+        reconciled[operatorId] = Remembered(text, issuedAt, now + memory)
     }
 
     private fun apply(
