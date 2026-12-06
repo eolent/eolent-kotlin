@@ -81,10 +81,11 @@ once; the checks below say what to ask them for.
   accepts names it in `aud`.
 - **The web project** (`COMPOSE_PROFILES=web`) is a **public client** (a user-agent or SPA application, authorization
   code with PKCE, no secret) with the redirect URI `https://<domain>/callback` and the post-logout redirect URI
-  `https://<domain>` (the origin, without a path). Its id is `WEB_CLIENT_ID`. `WEB_SCOPE` is `openid profile email`,
-  the scope that puts the API's audience into the access token (ZITADEL:
-  `urn:zitadel:iam:org:project:id:<project id>:aud`) and `offline_access`, with the refresh token grant allowed for the
-  client (without it the session ends when the access token expires).
+  `https://<domain>` (the origin, without a path). Its id is `WEB_CLIENT_ID`. `WEB_SCOPE` has four parts: `openid
+  profile email`, **plus** your provider's scope that puts the API's audience into the access token, plus
+  `offline_access`. At ZITADEL that is
+  `WEB_SCOPE=openid profile email urn:zitadel:iam:org:project:id:<project id>:aud offline_access`. Allow the refresh
+  token grant for the client (without it the session ends when the access token expires).
 - **The claims of the access token** (their names are settings, `eolent.identity.sign-in.claims.*`, if your provider
   uses others): `tenant_id`, the tenant's UUID, for every person of a tenant (a host operator's token has none);
   `email` and `email_verified`, because the first sign-in binds the invitation by the verified address.
