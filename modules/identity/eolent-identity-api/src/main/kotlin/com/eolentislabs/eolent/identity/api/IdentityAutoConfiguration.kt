@@ -3,6 +3,10 @@ package com.eolentislabs.eolent.identity.api
 import com.eolentislabs.eolent.data.EolentSchema
 import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
+import com.eolentislabs.eolent.identity.application.ExternalCheck
+import com.eolentislabs.eolent.identity.application.ExternalGrantRow
+import com.eolentislabs.eolent.identity.application.ExternalRoleGrants
+import com.eolentislabs.eolent.identity.application.ExternalScope
 import com.eolentislabs.eolent.identity.application.HostOperatorEntry
 import com.eolentislabs.eolent.identity.application.HostStores
 import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
@@ -16,6 +20,7 @@ import com.eolentislabs.eolent.identity.application.TenantCreatedSubscriber
 import com.eolentislabs.eolent.identity.application.UserQueries
 import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.identity.application.UserService
+import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
 import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupRoleStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcPrincipalStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleAssignmentStore
@@ -62,6 +67,7 @@ import javax.sql.DataSource
     IdentityUsersConfiguration::class,
     IdentitySignInConfiguration::class,
     IdentityHostConfiguration::class,
+    ExternalGrantsConfiguration::class,
     HostOperatorsController::class,
     HostRolesController::class,
 )
@@ -86,12 +92,32 @@ public class IdentityAutoConfiguration {
         )
     }
 
+    /**
+     * The grants of the permission checks: the identity module's, or, with `eolent.identity.external-grants.check-uri`,
+     * the company's permission service for ordinary grants and the identity module's for administrators (hub ADR 0016).
+     */
     @Bean
     @ConditionalOnMissingBean(RoleGrants::class)
     public fun eolentIdentityRoleGrants(
         stores: IdentityStores,
         host: HostStores,
-    ): IdentityRoleGrants = IdentityRoleGrants(stores.assignments, host.assignments)
+        properties: IdentityProperties,
+        dataSource: DataSource,
+        schema: EolentSchema,
+        clock: ObjectProvider<Clock>,
+    ): RoleGrants {
+        val identity = IdentityRoleGrants(stores.assignments, host.assignments)
+        val external = properties.externalGrants
+        if (!external.enabled) return identity
+        return ExternalRoleGrants(
+            identity,
+            HttpExternalGrantSource(checkNotNull(external.checkUri), external.allowedPointer, external.timeout),
+            JdbcExternalSubjects(JdbcClient.create(dataSource), schema.vendor),
+            external.rows(),
+            clock.getIfAvailable { Clock.systemUTC() },
+            external.cacheDuration,
+        )
+    }
 
     @Bean
     @ConditionalOnMissingBean
@@ -141,7 +167,8 @@ public class IdentityUsersConfiguration {
         ids: IdGenerator,
         rules: UserRules,
         cache: PrincipalCache,
-    ): UserService = UserService(stores, unitOfWork, ids, rules, cache)
+        properties: IdentityProperties,
+    ): UserService = UserService(stores, unitOfWork, ids, rules, cache, properties.externalGrants.enabled)
 
     @Bean
     @ConditionalOnMissingBean
@@ -206,6 +233,7 @@ public class IdentityUsersConfiguration {
 }
 
 private const val DEFAULT_CACHE_SECONDS = 30L
+private const val DEFAULT_TIMEOUT_SECONDS = 2L
 private const val DEFAULT_TOKEN_LIFETIME_SECONDS = 60L
 private const val SEED_ATTEMPTS = 3
 
@@ -220,6 +248,8 @@ public data class IdentityProperties(
     val bootstrap: Bootstrap = Bootstrap(),
     /** Host operators registered at startup with their grants: development, tests and samples only. */
     val hostSeed: List<HostSeed> = emptyList(),
+    /** Grants from the company's permission service instead of the identity module's (hub ADR 0016); off by default. */
+    val externalGrants: ExternalGrants = ExternalGrants(),
 ) {
     /**
      * The first host operators of a new installation (`eolent.identity.bootstrap`), created at startup with the host
@@ -317,6 +347,39 @@ public data class IdentityProperties(
         val hostRoles: Map<String, String> = emptyMap(),
         /** The longest a token that carries groups may live; 60 seconds at most (hub `spec/tokens.md` section 4). */
         val maxTokenLifetime: Duration = Duration.ofSeconds(DEFAULT_TOKEN_LIFETIME_SECONDS),
+    )
+
+    /**
+     * Grants from an external source: one `GET` of [checkUri] per [mapping] row and principal (placeholders `{issuer}`,
+     * `{subject}`, `{tenant}`, `{resource}`, `{verb}`), the answer a boolean at [allowedPointer]. On when [checkUri] is set.
+     */
+    public data class ExternalGrants(
+        val checkUri: String? = null,
+        val allowedPointer: String = "/allowed",
+        val timeout: Duration = Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS),
+        /** How long the answer for a principal is kept: 0 to 60 seconds. */
+        val cacheDuration: Duration = Duration.ofSeconds(DEFAULT_CACHE_SECONDS),
+        val mapping: List<ExternalGrantMapping> = emptyList(),
+    ) {
+        /** Whether grants come from the external source. */
+        val enabled: Boolean get() = !checkUri.isNullOrBlank()
+
+        internal fun rows(): List<ExternalGrantRow> =
+            mapping.map { row ->
+                ExternalGrantRow(
+                    ExternalCheck(row.resource.orEmpty(), row.verb.orEmpty()),
+                    row.grants,
+                    if (row.scope.equals("host", ignoreCase = true)) ExternalScope.HOST else ExternalScope.TENANT,
+                )
+            }
+    }
+
+    /** One row of the external grants: passing [verb] on [resource] grants [grants] (`tenant` or `host` [scope]). */
+    public data class ExternalGrantMapping(
+        val resource: String? = null,
+        val verb: String? = null,
+        val grants: List<String> = emptyList(),
+        val scope: String = "tenant",
     )
 
     /** A seeded user: an active user of [tenantId] with the id [principalId], an administrator or holding [permissions]. */

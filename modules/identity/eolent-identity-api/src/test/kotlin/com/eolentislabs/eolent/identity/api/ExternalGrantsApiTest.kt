@@ -1,0 +1,183 @@
+package com.eolentislabs.eolent.identity.api
+
+import com.eolentislabs.eolent.data.SqlVendor
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import com.sun.net.httpserver.HttpServer
+import org.junit.jupiter.api.BeforeEach
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.SpringBootConfiguration
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.HttpMethod
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+import tools.jackson.databind.json.JsonMapper
+import java.net.InetSocketAddress
+import java.net.URLDecoder
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.sql.DataSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** A host whose grants are the identity module's own, so the external source is the one in use. */
+@SpringBootConfiguration(proxyBeanMethods = false)
+@EnableAutoConfiguration
+open class ExternalGrantsTestApplication
+
+/** A company's permission service, in the test: who may do which verb on which resource, or failing on purpose. */
+private object PermissionService {
+    val allowed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    @Volatile
+    var failing: Boolean = false
+
+    val server: HttpServer by lazy {
+        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/check") { exchange ->
+                val query =
+                    exchange.requestURI.rawQuery
+                        .split('&')
+                        .associate { part -> part.substringBefore('=') to URLDecoder.decode(part.substringAfter('='), Charsets.UTF_8) }
+                val (status, body) =
+                    if (failing) {
+                        500 to "{}"
+                    } else {
+                        200 to """{"allowed":${"${query["subject"]}|${query["resource"]}|${query["verb"]}" in allowed}}"""
+                    }
+                val bytes = body.toByteArray()
+                exchange.sendResponseHeaders(status, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            start()
+        }
+    }
+}
+
+/** Grants from an external source (hub ADR 0016, spec/permissions.md section 2). */
+@SpringBootTest(
+    classes = [ExternalGrantsTestApplication::class],
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = [
+        "eolent.identity.sign-in.auto-provision=true",
+        "eolent.identity.sign-in.principal-cache-duration=0s",
+        "eolent.identity.external-grants.cache-duration=0s",
+        "eolent.identity.external-grants.mapping[0].resource=users",
+        "eolent.identity.external-grants.mapping[0].verb=view",
+        "eolent.identity.external-grants.mapping[0].grants=Identity.Users.Read",
+    ],
+)
+@AutoConfigureRestTestClient
+class ExternalGrantsApiTest
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+        private val jdbc: JdbcTemplate,
+        private val dispatcher: OutboxDispatcher,
+        private val dataSource: DataSource,
+        private val modules: ModuleSet,
+    ) {
+        private val mapper = JsonMapper.builder().build()
+
+        @BeforeEach
+        fun clear() {
+            dispatcher.dispatchDue()
+            IdentityTestData.clear(jdbc, SqlVendor.of(dataSource))
+            PermissionService.allowed.clear()
+            PermissionService.failing = false
+        }
+
+        private fun status(
+            token: String,
+            path: String,
+        ): Int =
+            client
+                .get()
+                .uri(path)
+                .headers { it.setBearerAuth(token) }
+                .exchange()
+                .returnResult(String::class.java)
+                .status
+                .value()
+
+        private fun asAdmin(
+            method: String,
+            path: String,
+            body: Any? = null,
+        ): Int {
+            val spec = client.method(HttpMethod.valueOf(method)).uri(path).headers { it.setBearerAuth(tokens.issue(ADMIN)) }
+            return (if (body != null) spec.contentType(MediaType.APPLICATION_JSON).body(mapper.writeValueAsString(body)) else spec)
+                .exchange()
+                .returnResult(String::class.java)
+                .status
+                .value()
+        }
+
+        private fun person(): String = "p-${UUID.randomUUID()}"
+
+        @Test
+        fun `what the permission service allows is what the person holds`() {
+            val subject = person()
+            val token = providerToken(subject, "$subject@alpha.example", verified = true)
+            assertEquals(403, status(token, "/api/v1/users"))
+            PermissionService.allowed += "$subject|users|view"
+            assertEquals(200, status(token, "/api/v1/users"))
+            PermissionService.allowed.clear()
+            assertEquals(403, status(token, "/api/v1/users"), "taken away at the source: refused again")
+        }
+
+        @Test
+        fun `a permission service that cannot answer is a 503, never a pass`() {
+            val subject = person()
+            val token = providerToken(subject, "$subject@alpha.example", verified = true)
+            PermissionService.allowed += "$subject|users|view"
+            PermissionService.failing = true
+            assertEquals(503, status(token, "/api/v1/users"))
+        }
+
+        @Test
+        fun `the administrator stays the identity module's, and role changes answer 409`() {
+            assertEquals(200, asAdmin("GET", "/api/v1/roles"), "reading roles keeps working")
+            assertEquals(409, asAdmin("POST", "/api/v1/roles", mapOf("name" to "Clerk")))
+            val admin = UUID.randomUUID()
+            assertEquals(409, asAdmin("POST", "/api/v1/users", mapOf("email" to "x@alpha.example", "roleIds" to listOf(admin))))
+            assertEquals(201, asAdmin("POST", "/api/v1/users", mapOf("email" to "y@alpha.example")), "an invitation without roles stays")
+        }
+
+        @Test
+        fun `a mapping that names an unknown permission or the wrong scope is reported at startup`() {
+            val problems =
+                ExternalGrantsConfiguration.problems(
+                    IdentityProperties.ExternalGrants(
+                        checkUri = "https://perm.example/check",
+                        mapping =
+                            listOf(
+                                IdentityProperties.ExternalGrantMapping("users", "view", listOf("Nope.Nope.Read")),
+                                IdentityProperties.ExternalGrantMapping("ops", "edit", listOf("Identity.Users.Read"), "host"),
+                            ),
+                    ),
+                    modules,
+                )
+            assertEquals(2, problems.size, problems.toString())
+            assertTrue(problems.any { "Nope.Nope.Read" in it })
+        }
+
+        companion object {
+            @JvmStatic
+            @DynamicPropertySource
+            fun properties(registry: DynamicPropertyRegistry) {
+                TestDatabase.register(registry)
+                registry.add("eolent.identity.external-grants.check-uri") {
+                    "http://127.0.0.1:${PermissionService.server.address.port}/check?subject={subject}&resource={resource}&verb={verb}"
+                }
+            }
+        }
+    }

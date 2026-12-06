@@ -134,6 +134,8 @@ public class EolentRequestFilter(
                 demand(operation, caller, tenantId)
             } catch (refusal: EolentException) {
                 writer.write(request, response, Problem.of(refusal))
+                // Only a refusal is a denied attempt: a source of grants that could not answer (503) is an outage.
+                if (refusal.type.status != FORBIDDEN_STATUS) return
                 // Best effort (spec/audit.md section 1): recorded off the request's thread, so a refusal is answered at
                 // once, also in a burst, and the recorder's write never delays or changes it.
                 val attempt = DeniedAttempt(caller, tenantId, operation.operationId, request.method, request.requestURI)
@@ -240,6 +242,7 @@ public class EolentRequestFilter(
         }
 
     public companion object {
+        private const val FORBIDDEN_STATUS = 403
         private const val BEARER = "Bearer "
         private val SWITCH = PermissionName("Tenants.Tenants.Switch")
         private val OPERATION: String = OperationRequirements::class.java.name

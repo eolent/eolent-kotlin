@@ -11,6 +11,7 @@
   "Eolent.TenantNotFound.Title": "The tenant does not exist",
   "Eolent.MethodNotAllowed.Title": "Method not allowed",
   "Eolent.NotAcceptable.Title": "Not acceptable",
+  "Eolent.ExternallyManaged.Title": "Roles and grants are managed outside this application",
   "Eolent.PreconditionFailed.Title": "The precondition failed",
   "Eolent.PayloadTooLarge.Title": "The request body is too large",
   "Eolent.UnsupportedMediaType.Title": "Unsupported media type",

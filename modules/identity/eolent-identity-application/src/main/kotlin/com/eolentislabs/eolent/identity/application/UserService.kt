@@ -11,6 +11,7 @@ import com.eolentislabs.eolent.kernel.errors.ErrorType
 import com.eolentislabs.eolent.kernel.errors.ModuleException
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
@@ -38,6 +39,8 @@ public class UserService(
     private val ids: IdGenerator,
     private val rules: UserRules,
     private val cache: PrincipalCache? = null,
+    /** Grants come from an external source (hub ADR 0016): an invitation that names roles is refused with `409`. */
+    private val rolesManagedExternally: Boolean = false,
 ) {
     /**
      * Invites a user: an `invited` user with the address, holding the roles named. The roles' permissions are checked
@@ -49,6 +52,7 @@ public class UserService(
         held: Set<PermissionName>,
     ): Principal {
         UserValidation.invite(request)
+        requireRolesHere(request)
         val email = Principal.normalizeEmail(checkNotNull(request.email))
         return emailDecides(email) {
             unitOfWork.run { outbox ->
@@ -147,6 +151,13 @@ public class UserService(
                 }
                 user
             }.also { cache?.invalidate(it.id) }
+
+    // Where grants come from an external source, an invitation that names roles would give data that decides nothing.
+    private fun requireRolesHere(request: InviteUser) {
+        if (rolesManagedExternally && !request.roleIds.isNullOrEmpty()) {
+            throw PlatformException(PlatformErrors.EXTERNALLY_MANAGED, "Roles are managed by the external source of grants.")
+        }
+    }
 
     private fun setStatus(
         outbox: com.eolentislabs.eolent.kernel.outbox.Outbox,
