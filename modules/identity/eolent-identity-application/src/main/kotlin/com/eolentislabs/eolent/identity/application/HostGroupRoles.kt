@@ -58,7 +58,9 @@ public class HostGroupRoles(
         if (reconciled[operatorId]?.takeIf { it.until.isAfter(now) }?.roles == text) return
         val claimed =
             unitOfWork.runRetryingConflicts { outbox ->
-                stores.groupRoles.claim(operatorId, text, issuedAt) && apply(outbox, operatorId, wanted, groups)
+                // A newer token whose groups call for the roles reconciled last only moves the claim on.
+                val last = stores.groupRoles.reconciled(operatorId)
+                stores.groupRoles.claim(operatorId, text, issuedAt) && (last == text || apply(outbox, operatorId, wanted, groups))
             }
         if (!claimed || memory.isZero) return
         if (reconciled.size >= MAX_ENTRIES) reconciled.clear()
@@ -79,14 +81,17 @@ public class HostGroupRoles(
         val removed = current - target
         if (added.isEmpty() && removed.isEmpty()) return true
         val before = roleIdsOf(found)
-        save(found)
         val now = rules.now()
-        // A role's version is touched with the change, so a delete of the role and this assignment take turns.
-        roles.filter { it.id in added }.forEach { role ->
-            touch(role)
-            stores.groupRoles.add(operatorId, role.id, now)
-        }
-        removed.forEach { stores.groupRoles.remove(operatorId, it) }
+        // A role's version is touched with the change, so a delete of the role and this assignment take turns. A role
+        // held by hand is only marked: nothing the operator holds changed.
+        val given =
+            roles.filter { it.id in added }.filter { role ->
+                touch(role)
+                stores.groupRoles.add(operatorId, role.id, now)
+            }
+        val taken = removed.filter { stores.groupRoles.remove(operatorId, it) }
+        if (given.isEmpty() && taken.isEmpty()) return true
+        save(found)
         audit.record(
             outbox,
             HostAudit.OPERATOR,
@@ -106,7 +111,7 @@ public class HostGroupRoles(
         )
         stores.roles
             .administrator()
-            ?.takeIf { it.id in removed }
+            ?.takeIf { it.id in taken }
             ?.let(::reportIfNoAdministrator)
         return true
     }

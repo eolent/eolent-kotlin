@@ -187,6 +187,39 @@ class GroupRolesApiTest
         }
 
         @Test
+        fun `a role taken by hand stays taken until the groups change`() {
+            val clerk = role("Clerk")
+            val subject = person()
+            access(token(subject, listOf("clerks")))
+            val user = userOf(subject)
+            call("DELETE", "/api/v1/users/$user/roles/$clerk")
+            access(token(subject, listOf("clerks"), issuedAt = start + 1))
+            assertEquals(emptyList(), roles(user), "the same groups in a newer token are not reconciled again")
+            access(token(subject, emptyList<String>(), issuedAt = start + 2))
+            access(token(subject, listOf("clerks"), issuedAt = start + 3))
+            assertEquals(listOf(clerk), roles(user), "the groups changed: reconciled")
+        }
+
+        @Test
+        fun `a role held by hand that the groups also call for is not reported as given`() {
+            val clerk = role("Clerk")
+            val subject = person()
+            access(token(subject, emptyList<String>()))
+            val user = userOf(subject)
+            call("PUT", "/api/v1/users/$user/roles/$clerk")
+            access(token(subject, listOf("clerks"), issuedAt = start + 1))
+            dispatcher.dispatchDue()
+            val fromGroups =
+                jdbc
+                    .queryForList("select entry from eolent_audit_entry where entry like ?", String::class.java, "%x-group%")
+                    .filterNotNull()
+                    .filter { user in it }
+            assertEquals(emptyList(), fromGroups, "nothing the user holds changed")
+            access(token(subject, emptyList<String>(), issuedAt = start + 2))
+            assertEquals(listOf(clerk), roles(user))
+        }
+
+        @Test
         fun `a removal from the administrators group applies to the last active administrator too`() {
             val admin = administratorRole()
             val subject = person()

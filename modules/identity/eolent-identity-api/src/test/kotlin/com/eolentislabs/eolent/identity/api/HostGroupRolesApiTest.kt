@@ -143,6 +143,20 @@ class HostGroupRolesApiTest
         }
 
         @Test
+        fun `a host role taken by hand stays taken until the groups change`() {
+            val auditor = call("POST", "/api/v1/host/roles", mapOf("name" to "Auditor"))!!.get("id").stringValue()
+            val subject = person()
+            val id = operator(subject)
+            signIn(token(subject, listOf("ops")))
+            call("DELETE", "/api/v1/host/operators/$id/roles/$auditor")
+            signIn(token(subject, listOf("ops"), issuedAt = start + 1))
+            assertEquals(emptyList(), hostRoles(id))
+            signIn(token(subject, emptyList(), issuedAt = start + 2))
+            signIn(token(subject, listOf("ops"), issuedAt = start + 3))
+            assertEquals(listOf(auditor), hostRoles(id))
+        }
+
+        @Test
         fun `a tenant user's token never gives a host role`() {
             call("POST", "/api/v1/host/roles", mapOf("name" to "Auditor"))
             val subject = person()

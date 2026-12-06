@@ -169,12 +169,15 @@ public interface HostGroupRoleStore {
     /** The host roles [operatorId] holds from groups. */
     public fun rolesOf(operatorId: UUID): Set<UUID>
 
+    /** What the groups of the last token reconciled called for, as [claim] recorded it; null before the first. */
+    public fun reconciled(operatorId: UUID): String?
+
     /** Gives [roleId] to [operatorId] from groups: a new assignment, or one given by hand that the groups now also call for. */
     public fun add(
         operatorId: UUID,
         roleId: UUID,
         at: Instant,
-    )
+    ): Boolean
 
     /** Takes what the groups gave of [roleId]; true when the operator no longer holds the role. */
     public fun remove(
