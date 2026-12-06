@@ -143,6 +143,17 @@ class HostGroupRolesApiTest
         }
 
         @Test
+        fun `a host role created after the first sign-in is given with the next newer token`() {
+            val subject = person()
+            val id = operator(subject)
+            signIn(token(subject, listOf("ops")))
+            assertEquals(emptyList(), hostRoles(id))
+            val auditor = call("POST", "/api/v1/host/roles", mapOf("name" to "Auditor"))!!.get("id").stringValue()
+            signIn(token(subject, listOf("ops"), issuedAt = start + 1))
+            assertEquals(listOf(auditor), hostRoles(id))
+        }
+
+        @Test
         fun `a host role taken by hand stays taken until the groups change`() {
             val auditor = call("POST", "/api/v1/host/roles", mapOf("name" to "Auditor"))!!.get("id").stringValue()
             val subject = person()
