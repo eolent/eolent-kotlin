@@ -128,11 +128,12 @@ public class IdentitySignIn(
         val issuedAt: Long?,
     )
 
-    // Null when the token is refused: groups that are not an array of strings, or, while assignments from groups are on,
-    // groups without an iat or in a token that lives too long.
+    // Null when the token is refused, only while assignments from groups are on: groups that are not an array of
+    // strings, without an iat or in a token that lives too long. Otherwise the groups decide nothing and are not read.
     private fun tokenGroups(claims: Map<String, Any?>): TokenGroups? {
+        if (groupRoles?.enabled != true) return TokenGroups(Groups.Absent, null)
         val groups = groupsOf(claims) ?: return null
-        if (groups !is Groups.Present || groupRoles?.enabled != true) return TokenGroups(groups, null)
+        if (groups !is Groups.Present) return TokenGroups(groups, null)
         return issuedAt(claims)?.let { TokenGroups(groups, it) }
     }
 

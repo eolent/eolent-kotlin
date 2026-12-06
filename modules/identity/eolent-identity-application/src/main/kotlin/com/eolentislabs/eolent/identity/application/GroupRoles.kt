@@ -36,7 +36,9 @@ public data class GroupRoleSettings(
 /**
  * Reconciles a user's assignments from groups with the groups of a token, in the current tenant: gives the roles the
  * groups call for and takes those whose group is gone. Only assignments from groups change; one given by hand stays.
- * A token issued at the same time as, or before, the last one reconciled changes nothing (newest token wins). A removal
+ * A token issued at the same time as, or before, the last one reconciled changes nothing (newest token wins), and so does
+ * a newer one whose groups call for the roles reconciled last: an administrator's change by hand stays until the groups
+ * change (hub `spec/permissions.md` section 2, reconciled whenever the mapped groups differ). A removal
  * applies even to the tenant's last administrator, which is then reported. Each change is audited with a `system`
  * actor: the person did not ask for it.
  */
@@ -82,8 +84,10 @@ public class GroupRoles(
         if (reconciled[key]?.takeIf { it.until.isAfter(now) }?.roles == text) return
         val claimed =
             unitOfWork.runRetryingConflicts { outbox ->
-                // The claim decides the order of tokens: an older one stops here and changes nothing.
-                stores.groupRoles.claim(userId, text, issuedAt) && apply(outbox, userId, wanted, groups)
+                // The claim decides the order of tokens: an older one stops here and changes nothing. A newer one with the
+                // same roles only moves the claim on.
+                val last = stores.groupRoles.reconciled(userId)
+                stores.groupRoles.claim(userId, text, issuedAt) && (last == text || apply(outbox, userId, wanted, groups))
             }
         if (!claimed || memory.isZero) return
         if (reconciled.size >= MAX_ENTRIES) reconciled.clear()
@@ -106,18 +110,17 @@ public class GroupRoles(
             if (added.isEmpty() && removed.isEmpty()) return@run
             val before = rules.shown(user)
             val now = rules.now()
-            added.forEach { roleId ->
-                stores.groupRoles.add(userId, roleId, now)
-                rules.assigned(outbox, user, roleId)
-            }
-            removed.forEach { roleId ->
-                if (stores.groupRoles.remove(userId, roleId)) rules.unassigned(outbox, user, roleId)
-            }
+            // A role the user already holds by hand is only marked: no event, as nothing the user holds changed.
+            val given = added.filter { roleId -> stores.groupRoles.add(userId, roleId, now) }
+            val taken = removed.filter { roleId -> stores.groupRoles.remove(userId, roleId) }
+            if (given.isEmpty() && taken.isEmpty()) return@run
+            given.forEach { roleId -> rules.assigned(outbox, user, roleId) }
+            taken.forEach { roleId -> rules.unassigned(outbox, user, roleId) }
             rules.save(user)
             rules.record(outbox, AuditKind.UPDATE, user, before, actorExtensions = mapOf(COMPONENT to NAME, GROUP to groupsOf(groups)))
             stores.roles
                 .administrator()
-                ?.takeIf { it.id in removed }
+                ?.takeIf { it.id in taken }
                 ?.let(::reportIfNoAdministrator)
         }
         return true
