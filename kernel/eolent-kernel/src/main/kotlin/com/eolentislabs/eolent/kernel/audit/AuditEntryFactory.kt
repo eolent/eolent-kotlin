@@ -30,6 +30,7 @@ public class AuditEntryFactory(
      * The audit event of a change of [resourceType] (`Identity.User`). [tenantId] is the tenant of the changed entity, or
      * null for an entity that belongs to no tenant; it decides the event type and must be the current tenant, so an entry
      * is never filed under a tenant other than its own. [action] is the action name for [AuditKind.ACTION].
+     * [actorExtensions] are added to `actor`; each name starts with `x-`.
      *
      * @throws IllegalArgumentException the kind is not one of a change, or the tenant is not the current one.
      */
@@ -40,7 +41,11 @@ public class AuditEntryFactory(
         tenantId: UUID?,
         changes: List<AuditChange> = emptyList(),
         action: String? = null,
+        actorExtensions: Map<String, String> = emptyMap(),
     ): EventEnvelope {
+        require(actorExtensions.keys.all { it.startsWith("x-") && it.length > 2 }) {
+            "An actor carries only x- properties beyond those of the audit log contract: ${actorExtensions.keys}."
+        }
         require(kind in CHANGE_KINDS) { "A change is recorded as ${CHANGE_KINDS.joinToString { it.wireName }}, not ${kind.wireName}." }
         require((kind == AuditKind.ACTION) == (action != null)) { "An action entry, and only one, names its action." }
         requireResourceType(resourceType)
@@ -50,7 +55,9 @@ public class AuditEntryFactory(
                 "an entry is never filed under a tenant other than its own."
         }
         val caller = TenantContext.currentCaller
-        val entry = entry(kind, "succeeded", tenantId, actor(context, host = caller?.isHost == true), context.onBehalfOf)
+        val actor = actor(context, host = caller?.isHost == true)
+        actorExtensions.forEach { (name, value) -> actor.put(name, value) }
+        val entry = entry(kind, "succeeded", tenantId, actor, context.onBehalfOf)
         entry.set("resource", resource(resourceType, resourceId))
         action?.let { entry.put("action", it) }
         if (changes.isNotEmpty()) {

@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.identity.api
 
+import com.eolentislabs.eolent.identity.application.GroupRoles
 import com.eolentislabs.eolent.identity.application.HostAccess
 import com.eolentislabs.eolent.identity.application.PrincipalCache
 import com.eolentislabs.eolent.identity.application.SignIn
@@ -9,6 +10,7 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
 import com.eolentislabs.eolent.web.security.EolentClaims
 import com.eolentislabs.eolent.web.security.TokenClaimsMapping
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -26,12 +28,19 @@ public class IdentitySignIn(
     private val tenants: TenantLookup,
     private val settings: IdentityProperties.SignIn,
     private val host: HostAccess,
+    private val groupRoles: GroupRoles? = null,
 ) : TokenClaimsMapping {
     override fun map(claims: Map<String, Any?>): Map<String, Any?>? {
         val names = settings.claims
+        // The groups of the token (hub spec/tokens.md section 3): present but not an array of strings is malformed, and a
+        // token that carries them for assignments from groups needs its iat and a short life.
+        val token = tokenGroups(claims) ?: return null
         // Spring reads `iss` as a URL when it is one: its text is what the provider wrote.
         val issuer = claims[names.issuer]?.toString()
-        if (issuer != null && issuer in settings.principalIdIssuers) return claims
+        if (issuer != null && issuer in settings.principalIdIssuers) {
+            ownPrincipal(claims)?.let { (tenant, user) -> reconcile(tenant, user, token) }
+            return claims
+        }
         val subject = claims[names.subject] as? String
         // An agent signs in through its own issuer only.
         val agent = EolentClaims.PRINCIPAL_TYPE in claims && claims[EolentClaims.PRINCIPAL_TYPE] != "user"
@@ -41,6 +50,7 @@ public class IdentitySignIn(
         if (names.tenant !in claims) return operator(issuer, subject, claims)
         val tenant = uuid(claims[names.tenant]) ?: return null
         val principal = principalOf(tenant, issuer, subject, claims) ?: return null
+        reconcile(tenant, principal, token)
         return claims.filterKeys { it != EolentClaims.SUBJECT && it != PROVIDER_SUBJECT && it != names.subject } +
             mapOf(EolentClaims.SUBJECT to principal.toString(), EolentClaims.TENANT to tenant.toString(), PROVIDER_SUBJECT to subject)
     }
@@ -90,11 +100,81 @@ public class IdentitySignIn(
         return result.principalId
     }
 
+    // A token of a principal-id issuer names the user itself: a tenant user, not an agent or a host principal.
+    private fun ownPrincipal(claims: Map<String, Any?>): Pair<UUID, UUID>? {
+        if (claims[EolentClaims.PRINCIPAL_TYPE].let { it != null && it != "user" }) return null
+        val tenant = uuid(claims[EolentClaims.TENANT]) ?: return null
+        return uuid(claims[EolentClaims.SUBJECT])?.let { tenant to it }
+    }
+
+    // Only a token that has the groups claim is reconciled: absent is not empty.
+    private fun reconcile(
+        tenant: UUID,
+        user: UUID,
+        token: TokenGroups,
+    ) {
+        val roles = groupRoles?.takeIf { it.enabled } ?: return
+        val groups = token.groups
+        val issuedAt = token.issuedAt
+        if (groups is Groups.Present && issuedAt != null) {
+            TenantContext.inTenant(tenant) { roles.reconcile(user, groups.names, issuedAt) }
+        } else {
+            log.log(System.Logger.Level.DEBUG, "A token without the groups claim: assignments stay.")
+        }
+    }
+
+    private data class TokenGroups(
+        val groups: Groups,
+        val issuedAt: Long?,
+    )
+
+    // Null when the token is refused: groups that are not an array of strings, or, while assignments from groups are on,
+    // groups without an iat or in a token that lives too long.
+    private fun tokenGroups(claims: Map<String, Any?>): TokenGroups? {
+        val groups = groupsOf(claims) ?: return null
+        if (groups !is Groups.Present || groupRoles?.enabled != true) return TokenGroups(groups, null)
+        return issuedAt(claims)?.let { TokenGroups(groups, it) }
+    }
+
+    private sealed interface Groups {
+        data object Absent : Groups
+
+        data class Present(
+            val names: List<String>,
+        ) : Groups
+    }
+
+    private fun groupsOf(claims: Map<String, Any?>): Groups? {
+        val name = settings.claims.groups
+        if (name !in claims) return Groups.Absent
+        val value = claims[name] as? Collection<*> ?: return null
+        return if (value.all { it is String }) Groups.Present(value.map { it as String }) else null
+    }
+
+    // The iat of a token that carries groups, in seconds; null (refused) when it has none or lives too long.
+    private fun issuedAt(claims: Map<String, Any?>): Long? {
+        val issued = seconds(claims[IAT]) ?: return null
+        val expires = seconds(claims[EXP]) ?: return null
+        return issued.takeIf { expires - it <= settings.groupRoles.maxTokenLifetime.seconds }
+    }
+
+    private fun seconds(value: Any?): Long? =
+        when (value) {
+            is Instant -> value.epochSecond
+            is Number -> value.toLong()
+            else -> null
+        }
+
+    private val log: System.Logger = System.getLogger(IdentitySignIn::class.java.name)
+
     private fun uuid(value: Any?): UUID? = (value as? String)?.takeIf { CANONICAL_UUID.matches(it) }?.let(UUID::fromString)
 
     public companion object {
         /** The claim that keeps the identity provider's own subject of the person. */
         public const val PROVIDER_SUBJECT: String = "idp_sub"
+
+        private const val IAT = "iat"
+        private const val EXP = "exp"
 
         private val CANONICAL_UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }

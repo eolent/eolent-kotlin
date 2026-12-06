@@ -127,8 +127,17 @@ public class UserRules(
         user: Principal,
         before: ObjectNode?,
         roleIds: List<UUID>? = null,
+        actorExtensions: Map<String, String> = emptyMap(),
     ) {
-        audit?.recordChange(outbox, MODULE, ENTITY, kind, user.id.toString(), AuditChanges.between(before, shown(user, roleIds)))
+        audit?.recordChange(
+            outbox,
+            MODULE,
+            ENTITY,
+            kind,
+            user.id.toString(),
+            AuditChanges.between(before, shown(user, roleIds)),
+            actorExtensions = actorExtensions,
+        )
     }
 
     /** What the API shows of [user], with its roles ([roleIds], or read from the store). */

@@ -16,6 +16,7 @@ import com.eolentislabs.eolent.identity.application.TenantCreatedSubscriber
 import com.eolentislabs.eolent.identity.application.UserQueries
 import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.identity.application.UserService
+import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupRoleStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcPrincipalStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleAssignmentStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleGrantStore
@@ -81,6 +82,7 @@ public class IdentityAutoConfiguration {
             JdbcRoleGrantStore(jdbc, schema.vendor),
             JdbcRoleAssignmentStore(jdbc, schema.vendor),
             JdbcPrincipalStore(jdbc, schema.vendor),
+            JdbcGroupRoleStore(jdbc, schema.vendor),
         )
     }
 
@@ -204,6 +206,7 @@ public class IdentityUsersConfiguration {
 }
 
 private const val DEFAULT_CACHE_SECONDS = 30L
+private const val DEFAULT_TOKEN_LIFETIME_SECONDS = 60L
 private const val SEED_ATTEMPTS = 3
 
 /** The settings of the identity module (`eolent.identity`). */
@@ -285,6 +288,8 @@ public data class IdentityProperties(
         val lastSeenInterval: Duration = Duration.ofHours(1),
         /** The names of the claims of the identity provider's tokens. */
         val claims: ClaimNames = ClaimNames(),
+        /** Assignments from groups; off by default. */
+        val groupRoles: GroupRoleMapping = GroupRoleMapping(),
     )
 
     /** The names of the claims of an identity provider's token; the standard ones and `tenant_id` by default. */
@@ -298,6 +303,18 @@ public data class IdentityProperties(
         /** Whether the provider verified the address (`true`). */
         val emailVerified: String = "email_verified",
         val name: String = "name",
+        /** The groups the person is in at the issuer, an array of strings (hub `spec/tokens.md`). */
+        val groups: String = "groups",
+    )
+
+    /**
+     * Assignments from groups (hub `spec/permissions.md` section 2): which tenant role each group of a token calls for,
+     * `@administrator` for the tenant's administrator role. Off while [tenantRoles] is empty.
+     */
+    public data class GroupRoleMapping(
+        val tenantRoles: Map<String, String> = emptyMap(),
+        /** The longest a token that carries groups may live; 60 seconds at most (hub `spec/tokens.md` section 4). */
+        val maxTokenLifetime: Duration = Duration.ofSeconds(DEFAULT_TOKEN_LIFETIME_SECONDS),
     )
 
     /** A seeded user: an active user of [tenantId] with the id [principalId], an administrator or holding [permissions]. */

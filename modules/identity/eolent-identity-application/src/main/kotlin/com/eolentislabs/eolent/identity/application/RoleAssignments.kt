@@ -44,7 +44,10 @@ public class RoleAssignments(
             val before = rules.shown(user)
             // The user's new version is saved first: a concurrent change of its roles waits for this one, loses the
             // version check and is repeated from a fresh read.
-            if (role.id !in roleIdsOf(user)) {
+            if (role.id in roleIdsOf(user)) {
+                // Held from groups only: now given by hand too, so the groups no longer take it.
+                stores.groupRoles.markByHand(user.id, role.id)
+            } else {
                 rules.save(user)
                 stores.assignments.add(user.id, role.id, rules.now())
                 rules.assigned(outbox, user, role.id)

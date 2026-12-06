@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.identity.application.AutoProvisionLimiter
+import com.eolentislabs.eolent.identity.application.GroupRoleSettings
+import com.eolentislabs.eolent.identity.application.GroupRoles
 import com.eolentislabs.eolent.identity.application.HostAccess
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.identity.application.PrincipalCache
@@ -56,6 +58,26 @@ public class IdentitySignInConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean
+    public fun eolentGroupRoles(
+        stores: IdentityStores,
+        unitOfWork: UnitOfWork,
+        rules: UserRules,
+        properties: IdentityProperties,
+        clock: ObjectProvider<Clock>,
+    ): GroupRoles {
+        val mapping = properties.signIn.groupRoles
+        return GroupRoles(
+            stores,
+            unitOfWork,
+            rules,
+            GroupRoleSettings(mapping.tenantRoles),
+            clock.getIfAvailable { Clock.systemUTC() },
+            properties.signIn.principalCacheDuration,
+        )
+    }
+
+    @Bean
     @ConditionalOnMissingBean(TokenClaimsMapping::class)
     public fun eolentIdentitySignIn(
         resolver: SignInResolver,
@@ -63,7 +85,8 @@ public class IdentitySignInConfiguration {
         tenants: TenantLookup,
         properties: IdentityProperties,
         host: HostAccess,
-    ): IdentitySignIn = IdentitySignIn(resolver, cache, tenants, properties.signIn, host)
+        groupRoles: GroupRoles,
+    ): IdentitySignIn = IdentitySignIn(resolver, cache, tenants, properties.signIn, host, groupRoles)
 
     /**
      * Checks the settings of sign-in at startup, also for a host that brings its own [TokenClaimsMapping]: a host with
@@ -97,6 +120,10 @@ public class IdentitySignInConfiguration {
                     .takeIf { signIn.principalCacheDuration.isNegative || signIn.principalCacheDuration > MAX_CACHE },
                 "eolent.identity.sign-in.last-seen-interval is not negative."
                     .takeIf { signIn.lastSeenInterval.isNegative },
+                "eolent.identity.sign-in.group-roles.max-token-lifetime is between 1 and 60 seconds (hub spec/tokens.md section 4)."
+                    .takeIf { signIn.groupRoles.maxTokenLifetime.seconds !in 1..MAX_CACHE.seconds },
+                "eolent.identity.sign-in.group-roles.tenant-roles: a group and a role name are not empty."
+                    .takeIf { signIn.groupRoles.tenantRoles.any { (group, role) -> group.isBlank() || role.isBlank() } },
             )
     }
 }
