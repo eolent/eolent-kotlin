@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.identity.application
 
+import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import com.eolentislabs.eolent.identity.domain.Role
 import com.eolentislabs.eolent.kernel.audit.AuditKind
@@ -76,79 +77,79 @@ public class GroupRoles(
     ) {
         if (!settings.enabled) return
         val wanted = settings.rolesFor(groups)
-        val text =
-            JsonNodeFactory.instance
-                .arrayNode()
-                .also { array -> wanted.forEach(array::add) }
-                .toString()
+        val names = textOf(wanted)
         val key = TenantContext.requireTenantId() to userId
         val now = clock.instant()
         val remembered = reconciled[key]?.takeIf { it.until.isAfter(now) }
-        if (remembered != null && remembered.roles == text && issuedAt <= remembered.issuedAt) return
+        if (remembered != null && remembered.roles == names && issuedAt <= remembered.issuedAt) return
         val claimed =
             unitOfWork.runRetryingConflicts { outbox ->
-                // The claim decides the order of tokens: an older one stops here and changes nothing. A newer one with the
-                // same roles only moves the claim on.
                 // A disabled user is never reconciled (the development issuers pass without the status check).
                 val user = stores.principals.get(userId)
                 if (user == null || user.status == PrincipalStatus.DISABLED) return@runRetryingConflicts false
+                // What is recorded is the roles the names resolve to now, so a mapped role created or renamed later is
+                // given with the next newer token, even when the groups stay the same.
+                val resolved = wanted.associateWith(::roleNamed)
+                val target =
+                    resolved.values
+                        .filterNotNull()
+                        .map { it.id }
+                        .toSortedSet()
+                val text = textOf(target.map(UUID::toString))
                 val last = stores.groupRoles.reconciled(userId)
-                stores.groupRoles.claim(userId, text, issuedAt) && (last == text || apply(outbox, userId, wanted, groups))
+                // The claim decides the order of tokens: an older one stops here and changes nothing. A newer one that
+                // resolves to the roles recorded last only moves the claim on.
+                stores.groupRoles.claim(userId, text, issuedAt) &&
+                    (last == text || apply(outbox, user, target, groups, resolved.filterValues { it == null }.keys))
             }
         if (!claimed || memory.isZero) return
         if (reconciled.size >= MAX_ENTRIES) reconciled.clear()
-        reconciled[key] = Remembered(text, issuedAt, now + memory)
+        reconciled[key] = Remembered(names, issuedAt, now + memory)
     }
+
+    private fun textOf(values: Collection<String>): String =
+        JsonNodeFactory.instance
+            .arrayNode()
+            .also { array -> values.forEach(array::add) }
+            .toString()
 
     // Gives and takes what the groups call for; true once the claim is recorded, whether or not anything changed.
     private fun apply(
         outbox: Outbox,
-        userId: UUID,
-        wanted: List<String>,
+        user: Principal,
+        target: Set<UUID>,
         groups: Collection<String>,
+        missing: Set<String>,
     ): Boolean {
-        run {
-            val user = stores.principals.get(userId) ?: return@run
-            val target = wanted.mapNotNull(::roleNamed).map { it.id }.toSet()
-            val current = stores.groupRoles.rolesOf(userId)
-            val added = target - current
-            val removed = current - target
-            if (added.isEmpty() && removed.isEmpty()) return@run
-            val before = rules.shown(user)
-            val now = rules.now()
-            // A role the user already holds by hand is only marked: no event, as nothing the user holds changed.
-            val given = added.filter { roleId -> stores.groupRoles.add(userId, roleId, now) }
-            val taken = removed.filter { roleId -> stores.groupRoles.remove(userId, roleId) }
-            if (given.isEmpty() && taken.isEmpty()) return@run
-            given.forEach { roleId -> rules.assigned(outbox, user, roleId) }
-            taken.forEach { roleId -> rules.unassigned(outbox, user, roleId) }
-            rules.save(user)
-            rules.record(outbox, AuditKind.UPDATE, user, before, actorExtensions = mapOf(COMPONENT to NAME, GROUP to groupsOf(groups)))
-            stores.roles
-                .administrator()
-                ?.takeIf { it.id in taken }
-                ?.let(::reportIfNoAdministrator)
-        }
-        return true
-    }
-
-    private fun roleNamed(name: String): Role? {
-        val role =
-            if (name ==
-                GroupRoleSettings.ADMINISTRATOR
-            ) {
-                stores.roles.administrator()
-            } else {
-                stores.roles.findByName(Role.normalize(name))
-            }
-        if (role == null) {
+        missing.forEach { name ->
             log.log(
                 System.Logger.Level.WARNING,
                 "A group maps to the role \"$name\", which the tenant ${TenantContext.requireTenantId()} does not have; skipped.",
             )
         }
-        return role
+        val current = stores.groupRoles.rolesOf(user.id)
+        val added = target - current
+        val removed = current - target
+        if (added.isEmpty() && removed.isEmpty()) return true
+        val before = rules.shown(user)
+        val now = rules.now()
+        // A role the user already holds by hand is only marked: no event, as nothing the user holds changed.
+        val given = added.filter { roleId -> stores.groupRoles.add(user.id, roleId, now) }
+        val taken = removed.filter { roleId -> stores.groupRoles.remove(user.id, roleId) }
+        if (given.isEmpty() && taken.isEmpty()) return true
+        given.forEach { roleId -> rules.assigned(outbox, user, roleId) }
+        taken.forEach { roleId -> rules.unassigned(outbox, user, roleId) }
+        rules.save(user)
+        rules.record(outbox, AuditKind.UPDATE, user, before, actorExtensions = mapOf(COMPONENT to NAME, GROUP to groupsOf(groups)))
+        stores.roles
+            .administrator()
+            ?.takeIf { it.id in taken }
+            ?.let(::reportIfNoAdministrator)
+        return true
     }
+
+    private fun roleNamed(name: String): Role? =
+        if (name == GroupRoleSettings.ADMINISTRATOR) stores.roles.administrator() else stores.roles.findByName(Role.normalize(name))
 
     // The tenant keeps an administrator who can act, unless a group removal took the last one: that is reported.
     private fun reportIfNoAdministrator(admin: Role) {

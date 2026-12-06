@@ -222,6 +222,17 @@ class GroupRolesApiTest
         }
 
         @Test
+        fun `a mapped role created after the first sign-in is given with the next newer token`() {
+            val subject = person()
+            access(token(subject, listOf("clerks")))
+            val user = userOf(subject)
+            assertEquals(emptyList(), roles(user), "the tenant has no Clerk role yet")
+            val clerk = role("Clerk")
+            access(token(subject, listOf("clerks"), issuedAt = start + 1))
+            assertEquals(listOf(clerk), roles(user), "the same groups, but they resolve to a role now")
+        }
+
+        @Test
         fun `a role taken by hand stays taken until the groups change`() {
             val clerk = role("Clerk")
             val subject = person()
