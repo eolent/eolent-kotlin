@@ -64,7 +64,13 @@ for _ in $(seq 1 180); do
 done
 curl -sf -o /dev/null http://localhost:8081/health/ready || { echo "The host did not get ready on port 8081." >&2; exit 1; }
 # The line DevTokens.kt of the application template prints with the dev profile: DEV TOKEN <address>: <token>.
-line=$(grep -m 1 '^DEV TOKEN [^ ]*: ' "$work/host.log" || true)
+# It can come a moment after the host answers ready, so it is waited for.
+line=""
+for _ in $(seq 1 30); do
+  line=$(grep -m 1 '^DEV TOKEN [^ ]*: ' "$work/host.log" || true)
+  [[ -z "$line" ]] || break
+  sleep 1
+done
 [[ -n "$line" ]] || { echo "The host printed no line 'DEV TOKEN <address>: <token>' (src/main/kotlin/.../DevTokens.kt)." >&2; exit 1; }
 email=$(sed 's/^DEV TOKEN \([^ ]*\): .*/\1/' <<< "$line")
 token=$(sed 's/^DEV TOKEN [^ ]*: //' <<< "$line")
