@@ -68,7 +68,7 @@
                 ]
               },
               "reference": {
-                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, and with ui it needs its screens too, which then offer a picker of it. Not for the first entity of add_module.",
+                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, with its definition (add_entity writes one), and with ui the field\u0027s screen offers a picker of it. Not for the first entity of add_module.",
                 "type": [
                   "string",
                   "null"
@@ -99,7 +99,7 @@
           "default": null
         },
         "ui": {
-          "description": "Also write the screens of the entity (list, create form, detail, texts, tests) into the web project and register them; needs web/. Run eolent web sync afterwards.",
+          "description": "Also write the screens of the entity (list, create form, detail, texts, tests) into the web project and register them, with @eolent/web from the entity\u0027s definition; needs web/ and Node.js 22.18 or later. Run eolent web sync afterwards.",
           "type": "boolean",
           "default": false
         },
@@ -264,7 +264,7 @@
                 ]
               },
               "reference": {
-                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, and with ui it needs its screens too, which then offer a picker of it. Not for the first entity of add_module.",
+                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, with its definition (add_entity writes one), and with ui the field\u0027s screen offers a picker of it. Not for the first entity of add_module.",
                 "type": [
                   "string",
                   "null"
@@ -279,7 +279,7 @@
           "default": null
         },
         "ui": {
-          "description": "Also write the screens of the first entity into the web project (needs web/).",
+          "description": "Also write the screens of the first entity into the web project with @eolent/web (needs web/ and Node.js 22.18 or later).",
           "type": "boolean",
           "default": false
         },
@@ -303,7 +303,7 @@
   },
   {
     "name": "add_web_project",
-    "description": "Creates the web project (web/) of an existing application from the eolent-web template: sign-in, the shell, the module registry and a typed client. Needed before add_entity or add_module with ui. Does not run npm.",
+    "description": "Creates the web project (web/) of an existing application with @eolent/web, run through npx (needs Node.js 22.18 or later): sign-in, the shell, the module registry and a typed client. Needed before add_entity or add_module with ui. Does not run npm install.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -445,7 +445,7 @@
           "default": null
         },
         "web": {
-          "description": "Also create the web project (web/) of the application: sign-in (at the identity provider, or a password form with auth own), the shell and a typed client.",
+          "description": "Also create the web project (web/) of the application with @eolent/web (needs Node.js 22.18 or later): sign-in (at the identity provider, or a password form with auth own), the shell and a typed client.",
           "type": "boolean",
           "default": false
         },
@@ -541,7 +541,7 @@
   },
   {
     "name": "sync_web_client",
-    "description": "Has the host write its OpenAPI description to web/openapi/v1.json and generates the web project\u0027s typed client from it. Run it after add_entity with ui, so the screens type-check. Needs npm install done in web/.",
+    "description": "Has the host write its OpenAPI description, then @eolent/web (Node.js 22.18 or later) copies it to web/openapi/v1.json and generates the web project\u0027s typed client from it. Run it after add_entity with ui, so the screens type-check. Needs npm install done in web/.",
     "inputSchema": {
       "type": "object",
       "properties": {
