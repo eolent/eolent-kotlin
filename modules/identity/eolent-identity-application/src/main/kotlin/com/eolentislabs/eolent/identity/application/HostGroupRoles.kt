@@ -62,6 +62,8 @@ public class HostGroupRoles(
                 val resolved = wanted.associateWith(::roleNamed)
                 val roles = resolved.values.filterNotNull().sortedBy { it.id }
                 val text = textOf(roles.map { it.id.toString() })
+                // Read before the claim, with the row lock (select ... for update): a parallel reconcile of the same principal
+                // waits here and then reads what this one recorded. Keep this order.
                 val last = stores.groupRoles.reconciled(operatorId)
                 stores.groupRoles.claim(operatorId, text, issuedAt) &&
                     (last == text || apply(outbox, operatorId, roles, groups, resolved.filterValues { it == null }.keys))

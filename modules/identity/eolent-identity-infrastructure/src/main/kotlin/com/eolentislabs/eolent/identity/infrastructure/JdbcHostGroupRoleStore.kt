@@ -28,7 +28,7 @@ public class JdbcHostGroupRoleStore(
 
     override fun reconciled(operatorId: UUID): String? =
         jdbc
-            .sql("select group_roles from eolent_identity_host_operator where id = ?")
+            .sql("select group_roles from eolent_identity_host_operator where id = ? for update")
             .params(listOf(vendor.uuid(operatorId)))
             .query { rs, _ -> rs.getString("group_roles") }
             .list()
