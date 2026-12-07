@@ -159,25 +159,37 @@ class GroupTokenEndpoint(
 @SpringBootApplication(proxyBeanMethods = false)
 open class ConformanceHost {
     /**
-     * Writes each principal's token to the file the CI job reads (EOLENT_SAMPLE_TOKENS_FILE), as KEY=value lines. A host
-     * that signs people in with an identity provider has no key of its own: asked for the file, it does not start.
+     * The sample's test identity provider, only where the host has its own key: a host that signs people in with a real
+     * identity provider (reference-idp.properties) has none.
      */
     @Bean
     fun providerTokens(
-        @Value("\${eolent.jwt.secret}") secret: String,
-    ): ProviderTokens = ProviderTokens(secret)
+        @Value("\${eolent.jwt.secret:}") secret: String,
+    ): ProviderTokens? = secret.takeIf { it.isNotBlank() }?.let(::ProviderTokens)
 
     /** The group token endpoint, only when EOLENT_GROUP_TOKENS_PORT names a port. */
     @Bean
     fun groupTokenEndpoint(
-        tokens: ProviderTokens,
+        tokens: ObjectProvider<ProviderTokens>,
         @Value("\${EOLENT_GROUP_TOKENS_PORT:}") port: String,
-    ): GroupTokenEndpoint? = port.takeIf { it.isNotBlank() }?.let { GroupTokenEndpoint(tokens, it.toInt()) }
+    ): GroupTokenEndpoint? =
+        port.takeIf { it.isNotBlank() }?.let {
+            GroupTokenEndpoint(
+                checkNotNull(tokens.ifAvailable) {
+                    "EOLENT_GROUP_TOKENS_PORT is set, but the host has no key (eolent.jwt.secret)."
+                },
+                it.toInt(),
+            )
+        }
 
+    /**
+     * Writes each principal's token to the file the CI job reads (EOLENT_SAMPLE_TOKENS_FILE), as KEY=value lines. A host
+     * that signs people in with an identity provider has no key of its own: asked for the file, it does not start.
+     */
     @Bean
     fun tokensFile(
         tokens: ObjectProvider<OwnTokenIssuer>,
-        provider: ProviderTokens,
+        provider: ObjectProvider<ProviderTokens>,
         @Value("\${EOLENT_SAMPLE_TOKENS_FILE:}") file: String,
     ): ApplicationRunner =
         ApplicationRunner {
@@ -186,7 +198,10 @@ open class ConformanceHost {
                 val issuer =
                     checkNotNull(tokens.ifAvailable) { "EOLENT_SAMPLE_TOKENS_FILE is set, but the host has no key (eolent.jwt.secret)." }
                 // The external grants run's person, whose grants come from the permission service: an hour, no groups.
-                val external = provider.issue(ProviderTokens.EXTERNAL_MEMBER, Seed.ALPHA.id, null, Duration.ofHours(1))
+                val external =
+                    checkNotNull(
+                        provider.ifAvailable,
+                    ).issue(ProviderTokens.EXTERNAL_MEMBER, Seed.ALPHA.id, null, Duration.ofHours(1))
                 Files.writeString(
                     Path.of(file),
                     Seed.PRINCIPALS.entries.joinToString("\n", postfix = "\n") { (name, caller) -> "$name=${issuer.issue(caller)}" } +
