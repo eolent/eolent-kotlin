@@ -134,6 +134,8 @@ public class EolentRequestFilter(
                 demand(operation, caller, tenantId)
             } catch (refusal: EolentException) {
                 writer.write(request, response, Problem.of(refusal))
+                // A source of grants that could not answer (503) is an outage, not a denied attempt.
+                if (refusal.type.code == PlatformErrors.UNAVAILABLE.code) return
                 // Best effort (spec/audit.md section 1): recorded off the request's thread, so a refusal is answered at
                 // once, also in a burst, and the recorder's write never delays or changes it.
                 val attempt = DeniedAttempt(caller, tenantId, operation.operationId, request.method, request.requestURI)

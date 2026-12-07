@@ -39,7 +39,8 @@ class ErrorsTest {
         val codes = PlatformErrors.ALL.map { it.code.value }
         assertEquals(codes.size, codes.toSet().size)
         assertTrue(codes.all { it.split('.').size == 2 && it.startsWith("Eolent.") })
-        assertEquals(21, codes.size)
+        assertEquals(22, codes.size)
+        assertEquals(409, PlatformErrors.EXTERNALLY_MANAGED.status)
         assertEquals(422, PlatformErrors.IDEMPOTENCY_KEY_REUSE.status)
         assertEquals(428, PlatformErrors.PRECONDITION_REQUIRED.status)
     }
@@ -47,6 +48,11 @@ class ErrorsTest {
     @Test
     fun `framework statuses without a row map to BadRequest or Internal, keeping the actual status`() {
         assertEquals(PlatformErrors.METHOD_NOT_ALLOWED, PlatformErrors.forStatus(405))
+        assertEquals(
+            ErrorType(ErrorCode("Eolent.BadRequest"), 409),
+            PlatformErrors.forStatus(409),
+            "a framework 409 is not ExternallyManaged",
+        )
         assertEquals(ErrorType(ErrorCode("Eolent.BadRequest"), 418), PlatformErrors.forStatus(418))
         assertEquals(ErrorType(ErrorCode("Eolent.Internal"), 502), PlatformErrors.forStatus(502))
         assertEquals(PlatformErrors.UNAVAILABLE, PlatformErrors.forStatus(503))

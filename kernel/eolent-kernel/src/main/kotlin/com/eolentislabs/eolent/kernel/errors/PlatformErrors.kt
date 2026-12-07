@@ -20,6 +20,9 @@ public object PlatformErrors {
     public val TENANT_NOT_FOUND: ErrorType = t("Eolent.TenantNotFound", 404)
     public val METHOD_NOT_ALLOWED: ErrorType = t("Eolent.MethodNotAllowed", 405)
     public val NOT_ACCEPTABLE: ErrorType = t("Eolent.NotAcceptable", 406)
+
+    /** A change of roles, grants or role assignments where the deployment takes grants from an external source (hub ADR 0016). */
+    public val EXTERNALLY_MANAGED: ErrorType = t("Eolent.ExternallyManaged", 409)
     public val PRECONDITION_FAILED: ErrorType = t("Eolent.PreconditionFailed", 412)
     public val PAYLOAD_TOO_LARGE: ErrorType = t("Eolent.PayloadTooLarge", 413)
     public val UNSUPPORTED_MEDIA_TYPE: ErrorType = t("Eolent.UnsupportedMediaType", 415)
@@ -45,6 +48,7 @@ public object PlatformErrors {
             TENANT_NOT_FOUND,
             METHOD_NOT_ALLOWED,
             NOT_ACCEPTABLE,
+            EXTERNALLY_MANAGED,
             PRECONDITION_FAILED,
             PAYLOAD_TOO_LARGE,
             UNSUPPORTED_MEDIA_TYPE,

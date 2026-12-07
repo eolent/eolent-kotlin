@@ -11,6 +11,7 @@
   "Eolent.TenantNotFound.Title": "Tenant neexistuje",
   "Eolent.MethodNotAllowed.Title": "Metoda není povolena",
   "Eolent.NotAcceptable.Title": "Nepřijatelné",
+  "Eolent.ExternallyManaged.Title": "Role a oprávnění se spravují mimo tuto aplikaci",
   "Eolent.PreconditionFailed.Title": "Předpoklad nebyl splněn",
   "Eolent.PayloadTooLarge.Title": "Tělo požadavku je příliš velké",
   "Eolent.UnsupportedMediaType.Title": "Nepodporovaný typ média",
