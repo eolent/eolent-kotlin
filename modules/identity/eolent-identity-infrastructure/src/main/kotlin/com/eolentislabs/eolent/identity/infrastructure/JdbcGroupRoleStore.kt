@@ -31,7 +31,7 @@ public class JdbcGroupRoleStore(
 
     override fun reconciled(principalId: UUID): String? =
         jdbc
-            .sql("select group_roles from eolent_identity_principal where tenant_id = ? and id = ?")
+            .sql("select group_roles from eolent_identity_principal where tenant_id = ? and id = ? for update")
             .params(listOf(tenant(), vendor.uuid(principalId)))
             .query { rs, _ -> rs.getString("group_roles") }
             .list()

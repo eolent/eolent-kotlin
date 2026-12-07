@@ -169,7 +169,11 @@ public interface HostGroupRoleStore {
     /** The host roles [operatorId] holds from groups. */
     public fun rolesOf(operatorId: UUID): Set<UUID>
 
-    /** What the groups of the last token reconciled called for, as [claim] recorded it; null before the first. */
+    /**
+     * What the groups of the last token reconciled called for, as [claim] recorded it; null before the first. Read with a
+     * row lock held to the end of the transaction, so a parallel reconcile of the same principal waits and then reads
+     * what this one recorded: the stored set and the assignments never fall out of step.
+     */
     public fun reconciled(operatorId: UUID): String?
 
     /** Gives [roleId] to [operatorId] from groups: a new assignment, or one given by hand that the groups now also call for. */
