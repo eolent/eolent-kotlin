@@ -40,6 +40,9 @@ open class ExternalGrantsTestApplication
 private object PermissionService {
     val allowed: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** The tenant each subject was last asked with ("" for none). */
+    val tenants: MutableMap<String, String> = ConcurrentHashMap()
+
     @Volatile
     var failing: Boolean = false
 
@@ -50,6 +53,7 @@ private object PermissionService {
                     exchange.requestURI.rawQuery
                         .split('&')
                         .associate { part -> part.substringBefore('=') to URLDecoder.decode(part.substringAfter('='), Charsets.UTF_8) }
+                tenants[query["subject"].orEmpty()] = query["tenant"].orEmpty()
                 val (status, body) =
                     if (failing) {
                         500 to "{}"
@@ -76,6 +80,10 @@ private object PermissionService {
         "eolent.identity.external-grants.mapping[0].resource=users",
         "eolent.identity.external-grants.mapping[0].verb=view",
         "eolent.identity.external-grants.mapping[0].grants=Identity.Users.Read",
+        "eolent.identity.external-grants.mapping[1].resource=operators",
+        "eolent.identity.external-grants.mapping[1].verb=manage",
+        "eolent.identity.external-grants.mapping[1].grants=Identity.HostOperators.Manage",
+        "eolent.identity.external-grants.mapping[1].scope=host",
     ],
 )
 @AutoConfigureRestTestClient
@@ -96,6 +104,7 @@ class ExternalGrantsApiTest
             dispatcher.dispatchDue()
             IdentityTestData.clear(jdbc, SqlVendor.of(dataSource))
             PermissionService.allowed.clear()
+            PermissionService.tenants.clear()
             PermissionService.failing = false
         }
 
@@ -136,6 +145,29 @@ class ExternalGrantsApiTest
             assertEquals(200, status(token, "/api/v1/users"))
             PermissionService.allowed.clear()
             assertEquals(403, status(token, "/api/v1/users"), "taken away at the source: refused again")
+        }
+
+        @Test
+        fun `a host operator's grants come from the service's host rows, asked with no tenant, and a disabled one holds nothing`() {
+            val subject = person()
+            val vendor = SqlVendor.of(dataSource)
+            val now = vendor.instant(Instant.now())
+            jdbc.update(
+                "insert into eolent_identity_host_operator (id, issuer, subject, status, created_at, updated_at, version) " +
+                    "values (?, ?, ?, 'active', ?, ?, 'v1')",
+                vendor.uuid(UUID.randomUUID()),
+                PROVIDER,
+                subject,
+                now,
+                now,
+            )
+            val token = providerToken(subject, tenant = null)
+            assertEquals(403, status(token, "/api/v1/host/operators"))
+            assertEquals("", PermissionService.tenants[subject], "a host row is asked with no tenant")
+            PermissionService.allowed += "$subject|operators|manage"
+            assertEquals(200, status(token, "/api/v1/host/operators"))
+            jdbc.update("update eolent_identity_host_operator set status = 'disabled' where subject = ?", subject)
+            assertEquals(401, status(token, "/api/v1/host/operators"), "a disabled operator does not sign in")
         }
 
         @Test
@@ -227,7 +259,8 @@ class ExternalGrantsApiTest
             fun properties(registry: DynamicPropertyRegistry) {
                 TestDatabase.register(registry)
                 registry.add("eolent.identity.external-grants.check-uri") {
-                    "http://127.0.0.1:${PermissionService.server.address.port}/check?subject={subject}&resource={resource}&verb={verb}"
+                    "http://127.0.0.1:${PermissionService.server.address.port}/check" +
+                        "?subject={subject}&tenant={tenant}&resource={resource}&verb={verb}"
                 }
             }
         }

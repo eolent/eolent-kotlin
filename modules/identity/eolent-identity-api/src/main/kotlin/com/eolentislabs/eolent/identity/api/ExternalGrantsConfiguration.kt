@@ -120,12 +120,17 @@ public class ExternalGrantsConfiguration {
                 "$prefix.check-uri has no {subject}: every person would get the same answer.".takeIf {
                     "{subject}" !in template
                 },
-                "$prefix.check-uri has no {resource} or {verb}: every check of the mapping would get the same answer.".takeIf {
+                "$prefix.check-uri has no {resource} for the mapping's several resources: they would get the same answer.".takeIf {
                     external.mapping
-                        .map { it.resource to it.verb }
+                        .map { it.resource }
                         .distinct()
-                        .size > 1 &&
-                        !("{resource}" in template && "{verb}" in template)
+                        .size > 1 && "{resource}" !in template
+                },
+                "$prefix.check-uri has no {verb} for the mapping's several verbs: they would get the same answer.".takeIf {
+                    external.mapping
+                        .map { it.verb }
+                        .distinct()
+                        .size > 1 && "{verb}" !in template
                 },
             ) + rows
         }
