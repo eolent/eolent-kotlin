@@ -102,6 +102,12 @@ class AutoProvisionApiTest
         }
 
         @Test
+        fun `a groups claim of any shape signs in while assignments from groups are off`() {
+            val subject = "kim-${UUID.randomUUID()}"
+            assertEquals(200, access(providerToken(subject, "kim@alpha.example", verified = true, extra = mapOf("groups" to "staff"))))
+        }
+
+        @Test
         fun `a person whose address is not verified gets a placeholder address`() {
             val subject = "hal-${UUID.randomUUID()}"
             assertEquals(200, access(providerToken(subject, "hal@alpha.example", verified = false)))

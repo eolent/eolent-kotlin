@@ -17,7 +17,8 @@ public class AuditTrail(
 ) {
     /**
      * Adds the entry of a change of [entity] in [module] to [outbox]. The tenant of the entry is the current tenant for a
-     * tenant-scoped entity and none otherwise.
+     * tenant-scoped entity and none otherwise. [actorExtensions] are `x-` properties of the entry's `actor`, for example
+     * the `x-component` of a `system` actor (hub `spec/audit.md` section 3).
      *
      * @throws IllegalArgumentException the module or entity is not declared.
      * @throws com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException the entity is tenant-scoped and there is no tenant.
@@ -30,6 +31,7 @@ public class AuditTrail(
         resourceId: String?,
         changes: List<AuditChange> = emptyList(),
         action: String? = null,
+        actorExtensions: Map<String, String> = emptyMap(),
     ) {
         val manifest = requireNotNull(modules.find(module)) { "The module \"$module\" is not installed." }
         val declared =
@@ -37,7 +39,7 @@ public class AuditTrail(
         // Checked first: a misspelt entity is a programming error whether or not the audit module is installed.
         if (!declared.auditing || modules.find(AUDIT_MODULE) == null) return
         val tenantId = if (declared.tenancy == ManifestTenancy.TENANT_SCOPED) TenantContext.requireTenantId() else null
-        outbox.add(factory.createChange(kind, "${manifest.pascalName}.$entity", resourceId, tenantId, changes, action))
+        outbox.add(factory.createChange(kind, "${manifest.pascalName}.$entity", resourceId, tenantId, changes, action, actorExtensions))
     }
 
     /**

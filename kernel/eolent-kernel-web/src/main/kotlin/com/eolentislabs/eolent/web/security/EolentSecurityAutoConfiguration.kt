@@ -35,14 +35,17 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Lazy
 import org.springframework.core.Ordered
+import org.springframework.core.convert.converter.Converter
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.OAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
 import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtClaimNames
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtValidators
+import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.web.ErrorResponse
 import org.springframework.web.method.HandlerMethod
@@ -270,7 +273,18 @@ public class EolentSecurityAutoConfiguration {
                     jwt.audience?.let(::audienceValidator),
                 )
             decoder.setJwtValidator(DelegatingOAuth2TokenValidator(validators))
+            decoder.setClaimSetConverter(withoutMadeUpIssueTime())
             return decoder
+        }
+
+        // Spring writes an `iat` of one second before `exp` into a token that has none. The token contract needs to know
+        // whether a token has one (hub spec/tokens.md: a token with groups and no iat is refused), so the made-up one goes.
+        fun withoutMadeUpIssueTime(): Converter<Map<String, Any>, Map<String, Any>> {
+            val defaults = MappedJwtClaimSetConverter.withDefaults(emptyMap())
+            return Converter { raw ->
+                val mapped = defaults.convert(raw).orEmpty()
+                if (JwtClaimNames.IAT in raw) mapped else mapped - JwtClaimNames.IAT
+            }
         }
 
         // A token without `aud`, or with another audience, is refused like any invalid token.

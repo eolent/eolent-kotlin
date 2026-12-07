@@ -64,7 +64,7 @@ class SignInResolverTest {
         unitOfWork: UnitOfWork,
         bound: Principal?,
     ): SignInResolver {
-        val stores = IdentityStores(store(), store(), store(), store(mapOf("findBySubject" to bound)))
+        val stores = IdentityStores(store(), store(), store(), store(mapOf("findBySubject" to bound)), store())
         val rules = UserRules(stores, RoleQueries(stores, PermissionCatalog(emptyList())), clock)
         return SignInResolver(stores, unitOfWork, { UUID.randomUUID() }, rules, SignInSettings(), AutoProvisionLimiter(1, clock))
     }

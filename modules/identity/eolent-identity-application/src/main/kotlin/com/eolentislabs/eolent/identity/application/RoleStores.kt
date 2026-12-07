@@ -101,7 +101,7 @@ public interface RoleAssignmentStore {
         at: Instant,
     ): Boolean
 
-    /** Takes [roleId] from [principalId] in the current tenant; false when it did not hold it. */
+    /** Takes [roleId] from [principalId] in the current tenant, however it was given; false when it did not hold it. */
     public fun remove(
         principalId: UUID,
         roleId: UUID,
@@ -128,4 +128,56 @@ public class IdentityStores(
     public val grants: RoleGrantStore,
     public val assignments: RoleAssignmentStore,
     public val principals: PrincipalStore,
+    public val groupRoles: GroupRoleStore,
 )
+
+/**
+ * The assignments a user holds from the groups of its tokens (hub `spec/permissions.md` section 2), next to those given
+ * by hand, in the current tenant, and the record of the last token reconciled.
+ */
+public interface GroupRoleStore {
+    /**
+     * Records [groupRoles] as what the groups of a token issued at [issuedAt] (seconds) call for, for the user
+     * [principalId], unless a token issued at the same time or later was recorded before; false then, and the older
+     * token changes nothing.
+     */
+    public fun claim(
+        principalId: UUID,
+        groupRoles: String,
+        issuedAt: Long,
+    ): Boolean
+
+    /** What the groups of the last token reconciled called for, as [claim] recorded it; null before the first. */
+    public fun reconciled(principalId: UUID): String?
+
+    /** The roles [principalId] holds from groups. */
+    public fun rolesOf(principalId: UUID): Set<UUID>
+
+    /**
+     * Gives [roleId] to [principalId] from groups: a new assignment, or one given by hand that the groups now also call
+     * for. True only for a new assignment; marking one held by hand changes nothing the principal holds.
+     */
+    public fun add(
+        principalId: UUID,
+        roleId: UUID,
+        at: Instant,
+    ): Boolean
+
+    /**
+     * Takes what the groups gave of [roleId] from [principalId]: the assignment goes unless it was also given by hand.
+     * True when the principal no longer holds the role.
+     */
+    public fun remove(
+        principalId: UUID,
+        roleId: UUID,
+    ): Boolean
+
+    /**
+     * Marks an assignment that came from groups as given by hand too, so the groups no longer take it; false when there
+     * is none or it is given by hand already.
+     */
+    public fun markByHand(
+        principalId: UUID,
+        roleId: UUID,
+    ): Boolean
+}
