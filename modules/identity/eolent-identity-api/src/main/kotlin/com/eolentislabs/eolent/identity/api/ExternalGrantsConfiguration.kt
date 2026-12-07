@@ -83,6 +83,7 @@ public class ExternalGrantsConfiguration {
         ): List<String> {
             if (!external.enabled) return emptyList()
             val prefix = "eolent.identity.external-grants"
+            val template = external.checkUri.orEmpty()
             val rows =
                 external.mapping.flatMapIndexed { index, row ->
                     val host = row.scope.equals("host", ignoreCase = true)
@@ -109,6 +110,16 @@ public class ExternalGrantsConfiguration {
                 },
                 "$prefix.timeout is positive.".takeIf { external.timeout.isNegative || external.timeout.isZero },
                 "$prefix.mapping is empty: nobody would hold anything.".takeIf { external.mapping.isEmpty() },
+                "$prefix.check-uri has no {subject}: every person would get the same answer.".takeIf {
+                    "{subject}" !in template
+                },
+                "$prefix.check-uri has no {resource} or {verb}: every check of the mapping would get the same answer.".takeIf {
+                    external.mapping
+                        .map { it.resource to it.verb }
+                        .distinct()
+                        .size > 1 &&
+                        !("{resource}" in template && "{verb}" in template)
+                },
             ) + rows
         }
 

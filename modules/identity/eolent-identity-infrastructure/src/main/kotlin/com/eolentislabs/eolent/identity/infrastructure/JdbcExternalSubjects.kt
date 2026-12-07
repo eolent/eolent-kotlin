@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.identity.infrastructure
 import com.eolentislabs.eolent.data.SqlVendor
 import com.eolentislabs.eolent.identity.application.ExternalSubject
 import com.eolentislabs.eolent.identity.application.ExternalSubjects
+import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.sql.ResultSet
@@ -18,8 +19,9 @@ public class JdbcExternalSubjects(
         principalId: UUID,
     ): ExternalSubjects.Found? =
         jdbc
-            .sql("select issuer, subject, status from eolent_identity_principal where tenant_id = ? and id = ?")
-            .params(listOf(vendor.uuid(tenantId), vendor.uuid(principalId)))
+            // A principal of another kind (an agent) is not a user: its grants stay the identity module's.
+            .sql("select issuer, subject, status from eolent_identity_principal where tenant_id = ? and id = ? and kind = ?")
+            .params(listOf(vendor.uuid(tenantId), vendor.uuid(principalId), Principal.KIND_USER))
             .query { rs, _ -> found(rs, tenantId) }
             .optional()
             .orElse(null)

@@ -50,7 +50,10 @@ public fun interface ExternalGrantSource {
 
 /** The issuer and subject of a principal, read with the tenant named explicitly (no tenant scope is needed). */
 public interface ExternalSubjects {
-    /** The subject of the user [principalId] of [tenantId]; null for an agent (no user row), [Unknown] for one never signed in. */
+    /**
+     * The subject of the user [principalId] of [tenantId]; null for a principal that is not a user (an agent), [Unknown]
+     * for one never signed in.
+     */
     public fun ofUser(
         tenantId: UUID,
         principalId: UUID,

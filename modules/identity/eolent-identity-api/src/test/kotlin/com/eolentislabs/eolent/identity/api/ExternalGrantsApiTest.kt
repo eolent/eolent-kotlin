@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.data.SqlVendor
+import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
@@ -14,17 +15,20 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.client.RestTestClient
 import tools.jackson.databind.json.JsonMapper
 import java.net.InetSocketAddress
 import java.net.URLDecoder
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.sql.DataSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A host whose grants are the identity module's own, so the external source is the one in use. */
@@ -157,7 +161,7 @@ class ExternalGrantsApiTest
             val problems =
                 ExternalGrantsConfiguration.problems(
                     IdentityProperties.ExternalGrants(
-                        checkUri = "https://perm.example/check",
+                        checkUri = "https://perm.example/check?subject={subject}&resource={resource}&verb={verb}",
                         mapping =
                             listOf(
                                 IdentityProperties.ExternalGrantMapping("users", "view", listOf("Nope.Nope.Read")),
@@ -168,6 +172,41 @@ class ExternalGrantsApiTest
                 )
             assertEquals(2, problems.size, problems.toString())
             assertTrue(problems.any { "Nope.Nope.Read" in it })
+        }
+
+        @Test
+        fun `a check URI that names neither the person nor the question is reported at startup`() {
+            val problems =
+                ExternalGrantsConfiguration.problems(
+                    IdentityProperties.ExternalGrants(
+                        checkUri = "https://perm.example/check",
+                        mapping =
+                            listOf(
+                                IdentityProperties.ExternalGrantMapping("users", "view", listOf("Identity.Users.Read")),
+                                IdentityProperties.ExternalGrantMapping("roles", "view", listOf("Identity.Users.Read")),
+                            ),
+                    ),
+                    modules,
+                )
+            assertTrue(problems.any { "{subject}" in it }, problems.toString())
+            assertTrue(problems.any { "{resource}" in it }, problems.toString())
+        }
+
+        @Test
+        fun `a principal that is not a user is not asked about, so it keeps the identity module's grants`() {
+            val vendor = SqlVendor.of(dataSource)
+            val agent = UUID.randomUUID()
+            val now = vendor.instant(Instant.now())
+            jdbc.update(
+                "insert into eolent_identity_principal (id, tenant_id, kind, email, status, source, issuer, subject, " +
+                    "created_at, updated_at, version) " +
+                    "values (?, ?, 'agent', 'agent@alpha.example', 'active', 'seed', 'urn:test', 'agent', ?, ?, 'v1')",
+                vendor.uuid(agent),
+                vendor.uuid(TENANT),
+                now,
+                now,
+            )
+            assertNull(JdbcExternalSubjects(JdbcClient.create(dataSource), vendor).ofUser(TENANT, agent))
         }
 
         companion object {
