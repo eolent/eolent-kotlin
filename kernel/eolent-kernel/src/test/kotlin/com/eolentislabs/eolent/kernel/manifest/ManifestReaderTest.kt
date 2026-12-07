@@ -18,7 +18,15 @@ import kotlin.test.assertTrue
 
 class ManifestReaderTest {
     private companion object {
-        val EXAMPLES = listOf("identity.module.json", "tenants.module.json", "audit.module.json", "localization.module.json")
+        val EXAMPLES =
+            listOf(
+                "identity.module.json",
+                "tenants.module.json",
+                "audit.module.json",
+                "localization.module.json",
+                "jobs.module.json",
+                "webhooks.module.json",
+            )
     }
 
     private fun example(name: String): String =
@@ -56,7 +64,16 @@ class ManifestReaderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["identity.module.json", "tenants.module.json", "audit.module.json", "localization.module.json"])
+    @ValueSource(
+        strings = [
+            "identity.module.json",
+            "tenants.module.json",
+            "audit.module.json",
+            "localization.module.json",
+            "jobs.module.json",
+            "webhooks.module.json",
+        ],
+    )
     fun `every hub example loads`(name: String) {
         val manifest = ManifestReader.read(example(name), name)
         assertEquals(ManifestOptions.SUPPORTED_MANIFEST_VERSION, manifest.manifestVersion)

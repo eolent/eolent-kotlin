@@ -539,11 +539,13 @@ jobs:
           for i in $(seq 1 60); do ready > /dev/null 2>&1 && exit 0; sleep 2; done
           docker logs db; exit 1
       - run: ./gradlew :samples:conformance-host:bootJar
-      # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts. It is a
-      # development host: its signing key and its data are public.
+      # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts, and issues
+      # tokens with groups at its group token endpoint (EOLENT_GROUP_TOKENS_PORT, loopback only). It is a development
+      # host: its signing key and its data are public.
       - name: Start the sample host
         run: |
-          EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
+          EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" EOLENT_GROUP_TOKENS_PORT=8091 \
+            nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       # The hub's suite at the commit in hub-ref.txt, with every principal required.
@@ -558,6 +560,7 @@ jobs:
           EOLENT_BASE_URL=http://localhost:8080 \
           EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures.json" \
           EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
+          EOLENT_GROUP_TOKEN_URL=http://127.0.0.1:8091/group-tokens \
           node --test conformance/tests/*.test.mjs
       # The export mode (--eolent.openapi.export) starts the host without a database: its description must be the served one.
       - name: The description exported without a database is the one the host serves
@@ -567,6 +570,27 @@ jobs:
           curl -sf http://localhost:8080/openapi/v1.json | jq -S 'del(.servers)' > "$RUNNER_TEMP/served.json"
           jq -S . "$RUNNER_TEMP/exported.json" > "$RUNNER_TEMP/exported-sorted.json"
           diff "$RUNNER_TEMP/served.json" "$RUNNER_TEMP/exported-sorted.json"
+      # The external grants category (hub ADR 0016): the same host again, with the profile external-grants, takes its
+      # grants from the hub's permission service, which the suite controls. Only that category runs: with grants from the
+      # source, the other categories' principals hold what the source says.
+      - name: Run the external grants category
+        run: |
+          pkill -f conformance-host.jar || true
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:8080/ || break; sleep 1; done
+          node hub/conformance/permission-service/server.mjs --port 8099 > "$RUNNER_TEMP/permission-service.log" 2>&1 &
+          SPRING_PROFILES_ACTIVE=external-grants EOLENT_PERMISSION_SERVICE_URL=http://127.0.0.1:8099 \
+            EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens-external.env" \
+            nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host-external.log" 2>&1 &
+          ready=0
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && ready=1 && break; sleep 2; done
+          [ "$ready" = 1 ] || { cat "$RUNNER_TEMP/host-external.log"; exit 1; }
+          set -a; . "$RUNNER_TEMP/tokens-external.env"; set +a
+          cd hub
+          EOLENT_BASE_URL=http://localhost:8080 \
+          EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures-external.json" \
+          EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
+          EOLENT_PERMISSION_SERVICE_URL=http://127.0.0.1:8099 \
+          node --test conformance/tests/external-grants.test.mjs
       # The platform operations the host describes against the description the React kit generates its client from
       # (eolent-react at the commit in react-ref.txt; hub ADR 0014, decision 3). tools/platform-openapi/pending.txt lists
       # the operations not built yet.
