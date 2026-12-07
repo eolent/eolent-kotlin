@@ -96,6 +96,8 @@ public class GroupRoles(
                         .map { it.id }
                         .toSortedSet()
                 val text = textOf(target.map(UUID::toString))
+                // Read before the claim, with the row lock (select ... for update): a parallel reconcile of the same principal
+                // waits here and then reads what this one recorded. Keep this order.
                 val last = stores.groupRoles.reconciled(userId)
                 // The claim decides the order of tokens: an older one stops here and changes nothing. A newer one that
                 // resolves to the roles recorded last only moves the claim on.

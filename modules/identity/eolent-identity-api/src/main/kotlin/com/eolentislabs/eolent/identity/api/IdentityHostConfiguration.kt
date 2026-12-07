@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.identity.application.HostRoleService
 import com.eolentislabs.eolent.identity.application.HostStores
 import com.eolentislabs.eolent.identity.application.PrincipalCache
 import com.eolentislabs.eolent.identity.application.UserRules
+import com.eolentislabs.eolent.identity.infrastructure.JdbcHostGroupRoleStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcHostOperatorStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcHostRoleAssignmentStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcHostRoleGrantStore
@@ -46,6 +47,7 @@ public class IdentityHostConfiguration {
             JdbcHostRoleStore(jdbc, schema.vendor),
             JdbcHostRoleGrantStore(jdbc, schema.vendor),
             JdbcHostRoleAssignmentStore(jdbc, schema.vendor),
+            JdbcHostGroupRoleStore(jdbc, schema.vendor),
         )
     }
 

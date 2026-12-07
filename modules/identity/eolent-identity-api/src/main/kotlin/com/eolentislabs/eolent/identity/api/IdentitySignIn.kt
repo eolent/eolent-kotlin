@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.identity.application.GroupRoles
 import com.eolentislabs.eolent.identity.application.HostAccess
+import com.eolentislabs.eolent.identity.application.HostGroupRoles
 import com.eolentislabs.eolent.identity.application.PrincipalCache
 import com.eolentislabs.eolent.identity.application.SignIn
 import com.eolentislabs.eolent.identity.application.SignInResolver
@@ -29,6 +30,7 @@ public class IdentitySignIn(
     private val settings: IdentityProperties.SignIn,
     private val host: HostAccess,
     private val groupRoles: GroupRoles? = null,
+    private val hostGroupRoles: HostGroupRoles? = null,
 ) : TokenClaimsMapping {
     override fun map(claims: Map<String, Any?>): Map<String, Any?>? {
         val names = settings.claims
@@ -47,7 +49,7 @@ public class IdentitySignIn(
         if (issuer.isNullOrEmpty() || subject.isNullOrEmpty() || agent) return null
         // A token with no tenant claim is a host operator's; one with a tenant claim that is not a UUID fails closed and is
         // never read as a host operator's.
-        if (names.tenant !in claims) return operator(issuer, subject, claims)
+        if (names.tenant !in claims) return operator(issuer, subject, claims, token)
         val tenant = uuid(claims[names.tenant]) ?: return null
         val principal = principalOf(tenant, issuer, subject, claims) ?: return null
         reconcile(tenant, principal, token)
@@ -60,6 +62,7 @@ public class IdentitySignIn(
         issuer: String,
         subject: String,
         claims: Map<String, Any?>,
+        token: TokenGroups,
     ): Map<String, Any?>? {
         val key = PrincipalCache.key(null, issuer, subject)
         val id =
@@ -69,6 +72,7 @@ public class IdentitySignIn(
                 result.knownPrincipalId?.let { cache.put(key, PrincipalCache.Known(it, result.principalId != null), readAt) }
                 result.principalId ?: return null
             }
+        reconcileOperator(id, token)
         return claims.filterKeys { it != EolentClaims.SUBJECT && it != PROVIDER_SUBJECT && it != settings.claims.subject } +
             mapOf(EolentClaims.SUBJECT to id.toString(), PROVIDER_SUBJECT to subject)
     }
@@ -123,6 +127,17 @@ public class IdentitySignIn(
         }
     }
 
+    // A host operator's token gives host roles only (hub spec/permissions.md section 2).
+    private fun reconcileOperator(
+        id: UUID,
+        token: TokenGroups,
+    ) {
+        val roles = hostGroupRoles?.takeIf { it.enabled } ?: return
+        val groups = token.groups
+        val issuedAt = token.issuedAt ?: return
+        if (groups is Groups.Present) roles.reconcile(id, groups.names, issuedAt)
+    }
+
     private data class TokenGroups(
         val groups: Groups,
         val issuedAt: Long?,
@@ -131,7 +146,8 @@ public class IdentitySignIn(
     // Null when the token is refused, only while assignments from groups are on: groups that are not an array of
     // strings, without an iat or in a token that lives too long. Otherwise the groups decide nothing and are not read.
     private fun tokenGroups(claims: Map<String, Any?>): TokenGroups? {
-        if (groupRoles?.enabled != true) return TokenGroups(Groups.Absent, null)
+        val on = groupRoles?.enabled == true || hostGroupRoles?.enabled == true
+        if (!on) return TokenGroups(Groups.Absent, null)
         val groups = groupsOf(claims) ?: return null
         if (groups !is Groups.Present) return TokenGroups(groups, null)
         return issuedAt(claims)?.let { TokenGroups(groups, it) }

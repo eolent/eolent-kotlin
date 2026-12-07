@@ -151,4 +151,47 @@ public data class HostStores(
     val roles: HostRoleStore,
     val grants: HostRoleGrantStore,
     val assignments: HostRoleAssignmentStore,
+    val groupRoles: HostGroupRoleStore,
 )
+
+/** The host roles operators hold from the groups of their tokens, next to those given by hand (hub `spec/permissions.md` section 2). */
+public interface HostGroupRoleStore {
+    /**
+     * Records [groupRoles] as what the groups of a token issued at [issuedAt] (seconds) call for, for the operator
+     * [operatorId], unless a token issued at the same time or later was recorded before; false then.
+     */
+    public fun claim(
+        operatorId: UUID,
+        groupRoles: String,
+        issuedAt: Long,
+    ): Boolean
+
+    /** The host roles [operatorId] holds from groups. */
+    public fun rolesOf(operatorId: UUID): Set<UUID>
+
+    /**
+     * What the groups of the last token reconciled called for, as [claim] recorded it; null before the first. Read with a
+     * row lock held to the end of the transaction, so a parallel reconcile of the same principal waits and then reads
+     * what this one recorded: the stored set and the assignments never fall out of step.
+     */
+    public fun reconciled(operatorId: UUID): String?
+
+    /** Gives [roleId] to [operatorId] from groups: a new assignment, or one given by hand that the groups now also call for. */
+    public fun add(
+        operatorId: UUID,
+        roleId: UUID,
+        at: Instant,
+    ): Boolean
+
+    /** Takes what the groups gave of [roleId]; true when the operator no longer holds the role. */
+    public fun remove(
+        operatorId: UUID,
+        roleId: UUID,
+    ): Boolean
+
+    /** Marks an assignment from groups as given by hand too; false when there is none or it is by hand already. */
+    public fun markByHand(
+        operatorId: UUID,
+        roleId: UUID,
+    ): Boolean
+}
