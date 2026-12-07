@@ -193,6 +193,18 @@ class ExternalGrantsApiTest
         }
 
         @Test
+        fun `a mapping without a check URI is reported at startup, not ignored`() {
+            val problems =
+                ExternalGrantsConfiguration.problems(
+                    IdentityProperties.ExternalGrants(
+                        mapping = listOf(IdentityProperties.ExternalGrantMapping("users", "view", listOf("Identity.Users.Read"))),
+                    ),
+                    modules,
+                )
+            assertTrue(problems.single().contains("check-uri is empty"), problems.toString())
+        }
+
+        @Test
         fun `a principal that is not a user is not asked about, so it keeps the identity module's grants`() {
             val vendor = SqlVendor.of(dataSource)
             val agent = UUID.randomUUID()

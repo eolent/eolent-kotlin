@@ -81,8 +81,15 @@ public class ExternalGrantsConfiguration {
             external: IdentityProperties.ExternalGrants,
             modules: ModuleSet,
         ): List<String> {
-            if (!external.enabled) return emptyList()
             val prefix = "eolent.identity.external-grants"
+            // A mapping without a check URI (a typo in its key, say) would be ignored silently.
+            if (!external.enabled) {
+                return listOfNotNull(
+                    "$prefix.mapping is set but $prefix.check-uri is empty: the mapping has no effect.".takeIf {
+                        external.mapping.isNotEmpty()
+                    },
+                )
+            }
             val template = external.checkUri.orEmpty()
             val rows =
                 external.mapping.flatMapIndexed { index, row ->
