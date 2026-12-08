@@ -39,4 +39,17 @@ class TenantSeedsTest {
         seeds.ensureAll(null, null)
         assertEquals(emptyList(), ran)
     }
+
+    @Test
+    fun `a tenant whose seed fails does not stop the others, and is answered`() {
+        val failing =
+            object : TenantSeed {
+                override fun ensure() {
+                    if (TenantContext.currentTenantId == a) error("the database is away")
+                }
+            }
+        val failures = TenantSeeds(listOf(failing, seed("lookup"))).ensureAll(null, active)
+        assertEquals(setOf(a), failures.keys)
+        assertEquals(listOf("lookup" to b), ran)
+    }
 }

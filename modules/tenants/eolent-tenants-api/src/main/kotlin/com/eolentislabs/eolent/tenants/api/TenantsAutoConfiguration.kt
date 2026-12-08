@@ -24,6 +24,7 @@ import com.eolentislabs.eolent.tenants.infrastructure.JdbcPendingAdministratorSt
 import com.eolentislabs.eolent.tenants.infrastructure.JdbcReleasedSlugStore
 import com.eolentislabs.eolent.tenants.infrastructure.JdbcTenantStore
 import org.springframework.beans.factory.ObjectProvider
+import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
@@ -31,7 +32,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
-import org.springframework.core.annotation.Order
+import org.springframework.core.Ordered
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.time.Clock
 import java.time.Duration
@@ -145,14 +146,17 @@ public class TenantsAutoConfiguration {
     @Bean
     public fun eolentTenantSeedsOfNewTenants(seeds: TenantSeeds): TenantSeedsOfNewTenants = TenantSeedsOfNewTenants(seeds)
 
-    // Before the kernel's run of the tenant seeds at the start, which then finds these tenants.
+    // Before the kernel's run of the tenant seeds at the start (an Ordered runner), which then finds these tenants.
     @Bean
-    @Order(EolentTenantSeedsAutoConfiguration.START_ORDER - 1)
     public fun eolentTenantsSeed(
         provisioner: TenantProvisioner,
         properties: TenantsProperties,
     ): ApplicationRunner =
-        ApplicationRunner {
-            properties.seed.forEach { provisioner.ensure(TenantSeed(it.id, it.slug, it.name, it.administratorEmail)) }
+        object : ApplicationRunner, Ordered {
+            override fun run(args: ApplicationArguments) {
+                properties.seed.forEach { provisioner.ensure(TenantSeed(it.id, it.slug, it.name, it.administratorEmail)) }
+            }
+
+            override fun getOrder(): Int = EolentTenantSeedsAutoConfiguration.START_ORDER - 1
         }
 }
