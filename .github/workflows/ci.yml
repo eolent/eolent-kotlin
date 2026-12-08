@@ -88,16 +88,17 @@ jobs:
         run: |
           java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
-      - name: eolent module add and entity add, with a field of every type, a field of values and a reference (their tests run in the build below)
+      - name: eolent module add and entity add, with a field of every type, a field of values, a lookup and references (their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
           java eolent/Eolent.java module add Tracker --entity Project
+          java eolent/Eolent.java entity add Priority --module Tracker --plural Priorities --lookup --row Low --row Normal --row High
           java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
             --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
-            --field reporter:long --field externalId:guid --field projectId:guid:ref=Project
+            --field reporter:long --field externalId:guid --field projectId:guid:ref=Project --field priorityId:guid:ref=Priority
       - name: eolent migrations add, a change written by hand in both databases' files (the build below runs it)
         working-directory: ${{ runner.temp }}/Tickets
         env:
@@ -105,7 +106,7 @@ jobs:
         run: |
           java eolent/Eolent.java migrations add AddTicketNote
           for vendor in postgresql mysql; do
-            echo "alter table tracker_ticket add column note varchar(200);" >> src/main/resources/db/migration/$vendor/V3__add_ticket_note.sql
+            echo "alter table tracker_ticket add column note varchar(200);" >> src/main/resources/db/migration/$vendor/V4__add_ticket_note.sql
           done
           java eolent/Eolent.java migrations add AddTicketNote --json > "$RUNNER_TEMP/migrations.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/migrations.json"
@@ -144,7 +145,7 @@ jobs:
           java eolent/Eolent.java migrations apply
           # A repeat has nothing to apply.
           java eolent/Eolent.java migrations apply
-          history "select count(*) from flyway_schema_history where version = '3' and success" | grep -qx 1
+          history "select count(*) from flyway_schema_history where version = '4' and success" | grep -qx 1
           docker compose down -v
       # No database runs in this job (the tests used Testcontainers): the export must not need one.
       - name: The API description without a database
