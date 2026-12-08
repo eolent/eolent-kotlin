@@ -108,31 +108,42 @@ internal class JobAdd(
         calendar: String?,
     ): String? =
         when {
-            !name.matches(JOB_NAME) -> "the job name '$given' must be PascalCase segments separated by dots, for example Cnb.Load"
+            !name.matches(JOB_NAME) -> {
+                "the job name '$given' must be PascalCase segments separated by dots, for example Cnb.Load"
+            }
 
-            tenancy !in TENANCIES -> "--tenancy is perTenant, host or boundTenant, not '$tenancy'"
+            tenancy !in TENANCIES -> {
+                "--tenancy is perTenant, host or boundTenant, not '$tenancy'"
+            }
 
-            cron != null && cron
-                .trim()
-                .split(
-                    Regex("\\s+"),
-                ).size != CRON_FIELDS -> "--cron has five fields: minute hour day-of-month month day-of-week"
+            // Single spaces only, as the manifest schema and JobSchedule read it: a doubled space is an empty field.
+            cron != null && cron.trim().split(' ').size != CRON_FIELDS -> {
+                "--cron has five fields separated by single spaces: minute hour day-of-month month day-of-week"
+            }
 
-            zone !in ZoneId.getAvailableZoneIds() -> "--time-zone '$zone' is not an IANA time zone name"
+            zone !in ZoneId.getAvailableZoneIds() -> {
+                "--time-zone '$zone' is not an IANA time zone name"
+            }
 
             calendar != null &&
                 !calendar.matches(
                     CALENDAR,
                 )
-            -> "--calendar '$calendar' is not a calendar name (workingDays, workingDays:CZ, ...)"
+            -> {
+                "--calendar '$calendar' is not a calendar name (workingDays, workingDays:CZ, ...)"
+            }
 
             cron == null && (
                 args.option(
                     "time-zone",
                 ) != null || calendar != null
-            ) -> "--time-zone and --calendar belong to a schedule: give --cron"
+            ) -> {
+                "--time-zone and --calendar belong to a schedule: give --cron"
+            }
 
-            else -> null
+            else -> {
+                null
+            }
         }
 
     @Suppress("LongParameterList")
@@ -279,7 +290,8 @@ internal class ClientAdd(
                 .put("valueType", "string")
                 .put("description", "The base address of $service.")
                 .put("default", base ?: "https://${service.lowercase(Locale.ROOT)}.example.invalid")
-                .put("scope", "tenant"),
+                // The deployment's, never a tenant's: the credentials go where it points (hub ADR 0022 decision 5).
+                .put("scope", "global"),
         )
         if (keySetting != null) {
             addOnce(

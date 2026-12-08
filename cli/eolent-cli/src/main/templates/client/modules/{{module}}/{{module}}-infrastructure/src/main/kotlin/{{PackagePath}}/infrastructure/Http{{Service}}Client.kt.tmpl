@@ -16,7 +16,12 @@ class Http{{Service}}Client(
     private val settings: Settings,
 {{/Key}}
 ) : {{Service}}Client {
-    private val client = clients.client("{{clientName}}") { baseAddressSetting = "{{BaseSetting}}" }
+    // The address is an operator's setting: checked (no internal address, pinned, no redirect) like any address set at run time.
+    private val client =
+        clients.client("{{clientName}}") {
+            baseAddressSetting = "{{BaseSetting}}"
+            checkAddresses = true
+        }
 
     override fun status(): Int =
         client

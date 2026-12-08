@@ -3,6 +3,8 @@ package {{AppPackage}}
 import com.eolentislabs.eolent.data.AesGcmSecretProtector
 import com.eolentislabs.eolent.data.SecretKeyRing
 import com.eolentislabs.eolent.http.EolentHttpClients
+import com.eolentislabs.eolent.http.ExemptAddress
+import com.eolentislabs.eolent.http.OutgoingAddressPolicy
 import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
@@ -48,7 +50,10 @@ class {{Service}}ClientTest {
 {{/Key}}
         }
 
-    private val client = Http{{Service}}Client(EolentHttpClients(settings){{#Key}}, settings{{/Key}})
+    // The recorded service is on loopback over http: exempted here, as only a test deployment may.
+    private val addresses = OutgoingAddressPolicy(listOf(ExemptAddress("127.0.0.1", server.address.port)), requireHttps = false)
+
+    private val client = Http{{Service}}Client(EolentHttpClients(settings, addresses = addresses){{#Key}}, settings{{/Key}})
 
     @AfterTest
     fun stop() = server.stop(0)
