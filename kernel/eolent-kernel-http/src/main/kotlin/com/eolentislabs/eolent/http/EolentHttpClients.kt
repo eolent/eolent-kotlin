@@ -22,7 +22,6 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.util.DefaultUriBuilderFactory
 import org.springframework.web.util.UriBuilder
 import org.springframework.web.util.UriBuilderFactory
-import java.io.IOException
 import java.net.URI
 import java.time.Duration
 
@@ -224,11 +223,10 @@ public class EolentHttpClients(
                         if (options.circuitBreaker) breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, ServerError(status))
                         log(request, status.toString(), took, attempt)
                         "answered $status"
-                    } catch (exception: IOException) {
-                        val took = System.nanoTime() - t0
-                        if (options.circuitBreaker) breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, exception)
-                        log(request, exception.javaClass.simpleName, took, attempt)
-                        "failed (${exception.javaClass.simpleName})"
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") exception: Exception,
+                    ) {
+                        failed(request, exception, t0, attempt)
                     }
                 val wait = Duration.ofMillis(backoff.apply(attempt))
                 val elapsed = Duration.ofNanos(System.nanoTime() - started)
@@ -237,6 +235,29 @@ public class EolentHttpClients(
                 attempt++
             }
         }
+
+        // A failure of an attempt counts against the breaker and ends as 503 Eolent.Unavailable when no attempt is left.
+        private fun failed(
+            request: HttpRequest,
+            exception: Exception,
+            t0: Long,
+            attempt: Int,
+        ): String {
+            val took = System.nanoTime() - t0
+            // A host that resolves to an internal address at connection time (DNS rebinding): refused, not retried, and
+            // not the service's failure, so the breaker's permit is given back.
+            refusedIn(exception)?.let { refused ->
+                if (options.circuitBreaker) breaker.releasePermission()
+                log(request, "refused", took, attempt)
+                throw unavailable("${refused.message}", refused)
+            }
+            if (options.circuitBreaker) breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, exception)
+            log(request, exception.javaClass.simpleName, took, attempt)
+            return "failed (${exception.javaClass.simpleName})"
+        }
+
+        private fun refusedIn(exception: Throwable): RefusedAddressException? =
+            generateSequence(exception) { it.cause }.take(MAX_CAUSES).filterIsInstance<RefusedAddressException>().firstOrNull()
 
         private fun checkAddress(request: HttpRequest) {
             try {
@@ -270,6 +291,7 @@ public class EolentHttpClients(
             const val SERVER_ERROR = 500
             const val RANDOMIZATION = 0.5
             const val NANOS_PER_MILLI = 1_000_000L
+            const val MAX_CAUSES = 8
         }
     }
 
