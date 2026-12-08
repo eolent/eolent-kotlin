@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
@@ -100,6 +101,8 @@ class TenantsApiTest
         private val tokens: OwnTokenIssuer,
         private val jdbc: JdbcTemplate,
         private val directory: TenantDirectory,
+        private val activeTenants: ActiveTenantList,
+        private val stores: com.eolentislabs.eolent.tenants.application.TenantStores,
     ) {
         private val mapper = JsonMapper.builder().build()
 
@@ -256,6 +259,18 @@ class TenantsApiTest
                 1,
                 jdbc.queryForObject("select count(*) from eolent_outbox where type = 'tenants.tenant.suspended'", Int::class.java),
             )
+        }
+
+        @Test
+        fun `the active tenants, the targets of perTenant jobs, leave out a suspended one and page through all`() {
+            val ids = (1..3).map { create("tenant-$it", "Tenant $it").body!!.get("id").stringValue() }
+            call("POST", "/api/v1/tenants/${ids[1]}/actions/suspend")
+            val alpha = "6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10"
+            assertEquals(setOf(alpha, ids[0], ids[2]), activeTenants.listActive().map { it.toString() }.toSet())
+            val paged =
+                com.eolentislabs.eolent.tenants.application
+                    .ActiveTenants(stores.tenants, pageSize = 1)
+            assertEquals(setOf(alpha, ids[0], ids[2]), paged.listActive().map { it.toString() }.toSet())
         }
 
         @Test

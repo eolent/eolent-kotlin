@@ -6,8 +6,10 @@ import com.eolentislabs.eolent.data.ModuleSchema
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
+import com.eolentislabs.eolent.tenants.application.ActiveTenants
 import com.eolentislabs.eolent.tenants.application.ReservedSlugs
 import com.eolentislabs.eolent.tenants.application.TenantCacheInvalidator
 import com.eolentislabs.eolent.tenants.application.TenantProvisioner
@@ -82,6 +84,11 @@ public class TenantsAutoConfiguration {
             JdbcPendingAdministratorStore(jdbc, schema.vendor),
         )
     }
+
+    /** The targets of `perTenant` jobs. */
+    @Bean
+    @ConditionalOnMissingBean(ActiveTenantList::class)
+    public fun eolentActiveTenants(stores: TenantStores): ActiveTenants = ActiveTenants(stores.tenants)
 
     @Bean
     @ConditionalOnMissingBean(TenantDirectory::class)
