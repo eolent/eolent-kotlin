@@ -676,6 +676,7 @@ internal object Isolation {
                 "IsolationCreate".takeIf { operations.create },
                 "IsolationUpdate".takeIf { operations.update },
                 "IsolationDelete".takeIf { operations.delete },
+                "IsolationNoIfMatch".takeIf { !operations.update && !operations.delete },
             )
         }
 

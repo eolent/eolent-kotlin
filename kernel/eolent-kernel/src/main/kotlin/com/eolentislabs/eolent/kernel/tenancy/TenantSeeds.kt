@@ -32,14 +32,25 @@ public class TenantSeeds(
 
     /**
      * Runs the seeds in every tenant of the deployment: the fixed tenant of a single-tenant deployment, else every tenant
-     * [active] names (none without the tenants module).
+     * [active] names (none without the tenants module). A tenant whose seeds fail does not stop the others: its failure
+     * is answered, by tenant, and its seeds run again at the next start (or from its event).
      */
     public fun ensureAll(
         fixedTenantId: UUID?,
         active: ActiveTenants?,
-    ) {
-        if (seeds.isEmpty()) return
+    ): Map<UUID, RuntimeException> {
+        if (seeds.isEmpty()) return emptyMap()
         val tenants = fixedTenantId?.let(::listOf) ?: active?.activeTenantIds().orEmpty()
-        tenants.forEach(::ensure)
+        val failures = linkedMapOf<UUID, RuntimeException>()
+        for (tenant in tenants) {
+            try {
+                ensure(tenant)
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+            ) {
+                failures[tenant] = failure
+            }
+        }
+        return failures
     }
 }
