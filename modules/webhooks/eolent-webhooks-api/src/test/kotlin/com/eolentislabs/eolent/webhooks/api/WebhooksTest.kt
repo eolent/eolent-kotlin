@@ -370,6 +370,37 @@ class WebhooksTest
          * the pause period the subscription is set inactive and its paused event is published. On a controlled clock.
          */
         @Test
+        fun `a round's due deliveries are one per subscription, so a backlog does not starve the others`() {
+            val busy = UUID.fromString(subscribe("/slow/busy").body!!.get("id").stringValue())
+            val quiet = UUID.fromString(subscribe("/slow/quiet").body!!.get("id").stringValue())
+            // Due tomorrow, read as of tomorrow: the application's own dispatcher, at the real time, leaves them alone.
+            val later = Instant.now().plusSeconds(86_400).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+            val deliveries =
+                listOf(busy, busy, busy, quiet).mapIndexed { i, subscription ->
+                    pending(subscription, later.plusSeconds(i.toLong())).also(store::insertDelivery)
+                }
+            val due = store.due(later.plusSeconds(10), 2)
+            assertEquals(setOf(busy, quiet), due.map { it.subscriptionId }.toSet())
+            assertEquals(deliveries.first().id, due.single { it.subscriptionId == busy }.id, "a subscription's earliest goes first")
+        }
+
+        private fun pending(
+            subscription: UUID,
+            at: Instant,
+        ) = Delivery(
+            id = UUID.randomUUID(),
+            subscriptionId = subscription,
+            tenantId = TENANT_A.id,
+            eventId = UUID.randomUUID(),
+            eventType = "widgets.widget.created",
+            eventJson = "{}",
+            status = DeliveryStatus.PENDING,
+            attempts = 0,
+            createdAt = at,
+            nextAttemptAt = at,
+        )
+
+        @Test
         fun `one delivery of a subscription is in flight at a time, across instances`() {
             val subscription = UUID.fromString(subscribe("/slow/one").body!!.get("id").stringValue())
             // Due tomorrow, so the application's own dispatcher leaves them alone; take() does not look at the time.
