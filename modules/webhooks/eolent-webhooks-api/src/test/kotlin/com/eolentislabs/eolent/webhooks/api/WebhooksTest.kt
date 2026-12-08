@@ -14,6 +14,8 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import com.eolentislabs.eolent.webhooks.application.Delivery
+import com.eolentislabs.eolent.webhooks.application.DeliveryStatus
 import com.eolentislabs.eolent.webhooks.application.WebhookOptions
 import com.eolentislabs.eolent.webhooks.infrastructure.JdbcWebhookStore
 import com.eolentislabs.eolent.webhooks.infrastructure.WebhookDispatcher
@@ -367,6 +369,34 @@ class WebhooksTest
          * A receiver that keeps failing: the delivery is retried with doubling waits, and when every attempt has failed for
          * the pause period the subscription is set inactive and its paused event is published. On a controlled clock.
          */
+        @Test
+        fun `one delivery of a subscription is in flight at a time, across instances`() {
+            val subscription = UUID.fromString(subscribe("/slow/one").body!!.get("id").stringValue())
+            // Due tomorrow, so the application's own dispatcher leaves them alone; take() does not look at the time.
+            val later = Instant.now().plusSeconds(86_400).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+            val (first, second) =
+                (1..2).map {
+                    Delivery(
+                        id = UUID.randomUUID(),
+                        subscriptionId = subscription,
+                        tenantId = TENANT_A.id,
+                        eventId = UUID.randomUUID(),
+                        eventType = "widgets.widget.created",
+                        eventJson = "{}",
+                        status = DeliveryStatus.PENDING,
+                        attempts = 0,
+                        createdAt = later,
+                        nextAttemptAt = later,
+                    ).also(store::insertDelivery)
+                }
+            val now = Instant.now()
+            assertTrue(store.take(first, now), "the first delivery is taken")
+            // Another instance that also found nothing in flight: the subscription's mark refuses it.
+            assertFalse(store.take(second, now), "a second delivery of the same subscription was taken while one is in flight")
+            assertTrue(store.finish(first.copy(status = DeliveryStatus.DELIVERING), false, 503, "answered 503", later, now))
+            assertTrue(store.take(second, now), "the mark went with the first attempt's end")
+        }
+
         @Test
         fun `a subscription that keeps failing is retried and then paused`() {
             val now = AtomicInteger(0)
