@@ -18,13 +18,14 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * The holiday overrides (`eolent_job_holiday`). The operations work in the current tenant, whose condition every
  * statement adds itself (plain JDBC is not confined by Hibernate). The scheduler reads them through [HolidayOverrides]
- * for the tenant of each occurrence, from a cache of [cacheDuration] per tenant that a change of the tenant clears.
+ * for the tenant of each occurrence, from a short cache of [cacheDuration] per tenant (other instances see a change within it),
+ * which [changed] clears after the change committed, so no read of the rows before the commit is kept.
  */
 public class JdbcHolidayStore(
     private val jdbc: JdbcClient,
     private val vendor: SqlVendor,
     private val clock: Clock = Clock.systemUTC(),
-    private val cacheDuration: Duration = Duration.ofMinutes(1),
+    private val cacheDuration: Duration = Duration.ofSeconds(DEFAULT_CACHE_SECONDS),
 ) : HolidayStore,
     HolidayOverrides {
     private class Cached(
@@ -49,7 +50,6 @@ public class JdbcHolidayStore(
                 holiday.kind.name.lowercase(),
                 vendor.instant(holiday.createdAt),
             ).update()
-        cache.remove(tenantId)
     }
 
     override fun get(id: UUID): Holiday? =
@@ -68,7 +68,6 @@ public class JdbcHolidayStore(
                     "delete from eolent_job_holiday where id = ? and tenant_id = ?",
                 ).args(vendor.uuid(id), vendor.uuid(tenantId))
                 .update()
-        cache.remove(tenantId)
         return removed == 1
     }
 
@@ -85,6 +84,10 @@ public class JdbcHolidayStore(
                         it
                 }
         return cached.days[calendar to date]
+    }
+
+    override fun changed(tenantId: UUID) {
+        cache.remove(tenantId)
     }
 
     private fun byTenant(tenantId: UUID): List<Holiday> =
@@ -109,5 +112,6 @@ public class JdbcHolidayStore(
 
     private companion object {
         const val SELECT = "select id, tenant_id, holiday_date, calendar, kind, created_at from eolent_job_holiday"
+        const val DEFAULT_CACHE_SECONDS = 5L
     }
 }
