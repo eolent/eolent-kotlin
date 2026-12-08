@@ -35,10 +35,13 @@ public class OutgoingCallOptions {
 
     public var connectTimeout: Duration = Duration.ofSeconds(DEFAULT_CONNECT_SECONDS)
 
-    /** One attempt, until the whole answer is read. */
+    /**
+     * The longest wait for the service within one attempt: to connect a pooled connection, for the answer, and between two
+     * reads of it. It is an inactivity limit, not a deadline: a service that keeps sending slowly keeps its attempt open.
+     */
     public var attemptTimeout: Duration = Duration.ofSeconds(DEFAULT_ATTEMPT_SECONDS)
 
-    /** All attempts of one call together: no retry starts that could end after it. */
+    /** All attempts of one call together: no retry starts that could end after it (it is checked between attempts). */
     public var totalTimeout: Duration = Duration.ofSeconds(DEFAULT_TOTAL_SECONDS)
 
     /** Attempts of a call that may be repeated (safe methods, or one marked [OutgoingCalls.RETRYABLE]); 1 for any other. */

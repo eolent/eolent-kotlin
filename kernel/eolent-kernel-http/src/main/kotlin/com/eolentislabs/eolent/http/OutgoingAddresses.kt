@@ -128,7 +128,8 @@ public class OutgoingAddressPolicy(
         private const val V6 = 16
 
         // Unspecified, private, loopback, link-local, shared (CGNAT), documentation, benchmarking, multicast, reserved and
-        // broadcast IPv4; unspecified, loopback, discard, unique local, link-local, documentation and multicast IPv6.
+        // broadcast IPv4; unspecified, loopback, discard, unique local, link-local, documentation and multicast IPv6, and the
+        // tunnels that carry an IPv4 address in an IPv6 one (6to4 2002::/16, Teredo 2001::/32), refused whole.
         private val BLOCKED =
             listOf(
                 "0.0.0.0/8",
@@ -150,6 +151,8 @@ public class OutgoingAddressPolicy(
                 "fc00::/7",
                 "fe80::/10",
                 "2001:db8::/32",
+                "2002::/16",
+                "2001::/32",
                 "ff00::/8",
             ).map(Block::of)
 
