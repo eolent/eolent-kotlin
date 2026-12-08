@@ -1,6 +1,6 @@
 # Releasing the artifacts
 
-Every artifact of `kernel/*`, `modules/*/*` and the command line `cli/eolent-cli` (37 of them, group `com.eolentislabs.eolent`) is released together, with one version (hub ADR 0004, lockstep). The release workflow (`.github/workflows/release.yml`) does everything up to the publication on every version tag, and publishes to Maven Central only when two switches are on. This page is the maintainer's guide; the gates a release must pass are in the hub's [release checklist](https://github.com/eolent/eolent/blob/main/docs/release-checklist.md).
+Every artifact of `kernel/*`, `modules/*/*` and the command line `cli/eolent-cli` (38 of them, group `com.eolentislabs.eolent`) is released together, with one version (hub ADR 0004, lockstep). The release workflow (`.github/workflows/release.yml`) does everything up to the publication on every version tag, and publishes to Maven Central only when two switches are on. This page is the maintainer's guide; the gates a release must pass are in the hub's [release checklist](https://github.com/eolent/eolent/blob/main/docs/release-checklist.md).
 
 ## The version line
 

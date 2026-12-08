@@ -20,8 +20,12 @@ icu4j = "79.1"
 springdoc = "3.2.1"
 # The public holidays of the built-in working-day calendars (hub ADR 0014 row Jollyday; JAXB binding).
 jollyday = "2.25.0"
+# Retries and the circuit breaker of outgoing calls (hub ADR 0014 row Resilience4j).
+resilience4j = "2.4.0"
 
 [libraries]
+resilience4j-core = { module = "io.github.resilience4j:resilience4j-core", version.ref = "resilience4j" }
+resilience4j-circuitbreaker = { module = "io.github.resilience4j:resilience4j-circuitbreaker", version.ref = "resilience4j" }
 jollyday-core = { module = "de.focus-shift:jollyday-core", version.ref = "jollyday" }
 jollyday-jaxb = { module = "de.focus-shift:jollyday-jaxb", version.ref = "jollyday" }
 springdoc-webmvc-api = { module = "org.springdoc:springdoc-openapi-starter-webmvc-api", version.ref = "springdoc" }
