@@ -77,7 +77,7 @@ public data class WebhookDeliveryResponse(
     val subscriptionId: UUID,
     val eventId: UUID,
     val eventType: String,
-    /** `pending`, `delivering`, `delivered` or `failed`. */
+    /** `pending`, `delivering` (an attempt in flight), `succeeded` or `failed`, as eolent-dotnet names them. */
     val status: String,
     val attempts: Int,
     val createdAt: Instant,

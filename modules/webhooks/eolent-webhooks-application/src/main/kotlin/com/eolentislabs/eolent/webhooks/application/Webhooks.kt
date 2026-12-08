@@ -52,7 +52,7 @@ public enum class DeliveryStatus(
     DELIVERING("delivering"),
 
     /** A receiver answered 2xx. */
-    DELIVERED("delivered"),
+    SUCCEEDED("succeeded"),
 
     /** Every attempt of the retry period failed; only a resend tries again. */
     FAILED("failed"),
