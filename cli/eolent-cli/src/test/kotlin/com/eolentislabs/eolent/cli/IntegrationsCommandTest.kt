@@ -1,0 +1,241 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** `eolent job add` and `eolent client add` in a module of an application that `eolent new` made, through the launcher. */
+class IntegrationsCommandTest {
+    private val version = System.getProperty("eolent.cli.version")
+    private val jar = Path.of(System.getProperty("eolent.cli.jar"))
+    private val work = Files.createTempDirectory("eolent-integrations-test")
+    private val repository = work.resolve("repository")
+    private val pin = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar)))
+    private val mapper = JsonMapper.builder().build()
+    private val app = work.resolve("Tickets")
+
+    init {
+        val folder = repository.resolve("com/eolentislabs/eolent/eolent-cli/$version").createDirectories()
+        Files.copy(jar, folder.resolve("eolent-cli-$version.jar"))
+        val source = Path.of(System.getProperty("eolent.launcher.source")).readText()
+        val launcher = TemplateEngine(mapOf("Version" to version, "Sha256" to pin)).render(source)
+        work
+            .resolve("launcher")
+            .createDirectories()
+            .resolve("Eolent.java")
+            .writeText(launcher)
+        check(eolent(work, "new", "Tickets").first == 0) { "eolent new failed" }
+        check(eolent(app, "module", "add", "Rates", "--entity", "Rate").first == 0) { "eolent module add failed" }
+    }
+
+    @AfterTest
+    fun clean() {
+        work.toFile().deleteRecursively()
+    }
+
+    private fun eolent(
+        folder: Path,
+        vararg args: String,
+    ): Pair<Int, JsonNode> {
+        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val launcher = work.resolve("launcher/Eolent.java").toString()
+        val command =
+            listOf(java, "-Duser.home=${work.resolve("home")}", "-Deolent.repository=${repository.toUri()}", launcher) + args + "--json"
+        val out = work.resolve("out.json")
+        val process =
+            ProcessBuilder(
+                command,
+            ).directory(folder.toFile()).redirectOutput(out.toFile()).redirectError(work.resolve("err.txt").toFile()).start()
+        check(process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "eolent did not finish" }
+        return process.exitValue() to mapper.readTree(out.readText())
+    }
+
+    private fun statuses(report: JsonNode) = (0 until report["steps"].size()).map { report["steps"][it]["status"].asString() }.toSet()
+
+    private val manifestPath = "modules/rates/rates-api/src/main/resources/META-INF/eolent/modules/rates/module.json"
+
+    private fun manifest(): JsonNode = mapper.readTree(app.resolve(manifestPath).readText())
+
+    @Test
+    fun `job add writes the class, its registration, its manifest entry with a run permission, and a test`() {
+        val (code, report) =
+            eolent(
+                app,
+                "job",
+                "add",
+                "Cnb.Load",
+                "--module",
+                "Rates",
+                "--cron",
+                "45 14 * * MON-FRI",
+                "--time-zone",
+                "Europe/Prague",
+                "--calendar",
+                "workingDays:CZ",
+            )
+        assertEquals(0, code, report.toString())
+        assertTrue(
+            app.resolve("modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application/CnbLoadJob.kt").exists(),
+        )
+        val configuration =
+            app
+                .resolve(
+                    "modules/rates/rates-api/src/main/kotlin/com/example/tickets/rates/api/CnbLoadJobConfiguration.kt",
+                ).readText()
+        assertTrue("JobRegistration(\"Rates.Cnb.Load\", CnbLoadJob())" in configuration, configuration)
+        assertTrue(
+            app
+                .resolve(
+                    "src/test/kotlin/com/example/tickets/CnbLoadJobTest.kt",
+                ).readText()
+                .contains("JobSchedule.parse(\"45 14 * * MON-FRI\", \"Europe/Prague\")"),
+        )
+        val job = manifest()["jobs"][0]
+        assertEquals("Rates.Cnb.Load", job["name"].asString())
+        assertEquals("perTenant", job["tenancy"].asString())
+        assertEquals("workingDays:CZ", job["schedule"]["calendar"].asString())
+        assertEquals("Rates.Jobs.Run", job["runPermission"].asString())
+        assertTrue(manifest()["permissions"].any { it["name"].asString() == "Rates.Jobs.Run" })
+        val (again, repeat) =
+            eolent(
+                app,
+                "job",
+                "add",
+                "Cnb.Load",
+                "--module",
+                "Rates",
+                "--cron",
+                "45 14 * * MON-FRI",
+                "--time-zone",
+                "Europe/Prague",
+                "--calendar",
+                "workingDays:CZ",
+            )
+        assertEquals(0, again)
+        assertEquals(setOf("skipped"), statuses(repeat))
+    }
+
+    @Test
+    fun `a host job gets a host run permission, or none, and no placeholder is left`() {
+        assertEquals(0, eolent(app, "job", "add", "Rates.Prune", "--module", "Rates", "--tenancy", "host").first)
+        assertEquals(0, eolent(app, "job", "add", "Archive", "--module", "Rates", "--tenancy", "host", "--no-run-permission").first)
+        val jobs = manifest()["jobs"]
+        assertEquals("Rates.HostJobs.Run", jobs[0]["runPermission"].asString())
+        assertEquals("host", manifest()["permissions"].first { it["name"].asString() == "Rates.HostJobs.Run" }["scope"].asString())
+        assertFalse(jobs[1].has("runPermission"))
+        assertFalse(jobs[1].has("schedule"))
+        val test = app.resolve("src/test/kotlin/com/example/tickets/ArchiveJobTest.kt").readText()
+        assertFalse("{{" in test || "JobSchedule" in test, test)
+    }
+
+    @Test
+    fun `job add checks its input before writing anything`() {
+        for (args in listOf(
+            listOf("job", "add", "load", "--module", "Rates"),
+            listOf("job", "add", "Load", "--module", "Rates", "--tenancy", "everyone"),
+            listOf("job", "add", "Load", "--module", "Rates", "--cron", "* * *"),
+            listOf("job", "add", "Load", "--module", "Rates", "--cron", "0 6 * * *", "--time-zone", "Mars/Olympus"),
+            listOf("job", "add", "Load", "--module", "Rates", "--calendar", "workingDays"),
+            listOf("job", "add", "Load", "--module", "Nope"),
+        )) {
+            val (code, report) = eolent(app, *args.toTypedArray())
+            assertEquals(1, code, "$args: $report")
+        }
+        assertFalse(manifest().has("jobs"))
+    }
+
+    @Test
+    fun `client add writes the client in three layers, its settings, its dependency and a test`() {
+        val (code, report) =
+            eolent(
+                app,
+                "client",
+                "add",
+                "Cnb",
+                "--module",
+                "Rates",
+                "--auth",
+                "key",
+                "--header",
+                "X-Cnb-Key",
+                "--base-address",
+                "https://api.cnb.cz",
+            )
+        assertEquals(0, code, report.toString())
+        val client =
+            app
+                .resolve(
+                    "modules/rates/rates-infrastructure/src/main/kotlin/com/example/tickets/rates/infrastructure/HttpCnbClient.kt",
+                ).readText()
+        assertTrue("baseAddressSetting = \"Rates.Cnb.BaseAddress\"" in client && ".header(\"X-Cnb-Key\", apiKey())" in client, client)
+        assertTrue(
+            app.resolve("modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application/CnbClient.kt").exists(),
+        )
+        assertTrue(app.resolve("modules/rates/rates-api/src/main/kotlin/com/example/tickets/rates/api/CnbClientConfiguration.kt").exists())
+        assertTrue(app.resolve("src/test/kotlin/com/example/tickets/CnbClientTest.kt").exists())
+        val settings = manifest()["settings"]
+        assertEquals("https://api.cnb.cz", settings.first { it["name"].asString() == "Rates.Cnb.BaseAddress" }["default"].asString())
+        assertEquals("secret", settings.first { it["name"].asString() == "Rates.Cnb.ApiKey" }["valueType"].asString())
+        assertTrue("api(libs.eolent.kernel.http)" in app.resolve("modules/rates/rates-infrastructure/build.gradle.kts").readText())
+        assertTrue("eolent-kernel-http = " in app.resolve("gradle/libs.versions.toml").readText())
+        assertEquals(
+            setOf("skipped"),
+            statuses(
+                eolent(
+                    app,
+                    "client",
+                    "add",
+                    "Cnb",
+                    "--module",
+                    "Rates",
+                    "--auth",
+                    "key",
+                    "--header",
+                    "X-Cnb-Key",
+                    "--base-address",
+                    "https://api.cnb.cz",
+                ).second,
+            ),
+        )
+    }
+
+    @Test
+    fun `a client without a key has no secret setting, and client add checks its input`() {
+        assertEquals(0, eolent(app, "client", "add", "Ares", "--module", "Rates").first)
+        assertFalse(manifest()["settings"].any { it["name"].asString() == "Rates.Ares.ApiKey" })
+        assertFalse(
+            "apiKey" in
+                app
+                    .resolve(
+                        "modules/rates/rates-infrastructure/src/main/kotlin/com/example/tickets/rates/infrastructure/HttpAresClient.kt",
+                    ).readText(),
+        )
+        for (args in listOf(
+            listOf("client", "add", "cnb", "--module", "Rates"),
+            listOf("client", "add", "Vies", "--module", "Rates", "--auth", "token"),
+            listOf("client", "add", "Vies", "--module", "Rates", "--base-address", "http://plain.example"),
+            listOf("client", "add", "Vies", "--module", "Rates", "--header", "X-Key"),
+        )) {
+            assertEquals(1, eolent(app, *args.toTypedArray()).first, args.toString())
+        }
+    }
+
+    private companion object {
+        const val TIMEOUT_SECONDS = 120L
+    }
+}

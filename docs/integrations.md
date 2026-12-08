@@ -4,6 +4,8 @@ How a module of this stack talks to the world outside the application. The contr
 
 ## Calling an outside service
 
+`eolent client add <Service> --module <Module> [--base-address https://...] [--auth key]` writes such a client, its settings and a test.
+
 One client per outside service, made by `EolentHttpClients` (artifact `eolent-kernel-http`, a bean when the artifact is on the classpath):
 
 ```kotlin
@@ -36,7 +38,7 @@ Serve recorded answers from the JDK's `com.sun.net.httpserver.HttpServer` on loo
 
 ## Background jobs
 
-A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
+`eolent job add <Name> --module <Module> [--cron "<5 fields>"] [--time-zone <IANA>] [--calendar <calendar>]` writes a job, its registration, its manifest entry and a test. A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
 
 ```kotlin
 @Bean

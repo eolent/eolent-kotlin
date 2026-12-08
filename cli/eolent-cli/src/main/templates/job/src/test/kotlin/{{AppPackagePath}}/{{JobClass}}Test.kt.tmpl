@@ -1,0 +1,35 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.jobs.JobContext
+import com.eolentislabs.eolent.kernel.jobs.JobTrigger
+{{#Scheduled}}
+import com.eolentislabs.eolent.scheduler.JobSchedule
+{{/Scheduled}}
+import {{Package}}.application.{{JobClass}}
+import java.time.Instant
+import java.util.UUID
+import kotlin.test.Test
+{{#Scheduled}}
+import kotlin.test.assertNotNull
+{{/Scheduled}}
+
+/** The job {{JobName}}: one attempt with a controlled clock, the way the scheduler runs it. */
+class {{JobClass}}Test {
+    private val occurrence = Instant.parse("2026-01-05T08:00:00Z")
+
+    @Test
+    fun `one attempt runs, and a second one for the same occurrence too`() {
+        val tenant = {{#Tenant}}UUID.randomUUID(){{/Tenant}}{{#Host}}null{{/Host}}
+        val run = UUID.randomUUID()
+        for (attempt in 1..2) {
+            {{JobClass}}().run(JobContext("{{JobName}}", run, tenant, occurrence, JobTrigger.SCHEDULE, attempt, occurrence.plusSeconds(600)) { false })
+        }
+    }
+{{#Scheduled}}
+
+    @Test
+    fun `the schedule has a next occurrence`() {
+        assertNotNull(JobSchedule.parse("{{Cron}}", "{{TimeZone}}").nextAfter(occurrence))
+    }
+{{/Scheduled}}
+}

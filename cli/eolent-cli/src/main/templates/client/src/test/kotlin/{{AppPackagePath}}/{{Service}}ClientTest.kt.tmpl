@@ -1,0 +1,75 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.data.AesGcmSecretProtector
+import com.eolentislabs.eolent.data.SecretKeyRing
+import com.eolentislabs.eolent.http.EolentHttpClients
+import com.eolentislabs.eolent.kernel.errors.PlatformException
+import com.eolentislabs.eolent.kernel.manifest.ManifestReader
+import com.eolentislabs.eolent.kernel.manifest.ManifestValue
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.settings.InMemorySettingStore
+import com.eolentislabs.eolent.kernel.settings.SettingLevel
+import com.eolentislabs.eolent.kernel.settings.Settings
+import com.sun.net.httpserver.HttpServer
+import {{Package}}.infrastructure.Http{{Service}}Client
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.time.Clock
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+/** The client of {{Service}} against recorded answers on loopback: one test per answer the module must survive. */
+class {{Service}}ClientTest {
+    private val answer = AtomicReference(200)
+    private val seen = AtomicReference<String?>(null)
+    private val server =
+        HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/") { exchange ->
+                seen.set(exchange.requestHeaders.getFirst("{{Header}}"))
+                exchange.sendResponseHeaders(answer.get(), -1)
+                exchange.close()
+            }
+            start()
+        }
+
+    private val settings =
+        Settings(
+            ModuleSet.of(listOf(ManifestReader.read(javaClass.getResourceAsStream("/META-INF/eolent/modules/{{module}}/module.json")!!, "{{module}}"))),
+            InMemorySettingStore(),
+            Clock.systemUTC(),
+            secrets = AesGcmSecretProtector(SecretKeyRing.fromBase64(mapOf("test" to SecretKeyRing.newKey()), "test")),
+        ).also {
+            it.set("{{BaseSetting}}", SettingLevel.GLOBAL, ManifestValue.Text("http://127.0.0.1:${server.address.port}"))
+{{#Key}}
+            it.set("{{KeySetting}}", SettingLevel.GLOBAL, ManifestValue.Text("test-key"))
+{{/Key}}
+        }
+
+    private val client = Http{{Service}}Client(EolentHttpClients(settings){{#Key}}, settings{{/Key}})
+
+    @AfterTest
+    fun stop() = server.stop(0)
+
+    @Test
+    fun `an answer of the service is read`() {
+        assertEquals(200, client.status())
+{{#Key}}
+        assertEquals("test-key", seen.get())
+{{/Key}}
+    }
+
+    @Test
+    fun `a service that keeps failing is 503 Unavailable`() {
+        answer.set(503)
+        assertFailsWith<PlatformException> { client.status() }
+    }
+
+    @Test
+    fun `a refusal of the service is the module's to map`() {
+        answer.set(404)
+        assertEquals(404, client.status())
+    }
+}

@@ -1,0 +1,16 @@
+package {{Package}}.application
+
+import com.eolentislabs.eolent.kernel.jobs.EolentJob
+import com.eolentislabs.eolent.kernel.jobs.JobContext
+
+/**
+ * The job {{JobName}} of the {{Module}} module ({{Tenancy}}, spec/jobs.md). The scheduler runs each attempt on its own
+ * thread{{#Tenant}}, in the tenant of the run (context.tenantId){{/Tenant}}{{#Host}}, with no tenant{{/Host}}, with the system actor naming the job and the run.
+ */
+class {{JobClass}} : EolentJob {
+    override fun run(context: JobContext) {
+        // The work of one occurrence (context.scheduledAt), through the module's use cases, so validation, events and audit
+        // apply. It must be safe to run again for the same occurrence: an interrupted attempt is run again, so upsert by a
+        // natural key, or pass the outside service's idempotency key. Call context.checkNotCancelled() between long steps.
+    }
+}
