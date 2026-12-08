@@ -366,8 +366,9 @@ jobs:
 
   # The React kit's sample application in a real browser against this sample host (KOTLIN-SPRING-PLAN K6): eolent-react
   # at the commit in react-ref.txt runs its own end-to-end tests (pnpm e2e: sign-in with the host's tokens, widgets,
-  # the backend's validation error, the audit log, a user with no permissions, Czech and dark, sign-out), with the sample
-  # host where they expect eolent-dotnet's sample backend.
+  # the backend's validation error, the audit log, a user with no permissions, Czech and dark, sign-out, and the sign-in
+  # behind a proxy: the sample in proxy mode behind eolent-react's test proxy, which signs people in with a cookie and adds
+  # the host's tokens, hub ADR 0016), with the sample host where they expect eolent-dotnet's sample backend.
   web-sample:
     name: web sample (eolent-react's browser tests)
     runs-on: ubuntu-latest
