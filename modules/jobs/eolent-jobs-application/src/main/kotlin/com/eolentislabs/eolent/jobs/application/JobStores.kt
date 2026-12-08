@@ -99,4 +99,7 @@ public interface HolidayStore {
 
     /** Removes the override in the active transaction; false when there is none. */
     public fun remove(id: UUID): Boolean
+
+    /** The overrides of [tenantId] changed and the change committed: what was read of them before is stale. */
+    public fun changed(tenantId: UUID) {}
 }
