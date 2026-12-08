@@ -10,6 +10,16 @@ id="${1:-$(date -u +%Y-%m-%d)}"
 [[ "$id" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || die "A key id is letters, digits, hyphens and underscores."
 mkdir -p "$KEYS_DIR"
 [ ! -e "$KEYS_DIR/$id.key" ] || die "The key $id exists already: choose another id."
-# Readable by the host's user in the container (another uid than yours): the folder itself is what to protect.
-( umask 022; openssl rand -base64 32 > "$KEYS_DIR/$id.key" )
+# Owner and group only (0640, the folder 0750): the host's user in the container has another uid than yours, so compose
+# adds it to your group (EOLENT_KEYS_GID). Another account of the machine reads the keys only if it is in that group too.
+chmod 0750 "$KEYS_DIR"
+( umask 027; openssl rand -base64 32 > "$KEYS_DIR/$id.key" )
+gid="$(id -g)"
+if [ -z "$(env_value EOLENT_KEYS_GID)" ]; then
+  if grep -qE '^EOLENT_KEYS_GID=' .env; then sed -i.bak "s/^EOLENT_KEYS_GID=.*/EOLENT_KEYS_GID=$gid/" .env && rm -f .env.bak
+  else echo "EOLENT_KEYS_GID=$gid" >> .env; fi
+  echo "Set EOLENT_KEYS_GID=$gid in .env (the group the host reads the keys through)."
+elif [ "$(env_value EOLENT_KEYS_GID)" != "$gid" ]; then
+  echo "Note: EOLENT_KEYS_GID in .env is $(env_value EOLENT_KEYS_GID), but this key's group is $gid: the host cannot read it." >&2
+fi
 echo "Made deploy/keys/$id.key. Set EOLENT_SECRETS_CURRENT_KEY=$id in .env, run docker compose up -d, and back up the ring (backup.sh)."

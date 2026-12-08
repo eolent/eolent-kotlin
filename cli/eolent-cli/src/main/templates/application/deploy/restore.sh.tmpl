@@ -21,6 +21,14 @@ if [ -n "$keys_from" ]; then
   keys="$(keys_of_dump "$(abspath "$keys_from")" "$dump")"
   [ -f "$keys" ] && [ -f "$keys.sha256" ] || die "There is no key backup $(basename "$keys") (with its .sha256) in $keys_from: nothing was changed."
   [ "$(sha256_of "$keys")" = "$(cut -d' ' -f1 < "$keys.sha256")" ] || die "The checksum of $(basename "$keys") does not match: nothing was changed."
+  # Unpacked beside deploy/keys and checked before the database is touched: it holds keys, and the key .env names.
+  staged="$(mktemp -d "$DEPLOY_DIR/.keys-restore.XXXXXX")"
+  trap 'rm -rf "$staged"' EXIT
+  ( umask 027; tar -C "$staged" -xf "$keys" ) || die "$(basename "$keys") does not unpack: nothing was changed."
+  ls "$staged"/*.key >/dev/null 2>&1 || die "$(basename "$keys") holds no key: nothing was changed."
+  current="$(env_value EOLENT_SECRETS_CURRENT_KEY)"
+  [ -z "$current" ] || [ -f "$staged/$current.key" ] \
+    || die "The key ring of $(basename "$dump") has no key $current, which EOLENT_SECRETS_CURRENT_KEY in .env names (a key made after that backup?). Set it to one of: $(cd "$staged" && ls *.key | sed 's/\.key$//' | tr '\n' ' ')- nothing was changed."
 elif has_keys; then
   echo "The key ring in deploy/keys stays as it is (no --keys-from)."
 fi
@@ -75,7 +83,9 @@ if [ -n "$keys" ]; then
   echo "Putting back the key ring of $(basename "$dump")."
   mkdir -p "$KEYS_DIR"
   rm -f "$KEYS_DIR"/*.key
-  ( umask 022; tar -C "$KEYS_DIR" -xf "$keys" )
+  chmod 0640 "$staged"/*.key
+  mv "$staged"/*.key "$KEYS_DIR"/ \
+    || { trap - EXIT; die "The database $DB is restored but the key ring is NOT: copy the .key files of $staged into deploy/keys, then run: docker compose run --rm migrate && docker compose up -d (in deploy/)."; }
 fi
 echo "Migrating (a no-op for a current dump)."
 dc run --rm migrate || die "The migration failed: the database $DB is restored but the host is NOT started. Fix the cause, then run: docker compose up -d (in deploy/)."
