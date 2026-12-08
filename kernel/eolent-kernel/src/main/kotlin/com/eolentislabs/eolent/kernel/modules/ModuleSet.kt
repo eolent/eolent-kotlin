@@ -56,11 +56,13 @@ public class ModuleSet private constructor(
         // Kahn's algorithm, taking the first ready module in the given order each time, so the result is stable.
         // The checks have already refused cycles and missing dependencies.
         private fun order(manifests: List<ModuleManifest>): List<ModuleManifest> {
+            val installed = manifests.map { it.name }.toSet()
             val remaining = manifests.toMutableList()
             val placed = mutableSetOf<String>()
             val ordered = mutableListOf<ModuleManifest>()
             while (remaining.isNotEmpty()) {
-                val next = remaining.first { manifest -> manifest.dependencies.all { it.name in placed } }
+                // An optional dependency that is not installed orders nothing (hub ADR 0023).
+                val next = remaining.first { manifest -> manifest.dependencies.all { it.name in placed || it.name !in installed } }
                 remaining -= next
                 placed += next.name
                 ordered += next
@@ -129,6 +131,9 @@ internal object ModuleSetChecks {
                     dependency.name == manifest.name -> {
                         problems += "module \"${manifest.name}\" depends on itself"
                     }
+
+                    // An optional dependency may be missing; when it is installed its range holds as for any (hub ADR 0023).
+                    target == null && dependency.optional -> {}
 
                     target == null -> {
                         problems += "module \"${manifest.name}\" depends on \"${dependency.name}\", which is not installed"

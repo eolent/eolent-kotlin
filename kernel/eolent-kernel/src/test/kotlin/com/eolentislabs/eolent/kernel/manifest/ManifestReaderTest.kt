@@ -25,6 +25,7 @@ class ManifestReaderTest {
                 "audit.module.json",
                 "localization.module.json",
                 "jobs.module.json",
+                "settings.module.json",
                 "webhooks.module.json",
             )
     }
@@ -71,6 +72,7 @@ class ManifestReaderTest {
             "audit.module.json",
             "localization.module.json",
             "jobs.module.json",
+            "settings.module.json",
             "webhooks.module.json",
         ],
     )
@@ -88,7 +90,7 @@ class ManifestReaderTest {
         val manifest = ManifestReader.read(example("identity.module.json"), "identity")
         assertEquals("identity", manifest.name)
         assertEquals(SemanticVersion.parse("0.1.0"), manifest.version)
-        assertEquals(listOf(ManifestDependency("tenants", ">=0.1.0 <1.0.0")), manifest.dependencies)
+        assertEquals(listOf(ManifestDependency("tenants", ">=0.1.0 <1.0.0", optional = true)), manifest.dependencies)
         val create = manifest.permissionDefinitions().single { it.name == PermissionName("Identity.Users.Create") }
         assertEquals(PermissionName("Identity.Users"), create.parent)
         assertEquals(FeatureValue.Bool(false), manifest.featureDefinitions().single().default)

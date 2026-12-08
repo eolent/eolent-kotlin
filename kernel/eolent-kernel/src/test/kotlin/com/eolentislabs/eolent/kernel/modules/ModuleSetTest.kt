@@ -90,6 +90,18 @@ class ModuleSetTest {
     }
 
     @Test
+    fun `an optional dependency may be missing, and when installed its range and order hold`() {
+        val optional = """"dependencies": [{ "name": "b", "versionRange": ">=2.0.0", "optional": true }]"""
+        ModuleSet.of(listOf(module("a", body = optional)))
+        assertProblem(
+            "module \"a\" needs \"b\" >=2.0.0, but version 1.5.0 is installed",
+            module("a", body = optional),
+            module("b", "1.5.0"),
+        )
+        assertEquals(listOf("b", "a"), ModuleSet.of(listOf(module("a", body = optional), module("b", "2.1.0"))).manifests.map { it.name })
+    }
+
+    @Test
     fun `an unsatisfied pre-release gets a hint`() {
         val problem = problems(module("a", body = depends("b" to ">=0.1.0")), module("b", "0.1.0-alpha.1")).single()
         assertTrue("pre-release bound" in problem, problem)
