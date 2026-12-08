@@ -211,9 +211,20 @@ public class JdbcWebhookStore(
                     "and exists (select 1 from eolent_webhook_subscription s where s.id = d.subscription_id and s.active = ?) " +
                     "and not exists (select 1 from eolent_webhook_delivery o " +
                     "where o.subscription_id = d.subscription_id and o.status = ?) " +
+                    // Only the earliest pending delivery of each subscription: the limit counts subscriptions, so one with
+                    // a backlog does not fill a round, and a subscription's deliveries go in their order.
+                    "and not exists (select 1 from eolent_webhook_delivery e where e.subscription_id = d.subscription_id " +
+                    "and e.status = ? and (e.next_attempt_at < d.next_attempt_at " +
+                    "or (e.next_attempt_at = d.next_attempt_at and e.id < d.id))) " +
                     "order by d.next_attempt_at, d.id limit ?",
-            ).args(DeliveryStatus.PENDING.wireName, at(now), true, DeliveryStatus.DELIVERING.wireName, limit)
-            .query { rs, _ -> delivery(rs) }
+            ).args(
+                DeliveryStatus.PENDING.wireName,
+                at(now),
+                true,
+                DeliveryStatus.DELIVERING.wireName,
+                DeliveryStatus.PENDING.wireName,
+                limit,
+            ).query { rs, _ -> delivery(rs) }
             .list()
 
     override fun take(
