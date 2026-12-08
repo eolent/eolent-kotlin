@@ -56,6 +56,12 @@ public class OutgoingCallOptions {
     /** How long an open circuit refuses calls before it lets one through again. */
     public var circuitOpenFor: Duration = Duration.ofSeconds(DEFAULT_OPEN_SECONDS)
 
+    /**
+     * False for a client that calls many receivers of different owners (webhook deliveries): one circuit for all of them
+     * would let one failing receiver stop the others. Each owner's failures are then handled by the caller.
+     */
+    public var circuitBreaker: Boolean = true
+
     /** For an address a tenant or an operator can set: the [OutgoingAddressPolicy] checks and pins it. */
     public var checkAddresses: Boolean = false
 
@@ -199,7 +205,7 @@ public class EolentHttpClients(
             val started = System.nanoTime()
             var attempt = 1
             while (true) {
-                if (!breaker.tryAcquirePermission()) {
+                if (options.circuitBreaker && !breaker.tryAcquirePermission()) {
                     log(request, "circuit open", 0, attempt)
                     refuse("The circuit of $name is open after repeated failures.")
                 }
@@ -210,17 +216,17 @@ public class EolentHttpClients(
                         val status = response.statusCode.value()
                         val took = System.nanoTime() - t0
                         if (status < SERVER_ERROR) {
-                            breaker.onSuccess(took, java.util.concurrent.TimeUnit.NANOSECONDS)
+                            if (options.circuitBreaker) breaker.onSuccess(took, java.util.concurrent.TimeUnit.NANOSECONDS)
                             log(request, status.toString(), took, attempt)
                             return response
                         }
                         response.close()
-                        breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, ServerError(status))
+                        if (options.circuitBreaker) breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, ServerError(status))
                         log(request, status.toString(), took, attempt)
                         "answered $status"
                     } catch (exception: IOException) {
                         val took = System.nanoTime() - t0
-                        breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, exception)
+                        if (options.circuitBreaker) breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, exception)
                         log(request, exception.javaClass.simpleName, took, attempt)
                         "failed (${exception.javaClass.simpleName})"
                     }

@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
       # The data contracts run in the data job below, one per database of the matrix.
-      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test -x :modules:jobs:eolent-jobs-api:test -x :modules:settings:eolent-settings-api:test
+      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test -x :modules:jobs:eolent-jobs-api:test -x :modules:settings:eolent-settings-api:test -x :modules:webhooks:eolent-webhooks-api:test
       - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
         run: ./gradlew checkLicense
       - name: Software bill of materials
@@ -645,4 +645,4 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - name: Shared data contracts on a real ${{ matrix.image }} (Docker, Testcontainers)
-        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test :modules:identity:eolent-identity-api:test :modules:jobs:eolent-jobs-api:test :modules:settings:eolent-settings-api:test -Peolent.db=${{ matrix.image }}
+        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test :modules:identity:eolent-identity-api:test :modules:jobs:eolent-jobs-api:test :modules:settings:eolent-settings-api:test :modules:webhooks:eolent-webhooks-api:test -Peolent.db=${{ matrix.image }}

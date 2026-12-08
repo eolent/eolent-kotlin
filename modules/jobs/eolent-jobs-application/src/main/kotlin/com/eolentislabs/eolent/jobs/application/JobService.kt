@@ -239,8 +239,9 @@ public class JobService(
                 store.insertInTransaction(run)
                 record(outbox)
             }
-        } catch (violation: UniqueViolationException) {
-            if (store.exists(run.job, run.tenantKey, run.scheduledAt)) throw violation
+        } catch (_: UniqueViolationException) {
+            // The run and the lock are inserted together: a violation of either (a second start at the same instant hits
+            // the run's key) means a run of the job is in progress for this target.
             throw ModuleException(ALREADY_RUNNING, "The job has a run in progress.", mapOf("job" to job.name))
         }
         return run

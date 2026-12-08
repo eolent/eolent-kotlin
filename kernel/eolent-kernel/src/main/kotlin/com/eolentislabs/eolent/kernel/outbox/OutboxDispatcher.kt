@@ -68,7 +68,7 @@ public class OutboxDispatcher(
     private fun deliver(message: OutboxMessage) {
         try {
             val envelope = EventEnvelope.fromJson(message.json)
-            for (subscriber in subscribers.filter { envelope.type in it.eventTypes }) {
+            for (subscriber in subscribers.filter { envelope.type in it.eventTypes || EventSubscriber.ALL_TYPES in it.eventTypes }) {
                 scope.run(envelope) { subscriber.handle(envelope) }
             }
             store.markDelivered(message.id, clock.instant())

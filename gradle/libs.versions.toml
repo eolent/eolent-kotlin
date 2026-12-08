@@ -22,8 +22,11 @@ springdoc = "3.2.1"
 jollyday = "2.25.0"
 # Retries and the circuit breaker of outgoing calls (hub ADR 0014 row Resilience4j).
 resilience4j = "2.4.0"
+# Tests only: a receiver verifies the webhooks module's signatures (hub ADR 0014 row standardwebhooks).
+standardwebhooks = "1.4.2"
 
 [libraries]
+standardwebhooks = { module = "com.standardwebhooks:standardwebhooks", version.ref = "standardwebhooks" }
 resilience4j-core = { module = "io.github.resilience4j:resilience4j-core", version.ref = "resilience4j" }
 resilience4j-circuitbreaker = { module = "io.github.resilience4j:resilience4j-circuitbreaker", version.ref = "resilience4j" }
 jollyday-core = { module = "de.focus-shift:jollyday-core", version.ref = "jollyday" }

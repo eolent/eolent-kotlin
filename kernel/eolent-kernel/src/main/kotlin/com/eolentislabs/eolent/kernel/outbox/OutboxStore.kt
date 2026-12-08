@@ -79,6 +79,7 @@ public interface OutboxStore {
  * detects a repeat by `source` and `id` (hub `spec/events.md` section 5).
  */
 public interface EventSubscriber {
+    /** The event types it handles; [ALL_TYPES] for every one (the webhooks module's subscriber). */
     public val eventTypes: Set<String>
 
     /**
@@ -86,6 +87,11 @@ public interface EventSubscriber {
      * its type: a subscriber that already handled it gets it again.
      */
     public fun handle(envelope: EventEnvelope)
+
+    public companion object {
+        /** In [eventTypes]: every event type. */
+        public const val ALL_TYPES: String = "*"
+    }
 }
 
 /** Runs the delivery of an event to a subscriber in the event's context. */
