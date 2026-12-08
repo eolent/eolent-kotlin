@@ -32,6 +32,7 @@ internal object ManifestChecks {
         checkEntitiesAndEvents(manifest, options, problems)
         checkUi(manifest, problems)
         checkJobs(manifest, problems)
+        checkSecrets(manifest, problems)
         return problems
     }
 
@@ -305,6 +306,20 @@ private fun checkSchedule(
     }
 }
 
+// A secret is set per deployment or tenant by an operator, never per user, and has no default (spec/settings.md section 2).
+// The schema says so too; the messages here say why.
+private fun checkSecrets(
+    manifest: ModuleManifest,
+    problems: MutableList<String>,
+) {
+    for (setting in manifest.settings.filter { it.valueType == ManifestSetting.ValueType.SECRET }) {
+        if (setting.scope == ManifestSetting.Scope.USER) {
+            problems += "secret setting \"${setting.name}\" has scope \"user\"; a secret is set for the deployment or a tenant"
+        }
+        if (setting.default != null) problems += "secret setting \"${setting.name}\" has a default; a secret has none"
+    }
+}
+
 private val CRON_EXTENSIONS = Regex("[LW#?@]")
 
 // Month and day names (JUL, WED) contain letters of the extensions; they are removed before the extensions are looked for.
@@ -329,6 +344,7 @@ private fun matches(
         ManifestSetting.ValueType.INTEGER -> default is ManifestValue.Integer
         ManifestSetting.ValueType.NUMBER -> default is ManifestValue.Integer || default is ManifestValue.Number
         ManifestSetting.ValueType.STRING -> default is ManifestValue.Text
+        ManifestSetting.ValueType.SECRET -> false
     }
 
 private fun mismatch(

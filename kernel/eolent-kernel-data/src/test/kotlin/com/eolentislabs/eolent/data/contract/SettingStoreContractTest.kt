@@ -56,6 +56,23 @@ class SettingStoreContractTest
             assertEquals(2, jdbc.queryForObject("select count(*) from eolent_setting", Int::class.java))
         }
 
+        @Test
+        fun `an entry has the time of its last change, all lists every level, and replace is conditional`() {
+            val global = SettingKey(name, SettingLevel.GLOBAL, null, null)
+            val ofTenant = SettingKey(name, SettingLevel.TENANT, tenant, null)
+            store.set(global, json.stringNode("v1:k1:a"))
+            store.set(ofTenant, json.stringNode("v1:k1:b"))
+            store.set(SettingKey("Contract.Other", SettingLevel.GLOBAL, null, null), json.stringNode("x"))
+            kotlin.test.assertNotNull(store.entry(ofTenant)?.updatedAt)
+            assertEquals(setOf(global, ofTenant), store.all(listOf(name)).map { it.first }.toSet())
+            kotlin.test.assertTrue(store.replace(ofTenant, json.stringNode("v1:k1:b"), json.stringNode("v1:k2:b")))
+            kotlin.test.assertFalse(
+                store.replace(ofTenant, json.stringNode("v1:k1:b"), json.stringNode("v1:k2:c")),
+                "the value changed meanwhile",
+            )
+            assertEquals("v1:k2:b", store.get(ofTenant)?.stringValue())
+        }
+
         companion object {
             @JvmStatic
             @DynamicPropertySource

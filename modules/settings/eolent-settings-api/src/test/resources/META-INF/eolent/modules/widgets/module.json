@@ -1,0 +1,10 @@
+{
+  "manifestVersion": "0.2",
+  "name": "widgets",
+  "version": "1.0.0",
+  "settings": [
+    { "name": "Widgets.Register.ApiKey", "valueType": "secret", "scope": "tenant" },
+    { "name": "Widgets.Theme", "valueType": "string", "default": "light", "scope": "user" },
+    { "name": "Widgets.Limit", "valueType": "integer", "default": 10, "scope": "global" }
+  ]
+}
