@@ -130,7 +130,15 @@ public data class ManifestSetting(
     val default: ManifestValue? = null,
     val scope: Scope = Scope.GLOBAL,
 ) {
-    public enum class ValueType { BOOLEAN, INTEGER, NUMBER, STRING }
+    public enum class ValueType {
+        BOOLEAN,
+        INTEGER,
+        NUMBER,
+        STRING,
+
+        /** A string stored encrypted and never returned by an API (hub ADR 0020). */
+        SECRET,
+    }
 
     public enum class Scope { GLOBAL, TENANT, USER }
 }

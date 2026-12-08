@@ -59,6 +59,30 @@ The host verifies bearer tokens with one key source. With none set, every token 
 
 Each platform module migrates its own tables at startup, with a Flyway history of its own (`eolent_<module>_schema_history`).
 
+## Secret settings: `eolent.secrets.*`
+
+The key ring of secret settings and webhook signing secrets (hub ADR 0020): AES-256-GCM, the key id stored with each value. Keep the keys apart from the database and back them up whenever the database is backed up: a value whose key is lost cannot be read. A host whose modules declare a secret setting does not start under a `production` or `prod` profile without a key ring.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `eolent.secrets.keys-path` | none | a folder of key files `<id>.key`, each 32 random bytes in Base64 (`openssl rand -base64 32`) |
+| `eolent.secrets.current-key` | none | the id of the key new values are written with; older keys stay readable |
+| `eolent.secrets.keys.<id>` | none | a key given inline instead of a folder, for development and tests |
+
+To rotate: add a new key file, make it the current key, restart every instance, and let the re-encryption jobs (`Settings.Secrets.Reencrypt`, `Settings.HostSecrets.Reencrypt`, daily) write the old values again; remove the old key only after their runs report that no value uses it.
+
+## Jobs: `eolent.jobs.*`
+
+With the jobs module installed (hub ADR 0019, `spec/jobs.md`).
+
+| Property | Default | Meaning |
+|---|---|---|
+| `eolent.jobs.enabled` | `true` | run the scheduler on this instance; `false` keeps the operations (a web-only instance) |
+| `eolent.jobs.poll-interval` | `15s` | how often the scheduler looks for due occurrences, due attempts and stopped instances' attempts |
+| `eolent.jobs.run-retention` | `30d` | ended runs older than this are removed by the host job `Jobs.Runs.Prune` |
+| `eolent.jobs.max-concurrent-attempts` | `16` | attempts this instance runs at the same time |
+| `eolent.jobs.instance-name` | a random name | names this instance in the runs it owns (the `owner` of a running attempt) |
+
 ## Tenants: `eolent.tenants.*`
 
 | Setting | Default | What |
