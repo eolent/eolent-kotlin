@@ -21,6 +21,9 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+{{#CreateValues}}
+import kotlin.test.assertTrue
+{{/CreateValues}}
 
 /** The {{pluralWords}} of the {{Module}} module over HTTP, on a real database, as the development administrator. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -179,6 +182,41 @@ class {{Plural}}ApiTest
         }
 
 {{/Delete}}
+{{#CreateValues}}
+        @Test
+        fun `{{valuesField}} takes only its values`() {
+            val refused =
+                client
+                    .post()
+                    .uri("/api/v1/{{path}}")
+                    .header("Authorization", "Bearer $token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "valued") + ("{{valuesField}}" to "NotAValue"))
+                    .exchange()
+                    .returnResult(String::class.java)
+            assertEquals(400, refused.status.value())
+            assertTrue(assertNotNull(refused.responseBody).contains("/{{valuesField}}"), refused.responseBody)
+        }
+
+{{/CreateValues}}
+{{#CreateDefault}}
+        @Test
+        fun `a new {{entityWords}} starts at {{defaultField}} {{defaultValue}}`() {
+            val created =
+                client
+                    .post()
+                    .uri("/api/v1/{{path}}")
+                    .header("Authorization", "Bearer $token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "defaulted") - "{{defaultField}}")
+                    .exchange()
+                    .expectStatus()
+                    .isCreated
+                    .returnResult(Map::class.java)
+            assertEquals("{{defaultValue}}", assertNotNull(created.responseBody)["{{defaultField}}"])
+        }
+
+{{/CreateDefault}}
 {{#CreateReferences}}
         @Test
         fun `a reference to a row that does not exist is refused`() {

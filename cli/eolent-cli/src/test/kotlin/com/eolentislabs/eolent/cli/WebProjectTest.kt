@@ -88,9 +88,57 @@ class WebProjectTest {
         assertEquals(120, item["fields"][0]["length"].asInt())
         assertEquals("Project", item["fields"][1]["reference"].asString())
         val project = item["references"]["projectId"]
-        val target = listOf("entity", "apiPath", "idParam", "display").map { project[it].asString() }
-        assertEquals(listOf("Project", "projects", "projectId", "name"), target)
+        val target = listOf("entity", "apiPath", "idParam", "display", "plural").map { project[it].asString() }
+        assertEquals(listOf("Project", "projects", "projectId", "name", "Projects"), target)
+        assertEquals(2, item["definitionVersion"].asInt())
         assertTrue(runs.isEmpty(), "nothing runs without --ui")
+    }
+
+    @Test
+    fun `a field of values goes into the definition, and its labels into the module's catalogs`() {
+        val (code, report) =
+            eolent(
+                "module",
+                "add",
+                "Tracker",
+                "--entity",
+                "Ticket",
+                "--field",
+                "title:string:required",
+                "--field",
+                "status:string:required:20:values=Open|InProgress|Closed:default=Open",
+            )
+        assertEquals(0, code, report.toString())
+        val status = definition("Ticket")["fields"][1]
+        assertEquals("Open|InProgress|Closed", status["values"].joinToString("|") { it.asString() })
+        assertEquals("Open", status["default"].asString())
+        val resources = "modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker"
+        val manifest = mapper.readTree(app.resolve("$resources/module.json").readText())
+        assertEquals("i18n/en.json i18n/cs.json", manifest["localization"]["resources"].joinToString(" ") { it.asString() })
+        for (culture in listOf("en", "cs")) {
+            val messages = mapper.readTree(app.resolve("$resources/i18n/$culture.json").readText())
+            assertEquals("In progress", messages["Tracker.Tickets.Status.InProgress"].asString())
+        }
+    }
+
+    @Test
+    fun `a reference without the target's definition takes its plural from the manifest`() {
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Person", "--plural", "People").first)
+        Files.delete(app.resolve("modules/tracker/entities/Person.json"))
+        val (code, report) =
+            eolent(
+                "entity",
+                "add",
+                "Ticket",
+                "--module",
+                "Tracker",
+                "--field",
+                "title:string:required",
+                "--field",
+                "ownerId:guid:ref=Person",
+            )
+        assertEquals(0, code, report.toString())
+        assertEquals("People", definition("Ticket")["references"]["ownerId"]["plural"].asString())
     }
 
     @Test

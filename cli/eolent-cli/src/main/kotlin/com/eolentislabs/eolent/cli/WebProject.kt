@@ -48,9 +48,9 @@ internal object EntityDefinitions {
         val references = nodes.objectNode()
         for (field in fields.filter { it.reference != null }) {
             val target = field.reference!!
-            val (apiPath, display) =
+            val (apiPath, display, targetPlural) =
                 if (target == entity) {
-                    apiPath(plural) to code.display.name
+                    Triple(apiPath(plural), code.display.name, plural)
                 } else {
                     other(module, manifest, target, strict, guessed) ?: return null to missing(module, target)
                 }
@@ -61,13 +61,14 @@ internal object EntityDefinitions {
                     .put("entity", target)
                     .put("apiPath", apiPath)
                     .put("idParam", idParam(target))
-                    .put("display", display),
+                    .put("display", display)
+                    .put("plural", targetPlural),
             )
         }
         val definition =
             nodes
                 .objectNode()
-                .put("definitionVersion", 1)
+                .put("definitionVersion", VERSION)
                 .put("module", module.pascal)
                 .put("entity", entity)
                 .put("plural", plural)
@@ -84,6 +85,11 @@ internal object EntityDefinitions {
                     .put("required", field.required)
             if (field.type == FieldType.STRING) node.put("length", field.length)
             field.reference?.let { node.put("reference", it) }
+            if (field.values.isNotEmpty()) {
+                val values = node.putArray("values")
+                field.values.forEach { values.add(it) }
+            }
+            field.default?.let { node.put("default", it) }
         }
         definition
             .put("create", operations.create)
@@ -94,23 +100,35 @@ internal object EntityDefinitions {
         return definition to null
     }
 
-    // Another entity's list path and naming field: from its definition, else (without strict) from the manifest and the
-    // default naming field; null when strict and the definition is missing.
+    // Another entity's list path, naming field and plural: from its definition, else (without strict) from the manifest
+    // and the default naming field; null when strict and the definition is missing.
     private fun other(
         module: ModuleNames,
         manifest: JsonNode,
         target: String,
         strict: Boolean,
         guessed: MutableList<String>,
-    ): Pair<String, String>? {
+    ): Triple<String, String, String>? {
         val file = module.app.root.resolve(path(module, target))
         val other = runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
         return when {
-            other != null -> other["apiPath"].asString() to displayOf(other)
+            other != null -> Triple(other["apiPath"].asString(), displayOf(other), other["plural"].asString())
             strict -> null
-            else -> listPath(manifest, target).also { guessed += target } to "name"
+            else -> Triple(listPath(manifest, target).also { guessed += target }, "name", pluralOf(manifest, target))
         }
     }
+
+    // The plural of an entity, from the permission of its List operation in the manifest (<Module>.<Plural>.Read).
+    private fun pluralOf(
+        manifest: JsonNode,
+        target: String,
+    ): String =
+        manifest["operations"]
+            ?.firstOrNull { it["entity"]?.asString() == target && it["operationId"]?.asString().orEmpty().endsWith("List") }
+            ?.get("permission")
+            ?.asString()
+            ?.split('.')
+            ?.getOrNull(1) ?: "${target}s"
 
     private fun missing(
         module: ModuleNames,
@@ -134,11 +152,16 @@ internal object EntityDefinitions {
     fun text(definition: JsonNode): ByteArray =
         (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(definition) + "\n").toByteArray()
 
-    // The field that names a row, as the definition's reader picks it: the first required text field, else the first text field.
+    // The field that names a row, as the definition's reader picks it: the first required text field, else the first text
+    // field; a field of values only when there is no other.
     private fun displayOf(definition: JsonNode): String {
-        val texts = definition["fields"].filter { it["type"].asString() == "string" }
+        val strings = definition["fields"].filter { it["type"].asString() == "string" }
+        val texts = strings.filter { it["values"] == null }.ifEmpty { strings }
         return (texts.firstOrNull { it["required"].asBoolean() } ?: texts.first())["name"].asString()
     }
+
+    /** The definition version written: 2 (values and a default on a field, the plural of a reference's target). */
+    const val VERSION = 2
 
     private fun typeName(type: FieldType): String = type.name.lowercase(Locale.ROOT)
 }

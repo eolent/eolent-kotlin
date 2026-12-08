@@ -170,10 +170,12 @@ class CliApp internal constructor(
               entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
-                         A field is name:type[:required|:<length>|:precision=P,S|:ref=Entity], type one of string, int,
-                         long, decimal, bool, date, datetime, guid (default: name:string:required:200). The first required
-                         text field names, sorts, filters and searches (q) the rows; ref= names an entity of the same
-                         module. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
+                         A field is name:type[:required|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
+                         type one of string, int, long, decimal, bool, date, datetime, guid (default:
+                         name:string:required:200). The first required text field without values names, sorts, filters
+                         and searches (q) the rows; ref= names an entity of the same module; values= are the PascalCase
+                         codes a string field takes (checked by the server, labels in the module's i18n/en.json and
+                         cs.json) and default= the one a create without the field starts at. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
                          Operations: --delete adds DELETE (If-Match) with the <Module>.<Plural>.Delete permission, or the
                          one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate); it does not look for
