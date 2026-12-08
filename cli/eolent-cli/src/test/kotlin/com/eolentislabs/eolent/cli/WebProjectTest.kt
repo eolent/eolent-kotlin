@@ -153,6 +153,15 @@ class WebProjectTest {
     }
 
     @Test
+    fun `web add behind a proxy asks for the proxy variant and names the proxy's issuer as the next step`() {
+        val (code, report) = eolent("web", "add", "--auth", "proxy")
+        assertEquals(0, code, report.toString())
+        assertTrue(runs.last().containsAll(listOf("add", "--auth", "proxy")))
+        assertTrue(report["next"].toString().contains("EOLENT_JWT_ISSUER_URI"), report.toString())
+        assertEquals(2, eolent("web", "add", "--auth", "cookie").first)
+    }
+
+    @Test
     fun `web add points the web project at this host, and web sync exports the API first`() {
         val (code, report) = eolent("web", "add", "--auth", "own")
         assertEquals(0, code, report.toString())

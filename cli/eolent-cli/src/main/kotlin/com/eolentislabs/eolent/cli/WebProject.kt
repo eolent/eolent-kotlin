@@ -269,7 +269,7 @@ internal class WebTool(
 }
 
 /**
- * `eolent web add [--auth oidc|own]` writes the application's web project into `web/` (`@eolent/web`'s template, the same
+ * `eolent web add [--auth oidc|own|proxy]` writes the application's web project into `web/` (`@eolent/web`'s template, the same
  * one the .NET stack writes), its development server pointed at the host on port 8081. `eolent web sync` writes the
  * host's API description without a database (`./gradlew eolentOpenApi`) and regenerates the web project's typed client.
  */
@@ -306,7 +306,7 @@ internal class WebCommand(
         when {
             sub != "add" && sub != "sync" -> "give the web command: eolent web add, or eolent web sync"
             args.positional.size > 2 -> "unexpected '${args.positional[2]}'"
-            auth != "oidc" && auth != "own" -> "--auth is oidc or own"
+            auth != "oidc" && auth != "own" && auth != "proxy" -> "--auth is oidc, own or proxy"
             else -> null
         }
 
@@ -332,10 +332,20 @@ internal class WebCommand(
                 "cd $WEB && npm install",
                 "eolent web sync",
                 "cd $WEB && npm run dev    (http://localhost:5173, with the host running)",
-                if (auth == "own") {
-                    "deploy/.env: COMPOSE_PROFILES=web    (Caddy serves the web project, see DEPLOYMENT.md)"
-                } else {
-                    "deploy/.env: COMPOSE_PROFILES=web, WEB_CLIENT_ID and WEB_SCOPE    (Caddy serves the web project, see DEPLOYMENT.md)"
+                when (auth) {
+                    "own" -> {
+                        "deploy/.env: COMPOSE_PROFILES=web    (Caddy serves the web project, see DEPLOYMENT.md)"
+                    }
+
+                    // Behind a proxy: the host verifies the proxy's tokens; the web project goes to the proxy's /login and /logout.
+                    "proxy" -> {
+                        "deploy/.env: COMPOSE_PROFILES=web, EOLENT_JWT_ISSUER_URI and EOLENT_JWT_AUDIENCE of your proxy, which goes in " +
+                            "front of the web project and the host    (the hub guide \"Using your company's sign-in and permission services\")"
+                    }
+
+                    else -> {
+                        "deploy/.env: COMPOSE_PROFILES=web, WEB_CLIENT_ID and WEB_SCOPE    (Caddy serves the web project, see DEPLOYMENT.md)"
+                    }
                 },
             )
         return Report("web add", ok = error == null, dryRun = false, steps = steps, error = error, next = next.takeIf { error == null })

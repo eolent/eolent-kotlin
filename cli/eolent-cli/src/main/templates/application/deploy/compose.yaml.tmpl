@@ -112,11 +112,14 @@ services:
       context: ../web
       # Vite puts the sign-in settings into the files, so they are build arguments. A web project that signs in at the
       # identity provider (`eolent web add`) refuses to build without them; one with the application's own sign-in
-      # (`--auth own`) needs none.
+      # (`--auth own`) needs none; one behind your proxy (`--auth proxy`) takes where the proxy's login and logout pages
+      # are, /login and /logout when they are empty.
       args:
         VITE_AUTHORITY: ${EOLENT_JWT_ISSUER_URI:-}
         VITE_CLIENT_ID: ${WEB_CLIENT_ID:-}
         VITE_SCOPE: ${WEB_SCOPE:-}
+        VITE_LOGIN_URL: ${WEB_LOGIN_URL:-}
+        VITE_LOGOUT_URL: ${WEB_LOGOUT_URL:-}
     image: {{name}}-web:${APP_VERSION:-local}
     restart: unless-stopped
     environment:

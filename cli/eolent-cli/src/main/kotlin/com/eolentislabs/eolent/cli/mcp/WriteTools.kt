@@ -213,8 +213,8 @@ internal object Inputs {
                 "provider is postgresql or mysql on Kotlin (both get the migration anyway)"
             }
 
-            Arguments.text(arguments, "auth")?.let { it != "oidc" && it != "own" } == true -> {
-                "auth is oidc or own"
+            Arguments.text(arguments, "auth")?.let { it != "oidc" && it != "own" && it != "proxy" } == true -> {
+                "auth is oidc, own or proxy"
             }
 
             else -> {

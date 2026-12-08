@@ -191,9 +191,10 @@ class CliApp internal constructor(
                          Applies the migrations to the development database (or DB_URL, DB_USER, DB_PASSWORD) through the
                          application's ./gradlew eolentMigrate, and stops before the host serves anything.
 
-              web add [--auth oidc|own]
+              web add [--auth oidc|own|proxy]
                          The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
-                         pointed at the host on port 8081. Runs @eolent/web through npx: needs Node.js 22.18 or newer.
+                         pointed at the host on port 8081. --auth proxy: behind your proxy, which signs people in and adds
+                         the token (the host verifies the proxy's tokens, eolent.jwt.issuer-uri). Runs @eolent/web through npx: needs Node.js 22.18 or newer.
               web sync   Writes the host's API description (./gradlew eolentOpenApi, no database) and regenerates the web
                          project's typed client from it. Run it after every change of the API.
 
