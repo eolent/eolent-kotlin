@@ -150,7 +150,7 @@ class IntegrationsCommandTest {
             listOf("job", "add", "Load", "--module", "Rates", "--tenancy", "everyone"),
             listOf("job", "add", "Load", "--module", "Rates", "--cron", "* * *"),
             listOf("job", "add", "Load", "--module", "Rates", "--cron", "45  14 * * MON-FRI"),
-            listOf("job", "add", "Load", "--module", "Rates", "--cron", "45  14 * * MON-FRI"),
+            listOf("job", "add", "Load", "--module", "Rates", "--cron", "45\t14 * * MON-FRI"),
             listOf("job", "add", "Load", "--module", "Rates", "--cron", "0 6 * * *", "--time-zone", "Mars/Olympus"),
             listOf("job", "add", "Load", "--module", "Rates", "--calendar", "workingDays"),
             listOf("job", "add", "Load", "--module", "Nope"),
@@ -192,8 +192,6 @@ class IntegrationsCommandTest {
         assertTrue(app.resolve("src/test/kotlin/com/example/tickets/CnbClientTest.kt").exists())
         val settings = manifest()["settings"]
         assertEquals("https://api.cnb.cz", settings.first { it["name"].asString() == "Rates.Cnb.BaseAddress" }["default"].asString())
-        assertEquals("global", settings.first { it["name"].asString() == "Rates.Cnb.BaseAddress" }["scope"].asString())
-        assertTrue("checkAddresses = true" in client, client)
         assertEquals("global", settings.first { it["name"].asString() == "Rates.Cnb.BaseAddress" }["scope"].asString())
         assertTrue("checkAddresses = true" in client, client)
         assertEquals("secret", settings.first { it["name"].asString() == "Rates.Cnb.ApiKey" }["valueType"].asString())
