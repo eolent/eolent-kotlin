@@ -58,8 +58,8 @@ application's `src/test/kotlin/`.
   the check keeps accepting it until they are gone). The generator never does that. The labels are in
   `i18n/en.json` and `i18n/cs.json` next to `module.json` (`{{Module}}.<Plural>.<Field>.<Value>`; translate the Czech).
 - A lookup (`--lookup --row Low --row High`) is a list a tenant manages: name, code and sortOrder. Its starting rows
-  are made for each new tenant by `<Plural>StartingRows` (the event `tenants.tenant.created`). A tenant that existed
-  before the lookup was added gets none: add its rows through the API.
+  are `<Plural>StartingRows`, a tenant seed of the kernel: every tenant gets them, at the start and when it is created,
+  while it has none of the rows.
 - A reference (`ref=`) is an id, with no foreign key: the list filters by it (`filter[<field>]=<id>`), a required one
   must name a row of the tenant (else 400), and a delete does not look for rows that still refer to the deleted
   one. Check that in the use case where it matters.

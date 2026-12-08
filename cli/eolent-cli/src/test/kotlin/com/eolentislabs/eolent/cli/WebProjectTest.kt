@@ -122,7 +122,7 @@ class WebProjectTest {
     }
 
     @Test
-    fun `a lookup has its own fields, starting rows and a subscription, and a reference to it says so`() {
+    fun `a lookup has its own fields and starting rows as a tenant seed, and a reference to it says so`() {
         val (code, report) =
             eolent(
                 "module",
@@ -142,16 +142,12 @@ class WebProjectTest {
         val priority = definition("Priority")
         assertTrue(priority["lookup"].asBoolean())
         assertEquals("name code sortOrder", priority["fields"].joinToString(" ") { it["name"].asString() })
-        val manifest =
-            mapper.readTree(
-                app.resolve("modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json").readText(),
-            )
-        assertEquals("subscribes", manifest["events"][0]["direction"].asString())
         val rows =
             app
                 .resolve(
                     "modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application/Priorities.kt",
                 ).readText()
+        assertTrue(rows.contains("class PrioritiesStartingRows(") && rows.contains(") : TenantSeed {"), rows)
         assertTrue(rows.contains("""mapOf<String, Any?>("code" to "High", "name" to "Very high", "sortOrder" to 20)"""), rows)
         assertEquals(
             0,

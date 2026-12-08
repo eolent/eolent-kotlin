@@ -322,7 +322,6 @@ internal class EntityAdd(
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
         Manifests.addEntity(manifest, module, entity, plural, operations)
-        if (lookup) Manifests.subscribe(manifest, TENANT_CREATED, "A new tenant: the module makes the starting rows of $plural.")
         ValueMessages.add(plan, manifest, module, plural, code.valueFields)
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
@@ -461,9 +460,6 @@ internal class EntityAdd(
     private companion object {
         const val COMMAND = "entity add"
 
-        /** The tenants module's event of a new tenant (TenantEvents.CREATED of eolent-tenants-contracts). */
-        const val TENANT_CREATED = "tenants.tenant.created"
-
         /** `entity`, `add`, the name. */
         const val WORDS = 3
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
@@ -591,23 +587,6 @@ internal object Manifests {
                     .put("entity", entity),
             )
         }
-    }
-
-    /** Declares that the module subscribes to [event]. */
-    fun subscribe(
-        manifest: ObjectNode,
-        event: String,
-        description: String,
-    ) {
-        addOnce(
-            manifest.withArray("events"),
-            "name",
-            nodes
-                .objectNode()
-                .put("name", event)
-                .put("direction", "subscribes")
-                .put("description", description),
-        )
     }
 
     fun text(manifest: JsonNode): ByteArray = (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest) + "\n").toByteArray()
