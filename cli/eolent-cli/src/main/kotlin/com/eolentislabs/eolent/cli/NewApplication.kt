@@ -166,6 +166,7 @@ internal class NewApplication(
             "DevTenantId" to DEV_TENANT,
             "DevAdministratorId" to DEV_ADMINISTRATOR,
             "DevCursorKey" to random(CURSOR_KEY_BYTES),
+            "DevSecretKey" to random(CURSOR_KEY_BYTES),
             "DevJwtSecret" to random(JWT_SECRET_BYTES),
             "dot" to ".",
         )
