@@ -162,6 +162,11 @@ class JobsContractTest
             )
             assertEquals(false, store.finish(running, com.eolentislabs.eolent.scheduler.AttemptOutcome.Succeeded, clock.now))
             assertNull(store.start(running, "i0", clock.now), "a run read as running cannot be started")
+            // The retry succeeds: the run ends succeeded without the error of the attempt before.
+            val retry = store.due(clock.now, DUE_LIMIT).single { it.id == queued.id }
+            val second = assertNotNull(store.start(retry, "i1", clock.now))
+            assertTrue(store.finish(second, com.eolentislabs.eolent.scheduler.AttemptOutcome.Succeeded, clock.now))
+            assertNull(jdbc.queryForObject("select error from eolent_job_run where id = ?", String::class.java, uuid(queued.id)))
         }
 
         /**
@@ -278,6 +283,8 @@ class JobsContractTest
         }
 
         companion object {
+            const val DUE_LIMIT = 10
+
             @JvmStatic
             @DynamicPropertySource
             fun database(registry: DynamicPropertyRegistry) = TestDatabase.register(registry)
