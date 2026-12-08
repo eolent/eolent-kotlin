@@ -198,7 +198,7 @@ public class JdbcJobsStore(
                 val updated =
                     jdbc
                         .sql(
-                            "update eolent_job_run set status = ?, next_attempt_at = ?, finished_at = ?, error = coalesce(?, error), " +
+                            "update eolent_job_run set status = ?, next_attempt_at = ?, finished_at = ?, error = ?, " +
                                 "owner_name = null where id = ? and status = ? and attempt = ?",
                         ).args(
                             status.wireName,
