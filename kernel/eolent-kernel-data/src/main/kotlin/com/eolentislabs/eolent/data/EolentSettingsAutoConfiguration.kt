@@ -34,7 +34,7 @@ import javax.sql.DataSource
 public class EolentSettingsAutoConfiguration {
     /**
      * The key ring of secret values, from `eolent.secrets.keys-path` (a folder of `<id>.key` files) or
-     * `eolent.secrets.keys` (inline, for development and tests), with `eolent.secrets.current-key`. None when neither is
+     * `eolent.secrets.inline-keys` (for development and tests), with `eolent.secrets.current-key`. None when neither is
      * configured: then a secret can be neither written nor read, and a production host with a secret setting does not start.
      */
     @Bean
@@ -46,8 +46,13 @@ public class EolentSettingsAutoConfiguration {
     ): SecretProtectorHolder {
         val ring =
             when {
+                // A key folder without a current key is a deployment that has made no key yet: no ring, as with no folder.
+                properties.currentKey.isNullOrBlank() && properties.inlineKeys.isEmpty() -> null
+
                 properties.keysPath != null -> SecretKeyRing.fromFolder(properties.keysPath, requireCurrent(properties))
-                properties.keys.isNotEmpty() -> SecretKeyRing.fromBase64(properties.keys, requireCurrent(properties))
+
+                properties.inlineKeys.isNotEmpty() -> SecretKeyRing.fromBase64(properties.inlineKeys, requireCurrent(properties))
+
                 else -> null
             }
         val secrets =
@@ -92,8 +97,11 @@ public data class SecretsProperties(
     val keysPath: Path? = null,
     /** The id of the key new values are written with. */
     val currentKey: String? = null,
-    /** Keys by id, base64, instead of a folder: for development and tests. */
-    val keys: Map<String, String> = emptyMap(),
+    /**
+     * Keys by id, base64, instead of a folder: for development and tests. Not `keys`: an environment variable
+     * EOLENT_SECRETS_KEYS_PATH would also bind into a map of that name.
+     */
+    val inlineKeys: Map<String, String> = emptyMap(),
 )
 
 /** The deployment's [SecretProtector], or none when no key ring is configured. */

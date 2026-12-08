@@ -104,7 +104,7 @@ object TestDatabase {
     properties = [
         "eolent.jwt.secret=a test key of at least thirty-two bytes for HS256",
         "eolent.list.cursor-key=TcAS+ph7jMzqM7r5BiCovH76kSB6ZV+kIkinv+N6GbA=",
-        "eolent.secrets.keys.k1=s0rxNn6KpBzMujQfj2XwWuIctUAhibfvzDa2GqDsjYs=",
+        "eolent.secrets.inline-keys.k1=s0rxNn6KpBzMujQfj2XwWuIctUAhibfvzDa2GqDsjYs=",
         "eolent.secrets.current-key=k1",
     ],
 )

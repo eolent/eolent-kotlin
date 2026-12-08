@@ -67,7 +67,7 @@ The key ring of secret settings and webhook signing secrets (hub ADR 0020): AES-
 |---|---|---|
 | `eolent.secrets.keys-path` | none | a folder of key files `<id>.key`, each 32 random bytes in Base64 (`openssl rand -base64 32`) |
 | `eolent.secrets.current-key` | none | the id of the key new values are written with; older keys stay readable |
-| `eolent.secrets.keys.<id>` | none | a key given inline instead of a folder, for development and tests |
+| `eolent.secrets.inline-keys.<id>` | none | a key given inline instead of a folder, for development and tests |
 
 To rotate: add a new key file, make it the current key, restart every instance, and let the re-encryption jobs (`Settings.Secrets.Reencrypt`, `Settings.HostSecrets.Reencrypt`, daily) write the old values again; remove the old key only after their runs report that no value uses it.
 
