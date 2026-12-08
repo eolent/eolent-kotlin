@@ -92,7 +92,8 @@ public class WebhookDispatcher(
         val free = slots.availablePermits()
         if (free <= 0) return 0
         var started = 0
-        // Each due delivery of a different subscription, while a slot is free; one another instance took is let go.
+        // Due deliveries of different subscriptions (the store gives one per subscription), while a slot is free; one
+        // another instance took is let go.
         for (delivery in store.due(now, free).distinctBy { it.subscriptionId }) {
             if (!slots.tryAcquire()) break
             if (store.take(delivery, now)) {

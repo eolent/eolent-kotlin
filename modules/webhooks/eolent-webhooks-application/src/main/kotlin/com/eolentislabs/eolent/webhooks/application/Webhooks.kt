@@ -222,7 +222,10 @@ public interface WebhookStore {
         now: Instant,
     ): Delivery?
 
-    /** Pending deliveries due at [now] whose subscription is active and has none in flight. */
+    /**
+     * Pending deliveries due at [now] whose subscription is active and has none in flight: the earliest of each
+     * subscription only, so [limit] counts subscriptions.
+     */
     public fun due(
         now: Instant,
         limit: Int,
