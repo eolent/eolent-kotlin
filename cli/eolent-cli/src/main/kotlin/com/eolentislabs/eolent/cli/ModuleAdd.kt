@@ -322,7 +322,6 @@ internal class EntityAdd(
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
         Manifests.addEntity(manifest, module, entity, plural, operations)
-        if (lookup) Manifests.subscribe(manifest, TENANT_CREATED, "A new tenant: the module makes the starting rows of $plural.")
         ValueMessages.add(plan, manifest, module, plural, code.valueFields)
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
@@ -362,6 +361,8 @@ internal class EntityAdd(
             "References".takeIf { references },
             "CreateReferences".takeIf { references && operations.create },
             "CreateValues".takeIf { code.valueFields.isNotEmpty() && operations.create },
+            "UpdateValues".takeIf { code.valueFields.isNotEmpty() && operations.update },
+            "ValuesTest".takeIf { code.valueFields.isNotEmpty() && (operations.create || operations.update) },
             "CreateDefault".takeIf { fields.any { it.default != null } && operations.create },
             "DisplayIndexed".takeIf { code.displayIndexed },
         ) + operations.flags()
@@ -460,9 +461,6 @@ internal class EntityAdd(
 
     private companion object {
         const val COMMAND = "entity add"
-
-        /** The tenants module's event of a new tenant (TenantEvents.CREATED of eolent-tenants-contracts). */
-        const val TENANT_CREATED = "tenants.tenant.created"
 
         /** `entity`, `add`, the name. */
         const val WORDS = 3
@@ -591,23 +589,6 @@ internal object Manifests {
                     .put("entity", entity),
             )
         }
-    }
-
-    /** Declares that the module subscribes to [event]. */
-    fun subscribe(
-        manifest: ObjectNode,
-        event: String,
-        description: String,
-    ) {
-        addOnce(
-            manifest.withArray("events"),
-            "name",
-            nodes
-                .objectNode()
-                .put("name", event)
-                .put("direction", "subscribes")
-                .put("description", description),
-        )
     }
 
     fun text(manifest: JsonNode): ByteArray = (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest) + "\n").toByteArray()

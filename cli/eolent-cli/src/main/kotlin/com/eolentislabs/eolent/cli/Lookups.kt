@@ -3,7 +3,7 @@ package com.eolentislabs.eolent.cli
 /**
  * A lookup entity (`--lookup`): a list a tenant manages (a priority, a category), referred to from other entities and
  * shown in their forms as a select of all its rows ordered by `sortOrder`. Its fields are fixed: `name` (names the rows),
- * `code` and `sortOrder`. Its starting rows (`--row Code[=Name]`, in that order) are made for every new tenant.
+ * `code` and `sortOrder`. Its starting rows (`--row Code[=Name]`, in that order) are a tenant seed of the kernel: every tenant gets them.
  */
 internal object Lookups {
     const val NAME_LENGTH = 100

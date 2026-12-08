@@ -4,16 +4,10 @@ import com.eolentislabs.eolent.kernel.audit.AuditChanges
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
-{{#Lookup}}
-import com.eolentislabs.eolent.kernel.events.EventEnvelope
-{{/Lookup}}
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
-{{#Lookup}}
-import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
-{{/Lookup}}
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 {{#Lookup}}
-import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.kernel.tenancy.TenantSeed
 {{/Lookup}}
 import {{Package}}.domain.{{Entity}}
 import tools.jackson.databind.node.JsonNodeFactory
@@ -136,20 +130,13 @@ class {{Plural}}(
 {{#Lookup}}
 
 /**
- * The starting {{pluralWords}} of every new tenant, made when the tenants module announces it (`tenants.tenant.created`,
- * also for the tenants it seeds). A redelivery finds the rows there and makes none. A tenant that existed before this
- * module was installed gets none: add its rows through the API, or with a migration.
+ * The starting {{pluralWords}} of every tenant, a tenant seed of the kernel: it runs in each tenant at every start of
+ * the host and in a new tenant when it is created, and makes the rows only while the tenant has no {{pluralWords}}.
  */
 class {{Plural}}StartingRows(
     private val {{plural}}: {{Plural}},
-) : EventSubscriber {
-    override val eventTypes: Set<String> = setOf("tenants.tenant.created")
-
-    override fun handle(envelope: EventEnvelope) {
-        val tenantId = UUID.fromString(checkNotNull(envelope.data.get("tenantId")?.stringValue()) { "The event names no tenant." })
-        // The event of a tenant belongs to no tenant: the work names the new one itself.
-        TenantContext.inTenant(tenantId) { {{plural}}.seed(ROWS) }
-    }
+) : TenantSeed {
+    override fun ensure() = {{plural}}.seed(ROWS)
 
     companion object {
         /** The starting rows, in their order. */

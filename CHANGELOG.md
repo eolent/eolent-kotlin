@@ -5,6 +5,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: tenant seeds** (`TenantSeed`, `ActiveTenants`, `TenantSeeds` in `kernel.tenancy`). A module registers a
+  `TenantSeed` bean: the data every tenant starts with, made by an idempotent `ensure()` that runs with the tenant
+  set. At every start the seeds run in every tenant (the fixed tenant of a single-tenant deployment, else every active
+  tenant the tenants module lists), after the tenants of `eolent.tenants.seed` are created. The tenants module runs
+  them for a new tenant from its `tenants.tenant.created` event, with the outbox's retries.
 - **Added: fields of fixed values** (`eolent entity add`, `module add`). `--field status:string:values=Open|InProgress|Closed:default=Open`:
   the server refuses another value with `400 Eolent.Validation` at the field's pointer, a create without the field takes
   the default, each value has a label in the module's `i18n/en.json` and `i18n/cs.json`
@@ -23,9 +28,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 - **Added: lookup entities** (`entity add Priority --module Tracker --plural Priorities --lookup --row Low --row Normal
   --row High`), for a list a tenant manages. The entity has the fields `name`, `code` and `sortOrder`, and its list
   sorts by `sortOrder`. Its definition and every reference to it carry `lookup: true`, so the web form shows a select
-  of all its rows. Every new tenant gets the starting rows: the module subscribes to `tenants.tenant.created`, which
-  seeded tenants raise too. A tenant that existed before the module was installed gets none; add its rows through the
-  API.
+  of all its rows. Every tenant gets the starting rows, through the kernel's tenant seeds (made only while the
+  tenant has none of its rows).
 - **Changed: entity definitions are `definitionVersion` 2** (`modules/<module>/entities/<Entity>.json`): `values` and
   `default` on a field, and the `plural` of every reference's target. They need `@eolent/web` with definition version 2
   for `--ui`.
