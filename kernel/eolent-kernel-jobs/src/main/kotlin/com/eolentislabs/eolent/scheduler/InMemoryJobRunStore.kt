@@ -154,7 +154,7 @@ public class InMemoryJobRunStore : JobRunStore {
             val ended =
                 when (outcome) {
                     AttemptOutcome.Succeeded -> {
-                        current.copy(status = JobRunStatus.SUCCEEDED, finishedAt = now, owner = null)
+                        current.copy(status = JobRunStatus.SUCCEEDED, finishedAt = now, error = null, owner = null)
                     }
 
                     is AttemptOutcome.Failed -> {

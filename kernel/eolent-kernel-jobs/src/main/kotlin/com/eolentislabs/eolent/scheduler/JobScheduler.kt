@@ -148,6 +148,15 @@ public class JobScheduler(
     /** The jobs this scheduler knows, by name. */
     public val jobs: Map<String, ManifestJob> get() = definitions.mapValues { it.value.manifest }
 
+    /** The module that declares [job], or null. */
+    public fun moduleOf(job: String): String? = definitions[job]?.module
+
+    /** The tenant a `boundTenant` job runs in, or null when the deployment binds none (or the job is not one). */
+    public fun boundTenantOf(job: String): UUID? {
+        val definition = definitions[job]?.takeIf { it.manifest.tenancy == ManifestJob.Tenancy.BOUND_TENANT } ?: return null
+        return targets.boundTenants?.boundTenant(definition.module) ?: targets.fixedTenantId
+    }
+
     /** How many attempts this instance is running. */
     public val attemptsInFlight: Int get() = attempts.size
 
