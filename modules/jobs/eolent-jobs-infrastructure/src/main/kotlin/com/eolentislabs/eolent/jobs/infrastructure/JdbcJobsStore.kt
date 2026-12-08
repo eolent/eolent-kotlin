@@ -132,12 +132,13 @@ public class JdbcJobsStore(
             .list()
 
     override fun stalled(
+        job: String,
         heartbeatBefore: Instant,
         limit: Int,
     ): List<JobRunRecord> =
         jdbc
-            .sql("$SELECT where status = ? and heartbeat_at < ? order by heartbeat_at, id limit ?")
-            .args(JobRunStatus.RUNNING.wireName, vendor.instant(heartbeatBefore), limit)
+            .sql("$SELECT where job = ? and status = ? and heartbeat_at < ? order by heartbeat_at, id limit ?")
+            .args(job, JobRunStatus.RUNNING.wireName, vendor.instant(heartbeatBefore), limit)
             .query { rs, row -> run(rs, row) }
             .list()
 
