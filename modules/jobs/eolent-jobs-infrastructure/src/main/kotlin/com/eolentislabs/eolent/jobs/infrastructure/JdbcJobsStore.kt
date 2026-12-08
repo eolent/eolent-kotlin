@@ -55,15 +55,15 @@ public class JdbcJobsStore(
         tenantKey: UUID,
         knownSince: Instant,
     ): JobScheduleState {
-        try {
-            jdbc
-                .sql("insert into eolent_job_schedule (job, tenant_key, cursor_at, known_since, paused) values (?, ?, ?, ?, ?)")
-                .args(job, vendor.uuid(tenantKey), null, vendor.instant(micros(knownSince)), false)
-                .update()
-        } catch (exception: DataIntegrityViolationException) {
-            // Another instance created it first: its row is the state.
-            UniqueViolations.read(exception) ?: throw exception
-        }
+        // An upsert that leaves an existing row alone: no statement fails, so it is safe inside a caller's transaction too
+        // (on PostgreSQL a failed statement aborts the transaction). Another instance's row, if it came first, is the state.
+        val insert = "insert into eolent_job_schedule (job, tenant_key, cursor_at, known_since, paused) values (?, ?, ?, ?, ?)"
+        val sql =
+            when (vendor) {
+                SqlVendor.POSTGRESQL -> "$insert on conflict (job, tenant_key) do nothing"
+                SqlVendor.MYSQL -> "$insert on duplicate key update job = job"
+            }
+        jdbc.sql(sql).args(job, vendor.uuid(tenantKey), null, vendor.instant(micros(knownSince)), false).update()
         return checkNotNull(schedule(job, tenantKey))
     }
 
