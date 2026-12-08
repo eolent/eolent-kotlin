@@ -83,6 +83,15 @@ With the jobs module installed (hub ADR 0019, `spec/jobs.md`).
 | `eolent.jobs.max-concurrent-attempts` | `16` | attempts this instance runs at the same time |
 | `eolent.jobs.instance-name` | a random name | names this instance in the runs it owns (the `owner` of a running attempt) |
 
+## Outgoing calls: `eolent.outgoing-addresses.*`
+
+With `eolent-kernel-http` (`docs/integrations.md`): the check of outgoing addresses that a tenant or an operator can set.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `eolent.outgoing-addresses.exempt` | none | `host:port` pairs let through the check, for a test deployment (the conformance suite's webhook receiver); a `production` or `prod` profile refuses to start with one |
+| `eolent.outgoing-addresses.require-https` | `true` | `false` allows `http` targets, for development and tests only; refused under a production profile |
+
 ## Tenants: `eolent.tenants.*`
 
 | Setting | Default | What |
