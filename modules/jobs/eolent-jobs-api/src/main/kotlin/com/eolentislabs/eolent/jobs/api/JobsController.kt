@@ -141,6 +141,10 @@ public class JobsController(
         request: HttpServletRequest,
     ): JobRunResponse = show(service.run(jobName, host = true, key = request.getHeader(IDEMPOTENCY_KEY)))
 
+    /**
+     * Pauses the job's schedule in the tenant: no new occurrence is claimed until it is resumed. A run already queued or
+     * waiting for its retry goes on, and a person holding the run permission may still start the job by hand.
+     */
     @PostMapping("/api/v1/jobs/{jobName}/actions/pause")
     @EolentOperation("jobsJobsPause")
     public fun pause(
