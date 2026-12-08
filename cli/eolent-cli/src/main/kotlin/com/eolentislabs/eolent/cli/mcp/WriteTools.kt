@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.cli.mcp
 
 import com.eolentislabs.eolent.cli.CliApp
 import com.eolentislabs.eolent.cli.ToolRunner
+import com.eolentislabs.eolent.cli.WebTool
 import io.modelcontextprotocol.spec.McpSchema
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ArrayNode
@@ -27,6 +28,10 @@ internal class WriteTools(
         val dryRun = Arguments.flag(arguments, "dryRun")
         val (words, problem) = words(name, arguments)
         if (problem != null) return Results.failed(problem)
+        // A web project behind a proxy needs an @eolent/web that has the variant: refused before the application is made.
+        if (name == "new_application" && Arguments.flag(arguments, "web") && Arguments.text(arguments, "auth") == "proxy") {
+            WebTool(runner).proxyProblem()?.let { return Results.failed(it) }
+        }
         val folder = if (name == "new_application") files.root else files.appRoot ?: files.root
         val result = run(words!!, dryRun, folder)
         // new_application with web: the web project goes into the new application once it exists.
@@ -213,8 +218,8 @@ internal object Inputs {
                 "provider is postgresql or mysql on Kotlin (both get the migration anyway)"
             }
 
-            Arguments.text(arguments, "auth")?.let { it != "oidc" && it != "own" } == true -> {
-                "auth is oidc or own"
+            Arguments.text(arguments, "auth")?.let { it != "oidc" && it != "own" && it != "proxy" } == true -> {
+                "auth is oidc, own or proxy"
             }
 
             else -> {
