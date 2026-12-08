@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 {{#Lookup}}
 import com.eolentislabs.eolent.kernel.tenancy.TenantSeed
@@ -30,21 +31,8 @@ class {{Plural}}(
     private val clock: Clock,
 ) {
     fun create(body: Map<String, Any?>): {{Entity}} {
-        val now = now()
-        val created =
-            {{Entity}}(
-                id = ids.next(),
-{{CreateValues}}
-                version = newVersion(),
-                createdAt = now,
-                updatedAt = now,
-            )
-        return unitOfWork.run { outbox ->
-            checkReferences(created)
-            store.add(created)
-            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, created.id.toString(), AuditChanges.between(null, shown(created)))
-            created
-        }
+        val created = newRow(body)
+        return unitOfWork.run { outbox -> add(created, outbox) }
     }
 
     fun get(id: String): {{Entity}} = unitOfWork.run { find(id) }
@@ -96,12 +84,36 @@ class {{Plural}}(
 
 {{#Lookup}}
     /** Makes [rows] in the current tenant when it has no {{pluralWords}} yet; a tenant that has some keeps them as they are. */
+    // One serializable unit of work: the check and every row commit together or not at all, and of two runs at once
+    // (two instances starting) the one that loses is repeated and finds the rows there.
     fun seed(rows: List<Map<String, Any?>>) {
-        if (unitOfWork.run { store.count({{Entity}}Query()) } > 0) return
-        rows.forEach { create(it) }
+        unitOfWork.runSerializable { outbox ->
+            if (store.count({{Entity}}Query()) == 0L) rows.forEach { add(newRow(it), outbox) }
+        }
     }
 
 {{/Lookup}}
+    private fun newRow(body: Map<String, Any?>): {{Entity}} {
+        val now = now()
+        return {{Entity}}(
+            id = ids.next(),
+{{CreateValues}}
+            version = newVersion(),
+            createdAt = now,
+            updatedAt = now,
+        )
+    }
+
+    private fun add(
+        created: {{Entity}},
+        outbox: Outbox,
+    ): {{Entity}} {
+        checkReferences(created)
+        store.add(created)
+        audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, created.id.toString(), AuditChanges.between(null, shown(created)))
+        return created
+    }
+
     // A field that names another entity must name one of the current tenant.
     private fun checkReferences({{entity}}: {{Entity}}) {
 {{ReferenceChecks}}
