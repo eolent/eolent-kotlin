@@ -116,8 +116,8 @@ internal class JobAdd(
                 "--tenancy is perTenant, host or boundTenant, not '$tenancy'"
             }
 
-            // Single spaces only, as the manifest schema and JobSchedule read it: a doubled space is an empty field.
-            cron != null && cron.trim().split(' ').size != CRON_FIELDS -> {
+            // Single spaces only, as the manifest schema and JobSchedule read it: no doubled space, tab or other whitespace.
+            cron != null && !cron.trim().matches(CRON_SHAPE) -> {
                 "--cron has five fields separated by single spaces: minute hour day-of-month month day-of-week"
             }
 
@@ -203,7 +203,9 @@ internal class JobAdd(
 
     private companion object {
         const val COMMAND = "job add"
-        const val CRON_FIELDS = 5
+
+        // Five fields, single spaces between them.
+        val CRON_SHAPE = Regex("[^\\s]+( [^\\s]+){4}")
         val TENANCIES = setOf("perTenant", "host", "boundTenant")
         val JOB_NAME = Regex("^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$")
         val CALENDAR = Regex("^[a-z][A-Za-z0-9]*(:[A-Za-z0-9-]+)?$")
