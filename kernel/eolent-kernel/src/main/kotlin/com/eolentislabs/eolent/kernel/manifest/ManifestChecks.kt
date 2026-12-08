@@ -3,7 +3,9 @@ package com.eolentislabs.eolent.kernel.manifest
 import com.eolentislabs.eolent.kernel.access.FeatureValueType
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.HttpStatuses
+import com.eolentislabs.eolent.kernel.jobs.BuiltInCalendars
 import com.eolentislabs.eolent.kernel.versioning.VersionRange
+import java.time.ZoneId
 
 /**
  * The rules for one manifest that JSON Schema cannot express. The same rules as the hub's `scripts/manifest-checks.mjs`,
@@ -29,6 +31,7 @@ internal object ManifestChecks {
         checkAgentTools(manifest, problems)
         checkEntitiesAndEvents(manifest, options, problems)
         checkUi(manifest, problems)
+        checkJobs(manifest, problems)
         return problems
     }
 
@@ -43,7 +46,8 @@ internal object ManifestChecks {
         val named =
             manifest.permissions.map { "permission" to it.name } +
                 manifest.features.map { "feature" to it.name } +
-                manifest.settings.map { "setting" to it.name }
+                manifest.settings.map { "setting" to it.name } +
+                manifest.jobs.map { "job" to it.name }
         for ((kind, name) in named) {
             when {
                 !name.startsWith(prefix) -> problems += "$kind \"$name\" must start with \"$prefix\""
@@ -106,6 +110,7 @@ internal object ManifestChecks {
         duplicates("operationId", manifest.operations.map { it.operationId })
         duplicates("method and path", manifest.operations.map { "${it.method} ${it.path}" })
         duplicates("agent tool", manifest.agentTools.map { it.operation })
+        duplicates("job", manifest.jobs.map { it.name })
     }
 
     private fun checkDefaults(
@@ -244,6 +249,66 @@ internal object ManifestChecks {
         }
     }
 }
+
+// The rules of spec/jobs.md section 2 that the schema cannot express. The cron expression is read in full by the
+// scheduler at startup; here only what the contract leaves out of it (seconds, L, W, #, ?, macros) is refused.
+private fun checkJobs(
+    manifest: ModuleManifest,
+    problems: MutableList<String>,
+) {
+    val permissions = manifest.permissions.associateBy { it.name }
+    for (job in manifest.jobs) {
+        val what = "job \"${job.name}\""
+        checkRunPermission(job, what, permissions, problems)
+        if (job.timeout.isZero || job.timeout.isNegative) problems += "$what has a timeout of zero"
+        job.schedule?.let { checkSchedule(it, what, problems) }
+    }
+}
+
+private fun checkRunPermission(
+    job: ManifestJob,
+    what: String,
+    permissions: Map<String, ManifestPermission>,
+    problems: MutableList<String>,
+) {
+    val name = job.runPermission ?: return
+    val permission = permissions[name]
+    val wanted = if (job.tenancy == ManifestJob.Tenancy.HOST) ManifestPermission.Scope.HOST else ManifestPermission.Scope.TENANT
+    when {
+        permission == null -> {
+            problems += "$what names undeclared runPermission \"$name\""
+        }
+
+        permission.scope != wanted -> {
+            problems += "$what has tenancy \"${job.tenancy.wireName}\", so its runPermission \"$name\" " +
+                "must have scope \"${wanted.name.lowercase()}\""
+        }
+    }
+}
+
+private fun checkSchedule(
+    schedule: ManifestJob.Schedule,
+    what: String,
+    problems: MutableList<String>,
+) {
+    CRON_EXTENSIONS.find(CRON_NAMES.replace(schedule.cron, ""))?.let {
+        problems += "$what has the cron expression \"${schedule.cron}\", which uses \"${it.value}\"; " +
+            "the contract has five fields without L, W, #, ? or macros (spec/jobs.md section 3)"
+    }
+    if (schedule.timeZone !in ZoneId.getAvailableZoneIds()) {
+        problems += "$what has the time zone \"${schedule.timeZone}\", which is not an IANA time zone name"
+    }
+    val calendar = schedule.calendar
+    if (calendar != null && calendar.startsWith(BuiltInCalendars.RESERVED_PREFIX) && calendar !in BuiltInCalendars.NAMES) {
+        problems += "$what names the calendar \"$calendar\"; names starting with \"${BuiltInCalendars.RESERVED_PREFIX}\" are " +
+            "reserved for the built-in calendars ${BuiltInCalendars.NAMES.joinToString()} (spec/jobs.md section 6)"
+    }
+}
+
+private val CRON_EXTENSIONS = Regex("[LW#?@]")
+
+// Month and day names (JUL, WED) contain letters of the extensions; they are removed before the extensions are looked for.
+private val CRON_NAMES = Regex("(?i)\\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|SUN|MON|TUE|WED|THU|FRI|SAT)\\b")
 
 private fun matches(
     type: FeatureValueType,

@@ -11,6 +11,7 @@ import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.ErrorType
 import com.eolentislabs.eolent.kernel.versioning.SemanticVersion
 import java.math.BigDecimal
+import java.time.Duration
 
 /**
  * A module manifest (hub `spec/module.schema.json`, draft 0.2) that [ManifestReader] read and checked. Names are kept
@@ -34,6 +35,7 @@ public data class ModuleManifest(
     val errors: List<ManifestError> = emptyList(),
     val ui: ManifestUi? = null,
     val localization: ManifestLocalization? = null,
+    val jobs: List<ManifestJob> = emptyList(),
 ) {
     /** The module name in PascalCase, the prefix of its permissions, features, settings and error codes (ADR 0004). */
     public val pascalName: String get() = ModuleNaming.pascal(name)
@@ -207,3 +209,70 @@ public data class ManifestLocalization(
     val defaultCulture: String,
     val resources: List<String> = emptyList(),
 )
+
+/**
+ * A background job (hub `spec/jobs.md` section 2): work the platform runs on a [schedule] or when a person or the
+ * module's code starts it.
+ */
+public data class ManifestJob(
+    /** PascalCase segments with the module prefix; the job's identifier in the API, in runs and in audit entries. */
+    val name: String,
+    val tenancy: Tenancy,
+    val displayName: String? = null,
+    val description: String? = null,
+    /** Without a schedule the job runs only when started. */
+    val schedule: Schedule? = null,
+    /** One attempt; an attempt that exceeds it is stopped and counts as failed. */
+    val timeout: Duration = DEFAULT_TIMEOUT,
+    val retry: Retry = Retry(),
+    val missedRuns: MissedRuns = MissedRuns.RUN_ONCE,
+    /** A permission of the same module that lets a person start the job; without it nobody can. */
+    val runPermission: String? = null,
+) {
+    /** `host`: once for the deployment; `perTenant`: once per active tenant; `boundTenant`: once, in the bound tenant. */
+    public enum class Tenancy(
+        public val wireName: String,
+    ) {
+        HOST("host"),
+        PER_TENANT("perTenant"),
+        BOUND_TENANT("boundTenant"),
+        ;
+
+        public companion object {
+            public fun fromWireName(value: String): Tenancy? = entries.firstOrNull { it.wireName == value }
+        }
+    }
+
+    /** What happens to occurrences that fell while no instance of the application ran. */
+    public enum class MissedRuns(
+        public val wireName: String,
+    ) {
+        /** The latest missed occurrence runs once. */
+        RUN_ONCE("runOnce"),
+
+        /** None runs. */
+        SKIP("skip"),
+    }
+
+    public data class Schedule(
+        /** Five fields: minute, hour, day of month, month, day of week (`spec/jobs.md` section 3). */
+        val cron: String,
+        /** An IANA time zone name; the cron fields are read in its local time. */
+        val timeZone: String = "UTC",
+        /** A working-day calendar: an occurrence on another day is skipped. */
+        val calendar: String? = null,
+    )
+
+    public data class Retry(
+        /** 1 to 20, the first attempt included. */
+        val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
+        /** The wait before attempt n is `backoff × 2^(n−2)`, at most one hour. */
+        val backoff: Duration = DEFAULT_BACKOFF,
+    )
+
+    public companion object {
+        public val DEFAULT_TIMEOUT: Duration = Duration.ofMinutes(10)
+        public val DEFAULT_BACKOFF: Duration = Duration.ofMinutes(1)
+        public const val DEFAULT_MAX_ATTEMPTS: Int = 3
+    }
+}
