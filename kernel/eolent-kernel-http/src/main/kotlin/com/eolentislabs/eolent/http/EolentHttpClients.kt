@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.kernel.settings.Settings
 import io.github.resilience4j.circuitbreaker.CircuitBreaker
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig
 import io.github.resilience4j.core.IntervalFunction
+import io.micrometer.common.KeyValue
 import io.micrometer.observation.ObservationRegistry
 import org.apache.hc.client5.http.config.ConnectionConfig
 import org.apache.hc.client5.http.config.RequestConfig
@@ -18,6 +19,8 @@ import org.springframework.http.client.ClientHttpRequestExecution
 import org.springframework.http.client.ClientHttpRequestInterceptor
 import org.springframework.http.client.ClientHttpResponse
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory
+import org.springframework.http.client.observation.ClientRequestObservationContext
+import org.springframework.http.client.observation.DefaultClientRequestObservationConvention
 import org.springframework.web.client.RestClient
 import org.springframework.web.util.DefaultUriBuilderFactory
 import org.springframework.web.util.UriBuilder
@@ -121,6 +124,7 @@ public class EolentHttpClients(
                 .builder()
                 .requestFactory(requestFactory(options))
                 .observationRegistry(observations)
+                .observationConvention(WithoutQuery)
                 .requestInterceptor(Resilience(name, options, breaker, addresses))
         when {
             options.baseAddressSetting != null -> {
@@ -228,7 +232,7 @@ public class EolentHttpClients(
                         refusedIn(exception)?.let { refused ->
                             breaker.releasePermission()
                             log(request, "refused", System.nanoTime() - t0, attempt)
-                            throw unavailable("${refused.message}", refused)
+                            throw refusedAddress(request, refused)
                         }
                         failed(request, exception, t0, attempt)
                     }
@@ -256,12 +260,21 @@ public class EolentHttpClients(
         private fun refusedIn(exception: Throwable): RefusedAddressException? =
             generateSequence(exception) { it.cause }.take(MAX_CAUSES).filterIsInstance<RefusedAddressException>().firstOrNull()
 
+        // The reason (the address the host resolved to) goes to the log only: the caller learns that the address is refused.
+        private fun refusedAddress(
+            request: HttpRequest,
+            refused: RefusedAddressException,
+        ): PlatformException {
+            logger.log(System.Logger.Level.WARNING, "outgoing client=$name host=${request.uri.host} refused: ${refused.message}")
+            return unavailable("The address of the service $name is refused.", refused)
+        }
+
         private fun checkAddress(request: HttpRequest) {
             try {
                 addresses.check(request.uri)
             } catch (refused: RefusedAddressException) {
                 log(request, "refused", 0, 1)
-                throw unavailable("${refused.message}", refused)
+                throw refusedAddress(request, refused)
             }
         }
 
@@ -289,6 +302,20 @@ public class EolentHttpClients(
             const val RANDOMIZATION = 0.5
             const val NANOS_PER_MILLI = 1_000_000L
             const val MAX_CAUSES = 8
+        }
+    }
+
+    // The spans and metrics of the calls name the address without its query, like the log line: a query may carry a key.
+    private object WithoutQuery : DefaultClientRequestObservationConvention() {
+        override fun uri(context: ClientRequestObservationContext): KeyValue {
+            val template = super.uri(context)
+            return KeyValue.of(template.key, template.value.substringBefore('?'))
+        }
+
+        override fun requestUri(context: ClientRequestObservationContext): KeyValue {
+            val full = super.requestUri(context)
+            val uri = context.carrier?.uri ?: return full
+            return KeyValue.of(full.key, java.net.URI(uri.scheme, uri.rawAuthority, uri.rawPath, null, null).toString())
         }
     }
 
