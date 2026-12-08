@@ -349,6 +349,8 @@ class EolentHttpClientsTest {
                 baseUrl = "http://rebind.example:${server.address.port}"
                 checkAddresses = true
             }
+        // More calls than the circuit's minimum (10): were refusals failures of the service, the last ones would meet an
+        // open circuit ("The circuit of rebind is open") instead of the refusal. The answer names no internal address.
         repeat(REBIND_CALLS) {
             assertThatThrownBy {
                 client
@@ -357,9 +359,35 @@ class EolentHttpClientsTest {
                     .retrieve()
                     .toBodilessEntity()
             }.isInstanceOf(PlatformException::class.java)
-                .hasMessageContaining("not a public address")
+                .hasMessage("The address of the service rebind is refused.")
         }
         assertThat(calls.get()).isEqualTo(0)
+    }
+
+    @Test
+    fun `a call's span names the address without its query`() {
+        answer("/rates") { exchange, _ -> exchange.reply(200, "{}") }
+        val tags = ConcurrentLinkedQueue<String>()
+        val registry =
+            io.micrometer.observation.ObservationRegistry.create().also {
+                it.observationConfig().observationHandler(
+                    object : io.micrometer.observation.ObservationHandler<io.micrometer.observation.Observation.Context> {
+                        override fun supportsContext(context: io.micrometer.observation.Observation.Context) = true
+
+                        override fun onStop(context: io.micrometer.observation.Observation.Context) {
+                            (context.lowCardinalityKeyValues + context.highCardinalityKeyValues).forEach { tags += "${it.key}=${it.value}" }
+                        }
+                    },
+                )
+            }
+        EolentHttpClients(observations = registry, addresses = local)
+            .client("rates", options())
+            .get()
+            .uri("/rates?key=s3cret-key")
+            .retrieve()
+            .toBodilessEntity()
+        assertThat(tags).anyMatch { it.startsWith("http.url=") && it.endsWith("/rates") }
+        assertThat(tags).noneMatch { it.contains("s3cret-key") }
     }
 
     private companion object {
