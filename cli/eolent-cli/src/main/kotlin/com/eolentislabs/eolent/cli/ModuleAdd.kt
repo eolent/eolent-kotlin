@@ -276,7 +276,8 @@ internal class EntityAdd(
                 EntityDefinitions.referred(module, manifest, it)
             }
         val values = module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values()
-        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags()))
+        val isolation = Isolation.flags(module.app, operations)
+        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation))
         Manifests.addEntity(manifest, module, entity, plural, operations)
         ValueMessages.add(plan, manifest, module, plural, code.valueFields)
         plan.change(
@@ -293,7 +294,7 @@ internal class EntityAdd(
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
         val next =
-            guesses +
+            guesses + listOfNotNull(Isolation.HINT.takeIf { !Isolation.seeded(module.app) }) +
                 listOf(
                     "./gradlew build    (the generated test runs on a real database)",
                     "grant ${operations.permissions().joinToString { "${module.pascal}.$plural.$it" }} to the roles that need them",
@@ -599,6 +600,39 @@ internal object ValueMessages {
 
     /** `InProgress` as words: `In progress`. */
     fun label(code: String): String = EntityNames.words(code).joinToString(" ").replaceFirstChar { it.uppercase(Locale.ROOT) }
+}
+
+/**
+ * Whether the application's development seeds have the second tenant and the user with no role that the generated API
+ * tests of isolation and of a missing permission sign in as (`eolent new` writes them since definition version 2; an
+ * older application's tests leave those checks out).
+ */
+internal object Isolation {
+    const val HINT =
+        "the API test checks neither tenant isolation nor a missing permission: this application's DevTokens has no " +
+            "SECOND_TENANT (add the second tenant, its administrator and a user with no role as eolent new writes them, " +
+            "then run entity add again for the test)"
+
+    /** The template flags of the isolation and permission tests: none when the seeds are not there. */
+    fun flags(
+        app: Application,
+        operations: EntityOperations,
+    ): Set<String> =
+        if (!seeded(app)) {
+            emptySet()
+        } else {
+            setOfNotNull(
+                "Isolation",
+                "IsolationCreate".takeIf { operations.create },
+                "IsolationUpdate".takeIf { operations.update },
+                "IsolationDelete".takeIf { operations.delete },
+            )
+        }
+
+    fun seeded(app: Application): Boolean {
+        val file = app.root.resolve("src/main/kotlin/${app.pkg.replace('.', '/')}/DevTokens.kt")
+        return Files.isRegularFile(file) && "SECOND_TENANT" in Files.readString(file)
+    }
 }
 
 /** The templates packed into this jar, with the index of each (a jar's resources cannot be listed). */

@@ -267,6 +267,22 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `the API test checks isolation and a missing permission where the seeds have them`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Project").first)
+        val test = app.resolve("src/test/kotlin/com/example/tickets/ProjectsApiTest.kt").readText()
+        assertTrue(test.contains("another tenant neither reads nor changes a project"))
+        assertTrue(test.contains("DevTokens.NO_ROLE_USER"))
+        assertTrue(app.resolve("src/main/resources/application-dev.properties").readText().contains("eolent.tenants.seed[1].id="))
+        // An application made before the seeds had them: the test leaves the checks out and the report says why.
+        val tokens = app.resolve("src/main/kotlin/com/example/tickets/DevTokens.kt")
+        tokens.writeText(tokens.readText().replace("SECOND_TENANT", "OTHER"))
+        val (code, report) = eolent(app, "entity", "add", "Ticket", "--module", "Tracker")
+        assertEquals(0, code, report.toString())
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/TicketsApiTest.kt").readText().contains("another tenant"))
+        assertTrue(report["next"].any { it.asString().contains("neither tenant isolation nor a missing permission") })
+    }
+
+    @Test
     fun `outside an application, or without an entity, nothing happens`() {
         val (outside, report) = eolent(work, "module", "add", "Tracker", "--entity", "Ticket")
         assertEquals(1, outside)

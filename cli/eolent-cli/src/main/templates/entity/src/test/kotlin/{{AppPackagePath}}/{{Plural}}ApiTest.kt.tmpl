@@ -280,6 +280,86 @@ class {{Plural}}ApiTest
         }
 
 {{/References}}
+{{#Isolation}}
+        @Test
+        fun `another tenant neither reads nor changes a {{entityWords}}`() {
+            val (id, etag) = create("isolated")
+            val other =
+                tokens.issue(
+                    Caller(PrincipalKind.USER, UUID.fromString(DevTokens.SECOND_ADMINISTRATOR), UUID.fromString(DevTokens.SECOND_TENANT)),
+                )
+            client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $other").exchange().expectStatus().isNotFound
+            val listed =
+                client
+                    .get()
+                    .uri("/api/v1/{{path}}")
+                    .header("Authorization", "Bearer $other")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+            val items = assertNotNull(listed.responseBody)["items"] as List<*>
+            assertEquals(emptyList(), items.filter { (it as Map<*, *>)["id"] == id })
+{{/Isolation}}
+{{#IsolationUpdate}}
+            client
+                .patch()
+                .uri("/api/v1/{{path}}/$id")
+                .header("Authorization", "Bearer $other")
+                .header("If-Match", etag)
+                .contentType(MediaType.parseMediaType("application/merge-patch+json"))
+                .body(mapOf("{{display}}" to "taken"))
+                .exchange()
+                .expectStatus()
+                .isNotFound
+{{/IsolationUpdate}}
+{{#IsolationDelete}}
+            client
+                .delete()
+                .uri("/api/v1/{{path}}/$id")
+                .header("Authorization", "Bearer $other")
+                .header("If-Match", etag)
+                .exchange()
+                .expectStatus()
+                .isNotFound
+{{/IsolationDelete}}
+{{^IfMatch}}
+            assertNotNull(etag)
+{{/IfMatch}}
+{{#Isolation}}
+            // The row is still there, unchanged, for its own tenant.
+            val own =
+                client
+                    .get()
+                    .uri("/api/v1/{{path}}/$id")
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+            assertEquals("isolated", assertNotNull(own.responseBody)["{{display}}"])
+        }
+
+        @Test
+        fun `a user without the permission is refused`() {
+            val none = tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.NO_ROLE_USER), UUID.fromString(DevTokens.TENANT)))
+            client.get().uri("/api/v1/{{path}}").header("Authorization", "Bearer $none").exchange().expectStatus().isForbidden
+{{/Isolation}}
+{{#IsolationCreate}}
+            client
+                .post()
+                .uri("/api/v1/{{path}}")
+                .header("Authorization", "Bearer $none")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "refused"))
+                .exchange()
+                .expectStatus()
+                .isForbidden
+{{/IsolationCreate}}
+{{#Isolation}}
+        }
+
+{{/Isolation}}
         companion object {
             @JvmStatic
             @DynamicPropertySource
