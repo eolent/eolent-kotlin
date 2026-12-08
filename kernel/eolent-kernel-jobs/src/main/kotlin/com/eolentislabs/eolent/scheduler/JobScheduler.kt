@@ -125,6 +125,10 @@ public class JobScheduler(
         val names = declared.map { it.second.name }.toSet()
         code.keys.filter { it !in names }.forEach { problems += "the registration \"$it\" names no job of an installed module's manifest" }
         for ((module, job) in declared) {
+            if (job.timeout < MIN_TIMEOUT) {
+                problems +=
+                    "job \"${job.name}\" has a timeout of ${job.timeout}; at least $MIN_TIMEOUT, so its heartbeats keep a healthy attempt"
+            }
             if (job.tenancy == ManifestJob.Tenancy.PER_TENANT && targets.activeTenants == null && targets.fixedTenantId == null) {
                 problems += "job \"${job.name}\" is perTenant, but nothing lists the active tenants (install the tenants module)"
             }
@@ -421,6 +425,9 @@ public class JobScheduler(
         }
 
     public companion object {
+        /** The shortest timeout of a job: a third of it is the heartbeat interval, written by a supervision of every second. */
+        public val MIN_TIMEOUT: Duration = Duration.ofSeconds(10)
+
         /** The longest wait before a retry. */
         public val MAX_BACKOFF: Duration = Duration.ofHours(1)
 
