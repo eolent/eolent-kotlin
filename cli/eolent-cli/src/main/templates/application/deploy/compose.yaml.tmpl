@@ -10,9 +10,13 @@ x-host: &host-image
   image: {{name}}-host:${APP_VERSION:-local}
   # The settings of the host, by their Spring names (EOLENT_JWT_ISSUER_URI, EOLENT_TENANTS_SEED_0_SLUG, ...).
   env_file: .env
-  # The key ring of secret settings (new-key.sh), read-only. It is kept and backed up apart from the database.
+  # The key ring of secret settings (new-key.sh), read-only. It is kept and backed up apart from the database. The key
+  # files are readable by their owner and group only (0640): the host's user joins the group of deploy/keys, which
+  # new-key.sh writes to .env, so no other account of the machine can read them.
   volumes:
     - ./keys:/run/eolent/keys:ro
+  group_add:
+    - "${EOLENT_KEYS_GID:?set EOLENT_KEYS_GID in .env to the group of deploy/keys (bash new-key.sh sets it)}"
 
 services:
   database:
