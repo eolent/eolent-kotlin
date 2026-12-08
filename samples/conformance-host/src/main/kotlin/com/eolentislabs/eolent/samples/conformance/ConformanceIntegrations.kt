@@ -33,7 +33,13 @@ class ConformanceIntegrations {
     fun touchJob(
         widgets: WidgetsController,
         unitOfWork: UnitOfWork,
-    ): JobRegistration = JobRegistration("Widgets.Jobs.Touch", EolentJob { context -> unitOfWork.run { widgets.add(it, "job ${context.runId}") } })
+    ): JobRegistration =
+        JobRegistration(
+            "Widgets.Jobs.Touch",
+            EolentJob { context ->
+                unitOfWork.run { widgets.add(it, "job ${context.runId}") }
+            },
+        )
 
     // Lasts long enough that a second start finds it in progress.
     @Bean
@@ -81,7 +87,14 @@ class ConformanceIntegrations {
         @Value("\${EOLENT_INCOMING_WEBHOOK_SECRET:}") secret: String,
     ): InitializingBean =
         InitializingBean {
-            if (secret.isNotBlank()) settings.set("Widgets.Hooks.Secret", SettingLevel.TENANT, ManifestValue.Text(secret), SettingContext(ALPHA))
+            if (secret.isNotBlank()) {
+                settings.set(
+                    "Widgets.Hooks.Secret",
+                    SettingLevel.TENANT,
+                    ManifestValue.Text(secret),
+                    SettingContext(ALPHA),
+                )
+            }
         }
 
     private companion object {

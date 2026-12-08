@@ -67,11 +67,11 @@ internal class WriteTools(
                 }
 
                 "add_job" -> {
-                    listOf("job", "add", text("name")!!, "--module", text("module")!!) + Inputs.jobWords(arguments)
+                    listOf("job", "add", text("name")!!, "--module", text("module")!!) + Inputs.optionWords(name, arguments)
                 }
 
                 "add_client" -> {
-                    listOf("client", "add", text("service")!!, "--module", text("module")!!) + Inputs.clientWords(arguments)
+                    listOf("client", "add", text("service")!!, "--module", text("module")!!) + Inputs.optionWords(name, arguments)
                 }
 
                 "add_web_project" -> {
@@ -228,15 +228,29 @@ internal object Inputs {
                 "provider is postgresql or mysql on Kotlin (both get the migration anyway)"
             }
 
-            name == "new_application" && Arguments.text(arguments, "auth")?.let { it !in webAuths } == true -> {
+            else -> {
+                toolProblem(name, arguments) ?: fieldProblem(arguments["fields"])
+            }
+        }
+    }
+
+    // The inputs one tool reads its own way: auth (a web sign-in or a client's key), tenancy, lookup entities.
+    private fun toolProblem(
+        name: String,
+        arguments: Map<String, Any?>,
+    ): String? {
+        val auth = Arguments.text(arguments, "auth")
+        val tenancy = Arguments.text(arguments, "tenancy")
+        return when {
+            name == "new_application" && auth != null && auth !in webAuths -> {
                 "auth is oidc, own or proxy"
             }
 
-            name == "add_client" && Arguments.text(arguments, "auth")?.let { it !in clientAuths } == true -> {
+            name == "add_client" && auth != null && auth !in clientAuths -> {
                 "auth is none or key"
             }
 
-            name == "new_application" && Arguments.text(arguments, "tenancy")?.let { it != "multi" } == true -> {
+            name == "new_application" && tenancy != null && tenancy != "multi" -> {
                 "tenancy: a Kotlin application of this version is multi (the tenants module and host operators); " +
                     "single is not supported yet"
             }
@@ -246,7 +260,7 @@ internal object Inputs {
             }
 
             else -> {
-                fieldProblem(arguments["fields"])
+                null
             }
         }
     }
@@ -269,28 +283,19 @@ internal object Inputs {
         return words
     }
 
-    /** The command line words of add_job's options. */
-    fun jobWords(arguments: Map<String, Any?>): List<String> {
-        val words = mutableListOf<String>()
-        for ((input, option) in listOf(
-            "tenancy" to "--tenancy",
-            "cron" to "--cron",
-            "timeZone" to "--time-zone",
-            "calendar" to "--calendar",
-        )) {
-            Arguments.text(arguments, input)?.let { words += listOf(option, it) }
-        }
-        if (arguments["runPermission"] == false) words += "--no-run-permission"
-        return words
-    }
-
-    /** The command line words of add_client's options. */
-    fun clientWords(arguments: Map<String, Any?>): List<String> {
-        val words = mutableListOf<String>()
-        for ((input, option) in listOf("baseAddress" to "--base-address", "auth" to "--auth", "header" to "--header")) {
-            Arguments.text(arguments, input)?.let { words += listOf(option, it) }
-        }
-        return words
+    /** The command line words of add_job's or add_client's options, by [tool]. */
+    fun optionWords(
+        tool: String,
+        arguments: Map<String, Any?>,
+    ): List<String> {
+        val options =
+            if (tool == "add_job") {
+                listOf("tenancy" to "--tenancy", "cron" to "--cron", "timeZone" to "--time-zone", "calendar" to "--calendar")
+            } else {
+                listOf("baseAddress" to "--base-address", "auth" to "--auth", "header" to "--header")
+            }
+        val words = options.flatMap { (input, option) -> Arguments.text(arguments, input)?.let { listOf(option, it) }.orEmpty() }
+        return if (tool == "add_job" && arguments["runPermission"] == false) words + "--no-run-permission" else words
     }
 
     private val webAuths = setOf("oidc", "own", "proxy")
