@@ -156,8 +156,11 @@ jobs:
     name: web project (generated application, ${{ matrix.auth }} sign-in)
     # The web project of a generated application as a user builds it: eolent web add, module add and entity add with
     # --ui (a module of two words, so the operation ids are Kotlin's own, a field of every type and a reference, so a picker), npm install, eolent web sync, then the web project's
-    # type check and tests. @eolent/web is packed from eolent-react at react-ref.txt (EOLENT_WEB_PACKAGE), so a change
-    # of either side is checked against the other before a release. With the application's own sign-in (the dev
+    # type check and tests. The whole kit is packed from eolent-react at react-ref.txt (pnpm check:packages): @eolent/web
+    # runs the web commands (EOLENT_WEB_PACKAGE) and the web project installs the other @eolent packages from those tarballs
+    # (copied into web/kit, which the web project's Dockerfile installs from too), as eolent-dotnet's check of its template
+    # does, so the template and the kit it generates code for are always the same commit, and a change of either side is
+    # checked against the other before a release. With the application's own sign-in (the dev
     # profile's tokens, the seeded tenant and administrator) a browser then drives the screens against the host on
     # PostgreSQL (tools/cli/check-web-browser.sh). For both, the deployment kit is checked with the web project behind
     # Caddy (tools/cli/check-deployment-kit.sh, profile web).
@@ -189,13 +192,13 @@ jobs:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: react/pnpm-lock.yaml
-      - name: Pack @eolent/web
+      - name: Pack the kit
         working-directory: react
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @eolent/web build
-          (cd packages/web && pnpm pack --pack-destination "$RUNNER_TEMP")
-          echo "EOLENT_WEB_PACKAGE=$(ls "$RUNNER_TEMP"/eolent-web-*.tgz)" >> "$GITHUB_ENV"
+          pnpm check:packages
+          echo "EOLENT_KIT=$PWD/artifacts" >> "$GITHUB_ENV"
+          echo "EOLENT_WEB_PACKAGE=$(ls "$PWD"/artifacts/eolent-web-*.tgz)" >> "$GITHUB_ENV"
       - run: ./gradlew publishAllPublicationsToStagingRepository
       - name: The launcher, pinned to the command line of this commit
         run: |
@@ -225,6 +228,13 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
+          # The kit from the tarballs of the same commit as @eolent/web, in web/kit so that the web image installs them too.
+          mkdir -p web/kit
+          for package in $(jq -r '.dependencies | keys[] | select(startswith("@eolent/")) | sub("^@eolent/"; "")' web/package.json); do
+            file=$(ls "$EOLENT_KIT"/eolent-"$package"-*.tgz)
+            cp "$file" web/kit/
+            (cd web && npm pkg set "dependencies.@eolent/$package=file:kit/$(basename "$file")")
+          done
           (cd web && npm install --no-audit --no-fund)
           java eolent/Eolent.java web sync
           grep -q '"/api/v1/tickets/{ticketId}"' web/openapi/v1.json
