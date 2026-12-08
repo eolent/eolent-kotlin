@@ -228,7 +228,10 @@ public interface WebhookStore {
         limit: Int,
     ): List<Delivery>
 
-    /** Takes [delivery] for an attempt (pending to delivering), conditional on its status and attempts. */
+    /**
+     * Takes [delivery] for an attempt (pending to delivering), conditional on its status and attempts, and only while no
+     * other delivery of its subscription is in flight on any instance (the subscription's in-flight mark, taken first).
+     */
     public fun take(
         delivery: Delivery,
         now: Instant,
@@ -245,7 +248,7 @@ public interface WebhookStore {
         now: Instant,
     ): Boolean
 
-    /** Attempts of an instance that stopped: delivering since before [before], pending again. */
+    /** Attempts of an instance that stopped: delivering since before [before], pending again, and their marks cleared. */
     public fun release(before: Instant): Int
 
     /** Marks the subscription failing since [now] unless it is already; clears it after a success. */

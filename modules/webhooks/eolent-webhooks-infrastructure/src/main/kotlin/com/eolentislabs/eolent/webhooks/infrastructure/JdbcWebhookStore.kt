@@ -218,20 +218,42 @@ public class JdbcWebhookStore(
     override fun take(
         delivery: Delivery,
         now: Instant,
-    ): Boolean =
+    ): Boolean {
+        // The subscription's mark first: of two instances that both found no delivery in flight, one gets it.
+        val marked =
+            jdbc
+                .sql(
+                    "update eolent_webhook_subscription set in_flight_delivery_id = ?, in_flight_since = ? " +
+                        "where id = ? and in_flight_delivery_id is null",
+                ).args(vendor.uuid(delivery.id), at(now), vendor.uuid(delivery.subscriptionId))
+                .update() == 1
+        if (!marked) return false
+        val taken =
+            jdbc
+                .sql(
+                    "update eolent_webhook_delivery set status = ?, last_attempt_at = ?, " +
+                        "first_attempt_at = coalesce(first_attempt_at, ?) " +
+                        "where id = ? and status = ? and attempts = ?",
+                ).args(
+                    DeliveryStatus.DELIVERING.wireName,
+                    at(now),
+                    at(now),
+                    vendor.uuid(delivery.id),
+                    DeliveryStatus.PENDING.wireName,
+                    delivery.attempts,
+                ).update() == 1
+        if (!taken) unmark(delivery)
+        return taken
+    }
+
+    private fun unmark(delivery: Delivery) {
         jdbc
             .sql(
-                "update eolent_webhook_delivery set status = ?, last_attempt_at = ?, " +
-                    "first_attempt_at = coalesce(first_attempt_at, ?) " +
-                    "where id = ? and status = ? and attempts = ?",
-            ).args(
-                DeliveryStatus.DELIVERING.wireName,
-                at(now),
-                at(now),
-                vendor.uuid(delivery.id),
-                DeliveryStatus.PENDING.wireName,
-                delivery.attempts,
-            ).update() == 1
+                "update eolent_webhook_subscription set in_flight_delivery_id = null, in_flight_since = null " +
+                    "where id = ? and in_flight_delivery_id = ?",
+            ).args(vendor.uuid(delivery.subscriptionId), vendor.uuid(delivery.id))
+            .update()
+    }
 
     override fun finish(
         delivery: Delivery,
@@ -247,27 +269,44 @@ public class JdbcWebhookStore(
                 nextAttemptAt != null -> DeliveryStatus.PENDING
                 else -> DeliveryStatus.FAILED
             }
-        return jdbc
-            .sql(
-                "update eolent_webhook_delivery set status = ?, attempts = attempts + 1, last_status = ?, last_error = ?, " +
-                    "next_attempt_at = ? " +
-                    "where id = ? and status = ? and attempts = ?",
-            ).args(
-                next.wireName,
-                status,
-                error?.take(MAX_ERROR),
-                at(nextAttemptAt),
-                vendor.uuid(delivery.id),
-                DeliveryStatus.DELIVERING.wireName,
-                delivery.attempts,
-            ).update() == 1
+        val ended =
+            jdbc
+                .sql(
+                    "update eolent_webhook_delivery set status = ?, attempts = attempts + 1, last_status = ?, last_error = ?, " +
+                        "next_attempt_at = ? " +
+                        "where id = ? and status = ? and attempts = ?",
+                ).args(
+                    next.wireName,
+                    status,
+                    error?.take(MAX_ERROR),
+                    at(nextAttemptAt),
+                    vendor.uuid(delivery.id),
+                    DeliveryStatus.DELIVERING.wireName,
+                    delivery.attempts,
+                ).update() == 1
+        // The mark goes with the attempt. A late end of a released attempt changes nothing: the delivery may be in flight
+        // again under the same id, and that attempt holds the mark now.
+        if (ended) unmark(delivery)
+        return ended
     }
 
-    override fun release(before: Instant): Int =
+    override fun release(before: Instant): Int {
+        val released =
+            jdbc
+                .sql("update eolent_webhook_delivery set status = ? where status = ? and last_attempt_at < ?")
+                .args(DeliveryStatus.PENDING.wireName, DeliveryStatus.DELIVERING.wireName, at(before))
+                .update()
+        // Marks older than [before] whose delivery is not in flight: of released attempts, or of an instance that stopped
+        // between the mark and the take.
         jdbc
-            .sql("update eolent_webhook_delivery set status = ? where status = ? and last_attempt_at < ?")
-            .args(DeliveryStatus.PENDING.wireName, DeliveryStatus.DELIVERING.wireName, at(before))
+            .sql(
+                "update eolent_webhook_subscription set in_flight_delivery_id = null, in_flight_since = null " +
+                    "where in_flight_since < ? and not exists (select 1 from eolent_webhook_delivery d " +
+                    "where d.id = eolent_webhook_subscription.in_flight_delivery_id and d.status = ?)",
+            ).args(at(before), DeliveryStatus.DELIVERING.wireName)
             .update()
+        return released
+    }
 
     override fun setFailing(
         subscriptionId: UUID,
