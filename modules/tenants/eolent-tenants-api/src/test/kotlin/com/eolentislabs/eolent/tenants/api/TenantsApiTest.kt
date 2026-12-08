@@ -2,9 +2,12 @@ package com.eolentislabs.eolent.tenants.api
 
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
+import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
+import com.eolentislabs.eolent.kernel.tenancy.TenantSeed
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import org.junit.jupiter.api.BeforeEach
@@ -39,9 +42,21 @@ private val OPERATOR = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000
 private val TENANT = UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10")
 private val TENANT_USER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), TENANT)
 
+/** A module's tenant seed: records the tenant it ran in. */
+class RecordingSeed : TenantSeed {
+    val tenants: MutableList<UUID?> = java.util.Collections.synchronizedList(mutableListOf())
+
+    override fun ensure() {
+        tenants += TenantContext.currentTenantId
+    }
+}
+
 @SpringBootConfiguration(proxyBeanMethods = false)
 @EnableAutoConfiguration
 open class TenantsTestApplication {
+    @Bean
+    open fun recordingSeed(): RecordingSeed = RecordingSeed()
+
     @Bean
     open fun grants(): RoleGrants =
         object : RoleGrants {
@@ -100,6 +115,8 @@ class TenantsApiTest
         private val tokens: OwnTokenIssuer,
         private val jdbc: JdbcTemplate,
         private val directory: TenantDirectory,
+        private val seed: RecordingSeed,
+        private val dispatcher: OutboxDispatcher,
     ) {
         private val mapper = JsonMapper.builder().build()
 
@@ -178,6 +195,15 @@ class TenantsApiTest
                 1,
                 jdbc.queryForObject("select count(*) from eolent_outbox where type = 'tenants.tenant.created'", Int::class.java),
             )
+        }
+
+        @Test
+        fun `the modules' tenant seeds ran in every active tenant at the start, and run in a new tenant from its event`() {
+            assertTrue(TENANT in seed.tenants, "the start ran them in the seeded tenant alpha")
+            val id = UUID.fromString(create("delta", "Delta").body!!.get("id").stringValue())
+            assertTrue(id !in seed.tenants)
+            dispatcher.dispatchDue()
+            assertTrue(id in seed.tenants, "the creation event ran them in the new tenant")
         }
 
         @Test
