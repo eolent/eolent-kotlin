@@ -1,6 +1,6 @@
 // The browser check of the web project of a generated Kotlin application (tools/cli/check-web-browser.sh): the web
 // project made with `eolent web add --auth own`, the screens of `module add TimeTracking --entity Project --ui` and
-// `entity add Ticket ... --field projectId:guid:ref=Project --ui`, its Vite development server, and the host running
+// `entity add Ticket ... --field projectId:guid:ref=Project --ui` (with a lookup Priority and a child Comment), its Vite development server, and the host running
 // with the dev profile on PostgreSQL (the seeded tenant and its administrator). The application's name (APP_NAME, the
 // tenant's name too) and the administrator's address (ADMIN_EMAIL) come from the script; the module and its entities
 // are the ones above.
@@ -111,6 +111,10 @@ test("the administrator creates a ticket by choosing its project in the picker",
   await page.reload();
   await expect(page.getByRole("heading", { name: "First ticket" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: /^Project/ })).toHaveValue("First project");
+  // The ticket's comments are a section of its page: a comment added there belongs to this ticket.
+  await page.locator("#ticket-new-comment-body").fill("A first comment");
+  await page.getByRole("button", { name: "New comment" }).click();
+  await expect(page.getByRole("table", { name: "Comments" })).toContainText("A first comment");
 });
 
 test("the audit log shows the project's creation", async ({ page }) => {
