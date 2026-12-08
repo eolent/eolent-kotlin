@@ -18,9 +18,10 @@ internal enum class FieldType(
 }
 
 /**
- * One field of a generated entity, as `--field name:type[:required|:<length>|:precision=P,S|:ref=Entity]` describes it.
- * [name] is the name in code and on the wire (camelCase); [reference] is the entity of the same module whose id a guid
- * field holds.
+ * One field of a generated entity, as `--field name:type[:required|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A]`
+ * describes it. [name] is the name in code and on the wire (camelCase); [reference] is the entity of the same module whose
+ * id a guid field holds; [values] are the codes a string field takes (a fixed list the code relies on, PascalCase), and
+ * [default] the one a new row starts with.
  */
 internal data class EntityField(
     val name: String,
@@ -30,6 +31,8 @@ internal data class EntityField(
     val precision: Int = DEFAULT_PRECISION,
     val scale: Int = DEFAULT_SCALE,
     val reference: String? = null,
+    val values: List<String> = emptyList(),
+    val default: String? = null,
 ) {
     /** The column (snake_case). */
     val column: String = EntityNames.words(name.replaceFirstChar { it.uppercase(Locale.ROOT) }).joinToString("_")
@@ -44,6 +47,7 @@ internal data class EntityField(
         const val DEFAULT_SCALE = 4
         const val MAX_PRECISION = 38
         private val IDENTIFIER = Regex("^[a-z][A-Za-z0-9]*$")
+        private val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
         private val RESERVED = setOf("id", "version", "createdAt", "updatedAt", "tenantId", "etag", "lockVersion")
 
         // A field's name goes into Kotlin code unescaped, and its column into SQL unquoted: names that are keywords there
@@ -78,13 +82,10 @@ internal data class EntityField(
                 }
                 fields += field!!
             }
-            fields.firstOrNull { it.reference != null && it.required }?.let {
+            if (fields.none { it.type == FieldType.STRING && it.required && it.values.isEmpty() }) {
                 return emptyList<EntityField>() to
-                    "\"${it.name}\" refers to ${it.reference}: a reference is optional for now (the generated test creates rows on their own)"
-            }
-            if (fields.none { it.type == FieldType.STRING && it.required }) {
-                return emptyList<EntityField>() to
-                    "an entity needs a required text field to name, sort and filter its rows (for example --field name:string:required)"
+                    "an entity needs a required text field without values to name, sort and filter its rows " +
+                    "(for example --field name:string:required)"
             }
             return fields to null
         }
@@ -102,21 +103,15 @@ internal data class EntityField(
                 }
 
                 "length" -> {
-                    val length = option.toIntOrNull()
-                    when {
-                        field.type != FieldType.STRING -> {
-                            null to "a length is for a string field; \"$name\" is $typeText"
-                        }
+                    withLength(field, option, typeText)
+                }
 
-                        length == null || length !in 1..MAX_LENGTH -> {
-                            null to
-                                "the length of \"$name\" is a whole number from 1 to $MAX_LENGTH"
-                        }
+                "values" -> {
+                    withValues(field, option, typeText)
+                }
 
-                        else -> {
-                            field.copy(length = length) to null
-                        }
-                    }
+                "default" -> {
+                    field.copy(default = option.substringAfter('=')) to null
                 }
 
                 "precision" -> {
@@ -130,11 +125,58 @@ internal data class EntityField(
 
                 else -> {
                     val target = option.substringAfter('=')
-                    if (field.type == FieldType.GUID && target.matches(Regex("^[A-Z][A-Za-z0-9]*$"))) {
+                    if (field.type == FieldType.GUID && target.matches(PASCAL)) {
                         field.copy(reference = target) to null
                     } else {
                         null to "ref=Entity is for a guid field and names an entity of the module; \"$name\" has \"$option\""
                     }
+                }
+            }
+        }
+
+        private fun withLength(
+            field: EntityField,
+            option: String,
+            typeText: String,
+        ): Pair<EntityField?, String?> {
+            val length = option.toIntOrNull()
+            return when {
+                field.type != FieldType.STRING -> {
+                    null to "a length is for a string field; \"${field.name}\" is $typeText"
+                }
+
+                length == null || length !in 1..MAX_LENGTH -> {
+                    null to "the length of \"${field.name}\" is a whole number from 1 to $MAX_LENGTH"
+                }
+
+                else -> {
+                    field.copy(length = length) to null
+                }
+            }
+        }
+
+        private fun withValues(
+            field: EntityField,
+            option: String,
+            typeText: String,
+        ): Pair<EntityField?, String?> {
+            val codes = option.substringAfter('=').split('|')
+            val name = field.name
+            return when {
+                field.type != FieldType.STRING -> {
+                    null to "values are for a string field; \"$name\" is $typeText"
+                }
+
+                codes.any { !it.matches(PASCAL) } -> {
+                    null to "the values of \"$name\" are PascalCase codes joined by | (values=Open|InProgress|Closed)"
+                }
+
+                codes.toSet().size != codes.size -> {
+                    null to "a value of \"$name\" is given twice"
+                }
+
+                else -> {
+                    field.copy(values = codes) to null
                 }
             }
         }
@@ -177,20 +219,38 @@ internal data class EntityField(
             val seen = mutableSetOf<String>()
             for (option in parts.drop(2)) {
                 val kind =
-                    when {
-                        option.equals("required", ignoreCase = true) -> "required"
-                        option.all(Char::isDigit) && option.isNotEmpty() -> "length"
-                        option.startsWith("precision=", ignoreCase = true) -> "precision"
-                        option.startsWith("ref=", ignoreCase = true) -> "ref"
-                        else -> return null to "the option \"$option\" of \"$name\" is not required, a length, precision=P,S or ref=Entity"
-                    }
+                    kindOf(option) ?: return null to
+                        "the option \"$option\" of \"$name\" is not required, a length, precision=P,S, ref=Entity, values=A|B or default=A"
                 if (!seen.add(kind)) return null to "the option $kind of \"$name\" is given twice"
                 val (changed, problem) = apply(field, kind, option, parts[1])
                 if (problem != null) return null to problem
                 field = changed!!
             }
-            return field to null
+            return valuesProblem(field)?.let { null to it } ?: (field to null)
         }
+
+        private fun kindOf(option: String): String? =
+            when {
+                option.equals("required", ignoreCase = true) -> "required"
+                option.all(Char::isDigit) && option.isNotEmpty() -> "length"
+                else -> listOf("precision", "ref", "values", "default").firstOrNull { option.startsWith("$it=", ignoreCase = true) }
+            }
+
+        // Checked once every option is read: the length may come after the values.
+        private fun valuesProblem(field: EntityField): String? =
+            when {
+                field.default != null && field.default !in field.values -> {
+                    "the default of \"${field.name}\" is one of its values (values=A|B:default=A)"
+                }
+
+                field.values.any { it.length > field.length } -> {
+                    "a value of \"${field.name}\" is longer than its length ${field.length}"
+                }
+
+                else -> {
+                    null
+                }
+            }
     }
 }
 
@@ -216,8 +276,14 @@ internal class EntityCode(
 ) {
     private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
 
-    /** The field that names, sorts and filters the rows: the first required text field. */
-    val display: EntityField = fields.first { it.type == FieldType.STRING && it.required }
+    /**
+     * The field that names, sorts and filters the rows: the first required text field without values (`@eolent/web`'s
+     * displayOf prefers free text over a field of values too).
+     */
+    val display: EntityField = fields.first { it.type == FieldType.STRING && it.required && it.values.isEmpty() }
+
+    /** The fields of fixed values. */
+    val valueFields: List<EntityField> = fields.filter { it.values.isNotEmpty() }
 
     /**
      * Whether the naming field gets an index: a btree entry has a size limit (MySQL 3072 bytes, PostgreSQL about 2700) and
@@ -228,17 +294,23 @@ internal class EntityCode(
     /** The entities whose ids the fields hold. */
     val references: List<String> = fields.mapNotNull { it.reference }.distinct()
 
-    fun values(): Map<String, String> =
+    fun values(): Map<String, String> = fieldValues() + referenceValues()
+
+    private fun fieldValues(): Map<String, String> =
         mapOf(
             "display" to display.name,
             "displayColumn" to display.column,
             "firstReference" to (fields.firstOrNull { it.reference != null }?.name ?: ""),
+            "valuesField" to (valueFields.firstOrNull()?.name ?: ""),
+            "defaultField" to (fields.firstOrNull { it.default != null }?.name ?: ""),
+            "defaultValue" to (fields.firstOrNull { it.default != null }?.default ?: ""),
             "DISPLAY" to EntityNames.upperSnake(display.name),
             "DomainProperties" to fields.joinToString("\n") { "    val ${it.name}: ${it.kotlinType}," },
             "DomainConstants" to
                 fields
                     .filter { it.type == FieldType.STRING }
-                    .joinToString("\n") { "        const val MAX_${EntityNames.upperSnake(it.name)} = ${it.length}" },
+                    .joinToString("\n") { "        const val MAX_${EntityNames.upperSnake(it.name)} = ${it.length}" } +
+                valueFields.joinToString("") { valuesConstant(it) },
             "RowColumns" to
                 fields.joinToString(
                     "\n",
@@ -246,7 +318,7 @@ internal class EntityCode(
             "RowArguments" to fields.joinToString(", ") { "$variable.${it.name}" },
             "RowFields" to fields.joinToString(", ") { it.name },
             "RowUpdates" to fields.joinToString("\n") { "        row.${it.name} = $variable.${it.name}" },
-            "CreateValues" to fields.joinToString("\n") { "                ${it.name} = ${read(it, "body")}," },
+            "CreateValues" to fields.joinToString("\n") { "                ${it.name} = ${read(it, "body", create = true)}," },
             "PatchValues" to
                 fields.joinToString(
                     "\n",
@@ -265,8 +337,6 @@ internal class EntityCode(
                 },
             "PostgresColumns" to fields.joinToString("\n") { "    ${it.column} ${postgres(it)}${if (it.required) " not null" else ""}," },
             "MysqlColumns" to fields.joinToString("\n") { "    ${it.column} ${mysql(it)}${if (it.required) " not null" else ""}," },
-            "TestCreateBody" to
-                fields.filter { it.required && it.reference == null }.joinToString(", ") { "\"${it.name}\" to ${sample(it)}" },
         )
 
     private fun column(field: EntityField): String {
@@ -283,6 +353,7 @@ internal class EntityCode(
     private fun read(
         field: EntityField,
         source: String,
+        create: Boolean = false,
     ): String {
         val max =
             when (field.type) {
@@ -290,20 +361,28 @@ internal class EntityCode(
                 FieldType.DECIMAL -> ", ${field.precision}, ${field.scale}"
                 else -> ""
             }
-        val function =
-            when (field.type) {
-                FieldType.STRING -> "text"
-                FieldType.INT -> "int"
-                FieldType.LONG -> "long"
-                FieldType.DECIMAL -> "decimal"
-                FieldType.BOOL -> "bool"
-                FieldType.DATE -> "date"
-                FieldType.DATETIME -> "instant"
-                FieldType.GUID -> "uuid"
+        val read = "Fields.${reader(field.type)}($source, \"${field.name}\"$max)"
+        // A field of values takes one of its codes (a blank text is not one), and a create without it its default.
+        val checked =
+            if (field.values.isEmpty()) {
+                read
+            } else {
+                "$read.also { if ($source[\"${field.name}\"] != null && (it == null || it !in $entity.${EntityNames.upperSnake(
+                    field.name,
+                )}_VALUES)) " +
+                    "Fields.invalid(\"${field.name}\") }"
             }
-        val call = "Fields.$function($source, \"${field.name}\"$max)"
+        val call = if (create && field.default != null) "$checked ?: \"${field.default}\"" else checked
         return if (field.required) "Fields.required($call, \"${field.name}\")" else call
     }
+
+    private fun reader(type: FieldType): String =
+        when (type) {
+            FieldType.STRING -> "text"
+            FieldType.DATETIME -> "instant"
+            FieldType.GUID -> "uuid"
+            else -> type.name.lowercase(Locale.ROOT)
+        }
 
     private fun auditValue(field: EntityField): String {
         val value = "$variable.${field.name}"
@@ -315,7 +394,11 @@ internal class EntityCode(
     }
 
     private fun referenceCheck(field: EntityField): String =
-        "        $variable.${field.name}?.let { if (!store.exists${field.reference}(it)) Fields.invalid(\"${field.name}\") }"
+        if (field.required) {
+            "        if (!store.exists${field.reference}($variable.${field.name})) Fields.invalid(\"${field.name}\")"
+        } else {
+            "        $variable.${field.name}?.let { if (!store.exists${field.reference}(it)) Fields.invalid(\"${field.name}\") }"
+        }
 
     private fun postgres(field: EntityField): String =
         when (field.type) {
@@ -341,17 +424,47 @@ internal class EntityCode(
             FieldType.GUID -> "binary(16)"
         }
 
-    private fun sample(field: EntityField): String =
-        when (field.type) {
-            FieldType.STRING -> "\"a ${field.name}\""
-            FieldType.INT, FieldType.LONG -> "1"
-            FieldType.DECIMAL -> "\"12.50\""
-            FieldType.BOOL -> "true"
-            FieldType.DATE -> "\"2026-01-15\""
-            FieldType.DATETIME -> "\"2026-01-15T10:00:00Z\""
-            FieldType.GUID -> "\"0192f000-0000-7000-8000-000000000001\""
-        }
+    private fun valuesConstant(field: EntityField): String {
+        val codes = field.values.joinToString(", ", "setOf(", ")") { "\"$it\"" }
+        return "\n\n        /** The codes of ${field.name}: the code relies on them, so a change is one of the code and the rows. */" +
+            "\n        val ${EntityNames.upperSnake(field.name)}_VALUES: Set<String> = $codes"
+    }
+
+    /** The values of the reference fields: each is a list filter, and a required one must name a row of the tenant. */
+    private fun referenceValues(): Map<String, String> {
+        val referring = fields.filter { it.reference != null }
+        return mapOf(
+            "ReferenceFilters" to referring.joinToString("") { ", ListFilter(\"${it.name}\", ListFilterType.UUID)" },
+            "ReferenceFilterArguments" to
+                referring.joinToString("\n") {
+                    val read = """request.equal["${it.name}"].orEmpty().map { it as UUID }"""
+                    "                ${it.name}s = $read,"
+                },
+            "QueryReferences" to referring.joinToString("\n") { "    val ${it.name}s: List<UUID> = emptyList()," },
+            "ReferenceConditions" to
+                referring.joinToString("\n") {
+                    """
+                    |        if (query.${it.name}s.isNotEmpty()) {
+                    |            conditions += "r.${it.name} in :${it.name}s"
+                    |            parameters["${it.name}s"] = query.${it.name}s
+                    |        }
+                    """.trimMargin()
+                },
+        )
+    }
 }
+
+/** A value of [field] that the generated test sends. */
+internal fun testSample(field: EntityField): String =
+    when (field.type) {
+        FieldType.STRING -> "\"${field.default ?: field.values.firstOrNull() ?: "a ${field.name}"}\""
+        FieldType.INT, FieldType.LONG -> "1"
+        FieldType.DECIMAL -> "\"12.50\""
+        FieldType.BOOL -> "true"
+        FieldType.DATE -> "\"2026-01-15\""
+        FieldType.DATETIME -> "\"2026-01-15T10:00:00Z\""
+        FieldType.GUID -> "\"0192f000-0000-7000-8000-000000000001\""
+    }
 
 /** The longest naming field that is indexed (4 bytes a character fits both databases' index entry limits). */
 internal const val DISPLAY_INDEX_MAX = 500

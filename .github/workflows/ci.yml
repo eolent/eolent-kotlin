@@ -88,13 +88,14 @@ jobs:
         run: |
           java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
-      - name: eolent module add and entity add, with a field of every type and a reference (their tests run in the build below)
+      - name: eolent module add and entity add, with a field of every type, a field of values and a reference (their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
           java eolent/Eolent.java module add Tracker --entity Project
           java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
+            --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
             --field reporter:long --field externalId:guid --field projectId:guid:ref=Project
       - name: eolent migrations add, a change written by hand in both databases' files (the build below runs it)
@@ -114,7 +115,7 @@ jobs:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
           java eolent/Eolent.java entity add Comment --module Tracker --field body:string:required:500 \
-            --field projectId:guid:ref=Project --delete --delete-permission Moderate --no-update
+            --field projectId:guid:ref=Project --field ticketId:guid:required:ref=Ticket --delete --delete-permission Moderate --no-update
           java eolent/Eolent.java entity add Account --module Tracker --no-create --delete
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
@@ -217,9 +218,11 @@ jobs:
           java eolent/Eolent.java web add --auth ${{ matrix.auth }}
           java eolent/Eolent.java module add TimeTracking --entity Project --ui
           java eolent/Eolent.java entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int \
+            --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
             --field projectId:guid:ref=Project --ui
           java eolent/Eolent.java entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int \
+            --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
             --field projectId:guid:ref=Project --ui --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[] | select(.action == "edit") | .status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"

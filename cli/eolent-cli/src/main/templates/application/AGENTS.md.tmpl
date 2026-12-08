@@ -38,7 +38,7 @@ java eolent/Eolent.java web sync                # the web project's typed client
 writes the entity's screens into the web project. For an entity made before the web project existed, run the same
 `entity add` again, with the same fields and options, plus `--ui`: a file that is already the same is skipped; a file
 changed by hand makes the command stop before it writes anything, and it names the file. Reconcile that file, then run
-the command again. A reference (`ref=Entity`) is optional and has no foreign key. Each module's own `AGENTS.md` says how to
+the command again. A reference (`ref=Entity`) filters the list (`filter[<field>]=<id>`), may be required (`:required:ref=Entity`) and has no foreign key. Each module's own `AGENTS.md` says how to
 change it by hand; its first lines and its `llms.txt` have a sentence marked "To write" for the module's purpose.
 
 ## Run it locally

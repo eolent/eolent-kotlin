@@ -3,6 +3,22 @@
 What changed in each release of the `com.eolentislabs.eolent` artifacts, and what an upgrade asks of you. While the
 version is `0.x`, a release may break things; every break is listed here ([stability](docs/stability.md)).
 
+## Unreleased
+
+- **Added: fields of fixed values** (`eolent entity add`, `module add`). `--field status:string:values=Open|InProgress|Closed:default=Open`:
+  the server refuses another value with `400 Eolent.Validation` at the field's pointer, a create without the field takes
+  the default, each value has a label in the module's `i18n/en.json` and `i18n/cs.json`
+  (`<Module>.<Plural>.<Field>.<Value>`), and the generated test uses a valid value and checks both rules. A field of
+  values never names the rows: the first required text field without values does.
+- **Added: references filter the list, and may be required.** Every reference field is a list filter
+  (`filter[ticketId]=<id>`, listed in `x-eolent-filterable`), so a parent's screen can show its children.
+  `--field ticketId:guid:required:ref=Ticket` refuses a create without it, or naming no row of the tenant, with `400`;
+  the generated test makes the referred rows first, through their use cases. No foreign key: a delete does not look for
+  rows that refer to it. A required reference to the entity itself is refused (its first row could not be made).
+- **Changed: entity definitions are `definitionVersion` 2** (`modules/<module>/entities/<Entity>.json`): `values` and
+  `default` on a field, and the `plural` of every reference's target. They need `@eolent/web` with definition version 2
+  for `--ui`.
+
 ## 0.2.0-alpha.6
 
 External sign-in and permissions (hub ADR 0016): the identity module takes roles from the `groups` claim of a token, on

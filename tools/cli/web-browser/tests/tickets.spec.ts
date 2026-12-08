@@ -102,9 +102,11 @@ test("the administrator creates a ticket by choosing its project in the picker",
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("heading", { name: "First ticket" })).toBeVisible();
   await expect(page).toHaveURL(/\/tickets\/[0-9a-f-]{36}$/);
-  const sent = JSON.parse(body) as { projectId: string; estimate: number };
+  const sent = JSON.parse(body) as { projectId: string; estimate: number; status: string };
   expect(sent.projectId).toMatch(/^[0-9a-f-]{36}$/);
   expect(sent.estimate).toBe(4);
+  // The status is a select of its values, starting at the default.
+  expect(sent.status).toBe("Open");
   // The detail reads the project by its id and names it.
   await page.reload();
   await expect(page.getByRole("heading", { name: "First ticket" })).toBeVisible();

@@ -29,7 +29,7 @@ application's `src/test/kotlin/`.
 
 ## How to add things
 
-1. **An entity**: `java eolent/Eolent.java entity add <Entity> --module {{Module}} --field name:type[:required|:<length>|:precision=P,S|:ref=Entity] ...`
+1. **An entity**: `java eolent/Eolent.java entity add <Entity> --module {{Module}} --field name:type[:required|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A] ...`
    (MCP tool `add_entity`). It writes every layer, the permissions and operations in `module.json`, the migration for
    both databases with the next free version, the definition and a test. Options: `--delete` (DELETE with If-Match;
    `--delete-permission <Word>` names its permission instead of Delete), `--no-create` and `--no-update` (no POST or
@@ -52,7 +52,13 @@ application's `src/test/kotlin/`.
   tenant condition themselves.
 - Changes and their audit entries commit through `UnitOfWork` in the use case, never by saving outside it.
 - A change or a delete checks `If-Match` before it looks at the body; never set the version yourself.
-- A reference (`ref=`) is an id, with no foreign key: a delete does not look for rows that still refer to the deleted
+- A field of fixed values (`values=Open|InProgress|Closed`) is for codes the code relies on (a workflow status); a
+  list a tenant manages (a category) is an entity of its own with a reference. Renaming or removing a value is a change
+  of the code **and** of the rows: the same change carries a migration that updates the rows holding the old code (or
+  the check keeps accepting it until they are gone). The generator never does that. The labels are in
+  `i18n/en.json` and `i18n/cs.json` next to `module.json` (`{{Module}}.<Plural>.<Field>.<Value>`; translate the Czech).
+- A reference (`ref=`) is an id, with no foreign key: the list filters by it (`filter[<field>]=<id>`), a required one
+  must name a row of the tenant (else 400), and a delete does not look for rows that still refer to the deleted
   one. Check that in the use case where it matters.
 - Never use another module's tables, entities or infrastructure; use its contracts and keep only its ids.
 - A migration that is applied anywhere is never changed; add a new one.

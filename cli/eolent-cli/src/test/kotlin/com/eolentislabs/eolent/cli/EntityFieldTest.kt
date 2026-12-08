@@ -15,4 +15,81 @@ class EntityFieldTest {
         }
         assertNull(EntityField.parseAll(listOf("orderNumber:string:required", "className:string")).second)
     }
+
+    @Test
+    fun `a string field takes fixed values and a default`() {
+        val (fields, problem) =
+            EntityField.parseAll(listOf("title:string:required", "status:string:required:values=Open|InProgress|Closed:default=Open:20"))
+        assertNull(problem)
+        assertEquals(listOf("Open", "InProgress", "Closed"), fields[1].values)
+        assertEquals("Open", fields[1].default)
+        assertEquals(20, fields[1].length)
+    }
+
+    @Test
+    fun `values and their default are checked`() {
+        val refused =
+            mapOf(
+                "count:int:values=One|Two" to "for a string field",
+                "status:string:values=open|Closed" to "PascalCase codes",
+                "status:string:values=Open|Open" to "given twice",
+                "status:string:values=Open|Closed:default=Gone" to "one of its values",
+                "status:string:default=Open" to "one of its values",
+                "status:string:values=Open|InProgress:5" to "longer than its length",
+            )
+        for ((field, expected) in refused) {
+            val problem = EntityField.parseAll(listOf("title:string:required", field)).second
+            assertTrue(problem?.contains(expected) == true, "$field: $problem")
+        }
+    }
+
+    @Test
+    fun `a field of values does not name the rows`() {
+        val (alone, problem) = EntityField.parseAll(listOf("status:string:required:values=Open|Closed"))
+        assertEquals(emptyList(), alone)
+        assertTrue(problem!!.contains("without values"))
+        val (fields, _) = EntityField.parseAll(listOf("status:string:required:values=Open|Closed", "title:string:required"))
+        assertEquals("title", EntityCode("Ticket", fields).display.name)
+    }
+
+    @Test
+    fun `a create without a field of values takes its default, and any value is checked`() {
+        val (fields, _) = EntityField.parseAll(listOf("title:string:required", "status:string:required:values=Open|Closed:default=Open"))
+        val values = EntityCode("Ticket", fields).values()
+        assertTrue(
+            values
+                .getValue(
+                    "CreateValues",
+                ).contains("(it == null || it !in Ticket.STATUS_VALUES)) Fields.invalid(\"status\") } ?: \"Open\""),
+        )
+        assertTrue(values.getValue("DomainConstants").contains("val STATUS_VALUES: Set<String> = setOf(\"Open\", \"Closed\")"))
+        val tests = ReferenceTests(ReferredEntity("Ticket", "Tickets", fields), "app.tracker", create = true) { error("none") }
+        assertTrue(tests.values().getValue("TestCreateBody").contains("\"status\" to \"Open\""))
+    }
+
+    @Test
+    fun `a required reference is allowed, filters the list, and the test makes its row first`() {
+        val (fields, problem) = EntityField.parseAll(listOf("body:string:required", "ticketId:guid:required:ref=Ticket"))
+        assertNull(problem)
+        val values = EntityCode("Comment", fields).values()
+        assertEquals(", ListFilter(\"ticketId\", ListFilterType.UUID)", values.getValue("ReferenceFilters"))
+        assertTrue(values.getValue("ReferenceChecks").contains("if (!store.existsTicket(comment.ticketId)) Fields.invalid(\"ticketId\")"))
+        val project = ReferredEntity("Project", "Projects", EntityField.parseAll(listOf("name:string:required")).first)
+        val ticket =
+            ReferredEntity(
+                "Ticket",
+                "Tickets",
+                EntityField.parseAll(listOf("title:string:required", "projectId:guid:required:ref=Project")).first,
+            )
+        val tests =
+            ReferenceTests(ReferredEntity("Comment", "Comments", fields), "app.tracker", create = true) {
+                mapOf("Ticket" to ticket, "Project" to project).getValue(it)
+            }
+        val test = tests.values()
+        assertEquals("\"body\" to \"a body\", \"ticketId\" to newTicket()", test.getValue("TestCreateBody"))
+        assertTrue(test.getValue("TestHelpers").contains("\"projectId\" to newProject()"), "the ticket's own required project first")
+        assertTrue(test.getValue("TestHelpers").contains("private fun newProject()"))
+        assertEquals("import app.tracker.application.Projects\nimport app.tracker.application.Tickets", test.getValue("TestImports"))
+        assertTrue("CreateRequiredReference" in tests.flags())
+    }
 }

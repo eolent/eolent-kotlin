@@ -271,16 +271,14 @@ internal class EntityAdd(
         val code = EntityCode(entity!!, fields)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
-        val values = module.values() + names(module, entity, plural) + code.values() + operations.values()
-        val references = code.references.isNotEmpty()
-        val flags =
-            setOfNotNull(
-                "References".takeIf { references },
-                "CreateReferences".takeIf { references && operations.create },
-                "DisplayIndexed".takeIf { code.displayIndexed },
-            ) + operations.flags()
-        plan.template("entity", TemplateEngine(values, flags))
+        val tests =
+            ReferenceTests(ReferredEntity(entity, plural, fields), module.pkg, operations.create) {
+                EntityDefinitions.referred(module, manifest, it)
+            }
+        val values = module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values()
+        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags()))
         Manifests.addEntity(manifest, module, entity, plural, operations)
+        ValueMessages.add(plan, manifest, module, plural, code.valueFields)
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
             Manifests.text(manifest),
@@ -307,6 +305,21 @@ internal class EntityAdd(
         }
     }
 
+    /** The template flags of what the entity has. */
+    private fun flags(
+        code: EntityCode,
+        fields: List<EntityField>,
+    ): Set<String> {
+        val references = code.references.isNotEmpty()
+        return setOfNotNull(
+            "References".takeIf { references },
+            "CreateReferences".takeIf { references && operations.create },
+            "CreateValues".takeIf { code.valueFields.isNotEmpty() && operations.create },
+            "CreateDefault".takeIf { fields.any { it.default != null } && operations.create },
+            "DisplayIndexed".takeIf { code.displayIndexed },
+        ) + operations.flags()
+    }
+
     /** The entity's definition, or the problem that stops the command: a missing referenced entity, or --ui without its web project. */
     private fun definition(
         module: ModuleNames,
@@ -316,6 +329,9 @@ internal class EntityAdd(
         code: EntityCode,
         fields: List<EntityField>,
     ): Pair<ObjectNode?, String?> {
+        fields.firstOrNull { it.reference == entity && it.required }?.let {
+            return null to "\"${it.name}\" is a required reference to $entity itself: its first row could not be made; make it optional"
+        }
         code.references.firstOrNull { it != entity && !Manifests.hasEntity(manifest, it) }?.let {
             return null to
                 "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)"
@@ -533,6 +549,56 @@ internal object Manifests {
     ) {
         if (array.none { it[key]?.asString() == item[key].asString() }) array.add(item)
     }
+}
+
+/**
+ * The labels of the fixed values of an entity's fields, in the module's message catalogs (`en`, and `cs` with the English
+ * words to translate): `<Module>.<Plural>.<Field>.<Value>`, added to what the catalogs already hold, with the manifest's
+ * localization block that lists them.
+ */
+internal object ValueMessages {
+    private val mapper = JsonMapper.builder().build()
+    private val nodes = JsonNodeFactory.instance
+    val CULTURES = listOf("en", "cs")
+
+    fun add(
+        plan: FilePlan,
+        manifest: ObjectNode,
+        module: ModuleNames,
+        plural: String,
+        fields: List<EntityField>,
+    ) {
+        if (fields.isEmpty()) return
+        val localization = manifest["localization"] as? ObjectNode ?: manifest.putObject("localization").put("defaultCulture", "en")
+        val resources = localization.withArray("resources")
+        for (culture in CULTURES) {
+            val resource = "i18n/$culture.json"
+            if (resources.none { it.asString() == resource }) resources.add(resource)
+            val path =
+                module.app.root
+                    .relativize(module.manifest.resolveSibling(resource))
+                    .toString()
+            val file = module.app.root.resolve(path)
+            val messages =
+                (if (Files.isRegularFile(file)) mapper.readTree(Files.readString(file)) as? ObjectNode else null) ?: nodes.objectNode()
+            for (field in fields) {
+                val name = field.name.replaceFirstChar { it.uppercase(Locale.ROOT) }
+                for (value in field.values) {
+                    val key = "${module.pascal}.$plural.$name.$value"
+                    // A label already there may be translated: kept as it is.
+                    if (!messages.has(key)) messages.put(key, label(value))
+                }
+            }
+            plan.change(
+                path,
+                (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(messages) + "\n").toByteArray(),
+                "the labels of the values",
+            )
+        }
+    }
+
+    /** `InProgress` as words: `In progress`. */
+    fun label(code: String): String = EntityNames.words(code).joinToString(" ").replaceFirstChar { it.uppercase(Locale.ROOT) }
 }
 
 /** The templates packed into this jar, with the index of each (a jar's resources cannot be listed). */
