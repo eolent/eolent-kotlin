@@ -46,7 +46,7 @@ The React kit's sample application runs against this host too: in a checkout of 
 
 ## 2. A new application with the command line
 
-The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.5`, `a74f12b60295146fc5cc6297c571fc7f59860f7c941f0b0073542d8956ffef2c`, the hash in the summary of its release run):
+The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.5`, `a74f12b60295146fc5cc6297c571fc7f59860f7c941f0b0073542d8956ffef2c`, the hash in the summary of its release run). The steps below still pin the `0.2.0-alpha.5` command line: the SHA-256 of the `0.2.0-alpha.6` jar is known only once its release run has published it, and the pin moves in the next documentation change:
 
 ```bash
 mkdir tickets && cd tickets
