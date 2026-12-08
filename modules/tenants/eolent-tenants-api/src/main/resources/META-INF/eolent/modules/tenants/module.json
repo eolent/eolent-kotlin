@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "tenants",
-  "version": "0.2.0-alpha.5",
+  "version": "0.2.0-alpha.6",
   "displayName": "Tenants",
   "description": "Tenant management and host administration: create, rename, suspend and reactivate the tenants of a deployment, and tell tenant resolution which tenants exist.",
   "permissions": [

@@ -41,7 +41,7 @@ A published version cannot be changed or removed from Maven Central. A mistake i
 ## To release
 
 1. In a pull request: set `version=` in `gradle.properties` and the `version` of every module manifest (`checkManifestVersions` fails on one left behind), and write the release notes. All checks green.
-2. Tag the merge commit `v<version>` (for example `v0.2.0-alpha.5`) and push the tag. A tag that differs from the version stops the workflow.
+2. Tag the merge commit `v<version>` (for example `v0.2.0-alpha.6`) and push the tag. A tag that differs from the version stops the workflow.
 3. Read the `stage` job: the staging check's line, the SBOM and the attestation.
 4. With `PUBLISH_ENABLED` on, approve the `release` environment. The artifacts appear on Maven Central after the Portal's validation (the job waits for it), and in search some time later.
 

@@ -3,6 +3,37 @@
 What changed in each release of the `com.eolentislabs.eolent` artifacts, and what an upgrade asks of you. While the
 version is `0.x`, a release may break things; every break is listed here ([stability](docs/stability.md)).
 
+## 0.2.0-alpha.6
+
+External sign-in and permissions (hub ADR 0016): the identity module takes roles from the `groups` claim of a token, on
+the tenant side and the host side, and can take the ordinary permissions of users and host operators from a company's
+permission service. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.6`; the
+command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.6` (the `DataGrid` lists and the
+`@eolent/ui` contract).
+
+- **Added: roles from the groups of a token** (#63, #65). `eolent.identity.sign-in.group-roles.tenant-roles[<group>]`
+  and `.host-roles[<group>]` map a group of the `groups` claim to a role by name, or `@administrator`. Off while empty.
+  Only a token newer (`iat`) than the last one applied changes anything; a token without the claim changes nothing, an
+  empty array removes. A role given by hand stays; a removal applies to the last administrator too (logged as a
+  warning). Changes are audited with a `system` actor. A `groups` claim that is not an array of strings is refused (401).
+- **Added: grants from an external source** (#68). With `eolent.identity.external-grants.check-uri` and `.mapping`, the
+  ordinary permissions of users and host operators come from the company's permission service, one `GET` per check,
+  kept at most 60 seconds; any answer that is not the expected boolean is `503 Eolent.Unavailable`, never a pass. The
+  mapping is checked at startup. Administrators and the explicit grants of non-user principals stay the identity
+  module's. The operations that change roles, grants or assignments answer `409 Eolent.ExternallyManaged`.
+- **Docs:** the getting-started guide has the command line path (`eolent new`) first (#62), and an application guide
+  for sign-in in production and the identity provider's gotchas (#64).
+- **Conformance:** the sample claims the hub's `groups` and external grants categories (#69).
+
+**Upgrade from `0.2.0-alpha.5`:**
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the
+  launcher pin in `eolent/Eolent.java` once the `0.2.0-alpha.6` jar's SHA-256 is published).
+- **Schema change:** the identity module's migrations V5 and V6 (PostgreSQL and MySQL) add where a role assignment came
+  from (`by_hand`, `from_groups`) and the last applied groups of users and host operators. They run at startup, or in
+  the deployment kit's `migrate` service; existing assignments become `by_hand`.
+- A web project: raise the `@eolent/*` versions in `web/package.json` to `0.2.0-alpha.6`, run `npm install`, then
+  `npm run api:generate` for the new `src/generated/sortable.ts`.
+
 ## 0.2.0-alpha.5
 
 The command line of the Kotlin stack, and the first release on the shared version line: eolent-dotnet and eolent-react
