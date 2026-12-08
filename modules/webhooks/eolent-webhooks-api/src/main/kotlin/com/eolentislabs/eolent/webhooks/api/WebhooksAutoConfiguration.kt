@@ -155,28 +155,35 @@ public class WebhooksAutoConfiguration {
             },
         )
 
-    /** Writes signing secrets protected with an older key of the ring again with the current one. */
+    /**
+     * Writes signing secrets protected with an older key of the ring again with the current one, and drops a previous
+     * secret whose overlap after a rotation has ended (it signs nothing any more).
+     */
     @Bean
     public fun eolentWebhooksReencrypt(
         store: JdbcWebhookStore,
         secrets: SecretProtectorHolder,
+        clock: ObjectProvider<Clock>,
     ): JobRegistration =
         JobRegistration(
             "Webhooks.Secrets.Reencrypt",
             EolentJob { context ->
                 val protector = protector(secrets)
                 var written = 0
+                val now = clock.getIfAvailable { Clock.systemUTC() }.instant()
                 for (subscription in store.allSubscriptions()) {
                     context.checkNotCancelled()
-                    val old = listOfNotNull(subscription.secretProtected, subscription.previousSecretProtected)
-                    if (old.none(protector::needsReencryption)) continue
+                    val ended = subscription.previousSecretProtected != null && subscription.previousSecretUntil?.isAfter(now) != true
+                    val previous = subscription.previousSecretProtected?.takeUnless { ended }
+                    val old = listOfNotNull(subscription.secretProtected, previous)
+                    if (old.none(protector::needsReencryption) && !ended) continue
                     val again = { value: String ->
                         protector.protect(WebhookService.PURPOSE, protector.unprotect(WebhookService.PURPOSE, value))
                     }
                     if (store.replaceSecrets(
                             subscription,
                             again(subscription.secretProtected),
-                            subscription.previousSecretProtected?.let(again),
+                            previous?.let(again),
                         )
                     ) {
                         written++
