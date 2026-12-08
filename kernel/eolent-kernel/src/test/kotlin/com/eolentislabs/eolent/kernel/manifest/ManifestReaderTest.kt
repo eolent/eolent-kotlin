@@ -357,4 +357,75 @@ class ManifestReaderTest {
         assertEquals("userAdmin", ModuleNaming.camel("user.admin"))
         assertEquals("billingInvoices", ModuleNaming.camel("billing.invoices"))
     }
+
+    @Test
+    fun `the jobs example maps its job with the schema's defaults`() {
+        val job = ManifestReader.read(example("jobs.module.json"), "jobs").jobs.single()
+        assertEquals("Jobs.Runs.Prune", job.name)
+        assertEquals(ManifestJob.Tenancy.HOST, job.tenancy)
+        assertEquals(ManifestJob.Schedule("30 3 * * *", "UTC", null), job.schedule)
+        assertEquals(ManifestJob.MissedRuns.RUN_ONCE, job.missedRuns)
+    }
+
+    private val jobPermissions =
+        """"permissions": [
+            { "name": "Billing.Invoices.Jobs", "displayName": "Jobs" },
+            { "name": "Billing.Invoices.Jobs.Run", "displayName": "Run", "parent": "Billing.Invoices.Jobs" },
+            { "name": "Billing.Invoices.Host", "displayName": "Host", "scope": "host" },
+            { "name": "Billing.Invoices.Host.Run", "displayName": "Run", "parent": "Billing.Invoices.Host", "scope": "host" }
+        ]"""
+
+    @Test
+    fun `a job maps every property`() {
+        val job =
+            ManifestReader
+                .read(
+                    manifest(
+                        """$jobPermissions, "jobs": [{ "name": "Billing.Invoices.Rates.Load", "displayName": "Load", "tenancy": "perTenant",
+                        "schedule": { "cron": "45 14 * * MON-FRI", "timeZone": "Europe/Prague", "calendar": "workingDays:CZ" },
+                        "timeout": "PT5M", "retry": { "maxAttempts": 5, "backoff": "PT2M" }, "missedRuns": "skip",
+                        "runPermission": "Billing.Invoices.Jobs.Run" }]""",
+                    ),
+                    "test.json",
+                ).jobs
+                .single()
+        assertEquals(ManifestJob.Tenancy.PER_TENANT, job.tenancy)
+        assertEquals(ManifestJob.Schedule("45 14 * * MON-FRI", "Europe/Prague", "workingDays:CZ"), job.schedule)
+        assertEquals(java.time.Duration.ofMinutes(5), job.timeout)
+        assertEquals(ManifestJob.Retry(5, java.time.Duration.ofMinutes(2)), job.retry)
+        assertEquals(ManifestJob.MissedRuns.SKIP, job.missedRuns)
+        assertEquals("Billing.Invoices.Jobs.Run", job.runPermission)
+    }
+
+    @Test
+    fun `the job rules of spec jobs section 2 are enforced`() {
+        fun job(body: String) = manifest("""$jobPermissions, "jobs": [{ "name": "Billing.Invoices.Rates.Load", $body }]""")
+        assertProblem("must start with \"Billing.Invoices.\"", manifest(""""jobs": [{ "name": "Rates.Load", "tenancy": "host" }]"""))
+        assertProblem(
+            "duplicate job",
+            manifest(
+                """"jobs": [{ "name": "Billing.Invoices.A", "tenancy": "host" }, { "name": "Billing.Invoices.A", "tenancy": "host" }]""",
+            ),
+        )
+        assertProblem("undeclared runPermission", job(""""tenancy": "host", "runPermission": "Billing.Invoices.Nope""""))
+        assertProblem("must have scope \"host\"", job(""""tenancy": "host", "runPermission": "Billing.Invoices.Jobs.Run""""))
+        assertProblem("must have scope \"tenant\"", job(""""tenancy": "perTenant", "runPermission": "Billing.Invoices.Host.Run""""))
+        assertProblem("must have scope \"tenant\"", job(""""tenancy": "boundTenant", "runPermission": "Billing.Invoices.Host.Run""""))
+        assertProblem(
+            "not an IANA time zone",
+            job(""""tenancy": "host", "schedule": { "cron": "0 0 * * *", "timeZone": "Mars/Olympus" }"""),
+        )
+        assertProblem(
+            "reserved for the built-in calendars",
+            job(""""tenancy": "host", "schedule": { "cron": "0 0 * * *", "calendar": "workingDays:SK" }"""),
+        )
+        assertProblem("uses \"L\"", job(""""tenancy": "host", "schedule": { "cron": "0 0 L * *" }"""))
+        assertProblem("uses \"#\"", job(""""tenancy": "host", "schedule": { "cron": "0 0 * * 5#2" }"""))
+        assertProblem("timeout of zero", job(""""tenancy": "host", "timeout": "PT0S""""))
+        // Names of months and days are not the extensions they contain letters of.
+        ManifestReader.read(
+            job(""""tenancy": "host", "schedule": { "cron": "0 0 * JUL WED", "calendar": "company:prague" }"""),
+            "test.json",
+        )
+    }
 }
