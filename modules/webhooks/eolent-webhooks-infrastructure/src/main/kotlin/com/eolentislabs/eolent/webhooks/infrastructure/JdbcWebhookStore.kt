@@ -193,7 +193,8 @@ public class JdbcWebhookStore(
         // A delivery being attempted right now is left to that attempt.
         jdbc
             .sql(
-                "update eolent_webhook_delivery set status = ?, next_attempt_at = ?, first_attempt_at = null " +
+                // A resend starts over: its own retry period and backoff from the first wait.
+                "update eolent_webhook_delivery set status = ?, next_attempt_at = ?, first_attempt_at = null, attempts = 0 " +
                     "where id = ? and tenant_key = ? and status <> ?",
             ).args(DeliveryStatus.PENDING.wireName, at(now), vendor.uuid(id), vendor.uuid(tenantKey), DeliveryStatus.DELIVERING.wireName)
             .update()
