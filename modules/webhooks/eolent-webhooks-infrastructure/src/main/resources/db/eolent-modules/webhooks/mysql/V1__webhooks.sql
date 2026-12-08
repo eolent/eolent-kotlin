@@ -13,6 +13,10 @@ create table eolent_webhook_subscription (
     previous_secret_protected varchar(1000) null,
     previous_secret_until datetime(6) null,
     failing_since datetime(6) null,
+    -- The delivery in flight, at most one per subscription across instances (taken before the delivery, by a conditional
+    -- update), and since when.
+    in_flight_delivery_id binary(16) null,
+    in_flight_since datetime(6) null,
     created_at datetime(6) not null,
     updated_at datetime(6) not null,
     version integer not null
