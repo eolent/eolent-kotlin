@@ -249,12 +249,14 @@ internal class EntityAdd(
     // The entities a reference points at whose definition was missing, described from the manifest instead.
     private val guessed = mutableListOf<String>()
     private val operations = EntityOperations.of(args)
+    private val lookup = args.flag("lookup")
 
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
         val plural = args.option("plural") ?: entity?.let { "${it}s" }
-        val (fields, fieldProblem) = EntityField.parseAll(args.options("field"))
-        val problem = problem(entity, plural, fieldProblem)
+        val (fields, fieldProblem) = fields()
+        val (rows, rowProblem) = Lookups.rows(args.options("row"))
+        val problem = problem(entity, plural, fieldProblem ?: rowProblem)
         if (problem != null) return failed(problem)
         val module =
             knownModule ?: run {
@@ -271,20 +273,7 @@ internal class EntityAdd(
         val code = EntityCode(entity!!, fields)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
-        val tests =
-            ReferenceTests(ReferredEntity(entity, plural, fields), module.pkg, operations.create) {
-                EntityDefinitions.referred(module, manifest, it)
-            }
-        val values = module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values()
-        val isolation = Isolation.flags(module.app, operations)
-        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation))
-        Manifests.addEntity(manifest, module, entity, plural, operations)
-        ValueMessages.add(plan, manifest, module, plural, code.valueFields)
-        plan.change(
-            workingDirectory.relativize(module.manifest).toString(),
-            Manifests.text(manifest),
-            "the entity $entity, its permissions and operations",
-        )
+        planFiles(module, manifest, entity, plural, code, rows)
         val definitionPath = EntityDefinitions.path(module, entity)
         val guesses =
             guessed.map {
@@ -293,18 +282,74 @@ internal class EntityAdd(
             }
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
-        val next =
-            guesses + listOfNotNull(Isolation.HINT.takeIf { !Isolation.seeded(module.app) }) +
-                listOf(
-                    "./gradlew build    (the generated test runs on a real database)",
-                    "grant ${operations.permissions().joinToString { "${module.pascal}.$plural.$it" }} to the roles that need them",
-                )
+        val next = guesses + next(module, plural)
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
             Report(command, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
         }
     }
+
+    /** What to do next, after the files are written. */
+    private fun next(
+        module: ModuleNames,
+        plural: String,
+    ): List<String> =
+        listOfNotNull(Isolation.HINT.takeIf { !Isolation.seeded(module.app) }) +
+            listOf(
+                "./gradlew build    (the generated test runs on a real database)",
+                "grant ${operations.permissions().joinToString { "${module.pascal}.$plural.$it" }} to the roles that need them",
+            )
+
+    /** The entity's files from the template, and the manifest's and catalogs' changes. */
+    private fun planFiles(
+        module: ModuleNames,
+        manifest: ObjectNode,
+        entity: String,
+        plural: String,
+        code: EntityCode,
+        rows: List<Pair<String, String>>,
+    ) {
+        val fields = code.fields
+        val tests =
+            ReferenceTests(ReferredEntity(entity, plural, fields), module.pkg, operations.create) {
+                DefinitionReader.referred(module, manifest, it)
+            }
+        val values =
+            module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values() +
+                Lookups.values(rows) + ("PositionSize" to if (lookup) "4" else "3")
+        val isolation = Isolation.flags(module.app, operations)
+        val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
+        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
+        Manifests.addEntity(manifest, module, entity, plural, operations)
+        if (lookup) Manifests.subscribe(manifest, TENANT_CREATED, "A new tenant: the module makes the starting rows of $plural.")
+        ValueMessages.add(plan, manifest, module, plural, code.valueFields)
+        plan.change(
+            workingDirectory.relativize(module.manifest).toString(),
+            Manifests.text(manifest),
+            "the entity $entity, its permissions and operations",
+        )
+    }
+
+    /** The fields of `--field`, or a lookup's own (`--lookup`, which takes no `--field`; `--row` needs it). */
+    private fun fields(): Pair<List<EntityField>, String?> =
+        when {
+            lookup && args.options("field").isNotEmpty() -> {
+                emptyList<EntityField>() to "a lookup's fields are name, code and sortOrder: leave out --field"
+            }
+
+            lookup -> {
+                Lookups.FIELDS to null
+            }
+
+            args.options("row").isNotEmpty() -> {
+                emptyList<EntityField>() to "--row is a starting row of a lookup: give --lookup too"
+            }
+
+            else -> {
+                EntityField.parseAll(args.options("field"))
+            }
+        }
 
     /** The template flags of what the entity has. */
     private fun flags(
@@ -313,6 +358,7 @@ internal class EntityAdd(
     ): Set<String> {
         val references = code.references.isNotEmpty()
         return setOfNotNull(
+            "Lookup".takeIf { lookup },
             "References".takeIf { references },
             "CreateReferences".takeIf { references && operations.create },
             "CreateValues".takeIf { code.valueFields.isNotEmpty() && operations.create },
@@ -338,7 +384,10 @@ internal class EntityAdd(
                 "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)"
         }
         uiProblem(module.app)?.let { return null to it }
-        return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed)
+        return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
+            // A lookup: its references are a select of all its rows.
+            if (lookup) it.first?.put("lookup", true)
+        }
     }
 
     /** With --ui, after the backend's files: the entity's screens in the web project, written by eolent-web. */
@@ -411,6 +460,9 @@ internal class EntityAdd(
 
     private companion object {
         const val COMMAND = "entity add"
+
+        /** The tenants module's event of a new tenant (TenantEvents.CREATED of eolent-tenants-contracts). */
+        const val TENANT_CREATED = "tenants.tenant.created"
 
         /** `entity`, `add`, the name. */
         const val WORDS = 3
@@ -539,6 +591,23 @@ internal object Manifests {
                     .put("entity", entity),
             )
         }
+    }
+
+    /** Declares that the module subscribes to [event]. */
+    fun subscribe(
+        manifest: ObjectNode,
+        event: String,
+        description: String,
+    ) {
+        addOnce(
+            manifest.withArray("events"),
+            "name",
+            nodes
+                .objectNode()
+                .put("name", event)
+                .put("direction", "subscribes")
+                .put("description", description),
+        )
     }
 
     fun text(manifest: JsonNode): ByteArray = (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest) + "\n").toByteArray()

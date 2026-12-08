@@ -57,6 +57,9 @@ application's `src/test/kotlin/`.
   of the code **and** of the rows: the same change carries a migration that updates the rows holding the old code (or
   the check keeps accepting it until they are gone). The generator never does that. The labels are in
   `i18n/en.json` and `i18n/cs.json` next to `module.json` (`{{Module}}.<Plural>.<Field>.<Value>`; translate the Czech).
+- A lookup (`--lookup --row Low --row High`) is a list a tenant manages: name, code and sortOrder. Its starting rows
+  are made for each new tenant by `<Plural>StartingRows` (the event `tenants.tenant.created`). A tenant that existed
+  before the lookup was added gets none: add its rows through the API.
 - A reference (`ref=`) is an id, with no foreign key: the list filters by it (`filter[<field>]=<id>`), a required one
   must name a row of the tenant (else 400), and a delete does not look for rows that still refer to the deleted
   one. Check that in the use case where it matters.

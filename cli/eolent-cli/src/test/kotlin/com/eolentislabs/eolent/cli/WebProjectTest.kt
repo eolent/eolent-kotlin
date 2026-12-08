@@ -122,6 +122,69 @@ class WebProjectTest {
     }
 
     @Test
+    fun `a lookup has its own fields, starting rows and a subscription, and a reference to it says so`() {
+        val (code, report) =
+            eolent(
+                "module",
+                "add",
+                "Tracker",
+                "--entity",
+                "Priority",
+                "--plural",
+                "Priorities",
+                "--lookup",
+                "--row",
+                "Low",
+                "--row",
+                "High=Very high",
+            )
+        assertEquals(0, code, report.toString())
+        val priority = definition("Priority")
+        assertTrue(priority["lookup"].asBoolean())
+        assertEquals("name code sortOrder", priority["fields"].joinToString(" ") { it["name"].asString() })
+        val manifest =
+            mapper.readTree(
+                app.resolve("modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json").readText(),
+            )
+        assertEquals("subscribes", manifest["events"][0]["direction"].asString())
+        val rows =
+            app
+                .resolve(
+                    "modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application/Priorities.kt",
+                ).readText()
+        assertTrue(rows.contains("""mapOf<String, Any?>("code" to "High", "name" to "Very high", "sortOrder" to 20)"""), rows)
+        assertEquals(
+            0,
+            eolent(
+                "entity",
+                "add",
+                "Ticket",
+                "--module",
+                "Tracker",
+                "--field",
+                "title:string:required",
+                "--field",
+                "priorityId:guid:ref=Priority",
+            ).first,
+        )
+        assertTrue(definition("Ticket")["references"]["priorityId"]["lookup"].asBoolean())
+        assertEquals(null, definition("Ticket")["lookup"])
+    }
+
+    @Test
+    fun `a lookup takes no fields, and a row needs a lookup`() {
+        val (withField, why) = eolent("module", "add", "Tracker", "--entity", "Priority", "--lookup", "--field", "x:string:required")
+        assertEquals(1, withField)
+        assertTrue(why["error"].asString().contains("leave out --field"))
+        val (withoutLookup, because) = eolent("module", "add", "Tracker", "--entity", "Priority", "--row", "Low")
+        assertEquals(1, withoutLookup)
+        assertTrue(because["error"].asString().contains("give --lookup too"))
+        val (twice, again) = eolent("module", "add", "Tracker", "--entity", "Priority", "--lookup", "--row", "Low", "--row", "Low")
+        assertEquals(1, twice)
+        assertTrue(again["error"].asString().contains("given twice"))
+    }
+
+    @Test
     fun `a reference without the target's definition takes its plural from the manifest`() {
         assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Person", "--plural", "People").first)
         Files.delete(app.resolve("modules/tracker/entities/Person.json"))

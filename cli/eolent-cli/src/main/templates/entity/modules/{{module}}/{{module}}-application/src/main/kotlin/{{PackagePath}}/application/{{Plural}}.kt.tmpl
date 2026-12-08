@@ -4,8 +4,17 @@ import com.eolentislabs.eolent.kernel.audit.AuditChanges
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
+{{#Lookup}}
+import com.eolentislabs.eolent.kernel.events.EventEnvelope
+{{/Lookup}}
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+{{#Lookup}}
+import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
+{{/Lookup}}
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+{{#Lookup}}
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+{{/Lookup}}
 import {{Package}}.domain.{{Entity}}
 import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
@@ -91,6 +100,14 @@ class {{Plural}}(
             store.list(query.copy(limit = query.limit + 1)) to (if (includeTotal) store.count(query) else null)
         }
 
+{{#Lookup}}
+    /** Makes [rows] in the current tenant when it has no {{pluralWords}} yet; a tenant that has some keeps them as they are. */
+    fun seed(rows: List<Map<String, Any?>>) {
+        if (unitOfWork.run { store.count({{Entity}}Query()) } > 0) return
+        rows.forEach { create(it) }
+    }
+
+{{/Lookup}}
     // A field that names another entity must name one of the current tenant.
     private fun checkReferences({{entity}}: {{Entity}}) {
 {{ReferenceChecks}}
@@ -116,3 +133,30 @@ class {{Plural}}(
         const val ENTITY = "{{Entity}}"
     }
 }
+{{#Lookup}}
+
+/**
+ * The starting {{pluralWords}} of every new tenant, made when the tenants module announces it (`tenants.tenant.created`,
+ * also for the tenants it seeds). A redelivery finds the rows there and makes none. A tenant that existed before this
+ * module was installed gets none: add its rows through the API, or with a migration.
+ */
+class {{Plural}}StartingRows(
+    private val {{plural}}: {{Plural}},
+) : EventSubscriber {
+    override val eventTypes: Set<String> = setOf("tenants.tenant.created")
+
+    override fun handle(envelope: EventEnvelope) {
+        val tenantId = UUID.fromString(checkNotNull(envelope.data.get("tenantId")?.stringValue()) { "The event names no tenant." })
+        // The event of a tenant belongs to no tenant: the work names the new one itself.
+        TenantContext.inTenant(tenantId) { {{plural}}.seed(ROWS) }
+    }
+
+    companion object {
+        /** The starting rows, in their order. */
+        val ROWS: List<Map<String, Any?>> =
+            listOf(
+{{StartingRows}}
+            )
+    }
+}
+{{/Lookup}}
