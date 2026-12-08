@@ -85,9 +85,11 @@ class ConformanceIntegrations {
     fun incomingSecretSeed(
         settings: Settings,
         @Value("\${EOLENT_INCOMING_WEBHOOK_SECRET:}") secret: String,
+        // The export of the API description (--eolent.openapi.export) runs without a database: nothing is seeded.
+        @Value("\${eolent.openapi.export:}") export: String,
     ): InitializingBean =
         InitializingBean {
-            if (secret.isNotBlank()) {
+            if (secret.isNotBlank() && export.isBlank()) {
                 settings.set(
                     "Widgets.Hooks.Secret",
                     SettingLevel.TENANT,
