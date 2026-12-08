@@ -1,0 +1,15 @@
+# Makes a new key of the key ring of secret settings: deploy/keys/<id>.key, 32 random bytes in Base64. The first key, and
+# every rotation: then set EOLENT_SECRETS_CURRENT_KEY=<id> in .env and restart (docker compose up -d); older keys stay
+# readable, and the daily re-encryption jobs write old values again with the new key. Remove an old key only after their
+# runs report that no value uses it, and back the ring up (backup.sh) after every change.
+#   bash new-key.sh [<id>]          (the id defaults to the date, for example 2026-12-08)
+set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+
+id="${1:-$(date -u +%Y-%m-%d)}"
+[[ "$id" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || die "A key id is letters, digits, hyphens and underscores."
+mkdir -p "$KEYS_DIR"
+[ ! -e "$KEYS_DIR/$id.key" ] || die "The key $id exists already: choose another id."
+# Readable by the host's user in the container (another uid than yours): the folder itself is what to protect.
+( umask 022; openssl rand -base64 32 > "$KEYS_DIR/$id.key" )
+echo "Made deploy/keys/$id.key. Set EOLENT_SECRETS_CURRENT_KEY=$id in .env, run docker compose up -d, and back up the ring (backup.sh)."

@@ -23,6 +23,18 @@ Fill in `.env`: the domain (`SITE_ADDRESS`), a database password{{#MySql}} and t
 
 `COMPOSE_PROFILES` chooses the public service: `api` (the default) is Caddy passing `/api` and `/openapi` to the host; `web`, once the application has a web project (`eolent web add`, then `npm install` in `web/` so that its lock file exists), is Caddy serving the web project's built files at `/` and passing the same paths to the host (the image of `web/Dockerfile` and `web/Caddyfile`). A web project that signs in at the identity provider is built with the issuer and `WEB_CLIENT_ID` and `WEB_SCOPE` (its client there, with the redirect URI `https://<domain>/callback`); one with the application's own sign-in (`--auth own`) needs neither. To switch a running deployment from one public service to the other, remove the old one first, while `.env` still names its profile (both publish ports 80 and 443): `docker compose rm -sf caddy` (or `web`), then change `COMPOSE_PROFILES` and `docker compose up -d --build`.
 
+### The key ring of secret settings
+
+Secret settings (API keys of outside services that operators set at run time) are encrypted by the application with keys from `deploy/keys`, never stored in the database. Before the first start:
+
+```bash
+bash new-key.sh                     # deploy/keys/<date>.key; then set EOLENT_SECRETS_CURRENT_KEY=<date> in .env
+```
+
+and set `KEY_BACKUP_DIR` in `.env` to a folder **outside `deploy/`**, on another disk or mount. The key ring is as important as the database, and kept apart from it on purpose: whoever can read the dumps must not also be able to read the keys. Copy the two backup folders off the machine to **different places with different access**. A value whose key is lost cannot be read: you would have to ask each outside service for a new key.
+
+To rotate a key: `bash new-key.sh <new id>`, set `EOLENT_SECRETS_CURRENT_KEY` to it, `docker compose up -d`. Old values stay readable; the daily jobs `Settings.Secrets.Reencrypt` and `Settings.HostSecrets.Reencrypt` write them again with the new key (their logs say how many are left). Remove an old key file only after a run of both reports none left, and take a backup after every change of the ring.
+
 ## 3. Start
 
 ```bash
@@ -54,6 +66,7 @@ bash restore-drill.sh               # restores the newest dump into a scratch da
 {{#MySql}}
   `mysqldump --single-transaction` takes its own snapshot, which a separate count cannot share, so the manifest holds what the application's writes do not change: every table, and the rows of the migration histories. **On MySQL the drill does not compare the rows of the application's tables**: its PASS means the dump restores, every table is there, the migrations match and a tenant exists.
 {{/MySql}}
+- **The key ring** goes with every backup, to `KEY_BACKUP_DIR` (or `--keys-to`): `app-<time>.keys.tar` and its `.sha256`, the same time as the dump. `backup.sh` refuses a key folder inside `deploy/` or the folder of the dumps, and makes no backup without one once `deploy/keys` has a key. `restore.sh <dump> --keys-from <folder>` puts the ring of that dump back; without it the keys in `deploy/keys` stay as they are.
 - **`restore-drill.sh`** is the proof. It restores into a scratch database next to the live one (the live data is never touched) and says PASS only when the checksum, the restore and the manifest match and a tenant exists. **A backup that was never restored is a hope: run the drill after every backup.**
 - **Schedule them**, for example every night with cron, and make a failure reach a person (the `||` part prints one line only when something failed, which cron mails or your monitoring reads):
 

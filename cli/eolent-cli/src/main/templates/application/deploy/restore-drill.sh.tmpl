@@ -5,10 +5,11 @@ set -euo pipefail
 EOLENT_FAIL_PREFIX="FAIL: "
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-dump=""; folder="$BACKUP_DIR_DEFAULT"
+dump=""; folder="$BACKUP_DIR_DEFAULT"; keys_from=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --folder) folder="$(abspath "${2:?--folder needs a folder}")"; shift 2 ;;
+    --keys-from) keys_from="${2:?--keys-from needs a folder}"; shift 2 ;;
     -*) echo "FAIL: unknown argument $1. Usage: bash restore-drill.sh [<dump>] [--folder <folder>]"; exit 1 ;;
     *) dump="$(abspath "$1")"; shift ;;
   esac
@@ -32,6 +33,17 @@ cleanup() {
 trap cleanup EXIT
 
 reason="$(verify_dump "$dump" 2>&1)" || fail "$reason"
+# A deployment with a key ring must have the ring of this dump too: without it the secrets in the dump are unreadable.
+key_note=""
+if has_keys; then
+  key_dir="${keys_from:-$(env_value KEY_BACKUP_DIR)}"
+  [ -n "$key_dir" ] || fail "the deployment has a key ring, but no KEY_BACKUP_DIR (or --keys-from) says where its backups are."
+  keys="$(keys_of_dump "$(abspath "$key_dir")" "$dump")"
+  [ -f "$keys" ] && [ -f "$keys.sha256" ] || fail "the key backup $(basename "$keys") of this dump is missing."
+  [ "$(sha256_of "$keys")" = "$(cut -d' ' -f1 < "$keys.sha256")" ] || fail "the checksum of the key backup $(basename "$keys") does not match."
+  tar -tf "$keys" | grep -q '\.key$' || fail "the key backup $(basename "$keys") holds no key."
+  key_note=" Its key ring ($(tar -tf "$keys" | grep -c '\.key$') key(s)) is backed up and intact."
+fi
 [ -f "$dump.counts" ] || fail "the manifest $dump.counts is missing."
 database_running || fail "the database is not running (docker compose up -d database)."
 {{#PostgreSql}}
@@ -61,4 +73,4 @@ if [ "$restored" != "$expected" ]; then
   fail "the restored database differs from the manifest (first difference: $difference)"
 fi
 [ "${tenants:-0}" -ge 1 ] || fail "the restored database has no tenant."
-echo "PASS: $(basename "$dump") restores, and its $(grep -c '^table|' "$dump.counts") tables match the manifest; $tenants tenant(s) are in it."
+echo "PASS: $(basename "$dump") restores, and its $(grep -c '^table|' "$dump.counts") tables match the manifest; $tenants tenant(s) are in it.$key_note"

@@ -4,12 +4,13 @@
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-dir="$BACKUP_DIR_DEFAULT"; keep=14
+dir="$BACKUP_DIR_DEFAULT"; keep=14; keys_to=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --to) dir="$(abspath "${2:?--to needs a folder}")"; shift 2 ;;
     --keep) keep="${2:?--keep needs a number of days}"; shift 2 ;;
-    *) die "Unknown argument: $1. Usage: bash backup.sh [--to <folder>] [--keep <days>]" ;;
+    --keys-to) keys_to="${2:?--keys-to needs a folder}"; shift 2 ;;
+    *) die "Unknown argument: $1. Usage: bash backup.sh [--to <folder>] [--keep <days>] [--keys-to <folder>]" ;;
   esac
 done
 [[ "$keep" =~ ^[0-9]+$ ]] || die "--keep is a number of days."
@@ -17,6 +18,9 @@ mkdir -p "$dir"
 dir="$(cd "$dir" && pwd)"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 dump="$dir/app-$stamp.dump"
+# The key ring is checked first: a deployment with secrets makes no dump it could not decrypt after a restore.
+key_dir=""
+if has_keys; then key_dir="$(key_backup_dir "$keys_to" "$dir")" || exit 1; fi
 database_running || die "The database is not running (docker compose up -d database)."
 {{#PostgreSql}}
 
@@ -50,6 +54,11 @@ manifest_of "$DB" > "$dump.counts" || { rm -f "$dump" "$dump.counts"; die "The m
 {{/MySql}}
 [ -s "$dump" ] && [ -s "$dump.counts" ] || { rm -f "$dump" "$dump.counts"; die "The backup is empty: nothing was written."; }
 sha256_of "$dump" > "$dump.sha256"
+if [ -n "$key_dir" ]; then
+  keys="$(keys_of_dump "$key_dir" "$dump")"
+  tar -C "$KEYS_DIR" -cf "$keys" $(cd "$KEYS_DIR" && ls *.key) || { rm -f "$keys"; die "The key ring could not be copied to $key_dir."; }
+  sha256_of "$keys" > "$keys.sha256"
+fi
 
 cutoff="app-$(cutoff_stamp "$keep").dump"
 newest="$(newest_dump "$dir")"
@@ -57,6 +66,7 @@ for old in "$dir"/app-*.dump; do
   [ "$old" != "$newest" ] || continue
   [[ "$(basename "$old")" < "$cutoff" ]] || continue
   rm -f "$old" "$old.counts" "$old.sha256"
+  [ -z "$key_dir" ] || rm -f "$(keys_of_dump "$key_dir" "$old")" "$(keys_of_dump "$key_dir" "$old").sha256"
 done
 
 echo "$dump"

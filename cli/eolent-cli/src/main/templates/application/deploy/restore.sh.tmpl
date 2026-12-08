@@ -4,16 +4,26 @@
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-dump=""; yes=0
+dump=""; yes=0; keys_from=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1; shift ;;
-    -*) die "Unknown argument: $1. Usage: bash restore.sh <dump> [--yes]" ;;
+    --keys-from) keys_from="${2:?--keys-from needs a folder}"; shift 2 ;;
+    -*) die "Unknown argument: $1. Usage: bash restore.sh <dump> [--yes] [--keys-from <folder>]" ;;
     *) dump="$(abspath "$1")"; shift ;;
   esac
 done
 [ -n "$dump" ] || die "Usage: bash restore.sh <dump> [--yes]"
 verify_dump "$dump" || exit 1
+# The key ring of the dump, when one was backed up with it: checked before anything changes, put back before the start.
+keys=""
+if [ -n "$keys_from" ]; then
+  keys="$(keys_of_dump "$(abspath "$keys_from")" "$dump")"
+  [ -f "$keys" ] && [ -f "$keys.sha256" ] || die "There is no key backup $(basename "$keys") (with its .sha256) in $keys_from: nothing was changed."
+  [ "$(sha256_of "$keys")" = "$(cut -d' ' -f1 < "$keys.sha256")" ] || die "The checksum of $(basename "$keys") does not match: nothing was changed."
+elif has_keys; then
+  echo "The key ring in deploy/keys stays as it is (no --keys-from)."
+fi
 database_running || die "The database is not running (docker compose up -d database)."
 
 if [ "$yes" != 1 ]; then
@@ -61,6 +71,12 @@ echo "Restoring."
 sql_root "$DB" < "$dump" \
   || die "The restore failed: the database $DB is partly restored. Fix the cause and run restore.sh again (it starts from an empty database)."
 {{/MySql}}
+if [ -n "$keys" ]; then
+  echo "Putting back the key ring of $(basename "$dump")."
+  mkdir -p "$KEYS_DIR"
+  rm -f "$KEYS_DIR"/*.key
+  ( umask 022; tar -C "$KEYS_DIR" -xf "$keys" )
+fi
 echo "Migrating (a no-op for a current dump)."
 dc run --rm migrate || die "The migration failed: the database $DB is restored but the host is NOT started. Fix the cause, then run: docker compose up -d (in deploy/)."
 echo "Starting the stack."

@@ -10,6 +10,9 @@ x-host: &host-image
   image: {{name}}-host:${APP_VERSION:-local}
   # The settings of the host, by their Spring names (EOLENT_JWT_ISSUER_URI, EOLENT_TENANTS_SEED_0_SLUG, ...).
   env_file: .env
+  # The key ring of secret settings (new-key.sh), read-only. It is kept and backed up apart from the database.
+  volumes:
+    - ./keys:/run/eolent/keys:ro
 
 services:
   database:
@@ -60,6 +63,7 @@ services:
 {{/MySql}}
       SPRING_DATASOURCE_USERNAME: app
       SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD}
+      EOLENT_SECRETS_KEYS_PATH: /run/eolent/keys
     depends_on:
       database:
         condition: service_healthy
