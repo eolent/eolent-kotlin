@@ -54,7 +54,7 @@ A hub pull request adds these rows to the JVM table of ADR 0014 before the code 
   3. picks up due runs (`queued`, or `retryWaiting` whose time has come) by a **conditional update** (`WHERE id = ? AND status = ? AND attempt = ?`), and runs each attempt on a virtual thread with its deadline, a heartbeat, the run's tenant bound in `TenantContext`, the event context (`system` actor, `x-component` = job name, `x-jobRun` = run id) and a span;
   4. takes over attempts whose heartbeat is older than the job's timeout, by the same conditional update: the stalled attempt counts as failed ("The instance running the attempt stopped."), and the run goes to `retryWaiting` or `failed`.
 
-  The heartbeat of a running attempt is written every third of its timeout, at most every 30 seconds, by the owning instance, independent of the job's code; a heartbeat the store refuses (the attempt was taken over) cancels the attempt. Backoff before attempt *n* is `backoff × 2^(n−2)`, at most one hour. The error summary is the exception's type and message cut to 1000 characters, never a stack trace.
+  The heartbeat of a running attempt is written every third of its timeout, at most every 30 seconds, by the owning instance (its supervision runs every second), independent of the job's code; a job's `timeout` must therefore be at least 10 seconds, which the scheduler checks at startup (a shorter one fails the start, it is never silently raised); a heartbeat the store refuses (the attempt was taken over) cancels the attempt. Backoff before attempt *n* is `backoff × 2^(n−2)`, at most one hour. The error summary is the exception's type and message cut to 1000 characters, never a stack trace.
 - **`JobSchedulerLifecycle`**: a `SmartLifecycle` that runs the rounds on a virtual thread, like `OutboxDispatchLoop`; `eolent.jobs.enabled=false` keeps the API and stops the scheduler on an instance.
 
 The scheduler logic is tested in this artifact with an in-memory `JobRunStore` and a controlled clock (missed runs both ways, pause, overlap, suspended tenants, calendars with overrides, retries and backoff, timeout, takeover, the daylight-saving rule).
@@ -141,7 +141,16 @@ Each step that builds a capability adds it to `samples/conformance-host` and its
 - an incoming endpoint `/hooks/conformance/{registration}` bound to tenant `alpha`'s registration, whose handler creates a widget named by `data.marker`, with the secret from `EOLENT_INCOMING_WEBHOOK_SECRET` written into alpha's secret setting at start (the sample's seed, not a production path), capability `incomingWebhooks`;
 - the webhooks module, with the hub's `conformance/webhook-receiver` started by the job, `EOLENT_WEBHOOK_RECEIVER_URL` set and its address exempted in the sample's configuration (development only), capability `webhooks`.
 
-`hub-ref.txt` moves to a hub commit that has these categories (799d78f or later; the copies the CI job compares move with it). The **conformance (generated application, <database>)** job then proves the same for an application made by `eolent new` with the generated jobs, settings and (added by hand in the check script) webhooks modules, on both databases: the done criterion of I4.
+`hub-ref.txt` moves to a hub commit that has these categories (799d78f or later; the copies the CI job compares move with it). The **conformance (generated application, <database>)** job then runs the suite against an application made by `eolent new`, on both databases. What it proves per capability, and where each piece comes from:
+
+| Capability | In the generated application from | Proven by |
+|---|---|---|
+| `jobs` | the template (the jobs module is installed) and a job the check script writes with `eolent job add` | the generated application, and the sample |
+| `secretSettings` | the template (the settings module) and a secret setting the check script declares in the generated module | the generated application, and the sample |
+| `webhooks` | **added by the check script** (the webhooks module is not in the template: an application adds it when it needs it), a deviation from the plain generated output that the script names in its log | the generated application with that addition, and the sample |
+| `incomingWebhooks` | **added by the check script**: an `IncomingWebhookEndpoint` bean in the generated module, also a named deviation, because an incoming endpoint belongs to the module of the sender's effect and no template can guess it | the generated application with that addition, and the sample |
+
+The done criterion of I4 is that table on both databases.
 
 ## Pull requests
 
