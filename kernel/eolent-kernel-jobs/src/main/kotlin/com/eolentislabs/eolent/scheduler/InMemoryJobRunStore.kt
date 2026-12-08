@@ -97,11 +97,15 @@ public class InMemoryJobRunStore : JobRunStore {
         }
 
     override fun stalled(
+        job: String,
         heartbeatBefore: Instant,
         limit: Int,
     ): List<JobRunRecord> =
         synchronized(lock) {
-            runs.values.filter { it.status == JobRunStatus.RUNNING && (it.heartbeatAt ?: Instant.MIN) < heartbeatBefore }.take(limit)
+            runs.values
+                .filter { it.job == job && it.status == JobRunStatus.RUNNING && (it.heartbeatAt ?: Instant.MIN) < heartbeatBefore }
+                .sortedBy { it.heartbeatAt ?: Instant.MIN }
+                .take(limit)
         }
 
     override fun start(

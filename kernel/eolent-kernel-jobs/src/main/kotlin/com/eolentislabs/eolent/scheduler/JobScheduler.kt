@@ -259,7 +259,12 @@ public class JobScheduler(
             }
         }
 
-    private fun isActive(tenantId: UUID): Boolean = targets.directory?.findById(tenantId)?.let { it.status == TenantStatus.ACTIVE } ?: true
+    // Without a directory (a deployment with no tenants module) the bound tenant is taken as active; a tenant the
+    // directory does not know, like a suspended one, gets no scheduled run.
+    private fun isActive(tenantId: UUID): Boolean {
+        val directory = targets.directory ?: return true
+        return directory.findById(tenantId)?.status == TenantStatus.ACTIVE
+    }
 
     private fun decide(
         definition: Definition,
@@ -297,19 +302,16 @@ public class JobScheduler(
         store.moveCursor(job.name, key, state.cursor, latest)
     }
 
+    // Each job's stalled runs by its own timeout, so the runs of one job never use up another job's batch.
     private fun takeOver(now: Instant) {
-        val shortest = definitions.values.minOfOrNull { it.manifest.timeout } ?: return
-        val stalled =
-            store.stalled(now - shortest, options.batchSize).filter { run ->
-                val heartbeat = run.heartbeatAt ?: run.startedAt
-                val timeout = definitions[run.job]?.manifest?.timeout
-                timeout != null && heartbeat != null && !attempts.containsKey(run.id) && Duration.between(heartbeat, now) > timeout
-            }
-        for (run in stalled) {
-            val definition = definitions.getValue(run.job)
-            val error = "The instance running the attempt stopped."
-            if (store.finish(run, failed(definition, run, error, now), now)) {
-                logger.log(System.Logger.Level.WARNING, "Took over attempt ${run.attempt} of run ${run.id} (${run.job}): $error")
+        for (definition in definitions.values) {
+            val timeout = definition.manifest.timeout
+            for (run in store.stalled(definition.manifest.name, now - timeout, options.batchSize)) {
+                if (attempts.containsKey(run.id)) continue
+                val error = "The instance running the attempt stopped."
+                if (store.finish(run, failed(definition, run, error, now), now)) {
+                    logger.log(System.Logger.Level.WARNING, "Took over attempt ${run.attempt} of run ${run.id} (${run.job}): $error")
+                }
             }
         }
     }
