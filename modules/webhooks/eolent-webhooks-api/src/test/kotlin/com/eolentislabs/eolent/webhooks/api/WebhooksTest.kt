@@ -305,7 +305,7 @@ class WebhooksTest
                     .single()
                     .get("status")
                     .stringValue() ==
-                    "delivered"
+                    "succeeded"
             }
             val rotated = call("POST", "/api/v1/webhook-subscriptions/$subscription/actions/rotate-secret")
             assertEquals(200, rotated.status, rotated.text)

@@ -243,7 +243,7 @@ public class JdbcWebhookStore(
     ): Boolean {
         val next =
             when {
-                delivered -> DeliveryStatus.DELIVERED
+                delivered -> DeliveryStatus.SUCCEEDED
                 nextAttemptAt != null -> DeliveryStatus.PENDING
                 else -> DeliveryStatus.FAILED
             }
@@ -317,7 +317,7 @@ public class JdbcWebhookStore(
         val ids =
             jdbc
                 .sql("select id from eolent_webhook_delivery where status in (?, ?) and created_at < ? order by id limit ?")
-                .args(DeliveryStatus.DELIVERED.wireName, DeliveryStatus.FAILED.wireName, at(before), limit)
+                .args(DeliveryStatus.SUCCEEDED.wireName, DeliveryStatus.FAILED.wireName, at(before), limit)
                 .query { rs, _ -> vendor.uuid(rs, "id") }
                 .list()
         if (ids.isEmpty()) return 0
