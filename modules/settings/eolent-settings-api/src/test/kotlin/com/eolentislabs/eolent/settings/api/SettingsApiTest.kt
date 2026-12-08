@@ -160,7 +160,7 @@ class SettingsApiTest
             val list = call("GET", "/api/v1/settings")
             assertFalse(secret in list.text)
             assertEquals(
-                listOf("Widgets.Register.ApiKey", "Widgets.Theme"),
+                listOf("Widgets.Hooks.Secret", "Widgets.Register.ApiKey", "Widgets.Theme"),
                 list.body!!
                     .get("items")
                     .elements()

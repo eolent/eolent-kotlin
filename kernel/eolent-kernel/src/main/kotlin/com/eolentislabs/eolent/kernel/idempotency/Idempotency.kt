@@ -83,6 +83,17 @@ public interface IdempotencyStore {
     )
 
     /**
+     * As [claim], with the time the completed response is kept at least: [IdempotencyLimits.RESPONSE_LIFETIME] or
+     * [retainFor], the longer. The incoming-webhook helper keeps the claims of senders' event ids 7 days this way.
+     */
+    public fun claim(
+        subject: String,
+        key: String,
+        requestHash: String,
+        retainFor: java.time.Duration,
+    ): Unit = claim(subject, key, requestHash)
+
+    /**
      * Stores the response of the request that claimed the key, so repeated requests get it. Returns false, and stores
      * nothing, when the key was not claimed: the request did not save its work with the unit of work, so it is not
      * protected.
