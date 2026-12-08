@@ -218,9 +218,9 @@ internal class WebTool(
     fun proxyProblem(): String? {
         if (!environment["EOLENT_WEB_PACKAGE"].isNullOrBlank()) return null
         val version = CliApp.buildVersions["eolentWeb"] ?: return null
+        if (!isOlder(version, FIRST_PROXY_WEB)) return null
         return "--auth proxy needs @eolent/web $FIRST_PROXY_WEB or later, and this command line runs $version: use the " +
             "eolent of a later release, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
-                .takeIf { isOlder(version, FIRST_PROXY_WEB) }
     }
 
     /** Null when Node.js is there and new enough, else what to do about it. */
