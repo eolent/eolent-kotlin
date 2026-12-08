@@ -27,7 +27,8 @@ command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alp
 
 **Upgrade from `0.2.0-alpha.5`:**
 - Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the
-  launcher pin in `eolent/Eolent.java` once the `0.2.0-alpha.6` jar's SHA-256 is published).
+  launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.6`, SHA-256
+  `598a67eb010d6a748006e0f486ad5383d289ef19f1dd56abd555e158798f2bc5`, as in the getting-started page).
 - **Schema change:** the identity module's migrations V5 and V6 (PostgreSQL and MySQL) add where a role assignment came
   from (`by_hand`, `from_groups`) and the last applied groups of users and host operators. They run at startup, or in
   the deployment kit's `migrate` service; existing assignments become `by_hand`.
