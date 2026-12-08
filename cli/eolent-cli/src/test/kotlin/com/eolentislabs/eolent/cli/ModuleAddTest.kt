@@ -280,6 +280,10 @@ class ModuleAddTest {
         assertEquals(0, code, report.toString())
         assertFalse(app.resolve("src/test/kotlin/com/example/tickets/TicketsApiTest.kt").readText().contains("another tenant"))
         assertTrue(report["next"].any { it.asString().contains("neither tenant isolation nor a missing permission") })
+        // A create-only entity of that application: nothing of the isolation test is left in the class body.
+        assertEquals(0, eolent(app, "entity", "add", "Note", "--module", "Tracker", "--no-update").first)
+        val notes = app.resolve("src/test/kotlin/com/example/tickets/NotesApiTest.kt").readText()
+        assertEquals(1, Regex("assertNotNull\\(etag\\)").findAll(notes).count(), notes)
     }
 
     @Test

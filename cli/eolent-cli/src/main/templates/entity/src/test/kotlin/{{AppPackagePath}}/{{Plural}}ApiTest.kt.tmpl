@@ -342,9 +342,9 @@ class {{Plural}}ApiTest
                 .expectStatus()
                 .isNotFound
 {{/IsolationDelete}}
-{{^IfMatch}}
+{{#IsolationNoIfMatch}}
             assertNotNull(etag)
-{{/IfMatch}}
+{{/IsolationNoIfMatch}}
 {{#Isolation}}
             // The row is still there, unchanged, for its own tenant.
             val own =
