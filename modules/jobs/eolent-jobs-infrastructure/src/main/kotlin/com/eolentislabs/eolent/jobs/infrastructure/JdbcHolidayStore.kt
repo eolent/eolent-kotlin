@@ -14,12 +14,14 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The holiday overrides (`eolent_job_holiday`). The operations work in the current tenant, whose condition every
  * statement adds itself (plain JDBC is not confined by Hibernate). The scheduler reads them through [HolidayOverrides]
  * for the tenant of each occurrence, from a short cache of [cacheDuration] per tenant (other instances see a change within it),
- * which [changed] clears after the change committed, so no read of the rows before the commit is kept.
+ * which [changed] clears after the change committed. Each entry carries the tenant's generation from before its read, and
+ * [changed] moves the generation on, so an entry read before the commit and written after [changed] is never served.
  */
 public class JdbcHolidayStore(
     private val jdbc: JdbcClient,
@@ -29,11 +31,15 @@ public class JdbcHolidayStore(
 ) : HolidayStore,
     HolidayOverrides {
     private class Cached(
+        val generation: Long,
         val expires: Instant,
         val days: Map<Pair<String, LocalDate>, HolidayKind>,
     )
 
     private val cache = ConcurrentHashMap<UUID, Cached>()
+    private val generations = ConcurrentHashMap<UUID, AtomicLong>()
+
+    private fun generation(tenantId: UUID): AtomicLong = generations.computeIfAbsent(tenantId) { AtomicLong() }
 
     override fun list(): List<Holiday> = byTenant(TenantContext.requireTenantId())
 
@@ -77,16 +83,16 @@ public class JdbcHolidayStore(
         date: LocalDate,
     ): HolidayKind? {
         val now = clock.instant()
+        val generation = generation(tenantId).get()
         val cached =
-            cache[tenantId]?.takeIf { it.expires > now }
-                ?: Cached(now + cacheDuration, byTenant(tenantId).associate { (it.calendar to it.date) to it.kind }).also {
-                    cache[tenantId] =
-                        it
-                }
+            cache[tenantId]?.takeIf { it.expires > now && it.generation == generation }
+                ?: Cached(generation, now + cacheDuration, byTenant(tenantId).associate { (it.calendar to it.date) to it.kind })
+                    .also { cache[tenantId] = it }
         return cached.days[calendar to date]
     }
 
     override fun changed(tenantId: UUID) {
+        generation(tenantId).incrementAndGet()
         cache.remove(tenantId)
     }
 
