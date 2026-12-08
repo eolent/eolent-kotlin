@@ -56,7 +56,8 @@ manifest_of "$DB" > "$dump.counts" || { rm -f "$dump" "$dump.counts"; die "The m
 sha256_of "$dump" > "$dump.sha256"
 if [ -n "$key_dir" ]; then
   keys="$(keys_of_dump "$key_dir" "$dump")"
-  tar -C "$KEYS_DIR" -cf "$keys" $(cd "$KEYS_DIR" && ls *.key) || { rm -f "$keys"; die "The key ring could not be copied to $key_dir."; }
+  # The copy is the owner's only (0600): it is the secret, wherever the folder is.
+  ( umask 077; tar -C "$KEYS_DIR" -cf "$keys" $(cd "$KEYS_DIR" && ls *.key) ) || { rm -f "$keys"; die "The key ring could not be copied to $key_dir."; }
   sha256_of "$keys" > "$keys.sha256"
 fi
 
