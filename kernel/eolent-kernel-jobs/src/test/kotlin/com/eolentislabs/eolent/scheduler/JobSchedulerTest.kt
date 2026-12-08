@@ -176,6 +176,22 @@ class JobSchedulerTest {
     }
 
     @Test
+    fun `a bound tenant the directory does not know gets no scheduled run`() {
+        val directory =
+            object : TenantDirectory {
+                override fun findById(id: UUID): TenantInfo? = null
+
+                override fun findBySlug(slug: String) = null
+            }
+        val targets = JobTargets(boundTenants = BoundTenantProvider { alpha }, directory = directory)
+        val scheduler = scheduler(job("Rates.Load", ManifestJob.Tenancy.BOUND_TENANT) to recording, targets = targets)
+        scheduler.round()
+        clock.now = Instant.parse("2026-12-07T06:00:01Z")
+        scheduler.round()
+        assertThat(store.all).isEmpty()
+    }
+
+    @Test
     fun `an occurrence that falls while a run is in progress is recorded skipped`() {
         val scheduler = scheduler(job("Rates.Load") to recording)
         scheduler.round()
