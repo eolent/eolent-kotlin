@@ -211,6 +211,18 @@ internal class WebTool(
     val packageSpec: String
         get() = environment["EOLENT_WEB_PACKAGE"]?.takeIf { it.isNotBlank() } ?: "@eolent/web@${CliApp.buildVersions["eolentWeb"]}"
 
+    /**
+     * Why this release cannot write a web project behind a proxy: its @eolent/web is older than [FIRST_PROXY_WEB], the first
+     * with the proxy variant, and EOLENT_WEB_PACKAGE names no other. Null when it can. Asked before anything is written.
+     */
+    fun proxyProblem(): String? {
+        if (!environment["EOLENT_WEB_PACKAGE"].isNullOrBlank()) return null
+        val version = CliApp.buildVersions["eolentWeb"] ?: return null
+        return "--auth proxy needs @eolent/web $FIRST_PROXY_WEB or later, and this command line runs $version: use the " +
+            "eolent of a later release, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
+                .takeIf { isOlder(version, FIRST_PROXY_WEB) }
+    }
+
     /** Null when Node.js is there and new enough, else what to do about it. */
     fun nodeProblem(folder: Path): String? {
         val result = runner.run(listOf(if (windows) "node.exe" else "node", "--version"), folder)
@@ -294,6 +306,7 @@ internal class WebCommand(
         if (sub == "sync" && !Files.isRegularFile(web.resolve("package.json"))) {
             return failed(command, "there is no web project in $WEB: eolent web add first")
         }
+        if (sub == "add" && auth == "proxy") tool.proxyProblem()?.let { return failed(command, it) }
         if (args.dryRun) return Report(command, ok = true, dryRun = true, steps = planned(sub == "add"), error = null)
         tool.nodeProblem(app.root)?.let { return failed(command, it) }
         return if (sub == "add") add(app, auth) else sync(app)
@@ -393,3 +406,30 @@ internal class WebCommand(
         const val API_URL = "http://localhost:8081"
     }
 }
+
+/** The first @eolent/web that writes a web project behind a proxy (`add --auth proxy`). */
+internal const val FIRST_PROXY_WEB: String = "0.2.0-alpha.7"
+
+private val PRERELEASES = listOf("alpha", "beta", "rc")
+
+/**
+ * Whether [version] comes before [threshold] (SemVer with `-alpha.N`, `-beta.N`, `-rc.N` or none); a version that cannot be
+ * read is not judged.
+ */
+internal fun isOlder(
+    version: String,
+    threshold: String,
+): Boolean {
+    fun parse(text: String): List<Int>? {
+        val match = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?$""").matchEntire(text) ?: return null
+        val (major, minor, patch, label, number) = match.destructured
+        // A release comes after every prerelease of its version.
+        val pre = if (label.isEmpty()) Int.MAX_VALUE else PRERELEASES.indexOf(label) * PRERELEASE_RANK + number.toInt()
+        return listOf(major.toInt(), minor.toInt(), patch.toInt(), pre)
+    }
+    val given = parse(version) ?: return false
+    val first = parse(threshold) ?: return false
+    return given.zip(first).firstOrNull { (a, b) -> a != b }?.let { (a, b) -> a < b } ?: false
+}
+
+private const val PRERELEASE_RANK = 1_000_000
