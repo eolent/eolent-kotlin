@@ -156,8 +156,9 @@ jobs:
     name: web project (generated application, ${{ matrix.auth }} sign-in)
     # The web project of a generated application as a user builds it: eolent web add, module add and entity add with
     # --ui (a module of two words, so the operation ids are Kotlin's own, a field of every type and a reference, so a picker), npm install, eolent web sync, then the web project's
-    # type check and tests. @eolent/web is packed from eolent-react at react-ref.txt (EOLENT_WEB_PACKAGE), so a change
-    # of either side is checked against the other before a release. With the application's own sign-in (the dev
+    # type check and tests. The whole kit comes from eolent-react at react-ref.txt (pnpm check:packages): @eolent/web runs
+    # the web commands and the web project installs every @eolent package from web/kit, so template and kit are one commit
+    # (as in eolent-dotnet's template check). This is CI only: a generated project installs the released kit from npm. With the application's own sign-in (the dev
     # profile's tokens, the seeded tenant and administrator) a browser then drives the screens against the host on
     # PostgreSQL (tools/cli/check-web-browser.sh). For both, the deployment kit is checked with the web project behind
     # Caddy (tools/cli/check-deployment-kit.sh, profile web).
@@ -189,13 +190,15 @@ jobs:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: react/pnpm-lock.yaml
-      - name: Pack @eolent/web
+      - name: Pack the kit
         working-directory: react
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @eolent/web build
-          (cd packages/web && pnpm pack --pack-destination "$RUNNER_TEMP")
-          echo "EOLENT_WEB_PACKAGE=$(ls "$RUNNER_TEMP"/eolent-web-*.tgz)" >> "$GITHUB_ENV"
+          pnpm check:packages
+          test -d "$PWD/artifacts" || { echo "pnpm check:packages wrote no artifacts folder."; exit 1; }
+          web=$(ls "$PWD"/artifacts/eolent-web-*.tgz) || { echo "pnpm check:packages packed no @eolent/web tarball."; exit 1; }
+          echo "EOLENT_KIT=$PWD/artifacts" >> "$GITHUB_ENV"
+          echo "EOLENT_WEB_PACKAGE=$web" >> "$GITHUB_ENV"
       - run: ./gradlew publishAllPublicationsToStagingRepository
       - name: The launcher, pinned to the command line of this commit
         run: |
@@ -225,6 +228,16 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
+          # The kit from the tarballs of the same commit as @eolent/web, in web/kit so that the web image installs them too.
+          mkdir -p web/kit
+          for package in $(jq -r '.dependencies | keys[] | select(startswith("@eolent/")) | sub("^@eolent/"; "")' web/package.json); do
+            # Exactly one tarball of the package: eolent-<package>-<version>.tgz, the version starting with a digit.
+            files=("$EOLENT_KIT"/eolent-"$package"-[0-9]*.tgz)
+            [ "${#files[@]}" = 1 ] && [ -f "${files[0]}" ] || { echo "Expected one tarball of @eolent/$package in $EOLENT_KIT, found: ${files[*]}"; exit 1; }
+            file=${files[0]}
+            cp "$file" web/kit/
+            (cd web && npm pkg set "dependencies.@eolent/$package=file:kit/$(basename "$file")")
+          done
           (cd web && npm install --no-audit --no-fund)
           java eolent/Eolent.java web sync
           grep -q '"/api/v1/tickets/{ticketId}"' web/openapi/v1.json
@@ -366,8 +379,9 @@ jobs:
 
   # The React kit's sample application in a real browser against this sample host (KOTLIN-SPRING-PLAN K6): eolent-react
   # at the commit in react-ref.txt runs its own end-to-end tests (pnpm e2e: sign-in with the host's tokens, widgets,
-  # the backend's validation error, the audit log, a user with no permissions, Czech and dark, sign-out), with the sample
-  # host where they expect eolent-dotnet's sample backend.
+  # the backend's validation error, the audit log, a user with no permissions, Czech and dark, sign-out, and the sign-in
+  # behind a proxy: the sample in proxy mode behind eolent-react's test proxy, which signs people in with a cookie and adds
+  # the host's tokens, hub ADR 0016), with the sample host where they expect eolent-dotnet's sample backend.
   web-sample:
     name: web sample (eolent-react's browser tests)
     runs-on: ubuntu-latest
