@@ -21,9 +21,9 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-{{#CreateValues}}
+{{#ValuesTest}}
 import kotlin.test.assertTrue
-{{/CreateValues}}
+{{/ValuesTest}}
 
 /** The {{pluralWords}} of the {{Module}} module over HTTP, on a real database, as the development administrator. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -212,6 +212,25 @@ class {{Plural}}ApiTest
         }
 
 {{/CreateValues}}
+{{#UpdateValues}}
+        @Test
+        fun `a change of {{valuesField}} takes only its values`() {
+            val (id, etag) = create("changing")
+            val refused =
+                client
+                    .patch()
+                    .uri("/api/v1/{{path}}/$id")
+                    .header("Authorization", "Bearer $token")
+                    .header("If-Match", etag)
+                    .contentType(MediaType.parseMediaType("application/merge-patch+json"))
+                    .body(mapOf("{{valuesField}}" to "NotAValue"))
+                    .exchange()
+                    .returnResult(String::class.java)
+            assertEquals(400, refused.status.value())
+            assertTrue(assertNotNull(refused.responseBody).contains("/{{valuesField}}"), refused.responseBody)
+        }
+
+{{/UpdateValues}}
 {{#CreateDefault}}
         @Test
         fun `a new {{entityWords}} starts at {{defaultField}} {{defaultValue}}`() {

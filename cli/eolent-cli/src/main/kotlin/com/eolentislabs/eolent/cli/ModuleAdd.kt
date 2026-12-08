@@ -316,6 +316,8 @@ internal class EntityAdd(
             "References".takeIf { references },
             "CreateReferences".takeIf { references && operations.create },
             "CreateValues".takeIf { code.valueFields.isNotEmpty() && operations.create },
+            "UpdateValues".takeIf { code.valueFields.isNotEmpty() && operations.update },
+            "ValuesTest".takeIf { code.valueFields.isNotEmpty() && (operations.create || operations.update) },
             "CreateDefault".takeIf { fields.any { it.default != null } && operations.create },
             "DisplayIndexed".takeIf { code.displayIndexed },
         ) + operations.flags()
