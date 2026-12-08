@@ -131,8 +131,9 @@ public interface JobRunStore {
         limit: Int,
     ): List<JobRunRecord>
 
-    /** `running` runs whose heartbeat is older than [heartbeatBefore]. */
+    /** `running` runs of [job] whose heartbeat is older than [heartbeatBefore], the oldest heartbeat first. */
     public fun stalled(
+        job: String,
         heartbeatBefore: Instant,
         limit: Int,
     ): List<JobRunRecord>
