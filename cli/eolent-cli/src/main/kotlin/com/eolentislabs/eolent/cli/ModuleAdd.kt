@@ -271,8 +271,12 @@ internal class EntityAdd(
         val code = EntityCode(entity!!, fields)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
-        val values = module.values() + names(module, entity, plural) + code.values() + operations.values()
-        plan.template("entity", TemplateEngine(values, flags(code, fields)))
+        val tests =
+            ReferenceTests(ReferredEntity(entity, plural, fields), module.pkg, operations.create) {
+                EntityDefinitions.referred(module, manifest, it)
+            }
+        val values = module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values()
+        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags()))
         Manifests.addEntity(manifest, module, entity, plural, operations)
         ValueMessages.add(plan, manifest, module, plural, code.valueFields)
         plan.change(
@@ -325,6 +329,9 @@ internal class EntityAdd(
         code: EntityCode,
         fields: List<EntityField>,
     ): Pair<ObjectNode?, String?> {
+        fields.firstOrNull { it.reference == entity && it.required }?.let {
+            return null to "\"${it.name}\" is a required reference to $entity itself: its first row could not be made; make it optional"
+        }
         code.references.firstOrNull { it != entity && !Manifests.hasEntity(manifest, it) }?.let {
             return null to
                 "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)"

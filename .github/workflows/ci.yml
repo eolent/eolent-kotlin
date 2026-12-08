@@ -115,7 +115,7 @@ jobs:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
           java eolent/Eolent.java entity add Comment --module Tracker --field body:string:required:500 \
-            --field projectId:guid:ref=Project --delete --delete-permission Moderate --no-update
+            --field projectId:guid:ref=Project --field ticketId:guid:required:ref=Ticket --delete --delete-permission Moderate --no-update
           java eolent/Eolent.java entity add Account --module Tracker --no-create --delete
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets

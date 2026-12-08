@@ -2,13 +2,13 @@ package {{AppPackage}}
 
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
-{{^Create}}
+{{#UseCases}}
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
-{{/Create}}
+{{/UseCases}}
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
-{{^Create}}
-import {{Package}}.application.{{Plural}}
-{{/Create}}
+{{#UseCases}}
+{{TestImports}}
+{{/UseCases}}
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
@@ -34,22 +34,29 @@ class {{Plural}}ApiTest
     constructor(
         private val client: RestTestClient,
         private val tokens: OwnTokenIssuer,
-{{^Create}}
-        private val {{plural}}: {{Plural}},
-{{/Create}}
+{{#UseCases}}
+{{TestInjections}}
+{{/UseCases}}
     ) {
         private val token =
             tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
 
+{{#Helpers}}
+{{TestHelpers}}
+
+{{/Helpers}}
 {{#Create}}
-        private fun create(display: String): Pair<String, String> {
+        private fun create(
+            display: String,
+            extra: Map<String, Any?> = emptyMap(),
+        ): Pair<String, String> {
             val result =
                 client
                     .post()
                     .uri("/api/v1/{{path}}")
                     .header("Authorization", "Bearer $token")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to display))
+                    .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to display) + extra)
                     .exchange()
                     .expectStatus()
                     .isCreated
@@ -60,8 +67,11 @@ class {{Plural}}ApiTest
 {{/Create}}
 {{^Create}}
         // The API has no create (--no-create): the row is made by the use case, as the application's own code would.
-        private fun create(display: String): Pair<String, String> {
-            val body = mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to display)
+        private fun create(
+            display: String,
+            extra: Map<String, Any?> = emptyMap(),
+        ): Pair<String, String> {
+            val body = mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to display) + extra
             val id = TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{plural}}.create(body) }.id.toString()
             val read = client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java)
             return id to assertNotNull(read.responseHeaders.eTag)
@@ -185,17 +195,20 @@ class {{Plural}}ApiTest
 {{#CreateValues}}
         @Test
         fun `{{valuesField}} takes only its values`() {
-            val refused =
-                client
-                    .post()
-                    .uri("/api/v1/{{path}}")
-                    .header("Authorization", "Bearer $token")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "valued") + ("{{valuesField}}" to "NotAValue"))
-                    .exchange()
-                    .returnResult(String::class.java)
-            assertEquals(400, refused.status.value())
-            assertTrue(assertNotNull(refused.responseBody).contains("/{{valuesField}}"), refused.responseBody)
+            // A blank text is not a value either: it is refused, never taken as the default.
+            for (value in listOf("NotAValue", " ")) {
+                val refused =
+                    client
+                        .post()
+                        .uri("/api/v1/{{path}}")
+                        .header("Authorization", "Bearer $token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "valued") + ("{{valuesField}}" to value))
+                        .exchange()
+                        .returnResult(String::class.java)
+                assertEquals(400, refused.status.value())
+                assertTrue(assertNotNull(refused.responseBody).contains("/{{valuesField}}"), refused.responseBody)
+            }
         }
 
 {{/CreateValues}}
@@ -232,6 +245,41 @@ class {{Plural}}ApiTest
         }
 
 {{/CreateReferences}}
+{{#CreateRequiredReference}}
+        @Test
+        fun `{{requiredReference}} is required`() {
+            client
+                .post()
+                .uri("/api/v1/{{path}}")
+                .header("Authorization", "Bearer $token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "orphan") - "{{requiredReference}}")
+                .exchange()
+                .expectStatus()
+                .isBadRequest
+        }
+
+{{/CreateRequiredReference}}
+{{#References}}
+        @Test
+        fun `the list filters by {{firstReference}}`() {
+            val target = new{{FirstTarget}}()
+            val (id, _) = create("referring", mapOf("{{firstReference}}" to target))
+            create("other")
+            val found =
+                client
+                    .get()
+                    .uri("/api/v1/{{path}}?filter[{{firstReference}}]=$target")
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+            val items = assertNotNull(found.responseBody)["items"] as List<*>
+            assertEquals(listOf(id), items.map { (it as Map<*, *>)["id"] })
+        }
+
+{{/References}}
         companion object {
             @JvmStatic
             @DynamicPropertySource

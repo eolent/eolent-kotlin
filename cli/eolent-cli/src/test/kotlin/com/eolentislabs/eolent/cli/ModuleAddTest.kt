@@ -250,6 +250,19 @@ class ModuleAddTest {
                 "ownerId:guid:ref=Owner",
             ).contains("does not have"),
         )
+        assertTrue(
+            error(
+                "entity",
+                "add",
+                "Ticket",
+                "--module",
+                "Tracker",
+                "--field",
+                "title:string:required",
+                "--field",
+                "parentId:guid:required:ref=Ticket",
+            ).contains("its first row could not be made"),
+        )
         assertFalse(app.resolve("modules/tracker/tracker-domain/src/main/kotlin/com/example/tickets/tracker/domain/Ticket.kt").exists())
     }
 

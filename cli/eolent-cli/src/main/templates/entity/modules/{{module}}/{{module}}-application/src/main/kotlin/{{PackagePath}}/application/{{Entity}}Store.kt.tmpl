@@ -27,9 +27,12 @@ interface {{Entity}}Store {
 {{/References}}
 }
 
-/** A page of {{pluralWords}}: optional {{display}} filter, the search (`q`: part of the {{display}}, any case), the sort ([{{Entity}}Sort]) and the position the page starts after. */
+/** A page of {{pluralWords}}: optional {{display}} filter{{#References}} and filters by each reference{{/References}}, the search (`q`: part of the {{display}}, any case), the sort ([{{Entity}}Sort]) and the position the page starts after. */
 data class {{Entity}}Query(
     val {{display}}s: List<String> = emptyList(),
+{{#References}}
+{{QueryReferences}}
+{{/References}}
     val search: String? = null,
     val sort: List<{{Entity}}Sort> = listOf({{Entity}}Sort("createdAt", descending = false)),
     val after: {{Entity}}Position? = null,

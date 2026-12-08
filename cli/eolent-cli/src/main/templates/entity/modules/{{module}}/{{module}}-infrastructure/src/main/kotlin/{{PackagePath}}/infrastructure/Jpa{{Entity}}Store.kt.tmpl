@@ -85,6 +85,9 @@ class Jpa{{Entity}}Store(
             conditions += "r.{{display}} in :filter"
             parameters["filter"] = query.{{display}}s
         }
+{{#References}}
+{{ReferenceConditions}}
+{{/References}}
         // The search finds a part of the {{display}} in any case; the escape character keeps % and _ of the text literal.
         query.search?.takeIf { it.isNotBlank() }?.let { text ->
             conditions += "lower(r.{{display}}) like :search escape '!'"

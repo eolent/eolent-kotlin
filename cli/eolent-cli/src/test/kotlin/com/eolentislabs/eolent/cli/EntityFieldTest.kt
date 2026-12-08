@@ -56,8 +56,40 @@ class EntityFieldTest {
     fun `a create without a field of values takes its default, and any value is checked`() {
         val (fields, _) = EntityField.parseAll(listOf("title:string:required", "status:string:required:values=Open|Closed:default=Open"))
         val values = EntityCode("Ticket", fields).values()
-        assertTrue(values.getValue("CreateValues").contains("Ticket.STATUS_VALUES) Fields.invalid(\"status\") } ?: \"Open\""))
+        assertTrue(
+            values
+                .getValue(
+                    "CreateValues",
+                ).contains("(it == null || it !in Ticket.STATUS_VALUES)) Fields.invalid(\"status\") } ?: \"Open\""),
+        )
         assertTrue(values.getValue("DomainConstants").contains("val STATUS_VALUES: Set<String> = setOf(\"Open\", \"Closed\")"))
-        assertTrue(values.getValue("TestCreateBody").contains("\"status\" to \"Open\""))
+        val tests = ReferenceTests(ReferredEntity("Ticket", "Tickets", fields), "app.tracker", create = true) { error("none") }
+        assertTrue(tests.values().getValue("TestCreateBody").contains("\"status\" to \"Open\""))
+    }
+
+    @Test
+    fun `a required reference is allowed, filters the list, and the test makes its row first`() {
+        val (fields, problem) = EntityField.parseAll(listOf("body:string:required", "ticketId:guid:required:ref=Ticket"))
+        assertNull(problem)
+        val values = EntityCode("Comment", fields).values()
+        assertEquals(", ListFilter(\"ticketId\", ListFilterType.UUID)", values.getValue("ReferenceFilters"))
+        assertTrue(values.getValue("ReferenceChecks").contains("if (!store.existsTicket(comment.ticketId)) Fields.invalid(\"ticketId\")"))
+        val project = ReferredEntity("Project", "Projects", EntityField.parseAll(listOf("name:string:required")).first)
+        val ticket =
+            ReferredEntity(
+                "Ticket",
+                "Tickets",
+                EntityField.parseAll(listOf("title:string:required", "projectId:guid:required:ref=Project")).first,
+            )
+        val tests =
+            ReferenceTests(ReferredEntity("Comment", "Comments", fields), "app.tracker", create = true) {
+                mapOf("Ticket" to ticket, "Project" to project).getValue(it)
+            }
+        val test = tests.values()
+        assertEquals("\"body\" to \"a body\", \"ticketId\" to newTicket()", test.getValue("TestCreateBody"))
+        assertTrue(test.getValue("TestHelpers").contains("\"projectId\" to newProject()"), "the ticket's own required project first")
+        assertTrue(test.getValue("TestHelpers").contains("private fun newProject()"))
+        assertEquals("import app.tracker.application.Projects\nimport app.tracker.application.Tickets", test.getValue("TestImports"))
+        assertTrue("CreateRequiredReference" in tests.flags())
     }
 }

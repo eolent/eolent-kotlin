@@ -173,7 +173,8 @@ class CliApp internal constructor(
                          A field is name:type[:required|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
                          type one of string, int, long, decimal, bool, date, datetime, guid (default:
                          name:string:required:200). The first required text field without values names, sorts, filters
-                         and searches (q) the rows; ref= names an entity of the same module; values= are the PascalCase
+                         and searches (q) the rows; ref= names an entity of the same module (a list filter, required
+                         only with :required, no foreign key); values= are the PascalCase
                          codes a string field takes (checked by the server, labels in the module's i18n/en.json and
                          cs.json) and default= the one a create without the field starts at. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.

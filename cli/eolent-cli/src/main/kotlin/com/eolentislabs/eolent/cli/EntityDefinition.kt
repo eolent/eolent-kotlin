@@ -82,10 +82,6 @@ internal data class EntityField(
                 }
                 fields += field!!
             }
-            fields.firstOrNull { it.reference != null && it.required }?.let {
-                return emptyList<EntityField>() to
-                    "\"${it.name}\" refers to ${it.reference}: a reference is optional for now (the generated test creates rows on their own)"
-            }
             if (fields.none { it.type == FieldType.STRING && it.required && it.values.isEmpty() }) {
                 return emptyList<EntityField>() to
                     "an entity needs a required text field without values to name, sort and filter its rows " +
@@ -298,7 +294,9 @@ internal class EntityCode(
     /** The entities whose ids the fields hold. */
     val references: List<String> = fields.mapNotNull { it.reference }.distinct()
 
-    fun values(): Map<String, String> =
+    fun values(): Map<String, String> = fieldValues() + referenceValues()
+
+    private fun fieldValues(): Map<String, String> =
         mapOf(
             "display" to display.name,
             "displayColumn" to display.column,
@@ -312,11 +310,7 @@ internal class EntityCode(
                 fields
                     .filter { it.type == FieldType.STRING }
                     .joinToString("\n") { "        const val MAX_${EntityNames.upperSnake(it.name)} = ${it.length}" } +
-                valueFields.joinToString("") {
-                    "\n\n        /** The codes of ${it.name}: the code relies on them, so a change is one of the code and the rows. */\n" +
-                        "        val ${EntityNames.upperSnake(it.name)}_VALUES: Set<String> = " +
-                        it.values.joinToString(", ", "setOf(", ")") { code -> "\"$code\"" }
-                },
+                valueFields.joinToString("") { valuesConstant(it) },
             "RowColumns" to
                 fields.joinToString(
                     "\n",
@@ -343,8 +337,6 @@ internal class EntityCode(
                 },
             "PostgresColumns" to fields.joinToString("\n") { "    ${it.column} ${postgres(it)}${if (it.required) " not null" else ""}," },
             "MysqlColumns" to fields.joinToString("\n") { "    ${it.column} ${mysql(it)}${if (it.required) " not null" else ""}," },
-            "TestCreateBody" to
-                fields.filter { it.required && it.reference == null }.joinToString(", ") { "\"${it.name}\" to ${sample(it)}" },
         )
 
     private fun column(field: EntityField): String {
@@ -370,12 +362,15 @@ internal class EntityCode(
                 else -> ""
             }
         val read = "Fields.${reader(field.type)}($source, \"${field.name}\"$max)"
-        // A field of values takes one of its codes, and a create without it its default.
+        // A field of values takes one of its codes (a blank text is not one), and a create without it its default.
         val checked =
             if (field.values.isEmpty()) {
                 read
             } else {
-                "$read?.also { if (it !in $entity.${EntityNames.upperSnake(field.name)}_VALUES) Fields.invalid(\"${field.name}\") }"
+                "$read.also { if ($source[\"${field.name}\"] != null && (it == null || it !in $entity.${EntityNames.upperSnake(
+                    field.name,
+                )}_VALUES)) " +
+                    "Fields.invalid(\"${field.name}\") }"
             }
         val call = if (create && field.default != null) "$checked ?: \"${field.default}\"" else checked
         return if (field.required) "Fields.required($call, \"${field.name}\")" else call
@@ -399,7 +394,11 @@ internal class EntityCode(
     }
 
     private fun referenceCheck(field: EntityField): String =
-        "        $variable.${field.name}?.let { if (!store.exists${field.reference}(it)) Fields.invalid(\"${field.name}\") }"
+        if (field.required) {
+            "        if (!store.exists${field.reference}($variable.${field.name})) Fields.invalid(\"${field.name}\")"
+        } else {
+            "        $variable.${field.name}?.let { if (!store.exists${field.reference}(it)) Fields.invalid(\"${field.name}\") }"
+        }
 
     private fun postgres(field: EntityField): String =
         when (field.type) {
@@ -425,17 +424,47 @@ internal class EntityCode(
             FieldType.GUID -> "binary(16)"
         }
 
-    private fun sample(field: EntityField): String =
-        when (field.type) {
-            FieldType.STRING -> "\"${field.default ?: field.values.firstOrNull() ?: "a ${field.name}"}\""
-            FieldType.INT, FieldType.LONG -> "1"
-            FieldType.DECIMAL -> "\"12.50\""
-            FieldType.BOOL -> "true"
-            FieldType.DATE -> "\"2026-01-15\""
-            FieldType.DATETIME -> "\"2026-01-15T10:00:00Z\""
-            FieldType.GUID -> "\"0192f000-0000-7000-8000-000000000001\""
-        }
+    private fun valuesConstant(field: EntityField): String {
+        val codes = field.values.joinToString(", ", "setOf(", ")") { "\"$it\"" }
+        return "\n\n        /** The codes of ${field.name}: the code relies on them, so a change is one of the code and the rows. */" +
+            "\n        val ${EntityNames.upperSnake(field.name)}_VALUES: Set<String> = $codes"
+    }
+
+    /** The values of the reference fields: each is a list filter, and a required one must name a row of the tenant. */
+    private fun referenceValues(): Map<String, String> {
+        val referring = fields.filter { it.reference != null }
+        return mapOf(
+            "ReferenceFilters" to referring.joinToString("") { ", ListFilter(\"${it.name}\", ListFilterType.UUID)" },
+            "ReferenceFilterArguments" to
+                referring.joinToString("\n") {
+                    val read = """request.equal["${it.name}"].orEmpty().map { it as UUID }"""
+                    "                ${it.name}s = $read,"
+                },
+            "QueryReferences" to referring.joinToString("\n") { "    val ${it.name}s: List<UUID> = emptyList()," },
+            "ReferenceConditions" to
+                referring.joinToString("\n") {
+                    """
+                    |        if (query.${it.name}s.isNotEmpty()) {
+                    |            conditions += "r.${it.name} in :${it.name}s"
+                    |            parameters["${it.name}s"] = query.${it.name}s
+                    |        }
+                    """.trimMargin()
+                },
+        )
+    }
 }
+
+/** A value of [field] that the generated test sends. */
+internal fun testSample(field: EntityField): String =
+    when (field.type) {
+        FieldType.STRING -> "\"${field.default ?: field.values.firstOrNull() ?: "a ${field.name}"}\""
+        FieldType.INT, FieldType.LONG -> "1"
+        FieldType.DECIMAL -> "\"12.50\""
+        FieldType.BOOL -> "true"
+        FieldType.DATE -> "\"2026-01-15\""
+        FieldType.DATETIME -> "\"2026-01-15T10:00:00Z\""
+        FieldType.GUID -> "\"0192f000-0000-7000-8000-000000000001\""
+    }
 
 /** The longest naming field that is indexed (4 bytes a character fits both databases' index entry limits). */
 internal const val DISPLAY_INDEX_MAX = 500

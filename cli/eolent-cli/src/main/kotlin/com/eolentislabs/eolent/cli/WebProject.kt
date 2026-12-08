@@ -81,7 +81,7 @@ internal object EntityDefinitions {
                 array
                     .addObject()
                     .put("name", field.name)
-                    .put("type", typeName(field.type))
+                    .put("type", field.type.name.lowercase(Locale.ROOT))
                     .put("required", field.required)
             if (field.type == FieldType.STRING) node.put("length", field.length)
             field.reference?.let { node.put("reference", it) }
@@ -116,6 +116,34 @@ internal object EntityDefinitions {
             strict -> null
             else -> Triple(listPath(manifest, target).also { guessed += target }, "name", pluralOf(manifest, target))
         }
+    }
+
+    /**
+     * Another entity of the module as the generated test makes a row of it: from its definition, else (an entity made
+     * before definitions existed) its plural from the manifest and the default field `name`.
+     */
+    fun referred(
+        module: ModuleNames,
+        manifest: JsonNode,
+        entity: String,
+    ): ReferredEntity {
+        val file = module.app.root.resolve(path(module, entity))
+        val definition =
+            runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
+                ?: return ReferredEntity(entity, pluralOf(manifest, entity), listOf(EntityField("name", FieldType.STRING, required = true)))
+        val fields =
+            definition["fields"].toList().map { field ->
+                EntityField(
+                    name = field["name"].asString(),
+                    type = FieldType.valueOf(field["type"].asString().uppercase(Locale.ROOT)),
+                    required = field["required"].asBoolean(),
+                    length = field["length"]?.asInt() ?: EntityField.DEFAULT_LENGTH,
+                    reference = field["reference"]?.asString(),
+                    values = field["values"]?.toList()?.map { it.asString() }.orEmpty(),
+                    default = field["default"]?.asString(),
+                )
+            }
+        return ReferredEntity(entity, definition["plural"].asString(), fields)
     }
 
     // The plural of an entity, from the permission of its List operation in the manifest (<Module>.<Plural>.Read).
@@ -162,8 +190,6 @@ internal object EntityDefinitions {
 
     /** The definition version written: 2 (values and a default on a field, the plural of a reference's target). */
     const val VERSION = 2
-
-    private fun typeName(type: FieldType): String = type.name.lowercase(Locale.ROOT)
 }
 
 /** A program the command line runs: its exit code and what it wrote on stdout and stderr. */
