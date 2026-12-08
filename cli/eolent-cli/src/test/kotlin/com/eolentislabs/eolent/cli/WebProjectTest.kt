@@ -170,6 +170,16 @@ class WebProjectTest {
     }
 
     @Test
+    fun `the proxy check passes an @eolent web that has the variant, and refuses an older one with what to change`() {
+        val tool = WebTool(runner, emptyMap())
+        assertEquals(null, tool.proxyProblem(FIRST_PROXY_WEB))
+        assertEquals(null, tool.proxyProblem("0.3.0-alpha.1"))
+        val old = tool.proxyProblem("0.2.0-alpha.6")
+        assertTrue(old != null && old.contains(FIRST_PROXY_WEB) && !old.contains("null"), old.toString())
+        assertEquals(null, WebTool(runner, mapOf("EOLENT_WEB_PACKAGE" to "/tmp/web.tgz")).proxyProblem("0.2.0-alpha.6"))
+    }
+
+    @Test
     fun `versions compare as SemVer with alpha, beta and rc`() {
         assertTrue(isOlder("0.2.0-alpha.6", "0.2.0-alpha.7"))
         assertTrue(isOlder("0.2.0-alpha.10", "0.2.0-beta.1"))

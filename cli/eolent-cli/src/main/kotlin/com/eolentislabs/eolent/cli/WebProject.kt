@@ -215,9 +215,9 @@ internal class WebTool(
      * Why this release cannot write a web project behind a proxy: its @eolent/web is older than [FIRST_PROXY_WEB], the first
      * with the proxy variant, and EOLENT_WEB_PACKAGE names no other. Null when it can. Asked before anything is written.
      */
-    fun proxyProblem(): String? {
+    fun proxyProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? {
         if (!environment["EOLENT_WEB_PACKAGE"].isNullOrBlank()) return null
-        val version = CliApp.buildVersions["eolentWeb"] ?: return null
+        if (version == null) return null
         if (!isOlder(version, FIRST_PROXY_WEB)) return null
         return "--auth proxy needs @eolent/web $FIRST_PROXY_WEB or later, and this command line runs $version: use the " +
             "eolent of a later release, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
