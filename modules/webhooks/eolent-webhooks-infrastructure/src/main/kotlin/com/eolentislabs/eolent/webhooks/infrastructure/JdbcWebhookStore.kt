@@ -356,8 +356,10 @@ public class JdbcWebhookStore(
     ): Boolean =
         jdbc
             .sql(
-                "update eolent_webhook_subscription set secret_protected = ?, previous_secret_protected = ?, version = version + 1 " +
-                    "where id = ? and version = ?",
+                "update eolent_webhook_subscription set secret_protected = ?, previous_secret_protected = ?, version = version + 1" +
+                    // Without a previous secret, no end of its overlap either.
+                    (if (previous == null) ", previous_secret_until = null" else "") +
+                    " where id = ? and version = ?",
             ).args(secret, previous, vendor.uuid(subscription.id), subscription.version)
             .update() == 1
 
