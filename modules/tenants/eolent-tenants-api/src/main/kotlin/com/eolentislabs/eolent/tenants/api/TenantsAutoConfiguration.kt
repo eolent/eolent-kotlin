@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.tenants.api
 
 import com.eolentislabs.eolent.data.EolentSchema
+import com.eolentislabs.eolent.data.EolentTenantSeedsAutoConfiguration
 import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
@@ -8,11 +9,13 @@ import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
+import com.eolentislabs.eolent.kernel.tenancy.TenantSeeds
 import com.eolentislabs.eolent.tenants.application.ReservedSlugs
 import com.eolentislabs.eolent.tenants.application.TenantCacheInvalidator
 import com.eolentislabs.eolent.tenants.application.TenantProvisioner
 import com.eolentislabs.eolent.tenants.application.TenantQueries
 import com.eolentislabs.eolent.tenants.application.TenantSeed
+import com.eolentislabs.eolent.tenants.application.TenantSeedsOfNewTenants
 import com.eolentislabs.eolent.tenants.application.TenantService
 import com.eolentislabs.eolent.tenants.application.TenantStores
 import com.eolentislabs.eolent.tenants.application.TenantsOptions
@@ -28,6 +31,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.core.annotation.Order
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.time.Clock
 import java.time.Duration
@@ -57,7 +61,7 @@ public data class TenantsProperties(
  * `TenantDirectory` of its own), the use cases and the operations. The tenants of `eolent.tenants.seed` are created at
  * startup when they are missing.
  */
-@AutoConfiguration(after = [EolentUnitOfWorkAutoConfiguration::class])
+@AutoConfiguration(after = [EolentUnitOfWorkAutoConfiguration::class, EolentTenantSeedsAutoConfiguration::class])
 @EnableConfigurationProperties(TenantsProperties::class)
 @Import(TenantsController::class)
 public class TenantsAutoConfiguration {
@@ -137,7 +141,13 @@ public class TenantsAutoConfiguration {
         stores: TenantStores,
     ): TenantProvisioner = TenantProvisioner(service, stores.tenants)
 
+    /** The modules' tenant seeds (the kernel's TenantSeed beans) run in each new tenant, from its creation event. */
     @Bean
+    public fun eolentTenantSeedsOfNewTenants(seeds: TenantSeeds): TenantSeedsOfNewTenants = TenantSeedsOfNewTenants(seeds)
+
+    // Before the kernel's run of the tenant seeds at the start, which then finds these tenants.
+    @Bean
+    @Order(EolentTenantSeedsAutoConfiguration.START_ORDER - 1)
     public fun eolentTenantsSeed(
         provisioner: TenantProvisioner,
         properties: TenantsProperties,
