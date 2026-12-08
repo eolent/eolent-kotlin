@@ -184,17 +184,19 @@ public class JobService(
         } catch (_: UniqueViolationException) {
             throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Pointer("/date"))
         }
+        holidays.changed(tenantId)
         return holiday
     }
 
     /** Removes a holiday override of the current tenant; `404` when there is none. */
     public fun removeHoliday(id: UUID) {
-        TenantContext.requireTenantId()
+        val tenantId = TenantContext.requireTenantId()
         unitOfWork.run { outbox ->
             val holiday = holidays.get(id) ?: throw NotFoundException()
             holidays.remove(id)
             audit?.recordChange(outbox, MODULE, HOLIDAY, AuditKind.DELETE, id.toString(), AuditChanges.between(shown(holiday), null))
         }
+        holidays.changed(tenantId)
     }
 
     // Every problem of the input at once; the parsed date and kind when there is none.
