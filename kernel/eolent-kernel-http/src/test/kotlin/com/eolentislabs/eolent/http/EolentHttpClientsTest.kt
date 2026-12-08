@@ -332,4 +332,35 @@ class EolentHttpClientsTest {
             .toBodilessEntity()
         assertThat(calls.get()).isEqualTo(1)
     }
+
+    @Test
+    fun `a host that turns internal at connection time is refused as 503, and the circuit stays closed`() {
+        answer("/hook") { exchange, _ -> exchange.reply(204) }
+        // The check sees a public address; every later lookup, the connection's, answers loopback (DNS rebinding).
+        val lookups = AtomicInteger()
+        val dns: (String) -> Array<InetAddress> = {
+            if (lookups.getAndIncrement() % 2 == 0) arrayOf(InetAddress.getByName("1.1.1.1")) else arrayOf(InetAddress.getLoopbackAddress())
+        }
+        val client =
+            EolentHttpClients(addresses = OutgoingAddressPolicy(requireHttps = false, dns = dns)).client("rebind") {
+                options()()
+                baseUrl = "http://rebind.example:${server.address.port}"
+                checkAddresses = true
+            }
+        repeat(REBIND_CALLS) {
+            assertThatThrownBy {
+                client
+                    .get()
+                    .uri("/hook")
+                    .retrieve()
+                    .toBodilessEntity()
+            }.isInstanceOf(PlatformException::class.java)
+                .hasMessageContaining("not a public address")
+        }
+        assertThat(calls.get()).isEqualTo(0)
+    }
+
+    private companion object {
+        const val REBIND_CALLS = 12
+    }
 }
