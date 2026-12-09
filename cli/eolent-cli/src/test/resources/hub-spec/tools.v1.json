@@ -1,5 +1,66 @@
 [
   {
+    "name": "add_client",
+    "description": "Adds a typed client of an outside service to a module (docs/integrations.md): its interface in the Application layer, its implementation in the Infrastructure layer, its registration with timeouts, safe retries and a circuit breaker, the setting of its base address (and with auth key a secret setting for its API key) and a test against recorded answers. The calls are then written in the client.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module to add the client to.",
+          "type": "string"
+        },
+        "service": {
+          "description": "The outside service: one PascalCase word, for example Cnb.",
+          "type": "string"
+        },
+        "baseAddress": {
+          "description": "The default base address of the service, an absolute https address; the setting \u003CModule\u003E.\u003CService\u003E.BaseAddress changes it per deployment or tenant.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "auth": {
+          "description": "none, or key: an API key in the secret setting \u003CModule\u003E.\u003CService\u003E.ApiKey, sent in a header.",
+          "type": "string",
+          "default": "none"
+        },
+        "header": {
+          "description": "The header the API key is sent in (with auth key); X-Api-Key when omitted.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "prefix": {
+          "description": "The prefix of the module\u0027s projects, when two modules share a name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "module",
+        "service"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
     "name": "add_entity",
     "description": "Adds an entity to an existing module: files in every layer, registration, endpoints, permissions and manifest; then runs the module\u0027s tests so the manifest gets its operations. Does not create a migration.",
     "inputSchema": {
@@ -68,7 +129,24 @@
                 ]
               },
               "reference": {
-                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, with its definition (add_entity writes one), and with ui the field\u0027s screen offers a picker of it. Not for the first entity of add_module.",
+                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, with its definition (add_entity writes one), and with ui the field\u0027s screen offers a picker of it. With required, a create must name a row of the tenant (there is no foreign key). Not for the first entity of add_module.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "values": {
+                "description": "For a string field: the codes it takes, a fixed list the code relies on (for example [\u0022Open\u0022, \u0022InProgress\u0022, \u0022Closed\u0022]), each PascalCase and no longer than the field\u0027s length (a code is never null, so unlike other lists here its items are plain strings; the PascalCase and length rules are checked by the tool, not by this schema, and a call that breaks one is refused with a validation error naming values); the --field form values=Open|InProgress|Closed. The server refuses any other value; the web form shows a select. A list a tenant manages is a lookup entity instead.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "default": {
+                "description": "With values: the value a create without the field starts at; it must be one of the values, and a call with a default without values, or with any other default, is refused with a validation error naming default (the schema cannot express this, so the server checks it); the --field form default=Open.",
                 "type": [
                   "string",
                   "null"
@@ -126,6 +204,38 @@
           ],
           "default": null
         },
+        "lookup": {
+          "description": "Make the entity a lookup, a list a tenant manages (a priority, a category): its fields are name, code and sortOrder, and a call with lookup that also gives fields is refused with a validation error naming fields (the default of fields does not apply to a lookup); its list sorts by sortOrder, a reference to it is a select of all its rows, and every tenant gets the starting rows.",
+          "type": "boolean",
+          "default": false
+        },
+        "rows": {
+          "description": "With lookup: the starting rows, in their order (sortOrder 10, 20, ...): each a PascalCase code and a name (the code\u0027s words when omitted); the --row Code=Name form. Without lookup true, a call with rows is refused with a validation error that names rows, and nothing is written.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "description": "The row\u0027s code, PascalCase; never null (a row without a code is refused).",
+                "type": "string"
+              },
+              "name": {
+                "description": "The row\u0027s name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "default": null
+        },
         "dryRun": {
           "description": "List the steps without doing them.",
           "type": "boolean",
@@ -135,6 +245,80 @@
       "required": [
         "entity",
         "module"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "add_job",
+    "description": "Adds a background job to a module (spec/jobs.md): its class in the Application layer, its registration and its manifest entry, with a run permission that lets a person start it. The job\u0027s work is then written in the class: through the module\u0027s services, safe to run again for the same occurrence.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module to add the job to.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The job\u0027s name: PascalCase segments separated by dots, for example Cnb.Load; the module prefix is added when it is not given.",
+          "type": "string"
+        },
+        "tenancy": {
+          "description": "perTenant (one run per active tenant, each in its context), host (one run for the deployment, no tenant) or boundTenant (one run in the module\u0027s bound tenant).",
+          "type": "string",
+          "default": "perTenant"
+        },
+        "cron": {
+          "description": "The schedule: five cron fields (minute hour day-of-month month day-of-week). Omit for a job that runs only when started.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "timeZone": {
+          "description": "The IANA time zone the cron fields are read in, for example Europe/Prague; UTC when omitted.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "calendar": {
+          "description": "A working-day calendar: workingDays, workingDays:CZ, workingDays:US or one the application registers. An occurrence on another day is skipped.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "runPermission": {
+          "description": "Declare the run permission (\u003CModule\u003E.Jobs.Run, or \u003CModule\u003E.HostJobs.Run for a host job) so a person holding it can start the job; false for a job nobody starts by hand.",
+          "type": "boolean",
+          "default": true
+        },
+        "prefix": {
+          "description": "The prefix of the module\u0027s projects, when two modules share a name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "module",
+        "name"
       ]
     },
     "annotations": {
@@ -264,7 +448,24 @@
                 ]
               },
               "reference": {
-                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, with its definition (add_entity writes one), and with ui the field\u0027s screen offers a picker of it. Not for the first entity of add_module.",
+                "description": "For a guid field: the entity of the same module whose id it holds (for example Ticket); that entity must exist first, with its definition (add_entity writes one), and with ui the field\u0027s screen offers a picker of it. With required, a create must name a row of the tenant (there is no foreign key). Not for the first entity of add_module.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "values": {
+                "description": "For a string field: the codes it takes, a fixed list the code relies on (for example [\u0022Open\u0022, \u0022InProgress\u0022, \u0022Closed\u0022]), each PascalCase and no longer than the field\u0027s length (a code is never null, so unlike other lists here its items are plain strings; the PascalCase and length rules are checked by the tool, not by this schema, and a call that breaks one is refused with a validation error naming values); the --field form values=Open|InProgress|Closed. The server refuses any other value; the web form shows a select. A list a tenant manages is a lookup entity instead.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "default": {
+                "description": "With values: the value a create without the field starts at; it must be one of the values, and a call with a default without values, or with any other default, is refused with a validation error naming default (the schema cannot express this, so the server checks it); the --field form default=Open.",
                 "type": [
                   "string",
                   "null"
@@ -282,6 +483,38 @@
           "description": "Also write the screens of the first entity into the web project with @eolent/web (needs web/ and Node.js 22.18 or later).",
           "type": "boolean",
           "default": false
+        },
+        "lookup": {
+          "description": "Make the entity a lookup, a list a tenant manages (a priority, a category): its fields are name, code and sortOrder, and a call with lookup that also gives fields is refused with a validation error naming fields (the default of fields does not apply to a lookup); its list sorts by sortOrder, a reference to it is a select of all its rows, and every tenant gets the starting rows.",
+          "type": "boolean",
+          "default": false
+        },
+        "rows": {
+          "description": "With lookup: the starting rows, in their order (sortOrder 10, 20, ...): each a PascalCase code and a name (the code\u0027s words when omitted); the --row Code=Name form. Without lookup true, a call with rows is refused with a validation error that names rows, and nothing is written.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "description": "The row\u0027s code, PascalCase; never null (a row without a code is refused).",
+                "type": "string"
+              },
+              "name": {
+                "description": "The row\u0027s name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "default": null
         },
         "dryRun": {
           "description": "List the steps without doing them.",
@@ -428,7 +661,7 @@
   },
   {
     "name": "new_application",
-    "description": "Creates an application from the eolent-saas template in a new folder under the server\u0027s root, or with here in the server\u0027s root itself. Needs: dotnet new install Eolent.Templates.",
+    "description": "Creates an application from the eolent-app template in a new folder under the server\u0027s root, or with here in the server\u0027s root itself. Needs: dotnet new install Eolent.Templates.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -451,6 +684,14 @@
         },
         "auth": {
           "description": "How people sign in: oidc (an external identity provider, the default) or own (the host issues and checks its own tokens for the application\u0027s accounts: no identity provider, no identity module, a deployment kit with TOKENS_SIGNINGKEY).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "tenancy": {
+          "description": "The deployment mode: single (one organization runs the application, the default: one built-in tenant, no tenants module, no host operators) or multi (a platform for many tenants: the tenants module and host operators).",
           "type": [
             "string",
             "null"

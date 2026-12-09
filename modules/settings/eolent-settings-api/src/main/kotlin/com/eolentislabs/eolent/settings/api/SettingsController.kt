@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
 import com.eolentislabs.eolent.settings.application.SettingView
 import com.eolentislabs.eolent.settings.application.SettingsService
+import com.eolentislabs.eolent.web.openapi.ApiRequired
 import com.eolentislabs.eolent.web.security.EolentOperation
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -36,6 +37,7 @@ public data class SettingResponse(
     val scope: String,
     @field:JsonInclude(JsonInclude.Include.NON_NULL)
     @field:Schema(description = "The value that applies; absent for a secret setting.")
+    @ApiRequired
     val value: JsonNode?,
     // Named explicitly: Jackson would call a Kotlin `is` property `set`.
     @get:JsonProperty("isSet")

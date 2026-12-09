@@ -42,6 +42,9 @@ public class AccessController(
         val caller = checkNotNull(TenantContext.currentCaller)
         response.setHeader("Cache-Control", "private, no-store")
         return mapOf(
+            // The deployment's tenancy mode (hub spec/permissions.md section 4, ADR 0017). This stack runs multi only so far:
+            // the single mode is planned (docs/plans/single-mode-tenancy.md).
+            "tenancy" to "multi",
             "tenantId" to tenantId.toString(),
             "tenantName" to tenants.findById(tenantId)?.name,
             // What the request checks apply in this tenant: a switched host principal's too, and the tenant's overrides.

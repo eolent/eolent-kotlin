@@ -66,6 +66,14 @@ internal class WriteTools(
                         Inputs.entityWords(arguments, true)
                 }
 
+                "add_job" -> {
+                    listOf("job", "add", text("name")!!, "--module", text("module")!!) + Inputs.optionWords(name, arguments)
+                }
+
+                "add_client" -> {
+                    listOf("client", "add", text("service")!!, "--module", text("module")!!) + Inputs.optionWords(name, arguments)
+                }
+
                 "add_web_project" -> {
                     listOf("web", "add")
                 }
@@ -135,6 +143,8 @@ internal class WriteTools(
                 "eolent migrations apply" to "apply_migrations",
                 "eolent web add" to "add_web_project",
                 "eolent web sync" to "sync_web_client",
+                "eolent job add" to "add_job",
+                "eolent client add" to "add_client",
                 "eolent new" to "new_application",
             )
 
@@ -181,7 +191,7 @@ internal object Inputs {
 
     // The boolean inputs of the write tools: a value that is not true, false or null (the text "true", 1) is refused, so
     // a mistyped dryRun never falls back to a real run.
-    private val flags = listOf("dryRun", "web", "here", "ui", "delete", "noCreate", "noUpdate")
+    private val flags = listOf("dryRun", "web", "here", "ui", "delete", "noCreate", "noUpdate", "lookup", "runPermission")
 
     fun flag(
         arguments: Map<String, Any?>,
@@ -218,12 +228,39 @@ internal object Inputs {
                 "provider is postgresql or mysql on Kotlin (both get the migration anyway)"
             }
 
-            Arguments.text(arguments, "auth")?.let { it != "oidc" && it != "own" && it != "proxy" } == true -> {
+            else -> {
+                toolProblem(name, arguments) ?: fieldProblem(arguments["fields"])
+            }
+        }
+    }
+
+    // The inputs one tool reads its own way: auth (a web sign-in or a client's key), tenancy, lookup entities.
+    private fun toolProblem(
+        name: String,
+        arguments: Map<String, Any?>,
+    ): String? {
+        val auth = Arguments.text(arguments, "auth")
+        val tenancy = Arguments.text(arguments, "tenancy")
+        return when {
+            name == "new_application" && auth != null && auth !in webAuths -> {
                 "auth is oidc, own or proxy"
             }
 
+            name == "add_client" && auth != null && auth !in clientAuths -> {
+                "auth is none or key"
+            }
+
+            name == "new_application" && tenancy != null && tenancy != "multi" -> {
+                "tenancy: a Kotlin application of this version is multi (the tenants module and host operators); " +
+                    "single is not supported yet"
+            }
+
+            arguments["lookup"] == true || arguments["rows"] != null -> {
+                lookupProblem(arguments)
+            }
+
             else -> {
-                fieldProblem(arguments["fields"])
+                null
             }
         }
     }
@@ -246,11 +283,39 @@ internal object Inputs {
         return words
     }
 
+    /** The command line words of add_job's or add_client's options, by [tool]. */
+    fun optionWords(
+        tool: String,
+        arguments: Map<String, Any?>,
+    ): List<String> {
+        val options =
+            if (tool == "add_job") {
+                listOf("tenancy" to "--tenancy", "cron" to "--cron", "timeZone" to "--time-zone", "calendar" to "--calendar")
+            } else {
+                listOf("baseAddress" to "--base-address", "auth" to "--auth", "header" to "--header")
+            }
+        val words = options.flatMap { (input, option) -> Arguments.text(arguments, input)?.let { listOf(option, it) }.orEmpty() }
+        return if (tool == "add_job" && arguments["runPermission"] == false) words + "--no-run-permission" else words
+    }
+
+    private val webAuths = setOf("oidc", "own", "proxy")
+    private val clientAuths = setOf("none", "key")
+
+    // Lookup entities (eolent/eolent#121) come with a later version of the entity templates.
+    private fun lookupProblem(arguments: Map<String, Any?>): String =
+        if (arguments["lookup"] != true) {
+            "rows belong to a lookup: give lookup true"
+        } else {
+            "lookup is not supported in this version of the Kotlin stack; make the list an entity with a code field instead"
+        }
+
     private fun requiredOf(name: String): List<String> =
         when (name) {
             "new_application", "add_migration" -> listOf("name")
             "add_module" -> listOf("name", "entity")
             "add_entity" -> listOf("entity", "module")
+            "add_job" -> listOf("module", "name")
+            "add_client" -> listOf("module", "service")
             else -> emptyList()
         }
 
@@ -265,6 +330,7 @@ internal object Inputs {
             val type = map["type"] as? String
             if (name.isNullOrEmpty() || type.isNullOrEmpty()) return "every field needs a name and a type"
             optionProblem(name, map)?.let { return it }
+            valuesProblem(name, map)?.let { return it }
             if (listOf(name, type, map["reference"] as? String).any { it?.contains(':') == true }) {
                 return "the field \"$name\" has a ':' in its name, type or reference; each is one " +
                     "word (options are properties of the field)"
@@ -290,6 +356,38 @@ internal object Inputs {
         }
     }
 
+    // values and default become ":values=A|B:default=A": a code holds neither separator. PascalCase and the length are
+    // checked by the command line, which names values too.
+    private fun valuesProblem(
+        name: String,
+        field: Map<*, *>,
+    ): String? {
+        val values = field["values"]
+        val default = field["default"]
+        val codes = (values as? List<*>)?.takeIf { list -> list.all { it is String } }?.map { it as String }
+        return when {
+            values != null && codes == null -> "the field \"$name\": values is a list of codes (strings)"
+
+            codes != null && codes.isEmpty() -> "the field \"$name\": values needs at least one code"
+
+            codes != null &&
+                codes.any {
+                    Regex(
+                        "[:|]",
+                    ).containsMatchIn(it)
+                }
+            -> "the field \"$name\": a code in values is one PascalCase word"
+
+            default != null && default !is String -> "the field \"$name\": default is one of the values"
+
+            default != null && codes == null -> "the field \"$name\": default needs values"
+
+            default != null && default !in codes.orEmpty() -> "the field \"$name\": default must be one of the values"
+
+            else -> null
+        }
+    }
+
     private fun fields(fields: Any?): List<String> =
         (fields as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map { field ->
             buildString {
@@ -304,6 +402,8 @@ internal object Inputs {
                     ).append(precision?.toInt() ?: DEFAULT_PRECISION).append(',').append(scale?.toInt() ?: DEFAULT_SCALE)
                 }
                 (field["reference"] as? String)?.let { append(":ref=").append(it) }
+                (field["values"] as? List<*>)?.let { append(":values=").append(it.joinToString("|")) }
+                (field["default"] as? String)?.let { append(":default=").append(it) }
             }
         }
 

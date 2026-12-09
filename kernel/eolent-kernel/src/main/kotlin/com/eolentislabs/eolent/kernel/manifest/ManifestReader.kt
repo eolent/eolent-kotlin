@@ -113,7 +113,10 @@ private class ManifestMapping(
             version = version(node.text("version")),
             displayName = node.textOrNull("displayName"),
             description = node.textOrNull("description"),
-            dependencies = node.list("dependencies") { ManifestDependency(it.text("name"), it.textOrNull("versionRange")) },
+            dependencies =
+                node.list("dependencies") {
+                    ManifestDependency(it.text("name"), it.textOrNull("versionRange"), it.get("optional")?.booleanValue() ?: false)
+                },
             permissions = node.list("permissions", ::permission),
             features = node.list("features", ::feature),
             settings = node.list("settings", ::setting),
