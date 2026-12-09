@@ -28,7 +28,7 @@ The artifacts follow [Semantic Versioning](https://semver.org) and share one ver
 - No project generator, command line or MCP server for the Kotlin stack yet, and no generator of web screens: you write the project and the screens yourself ([getting started](getting-started.md) gives a project's files). They are planned next.
 - The javadoc jar points at the KDoc in the sources jar; there is no generated API documentation yet.
 - PostgreSQL 17 and 18 and MySQL 8.4 and 9.7 are tested; other databases are not supported.
-- The add-on modules (Parties, Invoicing) have no Kotlin implementation yet.
+- The add-on modules live in their own repositories. Parties has a Kotlin implementation, [eolent-parties-kotlin](https://github.com/eolent/eolent-parties-kotlin) (PostgreSQL and MySQL; the same operations and OpenAPI contract as the .NET module), which is in development and not released yet; Invoicing has no Kotlin implementation yet.
 - Setting values are stored and read (`Localization.DefaultCulture` among them), but there is no API to change them yet.
 - Each instance remembers which user a token belongs to for up to 60 seconds (30 by default): another instance keeps admitting a disabled user for up to that long.
 
