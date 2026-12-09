@@ -5,6 +5,15 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: tenant seeds** (`TenantSeed`, `ActiveTenants`, `TenantSeeds` in `kernel.tenancy`). A module registers a
+  `TenantSeed` bean: the data every tenant starts with, made by an idempotent `ensure()` that runs with the tenant
+  set. At every start the seeds run in every tenant (the fixed tenant of a single-tenant deployment, else every active
+  tenant the tenants module lists), after the tenants of `eolent.tenants.seed` are created. The tenants module runs
+  them for a new tenant from its `tenants.tenant.created` event, with the outbox's retries. A tenant whose seeds fail at
+  the start is logged and skipped (the next start tries again). A seed may run twice at once, so it checks and writes
+  in one serializable unit of work, or treats a unique violation as already seeded. The start pass runs every seed in
+  every tenant in turn, so it grows with the number of tenants; a seed that fails in a new tenant until the outbox
+  gives up leaves that tenant to the next start.
 - **Added: fields of fixed values** (`eolent entity add`, `module add`). `--field status:string:values=Open|InProgress|Closed:default=Open`:
   the server refuses another value with `400 Eolent.Validation` at the field's pointer, a create without the field takes
   the default, each value has a label in the module's `i18n/en.json` and `i18n/cs.json`
@@ -15,6 +24,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
   `--field ticketId:guid:required:ref=Ticket` refuses a create without it, or naming no row of the tenant, with `400`;
   the generated test makes the referred rows first, through their use cases. No foreign key: a delete does not look for
   rows that refer to it. A required reference to the entity itself is refused (its first row could not be made).
+- **Added: isolation and permission checks in every generated API test.** `eolent new` seeds a second development
+  tenant (`second`) with its administrator, and a user of the first tenant with no role (`DevTokens.SECOND_TENANT`,
+  `SECOND_ADMINISTRATOR`, `NO_ROLE_USER`). Each entity's API test checks that the other tenant neither reads, lists,
+  changes nor deletes a row, and that the user without a role is refused (403). In an application made before, the
+  test leaves these checks out and `entity add` says which seeds to add.
 - **Changed: entity definitions are `definitionVersion` 2** (`modules/<module>/entities/<Entity>.json`): `values` and
   `default` on a field, and the `plural` of every reference's target. They need `@eolent/web` with definition version 2
   for `--ui`.
