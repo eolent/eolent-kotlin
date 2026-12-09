@@ -84,14 +84,15 @@ public interface IdempotencyStore {
 
     /**
      * As [claim], with the time the completed response is kept at least: [IdempotencyLimits.RESPONSE_LIFETIME] or
-     * [retainFor], the longer. The incoming-webhook helper keeps the claims of senders' event ids 7 days this way.
+     * [retainFor], the longer. The incoming-webhook helper keeps the claims of senders' event ids 7 days this way. A store
+     * that cannot keep a claim longer does not override this, and the call fails rather than keep it shorter.
      */
     public fun claim(
         subject: String,
         key: String,
         requestHash: String,
         retainFor: java.time.Duration,
-    ): Unit = claim(subject, key, requestHash)
+    ): Unit = throw UnsupportedOperationException("This idempotency store cannot keep a claim for $retainFor.")
 
     /**
      * Stores the response of the request that claimed the key, so repeated requests get it. Returns false, and stores
