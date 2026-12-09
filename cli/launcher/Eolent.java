@@ -211,7 +211,7 @@ public final class Eolent {
 
     /** The version in a JDK's release file, when the folder has one and a java to start; else null. */
     static Runtime.Version jdkVersion(Path home) {
-        if (!Files.isRegularFile(java(home))) {
+        if (!Files.isRegularFile(java(home)) || !Files.isExecutable(java(home))) {
             return null;
         }
         Properties release = new Properties();
@@ -323,7 +323,15 @@ public final class Eolent {
         for (String argument : args) {
             command.add(argument);
         }
-        Process child = new ProcessBuilder(command).inheritIO().start();
+        Process child;
+        try {
+            child = new ProcessBuilder(command).inheritIO().start();
+        } catch (IOException e) {
+            // A permission error, a bad interpreter, a binary for another architecture: a message and exit 3, no stack trace.
+            stop(3, "Could not start the JDK at " + home + " (" + e.getMessage() + "). Correct EOLENT_JAVA_HOME or JAVA_HOME, or install a JDK "
+                + MINIMUM_JDK + ".");
+            return 3;
+        }
         // A normal stop of the launcher (Ctrl+C, SIGTERM) stops the command line; after a hard kill it notices by itself.
         Thread stopChild = new Thread(() -> {
             if (child.isAlive()) {
