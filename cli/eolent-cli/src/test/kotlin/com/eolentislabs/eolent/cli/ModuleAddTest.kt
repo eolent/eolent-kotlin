@@ -267,6 +267,48 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `the API test checks isolation and a missing permission where the seeds have them`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Project").first)
+        val test = app.resolve("src/test/kotlin/com/example/tickets/ProjectsApiTest.kt").readText()
+        assertTrue(test.contains("another tenant neither reads nor changes a project"))
+        assertTrue(test.contains("DevTokens.NO_ROLE_USER"))
+        assertTrue(app.resolve("src/main/resources/application-dev.properties").readText().contains("eolent.tenants.seed[1].id="))
+        // A create-only entity with the seeds: the isolation test's etag line once in that test, once in the first one.
+        assertEquals(0, eolent(app, "entity", "add", "Memo", "--module", "Tracker", "--no-update").first)
+        val memos = app.resolve("src/test/kotlin/com/example/tickets/MemosApiTest.kt").readText()
+        assertEquals(2, Regex("assertNotNull\\(etag\\)").findAll(memos).count(), memos)
+        assertTrue(memos.contains("another tenant neither reads nor changes a memo"))
+        // The constants without the seeds in application-dev.properties are not enough either.
+        val properties = app.resolve("src/main/resources/application-dev.properties")
+        val seeded = properties.readText()
+        properties.writeText(seeded.lines().filterNot { it.startsWith("eolent.identity.seed[2].") }.joinToString("\n"))
+        assertEquals(0, eolent(app, "entity", "add", "Remark", "--module", "Tracker").first)
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/RemarksApiTest.kt").readText().contains("another tenant"))
+        properties.writeText(seeded)
+        // A principal seeded into the wrong tenant: no isolation checks either.
+        properties.writeText(seeded.replace("eolent.identity.seed[2].tenant-id=", "eolent.identity.seed[2].tenant-id=x-"))
+        assertEquals(0, eolent(app, "entity", "add", "Note3", "--module", "Tracker").first)
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/Note3sApiTest.kt").readText().contains("another tenant"))
+        properties.writeText(seeded)
+        // The seeds are there, but not the principals the constants name (another seed in that place): no isolation checks.
+        properties.writeText(seeded.replace("eolent.identity.seed[1].principal-id=", "eolent.identity.seed[1].principal-id=x-"))
+        assertEquals(0, eolent(app, "entity", "add", "Note2", "--module", "Tracker").first)
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/Note2sApiTest.kt").readText().contains("another tenant"))
+        properties.writeText(seeded)
+        // An application made before the seeds had them: the test leaves the checks out and the report says why.
+        val tokens = app.resolve("src/main/kotlin/com/example/tickets/DevTokens.kt")
+        tokens.writeText(tokens.readText().replace("SECOND_TENANT", "OTHER"))
+        val (code, report) = eolent(app, "entity", "add", "Ticket", "--module", "Tracker")
+        assertEquals(0, code, report.toString())
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/TicketsApiTest.kt").readText().contains("another tenant"))
+        assertTrue(report["next"].any { it.asString().contains("neither tenant isolation nor a missing permission") })
+        // A create-only entity of that application: nothing of the isolation test is left in the class body.
+        assertEquals(0, eolent(app, "entity", "add", "Note", "--module", "Tracker", "--no-update").first)
+        val notes = app.resolve("src/test/kotlin/com/example/tickets/NotesApiTest.kt").readText()
+        assertEquals(1, Regex("assertNotNull\\(etag\\)").findAll(notes).count(), notes)
+    }
+
+    @Test
     fun `outside an application, or without an entity, nothing happens`() {
         val (outside, report) = eolent(work, "module", "add", "Tracker", "--entity", "Ticket")
         assertEquals(1, outside)

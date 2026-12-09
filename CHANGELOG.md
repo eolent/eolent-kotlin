@@ -15,6 +15,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
   `--field ticketId:guid:required:ref=Ticket` refuses a create without it, or naming no row of the tenant, with `400`;
   the generated test makes the referred rows first, through their use cases. No foreign key: a delete does not look for
   rows that refer to it. A required reference to the entity itself is refused (its first row could not be made).
+- **Added: isolation and permission checks in every generated API test.** `eolent new` seeds a second development
+  tenant (`second`) with its administrator, and a user of the first tenant with no role (`DevTokens.SECOND_TENANT`,
+  `SECOND_ADMINISTRATOR`, `NO_ROLE_USER`). Each entity's API test checks that the other tenant neither reads, lists,
+  changes nor deletes a row, and that the user without a role is refused (403). In an application made before, the
+  test leaves these checks out and `entity add` says which seeds to add.
 - **Changed: entity definitions are `definitionVersion` 2** (`modules/<module>/entities/<Entity>.json`): `values` and
   `default` on a field, and the `plural` of every reference's target. They need `@eolent/web` with definition version 2
   for `--ui`.

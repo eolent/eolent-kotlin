@@ -20,3 +20,15 @@ eolent.identity.seed[0].tenant-id={{DevTenantId}}
 eolent.identity.seed[0].principal-id={{DevAdministratorId}}
 eolent.identity.seed[0].email=admin@{{name}}.example
 eolent.identity.seed[0].administrator=true
+# A second tenant and its administrator, and a user of the first tenant with no role: the generated API tests check that
+# one tenant never sees another's rows and that a user without the permission is refused.
+eolent.tenants.seed[1].id={{DevSecondTenantId}}
+eolent.tenants.seed[1].slug=second
+eolent.tenants.seed[1].name=Second
+eolent.identity.seed[1].tenant-id={{DevSecondTenantId}}
+eolent.identity.seed[1].principal-id={{DevSecondAdministratorId}}
+eolent.identity.seed[1].email=admin@second.{{name}}.example
+eolent.identity.seed[1].administrator=true
+eolent.identity.seed[2].tenant-id={{DevTenantId}}
+eolent.identity.seed[2].principal-id={{DevNoRoleUserId}}
+eolent.identity.seed[2].email=no-role@{{name}}.example
