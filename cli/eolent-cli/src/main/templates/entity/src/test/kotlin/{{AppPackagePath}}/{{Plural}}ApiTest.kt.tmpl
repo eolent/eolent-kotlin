@@ -216,18 +216,21 @@ class {{Plural}}ApiTest
         @Test
         fun `a change of {{valuesField}} takes only its values`() {
             val (id, etag) = create("changing")
-            val refused =
-                client
-                    .patch()
-                    .uri("/api/v1/{{path}}/$id")
-                    .header("Authorization", "Bearer $token")
-                    .header("If-Match", etag)
-                    .contentType(MediaType.parseMediaType("application/merge-patch+json"))
-                    .body(mapOf("{{valuesField}}" to "NotAValue"))
-                    .exchange()
-                    .returnResult(String::class.java)
-            assertEquals(400, refused.status.value())
-            assertTrue(assertNotNull(refused.responseBody).contains("/{{valuesField}}"), refused.responseBody)
+            // A blank text is not a value either.
+            for (value in listOf("NotAValue", " ")) {
+                val refused =
+                    client
+                        .patch()
+                        .uri("/api/v1/{{path}}/$id")
+                        .header("Authorization", "Bearer $token")
+                        .header("If-Match", etag)
+                        .contentType(MediaType.parseMediaType("application/merge-patch+json"))
+                        .body(mapOf("{{valuesField}}" to value))
+                        .exchange()
+                        .returnResult(String::class.java)
+                assertEquals(400, refused.status.value())
+                assertTrue(assertNotNull(refused.responseBody).contains("/{{valuesField}}"), refused.responseBody)
+            }
         }
 
 {{/UpdateValues}}

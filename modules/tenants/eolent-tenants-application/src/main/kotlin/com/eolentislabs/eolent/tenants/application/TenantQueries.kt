@@ -1,8 +1,12 @@
 package com.eolentislabs.eolent.tenants.application
 
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.events.EventEnvelope
+import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
+import com.eolentislabs.eolent.kernel.tenancy.TenantSeeds
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
+import com.eolentislabs.eolent.tenants.contracts.TenantEvents
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
 import com.eolentislabs.eolent.tenants.contracts.TenantSummary
 import com.eolentislabs.eolent.tenants.domain.Tenant
@@ -91,5 +95,21 @@ public class TenantProvisioner(
             "A tenant with the id ${seed.id} exists with another slug (\"${byId.slug}\") than the configured \"${seed.slug}\"."
         }
         return byId.id
+    }
+}
+
+/**
+ * Runs the modules' tenant seeds in each new tenant, when its creation is delivered ([TenantEvents.CREATED], also for
+ * the tenants of `eolent.tenants.seed`). A seed that fails throws, so the outbox delivers the event again later; the
+ * seeds are idempotent, so a repeat makes nothing twice.
+ */
+public class TenantSeedsOfNewTenants(
+    private val seeds: TenantSeeds,
+) : EventSubscriber {
+    override val eventTypes: Set<String> = setOf(TenantEvents.CREATED)
+
+    override fun handle(envelope: EventEnvelope) {
+        val tenantId = UUID.fromString(checkNotNull(envelope.data.get("tenantId")?.stringValue()) { "The event names no tenant." })
+        seeds.ensure(tenantId)
     }
 }
