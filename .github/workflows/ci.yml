@@ -232,7 +232,9 @@ jobs:
           jq -e '.ok and ([.steps[] | select(.action == "edit") | .status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
           java eolent/Eolent.java entity add Comment --module TimeTracking --field body:string:required:500 \
             --field ticketId:guid:required:ref=Ticket --delete --ui
+          # The section is written and mounted on the ticket's page (on both sign-ins; the browser check proves it works).
           test -f web/src/modules/time-tracking/ticket-comments.tsx
+          grep -q '<TicketComments ticketId={ticket.id} />' web/src/modules/time-tracking/ticket.tsx
       - name: npm install and eolent web sync
         working-directory: ${{ runner.temp }}/Tickets
         env:
