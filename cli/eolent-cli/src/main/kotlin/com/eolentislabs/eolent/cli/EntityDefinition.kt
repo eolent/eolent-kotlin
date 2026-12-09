@@ -272,7 +272,7 @@ internal object EntityNames {
  */
 internal class EntityCode(
     private val entity: String,
-    private val fields: List<EntityField>,
+    val fields: List<EntityField>,
 ) {
     private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
 

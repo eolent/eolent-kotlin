@@ -47,12 +47,19 @@ class {{Plural}}Controller(
     @GetMapping("/api/v1/{{path}}")
     @EolentOperation("{{operationPrefix}}List")
     // The default order never changes under a client that pages: a renamed {{entityWords}} does not move pages.
-    @EolentList(sortable = ["{{display}}", "createdAt"], defaultSort = "createdAt", filters = [ListFilter("{{display}}"){{ReferenceFilters}}], searchable = true)
+    @EolentList(sortable = ["{{display}}", "createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "createdAt", filters = [ListFilter("{{display}}"){{ReferenceFilters}}], searchable = true)
     fun list(request: ListRequest): ListPage<{{Entity}}> {
         val after =
+{{^Lookup}}
             request.after.takeIf { it.size == POSITION }?.let { (display, createdAt, id) ->
                 {{Entity}}Position(display, Instant.parse(createdAt), UUID.fromString(id))
             }
+{{/Lookup}}
+{{#Lookup}}
+            request.after.takeIf { it.size == POSITION }?.let { (display, createdAt, sortOrder, id) ->
+                {{Entity}}Position(display, Instant.parse(createdAt), UUID.fromString(id), sortOrder.toInt())
+            }
+{{/Lookup}}
         val query =
             {{Entity}}Query(
                 {{display}}s = request.equal["{{display}}"].orEmpty().map { it.toString() },
@@ -65,7 +72,7 @@ class {{Plural}}Controller(
                 limit = request.limit,
             )
         val (found, total) = {{plural}}.list(query, request.includeTotal)
-        val position = { e: {{Entity}} -> listOf(e.{{display}}, e.createdAt.toString(), e.id.toString()) }
+        val position = { e: {{Entity}} -> listOf(e.{{display}}, e.createdAt.toString(){{#Lookup}}, e.sortOrder.toString(){{/Lookup}}, e.id.toString()) }
         return cursors.page(found.take(request.limit), request, found.size > request.limit, position, total)
     }
 
@@ -130,6 +137,6 @@ class {{Plural}}Controller(
 {{#Delete}}
         const val NO_CONTENT = 204
 {{/Delete}}
-        const val POSITION = 3
+        const val POSITION = {{PositionSize}}
     }
 }

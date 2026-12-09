@@ -186,6 +186,10 @@ class CliApp internal constructor(
                          codes a string field takes (checked by the server, labels in the module's i18n/en.json and
                          cs.json) and default= the one a create without the field starts at. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
+                         --lookup makes a list a tenant manages (a priority, a category): its fields are name, code
+                         and sortOrder (no --field), its list sorts by sortOrder, a reference to it is a select of all
+                         its rows, and --row Code[=Name] (repeatable, in order) are the starting rows every new tenant
+                         gets. A status the code relies on is a field of values instead.
                          Operations: --delete adds DELETE (If-Match) with the <Module>.<Plural>.Delete permission, or the
                          one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate); it does not look for
                          rows of other entities that still refer to the deleted one (no foreign keys: check that
@@ -263,6 +267,7 @@ internal data class Args(
                 "--no-create",
                 "--no-update",
                 "--allow-database",
+                "--lookup",
                 "--no-run-permission",
             )
         private val knownOptions =
@@ -276,6 +281,7 @@ internal data class Args(
                 "--auth",
                 "--delete-permission",
                 "--root",
+                "--row",
                 "--tenancy",
                 "--cron",
                 "--time-zone",

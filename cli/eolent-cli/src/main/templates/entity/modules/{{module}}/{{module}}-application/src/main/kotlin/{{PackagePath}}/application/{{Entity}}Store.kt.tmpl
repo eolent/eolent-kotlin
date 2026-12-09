@@ -39,7 +39,7 @@ data class {{Entity}}Query(
     val limit: Int = 50,
 )
 
-/** One sort key: `{{display}}` or `createdAt`; the id always orders last. */
+/** One sort key: `{{display}}`{{#Lookup}}, `sortOrder`{{/Lookup}} or `createdAt`; the id always orders last. */
 data class {{Entity}}Sort(
     val property: String,
     val descending: Boolean,
@@ -50,4 +50,7 @@ data class {{Entity}}Position(
     val {{display}}: String,
     val createdAt: Instant,
     val id: UUID,
+{{#Lookup}}
+    val sortOrder: Int = 0,
+{{/Lookup}}
 )

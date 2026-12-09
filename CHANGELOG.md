@@ -56,6 +56,12 @@ Also in this release (the S2 changes):
   `SECOND_ADMINISTRATOR`, `NO_ROLE_USER`). Each entity's API test checks that the other tenant neither reads, lists,
   changes nor deletes a row, and that the user without a role is refused (403). In an application made before, the
   test leaves these checks out and `entity add` says which seeds to add.
+- **Added: lookup entities** (`entity add Priority --module Tracker --plural Priorities --lookup --row Low --row Normal
+  --row High`), for a list a tenant manages. The entity has the fields `name`, `code` and `sortOrder`, and its list
+  sorts by `sortOrder`. Its definition and every reference to it carry `lookup: true`, so the web form shows a select
+  of all its rows. Every tenant gets the starting rows, through the kernel's tenant seeds (made only while the
+  tenant has none of its rows). A tenant that deletes every row of a lookup (one made with `--delete`) gets the
+  starting rows back at the next start: an empty lookup counts as not yet seeded.
 - **Changed: entity definitions are `definitionVersion` 2** (`modules/<module>/entities/<Entity>.json`): `values` and
   `default` on a field, and the `plural` of every reference's target. They need `@eolent/web` with definition version 2
   for `--ui`.

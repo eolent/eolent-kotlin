@@ -97,7 +97,7 @@ class Jpa{{Entity}}Store(
         val after = query.after
         if (withPosition && after != null) {
             val keys = query.sort.map { it.property to it.descending } + ("id" to false)
-            val values = mapOf("{{display}}" to after.{{display}}, "createdAt" to after.createdAt, "id" to after.id)
+            val values = mapOf("{{display}}" to after.{{display}}, "createdAt" to after.createdAt, "id" to after.id{{#Lookup}}, "sortOrder" to after.sortOrder{{/Lookup}})
             val alternatives =
                 keys.indices.map { i ->
                     val equal = keys.take(i).map { (property, _) -> "r.$property = :p_$property" }

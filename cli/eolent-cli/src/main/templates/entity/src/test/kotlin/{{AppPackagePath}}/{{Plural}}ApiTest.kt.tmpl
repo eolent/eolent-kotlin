@@ -382,7 +382,52 @@ class {{Plural}}ApiTest
         }
 
 {{/Isolation}}
+{{#Lookup}}
+        // The codes of the starting rows in the list sorted by sortOrder. The rows are made when the tenant's event is
+        // delivered, a moment after the start, so the list is read until they are there or the wait is over.
+        private fun startingCodes(caller: String): List<Any?> {
+            val deadline = System.nanoTime() + STARTING_ROWS_WAIT_NANOS
+            while (true) {
+                val found =
+                    client
+                        .get()
+                        .uri("/api/v1/{{path}}?sort=sortOrder&limit=200")
+                        .header("Authorization", "Bearer $caller")
+                        .exchange()
+                        .expectStatus()
+                        .isOk
+                        .returnResult(Map::class.java)
+                val items = assertNotNull(found.responseBody)["items"] as List<*>
+                val codes = items.map { (it as Map<*, *>)["code"] }.filter { it in STARTING_CODES }
+                if (codes == STARTING_CODES || System.nanoTime() > deadline) return codes
+                Thread.sleep(POLL_MILLIS)
+            }
+        }
+
+        @Test
+        fun `the tenant starts with the starting {{pluralWords}}, sorted by sortOrder`() {
+            assertEquals(STARTING_CODES, startingCodes(token))
+        }
+
+{{/Lookup}}
+{{#LookupIsolation}}
+        @Test
+        fun `another tenant starts with its own starting {{pluralWords}}`() {
+            val second =
+                tokens.issue(
+                    Caller(PrincipalKind.USER, UUID.fromString(DevTokens.SECOND_ADMINISTRATOR), UUID.fromString(DevTokens.SECOND_TENANT)),
+                )
+            assertEquals(STARTING_CODES, startingCodes(second))
+        }
+
+{{/LookupIsolation}}
         companion object {
+{{#Lookup}}
+            private val STARTING_CODES: List<Any?> = listOf({{StartingCodes}})
+            private const val STARTING_ROWS_WAIT_NANOS = 30_000_000_000L
+            private const val POLL_MILLIS = 200L
+
+{{/Lookup}}
             @JvmStatic
             @DynamicPropertySource
             fun database(registry: DynamicPropertyRegistry) = {{AppName}}ApplicationTest.database(registry)
