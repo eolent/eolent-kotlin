@@ -84,9 +84,11 @@ class {{Plural}}(
 
 {{#Lookup}}
     /** Makes [rows] in the current tenant when it has no {{pluralWords}} yet; a tenant that has some keeps them as they are. */
-    // One serializable unit of work: the check and every row commit together or not at all, and of two runs at once
-    // (two instances starting) the one that loses is repeated and finds the rows there.
+    // Every start asks every tenant, and nearly all have rows: a plain read answers that without the locks of a serializable
+    // transaction. Only an empty tenant seeds, in one serializable unit of work: the check and every row commit together
+    // or not at all, and of two runs at once (two instances starting) the one that loses is repeated and finds the rows.
     fun seed(rows: List<Map<String, Any?>>) {
+        if (unitOfWork.run { store.count({{Entity}}Query()) } > 0L) return
         unitOfWork.runSerializable { outbox ->
             if (store.count({{Entity}}Query()) == 0L) rows.forEach { add(newRow(it), outbox) }
         }
