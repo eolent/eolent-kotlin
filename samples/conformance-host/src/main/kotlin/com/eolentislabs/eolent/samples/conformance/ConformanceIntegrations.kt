@@ -63,6 +63,10 @@ class ConformanceIntegrations {
     @Bean
     fun hostTouchJob(): JobRegistration = JobRegistration("Widgets.Jobs.HostTouch", EolentJob { })
 
+    // The scheduled example (workingDays:CZ at 06:00 Prague time): the browser tests of eolent-react pause and resume it.
+    @Bean
+    fun dailyJob(): JobRegistration = JobRegistration("Widgets.Jobs.Daily", EolentJob { })
+
     @Bean
     fun conformanceHook(
         widgets: WidgetsController,

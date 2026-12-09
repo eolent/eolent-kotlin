@@ -21,6 +21,9 @@ import com.eolentislabs.eolent.web.api.ListRequest
 import com.eolentislabs.eolent.web.api.page
 import com.eolentislabs.eolent.web.openapi.ApiRequired
 import com.eolentislabs.eolent.web.security.EolentOperation
+import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.responses.ApiResponse
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.HttpStatus
@@ -127,19 +130,29 @@ public class JobsController(
 
     @PostMapping("/api/v1/jobs/{jobName}/actions/run")
     @EolentOperation("jobsJobsRun", idempotent = true)
+    @ApiResponse(
+        responseCode = "409",
+        description = "Problem details",
+        content = [Content(mediaType = PROBLEM_JSON, schema = Schema(ref = PROBLEM_REF))],
+    )
     @ResponseStatus(HttpStatus.ACCEPTED)
     public fun run(
         @PathVariable jobName: String,
         request: HttpServletRequest,
     ): JobRunResponse = show(service.run(jobName, host = false, key = request.getHeader(IDEMPOTENCY_KEY)))
 
+    // The host's run takes no Idempotency-Key, as the description of the platform says (a host operator starts a host job by hand).
     @PostMapping("/api/v1/host-jobs/{jobName}/actions/run")
-    @EolentOperation("jobsHostJobsRun", idempotent = true)
+    @EolentOperation("jobsHostJobsRun")
+    @ApiResponse(
+        responseCode = "409",
+        description = "Problem details",
+        content = [Content(mediaType = PROBLEM_JSON, schema = Schema(ref = PROBLEM_REF))],
+    )
     @ResponseStatus(HttpStatus.ACCEPTED)
     public fun runHost(
         @PathVariable jobName: String,
-        request: HttpServletRequest,
-    ): JobRunResponse = show(service.run(jobName, host = true, key = request.getHeader(IDEMPOTENCY_KEY)))
+    ): JobRunResponse = show(service.run(jobName, host = true, key = null))
 
     /**
      * Pauses the job's schedule in the tenant: no new occurrence is claimed until it is resumed. A run already queued or
@@ -263,6 +276,8 @@ public class JobsController(
 
     private companion object {
         const val IDEMPOTENCY_KEY = "Idempotency-Key"
+        const val PROBLEM_JSON = "application/problem+json"
+        const val PROBLEM_REF = "#/components/schemas/Problem"
     }
 }
 

@@ -80,7 +80,7 @@ public class JobService(
         }
     }
 
-    /** Starts a run of [name] now; [key] is the request's `Idempotency-Key`, which is required. */
+    /** Starts a run of [name] now; [key] is the request's `Idempotency-Key`, which a tenant job requires and a host job does not take. */
     public fun run(
         name: String,
         host: Boolean,
@@ -88,7 +88,7 @@ public class JobService(
     ): JobRunRecord {
         val tenantId = tenantOf(host)
         val job = find(name, host, tenantId)
-        if (key == null) throw ValidationException.of(PlatformErrors.Items.REQUIRED, ProblemLocation.Parameter("Idempotency-Key"))
+        if (key == null && !host) throw ValidationException.of(PlatformErrors.Items.REQUIRED, ProblemLocation.Parameter("Idempotency-Key"))
         if (!canStart(job, tenantId)) throw PlatformException(PlatformErrors.FORBIDDEN)
         val caller = TenantContext.currentCaller
         val starter = caller?.let { JobRunStarter(actorType(it), it.id) }

@@ -8,7 +8,6 @@ import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
 import com.eolentislabs.eolent.web.api.ListFilter
 import com.eolentislabs.eolent.web.api.ListFilterType
-import com.eolentislabs.eolent.web.api.ListPage
 import com.eolentislabs.eolent.web.api.ListRequest
 import com.eolentislabs.eolent.web.api.Versions
 import com.eolentislabs.eolent.web.api.page
@@ -21,7 +20,6 @@ import com.eolentislabs.eolent.webhooks.application.Subscription
 import com.eolentislabs.eolent.webhooks.application.SubscriptionChange
 import com.eolentislabs.eolent.webhooks.application.SubscriptionWithSecret
 import com.eolentislabs.eolent.webhooks.application.WebhookService
-import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
@@ -39,7 +37,7 @@ import java.time.Instant
 import java.util.UUID
 import io.swagger.v3.oas.annotations.parameters.RequestBody as SwaggerRequestBody
 
-/** A subscription; [secret] only in the answer of creation and rotation. */
+/** A subscription as a read shows it: never with its signing secret. */
 public data class WebhookSubscriptionResponse(
     val id: UUID,
     val url: String,
@@ -48,13 +46,29 @@ public data class WebhookSubscriptionResponse(
     val secretSetAt: Instant,
     val createdAt: Instant,
     val version: String,
-    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+)
+
+/** The answer of creation and rotation: the subscription and its signing secret, the only time the secret is returned. */
+public data class WebhookSubscriptionWithSecretResponse(
+    val id: UUID,
+    val url: String,
+    val eventTypes: List<String>,
+    val active: Boolean,
+    val secretSetAt: Instant,
+    val createdAt: Instant,
+    val version: String,
     @field:Schema(description = "The signing secret, whsec_<base64>: in the answer of creation and rotation only, never again.")
-    val secret: String? = null,
+    val secret: String,
 )
 
 public data class WebhookSubscriptionListResponse(
     val items: List<WebhookSubscriptionResponse>,
+    val nextCursor: String?,
+)
+
+/** A page of deliveries (the list has no total). */
+public data class WebhookDeliveryListResponse(
+    val items: List<WebhookDeliveryResponse>,
     val nextCursor: String?,
 )
 
@@ -104,7 +118,7 @@ public class WebhooksController(
     public fun create(
         @RequestBody body: CreateWebhookSubscriptionBody,
         response: HttpServletResponse,
-    ): WebhookSubscriptionResponse = created(service.create(body.url, body.eventTypes, false), response, "webhook-subscriptions")
+    ): WebhookSubscriptionWithSecretResponse = created(service.create(body.url, body.eventTypes, false), response, "webhook-subscriptions")
 
     @GetMapping("/api/v1/webhook-subscriptions/{webhookSubscriptionId}")
     @EolentOperation("webhooksSubscriptionsGet")
@@ -140,7 +154,7 @@ public class WebhooksController(
     @EolentOperation("webhooksSubscriptionsRotateSecret")
     public fun rotate(
         @PathVariable webhookSubscriptionId: String,
-    ): WebhookSubscriptionResponse = withSecret(service.rotate(id(webhookSubscriptionId), false))
+    ): WebhookSubscriptionWithSecretResponse = withSecret(service.rotate(id(webhookSubscriptionId), false))
 
     @GetMapping("/api/v1/webhook-deliveries")
     @EolentOperation("webhooksDeliveriesList")
@@ -149,7 +163,7 @@ public class WebhooksController(
         sortable = ["createdAt"],
         defaultSort = "-createdAt",
     )
-    public fun deliveries(request: ListRequest): ListPage<WebhookDeliveryResponse> = deliveries(request, false)
+    public fun deliveries(request: ListRequest): WebhookDeliveryListResponse = deliveries(request, false)
 
     @PostMapping("/api/v1/webhook-deliveries/{webhookDeliveryId}/actions/resend")
     @EolentOperation("webhooksDeliveriesResend")
@@ -168,7 +182,8 @@ public class WebhooksController(
     public fun hostCreate(
         @RequestBody body: CreateWebhookSubscriptionBody,
         response: HttpServletResponse,
-    ): WebhookSubscriptionResponse = created(service.create(body.url, body.eventTypes, true), response, "host-webhook-subscriptions")
+    ): WebhookSubscriptionWithSecretResponse =
+        created(service.create(body.url, body.eventTypes, true), response, "host-webhook-subscriptions")
 
     @DeleteMapping("/api/v1/host-webhook-subscriptions/{hostWebhookSubscriptionId}")
     @EolentOperation("webhooksHostSubscriptionsDelete")
@@ -183,7 +198,7 @@ public class WebhooksController(
     @EolentOperation("webhooksHostSubscriptionsRotateSecret")
     public fun hostRotate(
         @PathVariable hostWebhookSubscriptionId: String,
-    ): WebhookSubscriptionResponse = withSecret(service.rotate(id(hostWebhookSubscriptionId), true))
+    ): WebhookSubscriptionWithSecretResponse = withSecret(service.rotate(id(hostWebhookSubscriptionId), true))
 
     @GetMapping("/api/v1/host-webhook-deliveries")
     @EolentOperation("webhooksHostDeliveriesList")
@@ -192,7 +207,7 @@ public class WebhooksController(
         sortable = ["createdAt"],
         defaultSort = "-createdAt",
     )
-    public fun hostDeliveries(request: ListRequest): ListPage<WebhookDeliveryResponse> = deliveries(request, true)
+    public fun hostDeliveries(request: ListRequest): WebhookDeliveryListResponse = deliveries(request, true)
 
     @PostMapping("/api/v1/host-webhook-deliveries/{hostWebhookDeliveryId}/actions/resend")
     @EolentOperation("webhooksHostDeliveriesResend")
@@ -204,7 +219,7 @@ public class WebhooksController(
     private fun deliveries(
         request: ListRequest,
         host: Boolean,
-    ): ListPage<WebhookDeliveryResponse> {
+    ): WebhookDeliveryListResponse {
         val sort = request.sort.singleOrNull()
         if (sort == null || sort.property != "createdAt" || !sort.descending) fail("sort")
         val subscriptions =
@@ -224,14 +239,15 @@ public class WebhooksController(
                     ?: fail("cursor")
             }
         val page = service.deliveries(host, subscriptions, statuses, request.limit, after)
-        return cursors.page(page.items.map(::show), request, page.hasMore, { listOf(it.createdAt.toString(), it.id.toString()) })
+        val shown = cursors.page(page.items.map(::show), request, page.hasMore, { listOf(it.createdAt.toString(), it.id.toString()) })
+        return WebhookDeliveryListResponse(shown.items, shown.nextCursor)
     }
 
     private fun created(
         made: SubscriptionWithSecret,
         response: HttpServletResponse,
         collection: String,
-    ): WebhookSubscriptionResponse {
+    ): WebhookSubscriptionWithSecretResponse {
         response.setHeader("Location", "/api/v1/$collection/${made.subscription.id}")
         Versions.setETag(response, made.subscription.version.toString())
         return withSecret(made)
@@ -246,21 +262,28 @@ public class WebhooksController(
     }
 }
 
-private fun withSecret(made: SubscriptionWithSecret) = show(made.subscription, made.secret)
+private fun withSecret(made: SubscriptionWithSecret) =
+    WebhookSubscriptionWithSecretResponse(
+        made.subscription.id,
+        made.subscription.url,
+        made.subscription.eventTypes,
+        made.subscription.active,
+        made.subscription.secretSetAt,
+        made.subscription.createdAt,
+        made.subscription.version.toString(),
+        made.secret,
+    )
 
-private fun show(
-    subscription: Subscription,
-    secret: String? = null,
-) = WebhookSubscriptionResponse(
-    subscription.id,
-    subscription.url,
-    subscription.eventTypes,
-    subscription.active,
-    subscription.secretSetAt,
-    subscription.createdAt,
-    subscription.version.toString(),
-    secret,
-)
+private fun show(subscription: Subscription) =
+    WebhookSubscriptionResponse(
+        subscription.id,
+        subscription.url,
+        subscription.eventTypes,
+        subscription.active,
+        subscription.secretSetAt,
+        subscription.createdAt,
+        subscription.version.toString(),
+    )
 
 private fun show(delivery: Delivery) =
     WebhookDeliveryResponse(
