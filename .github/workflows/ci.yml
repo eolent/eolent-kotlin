@@ -152,8 +152,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "11"
-      - name: Remove the runner's other JDKs
-        run: sudo rm -rf /usr/lib/jvm/*
+      - name: Remove the runner's JDK 25 (the JDK 11 above is linked from /usr/lib/jvm too, so only the 25s go)
+        run: |
+          sudo rm -rf /usr/lib/jvm/*25*
+          ! ls -d /usr/lib/jvm/*25* 2>/dev/null
+          test -x "$JAVA_HOME/bin/java"
       - run: |
           set +e
           "$JAVA_HOME/bin/java" cli/launcher/Eolent.java version 2> err.txt
