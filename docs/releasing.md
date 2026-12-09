@@ -13,7 +13,7 @@ The version is the `version=` line of `gradle.properties`, and every module mani
 | Build, tests, licences, OpenAPI comparison, conformance, browser tests | `ci.yml`, on every pull request | the code that is tagged was green |
 | The tag gate | `release.yml`, job `stage` | the tag `v<version>` equals `gradle.properties` |
 | The trademark gate | job `stage` | until `TRADEMARK_CLEARED` is `true`, only `X.Y.Z-alpha.N` |
-| Build, unit tests, licences, staging | job `stage` | `publishAllPublicationsToStagingRepository` writes the 27 publications to `build/staging-deploy`; the command line's SHA-256 goes to `build/cli-pin` and the run's summary, for the Eolent plugin's launcher pin and the pin in [getting started](getting-started.md), section 2 |
+| Build, unit tests, licences, staging | job `stage` | `publishAllPublicationsToStagingRepository` writes the 42 publications to `build/staging-deploy`; the command line's SHA-256 goes to `build/cli-pin` and the run's summary, for the Eolent plugin's launcher pin and the pin in [getting started](getting-started.md), section 2 |
 | The staging check | job `stage`, `tools/release/check-publication.py` | every published project and nothing else; the jar, sources jar, javadoc jar, POM and Gradle module file of each, with matching MD5 and SHA-1; the POM metadata Maven Central requires; a version on every dependency; no MySQL or MariaDB driver (hub ADR 0014, decision 5) |
 | SBOM | job `stage` | CycloneDX (`build/reports/cyclonedx/bom.json`) |
 | Attestation | job `attest` | GitHub attests where every jar and POM was built (a signature without a key of ours) |
@@ -41,7 +41,7 @@ A published version cannot be changed or removed from Maven Central. A mistake i
 ## To release
 
 1. In a pull request: set `version=` in `gradle.properties` and the `version` of every module manifest (`checkManifestVersions` fails on one left behind), and write the release notes. All checks green.
-2. Tag the merge commit `v<version>` (for example `v0.2.0-alpha.6`) and push the tag. A tag that differs from the version stops the workflow.
+2. Tag the merge commit `v<version>` (for example `v0.2.0-alpha.7`) and push the tag. A tag that differs from the version stops the workflow.
 3. Read the `stage` job: the staging check's line, the SBOM and the attestation.
 4. With `PUBLISH_ENABLED` on, approve the `release` environment. The artifacts appear on Maven Central after the Portal's validation (the job waits for it), and in search some time later.
 
