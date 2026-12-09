@@ -285,6 +285,11 @@ class ModuleAddTest {
         assertEquals(0, eolent(app, "entity", "add", "Remark", "--module", "Tracker").first)
         assertFalse(app.resolve("src/test/kotlin/com/example/tickets/RemarksApiTest.kt").readText().contains("another tenant"))
         properties.writeText(seeded)
+        // A principal seeded into the wrong tenant: no isolation checks either.
+        properties.writeText(seeded.replace("eolent.identity.seed[2].tenant-id=", "eolent.identity.seed[2].tenant-id=x-"))
+        assertEquals(0, eolent(app, "entity", "add", "Note3", "--module", "Tracker").first)
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/Note3sApiTest.kt").readText().contains("another tenant"))
+        properties.writeText(seeded)
         // The seeds are there, but not the principals the constants name (another seed in that place): no isolation checks.
         properties.writeText(seeded.replace("eolent.identity.seed[1].principal-id=", "eolent.identity.seed[1].principal-id=x-"))
         assertEquals(0, eolent(app, "entity", "add", "Note2", "--module", "Tracker").first)
