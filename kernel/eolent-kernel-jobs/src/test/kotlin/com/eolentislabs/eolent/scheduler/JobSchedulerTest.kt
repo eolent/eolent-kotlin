@@ -334,6 +334,9 @@ class JobSchedulerTest {
         assertThatThrownBy {
             scheduler(job("Rates.Load", calendar = "company") to recording)
         }.hasMessageContaining("\"company\"")
+        assertThatThrownBy {
+            scheduler(job("Rates.Load", timeout = Duration.ofSeconds(5)) to recording)
+        }.hasMessageContaining("at least PT10S")
     }
 
     @Test
