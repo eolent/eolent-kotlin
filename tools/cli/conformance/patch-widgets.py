@@ -5,6 +5,7 @@ from what `eolent` writes are these, and only these:
     subscribes to (a generated entity publishes its audit entries only);
   - the module's manifest declares that event, the five conformance jobs, their permissions and two secret settings;
   - the host installs eolent-webhooks.
+It runs once on a freshly generated application (a second run would add the manifest entries twice).
 usage: patch-widgets.py <application folder>"""
 import json, pathlib, re, sys
 
@@ -61,10 +62,13 @@ manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 
 catalog = app / "gradle/libs.versions.toml"
 lines = catalog.read_text()
-settings_line = next(l for l in lines.splitlines() if l.startswith("eolent-settings = "))
+settings_line = next((l for l in lines.splitlines() if l.startswith("eolent-settings = ")), None)
+assert settings_line, "the generated libs.versions.toml has no eolent-settings entry"
 catalog.write_text(lines.replace(settings_line, settings_line + "\n" + settings_line.replace("eolent-settings", "eolent-webhooks"), 1))
 build = app / "build.gradle.kts"
-build.write_text(build.read_text().replace("    implementation(libs.eolent.settings)\n", "    implementation(libs.eolent.settings)\n    implementation(libs.eolent.webhooks)\n", 1))
+anchor = "    implementation(libs.eolent.settings)\n"
+assert anchor in build.read_text(), "the generated build.gradle.kts has no eolent-settings dependency"
+build.write_text(build.read_text().replace(anchor, anchor + "    implementation(libs.eolent.webhooks)\n", 1))
 
 (app / f"src/main/kotlin/{path}/Conformance.kt").write_text(
     (pathlib.Path(__file__).parent / "Conformance.kt.in").read_text().replace("@PACKAGE@", package)
