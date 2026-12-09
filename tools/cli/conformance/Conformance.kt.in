@@ -72,7 +72,9 @@ class ConformanceIntegrations {
         @Value("\${eolent.openapi.export:}") export: String,
     ): InitializingBean =
         InitializingBean {
-            if (secret.isNotBlank() && export.isBlank()) settings.set("Widgets.Hooks.Secret", SettingLevel.TENANT, ManifestValue.Text(secret), SettingContext(ALPHA))
+            if (secret.isNotBlank() && export.isBlank()) {
+                settings.set("Widgets.Hooks.Secret", SettingLevel.TENANT, ManifestValue.Text(secret), SettingContext(ALPHA))
+            }
         }
 
     private companion object {
