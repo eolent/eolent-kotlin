@@ -217,19 +217,29 @@ public class WebhookDispatcher(
 
 /** Runs [WebhookDispatcher] rounds on a virtual thread, every [interval]. */
 public class WebhookDispatcherLifecycle(
-    private val dispatcher: WebhookDispatcher,
+    private val round: () -> Unit,
     private val interval: Duration = Duration.ofMillis(DEFAULT_INTERVAL_MILLIS),
 ) : SmartLifecycle {
+    public constructor(
+        dispatcher: WebhookDispatcher,
+        interval: Duration = Duration.ofMillis(DEFAULT_INTERVAL_MILLIS),
+    ) : this({ dispatcher.round() }, interval)
+
     private val logger = System.getLogger(WebhookDispatcherLifecycle::class.java.name)
 
     @Volatile private var thread: Thread? = null
 
+    // Set before the thread starts: the loop must not read a thread that start() has not yet stored.
+    @Volatile private var running = false
+
     override fun start() {
+        if (running) return
+        running = true
         thread =
             Thread.ofVirtual().name("eolent-webhook-deliveries").start {
-                while (thread != null) {
+                while (running) {
                     try {
-                        dispatcher.round()
+                        round()
                     } catch (
                         @Suppress("TooGenericExceptionCaught") exception: RuntimeException,
                     ) {
@@ -245,12 +255,12 @@ public class WebhookDispatcherLifecycle(
     }
 
     override fun stop() {
-        val running = thread
+        running = false
+        thread?.interrupt()
         thread = null
-        running?.interrupt()
     }
 
-    override fun isRunning(): Boolean = thread != null
+    override fun isRunning(): Boolean = running
 
     override fun getPhase(): Int = Int.MAX_VALUE - PHASE_OFFSET
 

@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.api.EolentList
@@ -117,12 +118,7 @@ class WidgetsController(
     ): Widget {
         val name = name(body)
         val now = now()
-        val widget =
-            unitOfWork.run { outbox ->
-                val row = WidgetRow(ids.next(), name, UUID.randomUUID().toString(), now, now).also(em::persist)
-                audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), AuditChanges.between(null, shown(row)))
-                row.toWidget()
-            }
+        val widget = unitOfWork.run { outbox -> add(outbox, name, now) }
         response.status = CREATED
         response.setHeader("Location", "/api/v1/widgets/${widget.id}")
         Versions.setETag(response, widget.version)
@@ -165,6 +161,23 @@ class WidgetsController(
 
     // The change set of a widget: what the API shows, less the version and the time of the change, which every change
     // changes.
+
+    /**
+     * Adds a widget in the current tenant within the caller's unit of work: its row, its audit entry and the event
+     * widgets.widget.created (subject: the widget's id), which the webhooks category delivers. The conformance jobs and
+     * the incoming webhook create widgets this way too.
+     */
+    fun add(
+        outbox: Outbox,
+        name: String,
+        now: Instant = now(),
+    ): Widget {
+        val row = WidgetRow(ids.next(), name, UUID.randomUUID().toString(), now, now).also(em::persist)
+        audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), AuditChanges.between(null, shown(row)))
+        outbox.publish("widgets.widget.created", mapOf("id" to row.id.toString(), "name" to name), row.id.toString())
+        return row.toWidget()
+    }
+
     private fun shown(row: WidgetRow): ObjectNode =
         JsonNodeFactory.instance
             .objectNode()

@@ -6,7 +6,7 @@
   "displayName": "Identity",
   "description": "Users, roles and permission assignment.",
   "dependencies": [
-    { "name": "tenants", "versionRange": ">=0.1.0 <1.0.0" }
+    { "name": "tenants", "versionRange": ">=0.1.0 <1.0.0", "optional": true }
   ],
   "permissions": [
     { "name": "Identity.Users", "displayName": "User management" },
