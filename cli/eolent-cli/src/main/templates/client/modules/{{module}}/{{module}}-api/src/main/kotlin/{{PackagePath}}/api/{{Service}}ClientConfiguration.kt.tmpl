@@ -1,0 +1,22 @@
+package {{Package}}.api
+
+import com.eolentislabs.eolent.http.EolentHttpClients
+{{#Key}}
+import com.eolentislabs.eolent.kernel.settings.Settings
+{{/Key}}
+import {{Package}}.application.{{Service}}Client
+import {{Package}}.infrastructure.Http{{Service}}Client
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+
+/** The client of the outside service {{Service}}. */
+@Configuration(proxyBeanMethods = false)
+class {{Service}}ClientConfiguration {
+    @Bean
+    fun {{clientBean}}(
+        clients: EolentHttpClients,
+{{#Key}}
+        settings: Settings,
+{{/Key}}
+    ): {{Service}}Client = Http{{Service}}Client(clients{{#Key}}, settings{{/Key}})
+}

@@ -1,0 +1,146 @@
+{
+  "manifestVersion": "0.2",
+  "name": "settings",
+  "version": "0.2.0-alpha.6",
+  "displayName": "Settings",
+  "description": "Reads and changes the values of declared settings per tenant and for the deployment (spec/settings.md, section 3).",
+  "permissions": [
+    {
+      "name": "Settings.Settings",
+      "displayName": "Settings"
+    },
+    {
+      "name": "Settings.Settings.Read",
+      "displayName": "See the tenant's settings",
+      "parent": "Settings.Settings"
+    },
+    {
+      "name": "Settings.Settings.Manage",
+      "displayName": "Change the tenant's settings",
+      "parent": "Settings.Settings"
+    },
+    {
+      "name": "Settings.HostSettings",
+      "displayName": "Deployment settings",
+      "scope": "host"
+    },
+    {
+      "name": "Settings.HostSettings.Read",
+      "displayName": "See the deployment's settings",
+      "parent": "Settings.HostSettings",
+      "scope": "host"
+    },
+    {
+      "name": "Settings.HostSettings.Manage",
+      "displayName": "Change the deployment's settings",
+      "parent": "Settings.HostSettings",
+      "scope": "host"
+    }
+  ],
+  "entities": [
+    {
+      "name": "SettingValue",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "HostSettingValue",
+      "tenancy": "none",
+      "auditing": true
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "settingsSettingsList",
+      "method": "GET",
+      "path": "/api/v1/settings",
+      "permission": "Settings.Settings.Read",
+      "entity": "SettingValue"
+    },
+    {
+      "operationId": "settingsSettingsGet",
+      "method": "GET",
+      "path": "/api/v1/settings/{settingName}",
+      "permission": "Settings.Settings.Read",
+      "entity": "SettingValue"
+    },
+    {
+      "operationId": "settingsSettingsSet",
+      "method": "PUT",
+      "path": "/api/v1/settings/{settingName}",
+      "permission": "Settings.Settings.Manage",
+      "entity": "SettingValue"
+    },
+    {
+      "operationId": "settingsSettingsClear",
+      "method": "DELETE",
+      "path": "/api/v1/settings/{settingName}",
+      "permission": "Settings.Settings.Manage",
+      "entity": "SettingValue"
+    },
+    {
+      "operationId": "settingsHostSettingsList",
+      "method": "GET",
+      "path": "/api/v1/host-settings",
+      "permission": "Settings.HostSettings.Read",
+      "tenancy": "none",
+      "entity": "HostSettingValue"
+    },
+    {
+      "operationId": "settingsHostSettingsGet",
+      "method": "GET",
+      "path": "/api/v1/host-settings/{settingName}",
+      "permission": "Settings.HostSettings.Read",
+      "tenancy": "none",
+      "entity": "HostSettingValue"
+    },
+    {
+      "operationId": "settingsHostSettingsSet",
+      "method": "PUT",
+      "path": "/api/v1/host-settings/{settingName}",
+      "permission": "Settings.HostSettings.Manage",
+      "tenancy": "none",
+      "entity": "HostSettingValue"
+    },
+    {
+      "operationId": "settingsHostSettingsClear",
+      "method": "DELETE",
+      "path": "/api/v1/host-settings/{settingName}",
+      "permission": "Settings.HostSettings.Manage",
+      "tenancy": "none",
+      "entity": "HostSettingValue"
+    }
+  ],
+  "jobs": [
+    {
+      "name": "Settings.Secrets.Reencrypt",
+      "displayName": "Re-encrypt the tenants' secret settings with the current key",
+      "schedule": {
+        "cron": "15 4 * * *",
+        "timeZone": "UTC"
+      },
+      "tenancy": "perTenant",
+      "timeout": "PT30M",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT5M"
+      },
+      "missedRuns": "runOnce"
+    },
+    {
+      "name": "Settings.HostSecrets.Reencrypt",
+      "displayName": "Re-encrypt the deployment's secret settings with the current key",
+      "schedule": {
+        "cron": "10 4 * * *",
+        "timeZone": "UTC"
+      },
+      "tenancy": "host",
+      "timeout": "PT30M",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT5M"
+      },
+      "missedRuns": "runOnce"
+    }
+  ]
+}

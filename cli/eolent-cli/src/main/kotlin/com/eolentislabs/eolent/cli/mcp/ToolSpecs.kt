@@ -181,7 +181,8 @@ internal object ToolSpecs {
                         "auth" to
                             optionalText(
                                 "How the web project signs people in: oidc (an identity provider, the " +
-                                    "default) or own (a password form).",
+                                    "default), own (a password form) or proxy (your proxy in front of the application signs " +
+                                    "people in and adds the token; the web project holds none).",
                             ),
                         "here" to
                             flag(

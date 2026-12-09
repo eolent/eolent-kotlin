@@ -1,6 +1,6 @@
 package com.eolentislabs.eolent.data
 
-import com.eolentislabs.eolent.kernel.tenancy.ActiveTenants
+import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantSeed
 import com.eolentislabs.eolent.kernel.tenancy.TenantSeeds
@@ -17,7 +17,7 @@ import javax.sql.DataSource
 
 /**
  * The modules' [TenantSeed] beans, as [TenantSeeds]. At every start they run in every tenant of the deployment (the fixed
- * tenant of a single-tenant deployment, else each tenant the tenants module lists as active), so a tenant that existed
+ * tenant of a single-tenant deployment, else each tenant of the [ActiveTenantList] the tenants module provides), so a tenant that existed
  * before a module was installed gets its data too; the tenants module runs them for a new tenant when it is created.
  * A migrate-only start exits before application runners, so it runs none.
  */
@@ -37,13 +37,13 @@ public class EolentTenantSeedsAutoConfiguration {
     public fun eolentTenantSeedsAtStart(
         seeds: TenantSeeds,
         tenancy: ObjectProvider<TenancyOptions>,
-        active: ObjectProvider<ActiveTenants>,
+        active: ObjectProvider<ActiveTenantList>,
     ): ApplicationRunner = SeedsAtStart(seeds, tenancy, active)
 
     private class SeedsAtStart(
         private val seeds: TenantSeeds,
         private val tenancy: ObjectProvider<TenancyOptions>,
-        private val active: ObjectProvider<ActiveTenants>,
+        private val active: ObjectProvider<ActiveTenantList>,
     ) : ApplicationRunner,
         Ordered {
         private val logger: System.Logger = System.getLogger(EolentTenantSeedsAutoConfiguration::class.java.name)

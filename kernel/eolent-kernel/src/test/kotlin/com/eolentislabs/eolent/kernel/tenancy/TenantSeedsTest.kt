@@ -17,9 +17,7 @@ class TenantSeedsTest {
     private val a = UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10")
     private val b = UUID.fromString("c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f")
     private val active =
-        object : ActiveTenants {
-            override fun activeTenantIds(): List<UUID> = listOf(a, b)
-        }
+        ActiveTenantList { listOf(a, b) }
 
     @Test
     fun `every seed runs in the tenant, in order`() {

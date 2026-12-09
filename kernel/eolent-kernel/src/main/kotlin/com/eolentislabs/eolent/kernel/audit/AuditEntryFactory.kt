@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.kernel.events.ActorType
 import com.eolentislabs.eolent.kernel.events.EventContext
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
+import com.eolentislabs.eolent.kernel.events.SystemComponent
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
@@ -56,6 +57,8 @@ public class AuditEntryFactory(
         }
         val caller = TenantContext.currentCaller
         val actor = actor(context, host = caller?.isHost == true)
+        // A system actor names the component acting in this scope (a job run); what the caller gives explicitly wins.
+        if (context.actorType == ActorType.SYSTEM) SystemComponent.current?.extensions?.forEach { (name, value) -> actor.put(name, value) }
         actorExtensions.forEach { (name, value) -> actor.put(name, value) }
         val entry = entry(kind, "succeeded", tenantId, actor, context.onBehalfOf)
         entry.set("resource", resource(resourceType, resourceId))

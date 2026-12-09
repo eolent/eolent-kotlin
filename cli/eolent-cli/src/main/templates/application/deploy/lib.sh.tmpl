@@ -11,6 +11,8 @@ cd "$DEPLOY_DIR"
 DB=app
 DB_USER=app
 BACKUP_DIR_DEFAULT="$DEPLOY_DIR/backups"
+# The key ring of secret settings (eolent.secrets): key files <id>.key, mounted read-only into the host and migrate.
+KEYS_DIR="$DEPLOY_DIR/keys"
 
 dc() { docker compose --env-file .env "$@"; }
 die() { echo "$*" >&2; exit 1; }
@@ -20,6 +22,22 @@ database_running() { dc ps --status running --services 2>/dev/null | grep -qx da
 
 # A SHA-256 of a file on this machine (Linux has sha256sum, macOS shasum).
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+
+# Whether the deployment has a key ring to back up.
+has_keys() { ls "$KEYS_DIR"/*.key >/dev/null 2>&1; }
+
+# The folder of the key-ring backups: --keys-to/--keys-from, else KEY_BACKUP_DIR of .env. Never inside deploy/ or the folder
+# of the dumps: whoever reads the dumps must not also read the keys that decrypt the secrets in them.
+key_backup_dir() {
+  local dir="${1:-$(env_value KEY_BACKUP_DIR)}" dumps="$2"
+  [ -n "$dir" ] || { echo "The deployment has a key ring (deploy/keys), so a backup needs a folder for it outside deploy/: set KEY_BACKUP_DIR in .env or pass --keys-to." >&2; return 1; }
+  dir="$(abspath "$dir")"; mkdir -p "$dir"; dir="$(cd "$dir" && pwd)"
+  case "$dir/" in "$DEPLOY_DIR"/*|"$dumps"/*) echo "The key backups ($dir) must not be inside deploy/ or the folder of the dumps." >&2; return 1 ;; esac
+  printf '%s\n' "$dir"
+}
+
+# The key-ring backup of a dump: app-<stamp>.keys.tar in the key folder, for deploy/backups/app-<stamp>.dump.
+keys_of_dump() { printf '%s/%s.keys.tar\n' "$1" "$(basename "$2" .dump)"; }
 
 # The newest dump in a folder (names carry a UTC time stamp, so the name order is the time order).
 newest_dump() { ls -1 "$1"/app-*.dump 2>/dev/null | sort | tail -n 1; }

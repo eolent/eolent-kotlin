@@ -18,8 +18,19 @@ json-schema-validator = "3.0.9"
 mcp = "2.2.0"
 icu4j = "79.1"
 springdoc = "3.2.1"
+# The public holidays of the built-in working-day calendars (hub ADR 0014 row Jollyday; JAXB binding).
+jollyday = "2.25.0"
+# Retries and the circuit breaker of outgoing calls (hub ADR 0014 row Resilience4j).
+resilience4j = "2.4.0"
+# Tests only: a receiver verifies the webhooks module's signatures (hub ADR 0014 row standardwebhooks).
+standardwebhooks = "1.4.2"
 
 [libraries]
+standardwebhooks = { module = "com.standardwebhooks:standardwebhooks", version.ref = "standardwebhooks" }
+resilience4j-core = { module = "io.github.resilience4j:resilience4j-core", version.ref = "resilience4j" }
+resilience4j-circuitbreaker = { module = "io.github.resilience4j:resilience4j-circuitbreaker", version.ref = "resilience4j" }
+jollyday-core = { module = "de.focus-shift:jollyday-core", version.ref = "jollyday" }
+jollyday-jaxb = { module = "de.focus-shift:jollyday-jaxb", version.ref = "jollyday" }
 springdoc-webmvc-api = { module = "org.springdoc:springdoc-openapi-starter-webmvc-api", version.ref = "springdoc" }
 icu4j = { module = "com.ibm.icu:icu4j", version.ref = "icu4j" }
 json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
