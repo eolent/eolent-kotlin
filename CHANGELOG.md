@@ -16,13 +16,12 @@ The integration pieces (hub ADRs 0019 to 0022, plan `docs/plans/integrations-i4.
 - **Conformance** (#90): the hub's categories for jobs, settings, webhooks and incoming webhooks pass on PostgreSQL and MySQL; the tools contract and the MCP inputs follow eolent/eolent#121.
 
 **Upgrade from `0.2.0-alpha.6`:**
-- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.7` and the SHA-256 of the published `eolent-cli` jar. The release run's `stage` job prints that hash; once the release is out it is in the getting-started page and in the Eolent plugin's launcher, so take it from there).
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.7` and the SHA-256 of the published `eolent-cli` jar. The release run's `stage` job prints that hash; a follow-up PR after the release puts it in the getting-started page and in the Eolent plugin's launcher, so until then take it from the run).
 - The new modules are opt-in. Adding the jobs, settings or webhooks module adds its tables (their migrations run at startup, or in the deployment kit's `migrate` service). Secret settings need the key ring to be kept: mount `deploy/keys` and set `KEY_BACKUP_DIR` for `backup.sh`; an application of your own must keep the ring too, or stored secrets cannot be read after a restart.
 - A web project: raise the `@eolent/*` versions in `web/package.json` to `0.2.0-alpha.7`, add `@eolent/settings`, `@eolent/jobs` and `@eolent/webhooks`, register their screens as the template now does, then `npm install`.
 - Entity definitions are `definitionVersion` 2 (see the entries below); an application made before keeps working, and its generated API tests leave out the isolation checks until you add the second tenant seeds (`entity add` says which).
 
 Also in this release (the S2 changes):
-
 
 - **Added: tenant seeds** (`TenantSeed`, `ActiveTenants`, `TenantSeeds` in `kernel.tenancy`). A module registers a
   `TenantSeed` bean: the data every tenant starts with, made by an idempotent `ensure()` that runs with the tenant
