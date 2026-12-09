@@ -697,10 +697,12 @@ internal object Isolation {
         if (!Files.isRegularFile(tokens) || !Files.isRegularFile(properties)) return false
         val constants = Files.readString(tokens)
         val seeds = Files.readAllLines(properties).map { it.trim() }
-        return SEEDS.all { (constant, key) ->
-            val value = Regex("""const val $constant = "([^"]+)"""").find(constants)?.groupValues?.get(1)
-            value != null && "$key=$value" in seeds
-        }
+        // The second administrator must be an administrator: the other tenant's reads answer 404 only for someone who may read.
+        return "eolent.identity.seed[1].administrator=true" in seeds &&
+            SEEDS.all { (constant, key) ->
+                val value = Regex("""const val $constant = "([^"]+)"""").find(constants)?.groupValues?.get(1)
+                value != null && "$key=$value" in seeds
+            }
     }
 
     private val SEEDS =
