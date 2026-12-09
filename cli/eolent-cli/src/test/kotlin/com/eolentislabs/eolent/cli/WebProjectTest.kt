@@ -201,12 +201,11 @@ class WebProjectTest {
     }
 
     @Test
-    fun `web add behind a proxy needs an @eolent web with the variant, and then asks for it and names the proxy's issuer`() {
-        // This release's @eolent/web (libs.versions.toml) is older than the first with the variant: refused before anything runs.
-        val (refused, refusal) = eolent("web", "add", "--auth", "proxy")
-        assertEquals(1, refused, refusal.toString())
-        assertTrue(refusal["error"].asString().contains(FIRST_PROXY_WEB), refusal.toString())
-        assertTrue(runs.none { "eolent-web" in it })
+    fun `web add behind a proxy asks for the variant and names the proxy's issuer`() {
+        // This release's @eolent/web (libs.versions.toml) is the first with the variant, so nothing is refused; the refusal of an older one is the next test.
+        val (added, report0) = eolent("web", "add", "--auth", "proxy")
+        assertEquals(0, added, report0.toString())
+        assertTrue(runs.last().containsAll(listOf("add", "--auth", "proxy")), runs.last().toString())
         assertEquals(2, eolent("web", "add", "--auth", "cookie").first)
 
         // A packed @eolent/web that has it (EOLENT_WEB_PACKAGE).
