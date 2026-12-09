@@ -202,7 +202,8 @@ class WebProjectTest {
 
     @Test
     fun `web add behind a proxy asks for the variant and names the proxy's issuer`() {
-        // This release's @eolent/web (libs.versions.toml) is the first with the variant, so nothing is refused; the refusal of an older one is the next test.
+        // This release's @eolent/web (libs.versions.toml) is the first with the variant, so nothing is refused;
+        // the refusal of an older one is the next test.
         val (added, report0) = eolent("web", "add", "--auth", "proxy")
         assertEquals(0, added, report0.toString())
         assertTrue(runs.last().containsAll(listOf("add", "--auth", "proxy")), runs.last().toString())
