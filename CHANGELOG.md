@@ -14,6 +14,15 @@ The integration pieces (hub ADRs 0019 to 0022, plan `docs/plans/integrations-i4.
 - **Added: `eolent job add` and `eolent client add`** (#89, with the MCP tools). `job add` writes the job class, its registration, the manifest entry with a run permission and a test; `client add` writes a client in three layers on `EolentHttpClients`, its base-address and API-key settings and a test against recorded answers.
 - **Added: `eolent web add --auth proxy`** (#74): a web project for an application behind your own proxy that signs people in and adds the token (hub ADR 0016); it needs `@eolent/web` `0.2.0-alpha.7`.
 - **Conformance** (#90): the hub's categories for jobs, settings, webhooks and incoming webhooks pass on PostgreSQL and MySQL; the tools contract and the MCP inputs follow eolent/eolent#121.
+- **Changed: JDK 25 no longer has to be your default Java** (#92). The launcher (`eolent/Eolent.java`) starts on any `java`
+  from JDK 11 on and, when that is not a JDK 25, runs the command line as a child process on an installed JDK 25 it
+  finds: `EOLENT_JAVA_HOME` (when set, nothing else is tried), `JAVA_HOME`, macOS's `java_home` and
+  `/Library/Java/JavaVirtualMachines`, Homebrew's keg-only `openjdk@25`, SDKMAN, asdf, IntelliJ's `~/.jdks`, Gradle's
+  `~/.gradle/jdks`, `/usr/lib/jvm`, and the usual folders under Program Files. `java eolent/Eolent.java java-home`
+  prints the JDK it uses. With none it exits 3 and names an install command that leaves the default Java as it is
+  (`brew install openjdk@25` on macOS). The command line gives its JDK to `./gradlew` as `JAVA_HOME`, so
+  `migrations apply` and `web sync` work with another Java on the `PATH`. An application's copy of the launcher
+  changes only when you copy the new one from an application made by this release.
 
 **Upgrade from `0.2.0-alpha.6`:**
 - Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.7` and the SHA-256 of the published `eolent-cli` jar. The release run's `stage` job prints that hash; a follow-up PR after the release puts it in the getting-started page and in the Eolent plugin's launcher, so until then take it from the run).
@@ -32,16 +41,6 @@ Also in this release (the S2 changes):
   in one serializable unit of work, or treats a unique violation as already seeded. The start pass runs every seed in
   every tenant in turn, so it grows with the number of tenants; a seed that fails in a new tenant until the outbox
   gives up leaves that tenant to the next start.
-- **Changed: JDK 25 no longer has to be your default Java.** The launcher (`eolent/Eolent.java`) starts on any `java`
-  from JDK 11 on and, when that is not a JDK 25, runs the command line as a child process on an installed JDK 25 it
-  finds: `EOLENT_JAVA_HOME` (when set, nothing else is tried), `JAVA_HOME`, macOS's `java_home` and
-  `/Library/Java/JavaVirtualMachines`, Homebrew's keg-only `openjdk@25`, SDKMAN, asdf, IntelliJ's `~/.jdks`, Gradle's
-  `~/.gradle/jdks`, `/usr/lib/jvm`, and the usual folders under Program Files. `java eolent/Eolent.java java-home`
-  prints the JDK it uses. With none it exits 3 and names an install command that leaves the default Java as it is
-  (`brew install openjdk@25` on macOS). The command line gives its JDK to `./gradlew` as `JAVA_HOME`, so
-  `migrations apply` and `web sync` work with another Java on the `PATH`. An application's copy of the launcher
-  changes only when you copy the new one from an application made by this release.
-
 - **Added: fields of fixed values** (`eolent entity add`, `module add`). `--field status:string:values=Open|InProgress|Closed:default=Open`:
   the server refuses another value with `400 Eolent.Validation` at the field's pointer, a create without the field takes
   the default, each value has a label in the module's `i18n/en.json` and `i18n/cs.json`
