@@ -9,14 +9,26 @@
 // application's copy (written by `eolent new`) each carry the version and hash they start.
 //
 // This file is compiled by the JDK before any of it runs, so it is held to JDK 11 syntax and APIs (CI compiles it with
-// --release 11): on JDK 11 to 24 it can still say that Eolent needs JDK 25. JDK 8 to 10 cannot run a source file at all.
+// --release 11): on JDK 11 to 24 it looks for a JDK 25 that is installed but not the default, and says how to install
+// one when there is none. JDK 8 to 10 cannot run a source file at all.
+//
+// Where it looks, in order: EOLENT_JAVA_HOME (when set it must be a JDK 25 or later: nothing else is tried); this JVM;
+// JAVA_HOME; then, all together, the JDKs that macOS's java_home and /Library/Java/JavaVirtualMachines know, Homebrew's
+// openjdk@25 (keg-only, never linked into /Library/Java), SDKMAN, asdf, IntelliJ (~/.jdks), Gradle's own downloads,
+// /usr/lib/jvm, and the usual folders under Program Files on Windows. A JDK is judged by the JAVA_VERSION of its release
+// file, without starting it; of several, the lowest feature version of 25 or later wins, the newest update of it.
+// `java Eolent.java java-home` prints the folder it would use (exit 0) and does nothing else.
 //
 // Nothing is written to stdout before the command line runs: stdout is the MCP channel of `eolent mcp`. The command line
 // reads the pin it was started with from the system properties eolent.launcher.version and eolent.launcher.sha256.
-// Exit codes of its own: 3 the JDK is too old, 4 the download failed, 5 the hash does not match, 6 no pinned version.
+// On another JDK the command line runs as a child process that shares this one's stdin, stdout and stderr; the child
+// gets the launcher's process id (eolent.launcher.parent) and ends when the launcher ends, even after a hard kill.
+// Exit codes of its own: 3 no JDK 25 found, 4 the download failed, 5 the hash does not match, 6 no pinned version.
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
@@ -33,7 +45,12 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Properties;
 import java.util.jar.JarFile;
+import java.util.stream.Stream;
 
 public final class Eolent {
     // The pin. A copy that still has the placeholders below starts nothing.
@@ -48,9 +65,10 @@ public final class Eolent {
     }
 
     public static void main(String[] args) throws Exception {
-        if (Runtime.version().feature() < MINIMUM_JDK) {
-            stop(3, "Eolent needs JDK " + MINIMUM_JDK + " or later; this is JDK " + Runtime.version()
-                + ". Put a JDK " + MINIMUM_JDK + " first on the PATH (java -version shows which one runs).");
+        Path home = javaHome();
+        if (args.length == 1 && "java-home".equals(args[0])) {
+            System.out.println(home);
+            return;
         }
         if (VERSION.startsWith("{{") || !SHA256.matches("[0-9a-f]{64}")) {
             stop(6, "This launcher has no pinned version and hash. Use the copy from the Eolent plugin or from an application.");
@@ -62,9 +80,262 @@ public final class Eolent {
             // An unreadable cache, an unwritable home folder: a message and exit 4, never a stack trace.
             stop(4, "Could not prepare eolent-cli " + VERSION + " in the cache: " + e + ".");
         }
-        System.setProperty("eolent.launcher.version", VERSION);
-        System.setProperty("eolent.launcher.sha256", SHA256);
-        run(jar, args);
+        if (home.equals(currentHome())) {
+            System.setProperty("eolent.launcher.version", VERSION);
+            System.setProperty("eolent.launcher.sha256", SHA256);
+            run(jar, args);
+        } else {
+            System.exit(runChild(home, jar, args));
+        }
+    }
+
+    // ---- Finding a JDK 25 ----
+
+    /** The JDK the command line runs on; stops with exit 3 and what to install when there is none. */
+    static Path javaHome() {
+        String chosen = environment("EOLENT_JAVA_HOME");
+        if (chosen != null) {
+            Path home = bundleHome(Path.of(chosen));
+            Runtime.Version version = jdkVersion(home);
+            if (version == null || version.feature() < MINIMUM_JDK) {
+                stop(3, "EOLENT_JAVA_HOME is " + chosen + ", which is " + (version == null ? "not a JDK" : "JDK " + version)
+                    + "; Eolent needs JDK " + MINIMUM_JDK + " or later there. Correct it or unset it.");
+            }
+            return normalized(home);
+        }
+        if (Runtime.version().feature() >= MINIMUM_JDK) {
+            return currentHome();
+        }
+        String javaHome = environment("JAVA_HOME");
+        if (javaHome != null) {
+            Path home = bundleHome(Path.of(javaHome));
+            Runtime.Version version = jdkVersion(home);
+            if (version != null && version.feature() >= MINIMUM_JDK) {
+                return normalized(home);
+            }
+        }
+        Path best = null;
+        Runtime.Version bestVersion = null;
+        for (Path candidate : candidates()) {
+            Runtime.Version version = jdkVersion(candidate);
+            if (version != null && version.feature() >= MINIMUM_JDK && better(version, bestVersion)) {
+                best = candidate;
+                bestVersion = version;
+            }
+        }
+        if (best == null) {
+            stop(3, "Eolent needs a JDK " + MINIMUM_JDK + ". None was found next to this JDK " + Runtime.version().feature()
+                + ". Install one (it does not have to be your default Java): " + installAdvice() + ".");
+        }
+        return normalized(best);
+    }
+
+    /** The lowest feature version wins (an LTS before a later release), then the newest update of it. */
+    static boolean better(Runtime.Version version, Runtime.Version than) {
+        if (than == null) {
+            return true;
+        }
+        if (version.feature() != than.feature()) {
+            return version.feature() < than.feature();
+        }
+        return version.compareToIgnoreOptional(than) > 0;
+    }
+
+    private static List<Path> candidates() {
+        List<Path> found = new ArrayList<>();
+        String user = System.getProperty("user.home");
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (os.contains("mac")) {
+            // java_home falls back to the default JDK when no 25 is installed (exit 0): its answer is only a candidate.
+            String printed = output("/usr/libexec/java_home", "-v", MINIMUM_JDK + "+");
+            if (printed != null) {
+                found.add(Path.of(printed));
+            }
+            children(found, Path.of("/Library/Java/JavaVirtualMachines"));
+            children(found, Path.of(user, "Library/Java/JavaVirtualMachines"));
+            for (String prefix : new String[] {"/opt/homebrew", "/usr/local"}) {
+                children(found, Path.of(prefix, "opt"), "openjdk");
+                children(found, Path.of(prefix, "Cellar/openjdk@" + MINIMUM_JDK));
+            }
+        }
+        children(found, Path.of(user, ".sdkman/candidates/java"));
+        children(found, Path.of(user, ".asdf/installs/java"));
+        children(found, Path.of(user, ".jdks"));
+        children(found, Path.of(user, ".gradle/jdks"));
+        children(found, Path.of("/usr/lib/jvm"));
+        if (os.contains("windows")) {
+            for (String variable : new String[] {"ProgramFiles", "ProgramW6432"}) {
+                String programs = environment(variable);
+                if (programs != null) {
+                    for (String vendor : new String[] {"Eclipse Adoptium", "Java", "Microsoft", "Amazon Corretto", "Zulu"}) {
+                        children(found, Path.of(programs, vendor));
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    /** Adds the folders in a folder (those whose name starts with the prefix), and a macOS bundle's Contents/Home. */
+    private static void children(List<Path> found, Path folder, String... prefix) {
+        if (!Files.isDirectory(folder)) {
+            return;
+        }
+        try (Stream<Path> entries = Files.list(folder)) {
+            entries.sorted().forEach(entry -> {
+                if (prefix.length > 0 && !entry.getFileName().toString().startsWith(prefix[0])) {
+                    return;
+                }
+                found.add(entry);
+                // A macOS bundle keeps the JDK at Contents/Home; Homebrew's formula (opt/openjdk@25, and each update
+                // folder under Cellar/openjdk@25) at libexec/openjdk.jdk/Contents/Home.
+                found.add(entry.resolve("Contents/Home"));
+                found.add(entry.resolve("libexec/openjdk.jdk/Contents/Home"));
+            });
+        } catch (IOException | RuntimeException e) {
+            // A folder that cannot be read holds no candidate.
+        }
+    }
+
+    /** A folder as given, or the JDK inside it when it is a macOS bundle or a Homebrew keg (opt/openjdk@25). */
+    static Path bundleHome(Path folder) {
+        for (String inside : new String[] {"Contents/Home", "libexec/openjdk.jdk/Contents/Home"}) {
+            if (jdkVersion(folder) == null && jdkVersion(folder.resolve(inside)) != null) {
+                return folder.resolve(inside);
+            }
+        }
+        return folder;
+    }
+
+    /** The version in a JDK's release file, when the folder has one and a java to start; else null. */
+    static Runtime.Version jdkVersion(Path home) {
+        if (!Files.isRegularFile(java(home))) {
+            return null;
+        }
+        Properties release = new Properties();
+        try (InputStream in = Files.newInputStream(home.resolve("release"))) {
+            release.load(in);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        String value = release.getProperty("JAVA_VERSION");
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Runtime.Version.parse(value.replace("\"", "").trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String installAdvice() {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (os.contains("mac") && onPath("brew")) {
+            return "brew install openjdk@" + MINIMUM_JDK + " (the formula, not the cask: it leaves the default Java as it is)";
+        }
+        if (Files.exists(Path.of(System.getProperty("user.home"), ".sdkman/candidates/java/current"))) {
+            return "sdk install java <a " + MINIMUM_JDK + " from 'sdk list java'>, and answer no to making it the default";
+        }
+        if (os.contains("windows") && onPath("winget")) {
+            return "winget install --id EclipseAdoptium.Temurin." + MINIMUM_JDK + ".JDK --override \"/qn ADDLOCAL=FeatureMain\""
+                + " (the override keeps it off the PATH and JAVA_HOME)";
+        }
+        return "a JDK " + MINIMUM_JDK + " from https://adoptium.net";
+    }
+
+    private static boolean onPath(String program) {
+        String path = System.getenv("PATH");
+        if (path == null) {
+            return false;
+        }
+        for (String folder : path.split(File.pathSeparator)) {
+            if (folder.isEmpty()) {
+                continue;
+            }
+            for (String name : new String[] {program, program + ".exe"}) {
+                if (Files.isExecutable(Path.of(folder, name))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The first line a program prints, or null when it cannot run or fails. */
+    private static String output(String... command) {
+        if (!Files.isExecutable(Path.of(command[0]))) {
+            return null;
+        }
+        try {
+            Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            process.getOutputStream().close();
+            byte[] bytes = process.getInputStream().readAllBytes();
+            if (process.waitFor() != 0) {
+                return null;
+            }
+            String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8).trim();
+            return text.isEmpty() ? null : text.lines().findFirst().orElse(null);
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    private static Path currentHome() {
+        return normalized(Path.of(System.getProperty("java.home")));
+    }
+
+    private static Path normalized(Path home) {
+        try {
+            return home.toRealPath();
+        } catch (IOException e) {
+            return home.toAbsolutePath().normalize();
+        }
+    }
+
+    private static Path java(Path home) {
+        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("windows");
+        return home.resolve("bin").resolve(windows ? "java.exe" : "java");
+    }
+
+    // ---- Running the command line ----
+
+    /** Runs the jar on another JDK, sharing stdin, stdout and stderr; returns its exit code. */
+    private static int runChild(Path home, Path jar, String[] args) throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>();
+        command.add(java(home).toString());
+        // The system properties the launcher was started with (a proxy, user.home) reach the command line too.
+        for (String argument : ManagementFactory.getRuntimeMXBean().getInputArguments()) {
+            if (argument.startsWith("-D") && !argument.startsWith("-Djdk.internal.") && !argument.startsWith("-Deolent.launcher.")) {
+                command.add(argument);
+            }
+        }
+        command.add("-Deolent.launcher.version=" + VERSION);
+        command.add("-Deolent.launcher.sha256=" + SHA256);
+        command.add("-Deolent.launcher.parent=" + ProcessHandle.current().pid());
+        command.add("-jar");
+        command.add(jar.toString());
+        for (String argument : args) {
+            command.add(argument);
+        }
+        Process child = new ProcessBuilder(command).inheritIO().start();
+        // A normal stop of the launcher (Ctrl+C, SIGTERM) stops the command line; after a hard kill it notices by itself.
+        Thread stopChild = new Thread(() -> {
+            if (child.isAlive()) {
+                child.destroy();
+            }
+        });
+        Runtime.getRuntime().addShutdownHook(stopChild);
+        while (true) {
+            try {
+                return child.waitFor();
+            } catch (InterruptedException e) {
+                // Keep waiting: the shutdown hook ends the child when the launcher itself is stopped.
+            }
+        }
     }
 
     private static Path cachedJar() throws IOException, InterruptedException {
@@ -173,6 +444,7 @@ public final class Eolent {
         return ProxySelector.getDefault();
     }
 
+    /** Runs the jar in this JVM, a JDK 25 or later. */
     private static void run(Path jar, String[] args) throws Exception {
         String mainClass;
         try (JarFile file = new JarFile(jar.toFile())) {

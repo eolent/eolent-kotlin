@@ -218,8 +218,14 @@ internal object ProcessRunner : ToolRunner {
         folder: Path,
     ): ToolResult {
         val process =
-            runCatching { ProcessBuilder(command).directory(folder.toFile()).start() }
-                .getOrElse { return ToolResult(-1, "", "${command.first()} could not be started: ${it.message}") }
+            runCatching {
+                // ./gradlew runs on this command line's JDK 25, whatever JDK the PATH or JAVA_HOME of the shell names: Gradle
+                // then uses it as the toolchain too, also where its detection cannot see it (Homebrew's keg-only openjdk@25).
+                ProcessBuilder(command)
+                    .directory(folder.toFile())
+                    .also { it.environment()["JAVA_HOME"] = System.getProperty("java.home") }
+                    .start()
+            }.getOrElse { return ToolResult(-1, "", "${command.first()} could not be started: ${it.message}") }
         process.outputStream.close()
         // Both streams are read while the program runs, so a full pipe never blocks it.
         // Both streams are read on threads, so the timeout below covers a program that hangs with its streams open; the

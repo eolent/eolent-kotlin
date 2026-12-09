@@ -5,6 +5,16 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Changed: JDK 25 no longer has to be your default Java.** The launcher (`eolent/Eolent.java`) starts on any `java`
+  from JDK 11 on and, when that is not a JDK 25, runs the command line as a child process on an installed JDK 25 it
+  finds: `EOLENT_JAVA_HOME` (when set, nothing else is tried), `JAVA_HOME`, macOS's `java_home` and
+  `/Library/Java/JavaVirtualMachines`, Homebrew's keg-only `openjdk@25`, SDKMAN, asdf, IntelliJ's `~/.jdks`, Gradle's
+  `~/.gradle/jdks`, `/usr/lib/jvm`, and the usual folders under Program Files. `java eolent/Eolent.java java-home`
+  prints the JDK it uses. With none it exits 3 and names an install command that leaves the default Java as it is
+  (`brew install openjdk@25` on macOS). The command line gives its JDK to `./gradlew` as `JAVA_HOME`, so
+  `migrations apply` and `web sync` work with another Java on the `PATH`. An application's copy of the launcher
+  changes only when you copy the new one from an application made by this release.
+
 - **Added: fields of fixed values** (`eolent entity add`, `module add`). `--field status:string:values=Open|InProgress|Closed:default=Open`:
   the server refuses another value with `400 Eolent.Validation` at the field's pointer, a create without the field takes
   the default, each value has a label in the module's `i18n/en.json` and `i18n/cs.json`
