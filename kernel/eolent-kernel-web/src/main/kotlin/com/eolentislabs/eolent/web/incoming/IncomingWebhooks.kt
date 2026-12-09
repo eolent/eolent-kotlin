@@ -98,7 +98,9 @@ public class IncomingWebhookResponse(
  * registered as a bean. Before [handler] runs, the helper limits the body, takes the tenant from [tenant], verifies the
  * signature on the raw bytes with the secret setting [secretSetting] of that tenant, and claims the sender's event id;
  * the handler runs with the `system` actor naming the endpoint, in a unit of work that commits its changes and the claim
- * together. It answers quickly and leaves long work to a job or an event handler.
+ * together. It answers quickly and leaves long work to a job or an event handler. The event id is claimed only when the
+ * signature covers it: an [IncomingVerification.Hmac] endpoint reads it from the signed body ([IncomingEventId.JsonField]),
+ * since a header id could be changed to replay a signed body.
  */
 public class IncomingWebhookEndpoint(
     /** Names the endpoint in the claims, the logs and the audit actor. Letters, digits and hyphens. */
@@ -122,6 +124,9 @@ public class IncomingWebhookEndpoint(
             path.startsWith("/") && !path.startsWith("/api/"),
         ) { "An incoming webhook's path starts with / and is not under /api: \"$path\"." }
         require(maxBodyBytes > 0) { "The body limit is positive." }
+        require(verification !is IncomingVerification.Hmac || eventId !is IncomingEventId.Header) {
+            "An HMAC scheme signs the body, not a header: the event id of \"$name\" is read from the body (IncomingEventId.JsonField)."
+        }
         require(
             retainEventIds >= Duration.ofDays(DEFAULT_RETAIN_DAYS),
         ) { "Event ids are kept at least 7 days (spec/events.md section 10)." }

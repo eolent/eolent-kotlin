@@ -204,8 +204,7 @@ class IncomingWebhookTest
             val payload = body(marker, tenant = BETA)
             assertEquals(200, send(payload, signed(payload)).statusCode())
             val tenants = effects(marker)
-            assertEquals(1, tenants.size)
-            assertTrue(tenants.single().contains(ALPHA.toString()) || tenants.single().isNotBlank(), tenants.toString())
+            assertEquals(1, tenants.size, tenants.toString())
             val row = jdbc.queryForObject("select json from eolent_outbox where json like ?", String::class.java, "%$marker%")!!
             assertEquals(
                 ALPHA.toString(),
