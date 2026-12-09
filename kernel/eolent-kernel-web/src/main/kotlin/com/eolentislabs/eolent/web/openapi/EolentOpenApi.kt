@@ -211,6 +211,8 @@ public class EolentOpenApiCustomizer(
                 val target = schema.properties?.get(property) ?: continue
                 target.types?.let { types -> target.types = types.filter { it != "null" }.toSet() }
                 target.nullable = null
+                // A property of a type that has no `type` of its own (a JSON node) is a `oneOf` with a null alternative.
+                target.oneOf = target.oneOf?.filter { alternative -> alternative.types?.singleOrNull() != "null" }?.ifEmpty { null }
             }
         }
         components.addSecuritySchemes(EolentOperationCustomizer.BEARER, SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer"))
