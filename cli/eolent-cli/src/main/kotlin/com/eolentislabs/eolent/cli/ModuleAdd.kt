@@ -637,8 +637,9 @@ internal object Isolation {
     /**
      * Both halves, and that they agree: each constant the test signs in with (`DevTokens.SECOND_TENANT`,
      * `SECOND_ADMINISTRATOR`, `NO_ROLE_USER`) is the value of its development seed in `application-dev.properties`
-     * (`eolent.tenants.seed[1].id`, `eolent.identity.seed[1].principal-id`, `eolent.identity.seed[2].principal-id`), so the
-     * principals the test signs in as exist, in the tenants it names.
+     * (`eolent.tenants.seed[1].id`, `eolent.identity.seed[1].principal-id`, `eolent.identity.seed[2].principal-id`), and the
+     * second administrator is seeded into `SECOND_TENANT` and the user with no role into `TENANT` (the `tenant-id` of those
+     * two identity seeds), so the principals the test signs in as exist, in the tenants it names.
      */
     fun seeded(app: Application): Boolean {
         val tokens = app.root.resolve("src/main/kotlin/${app.pkg.replace('.', '/')}/DevTokens.kt")
@@ -657,6 +658,9 @@ internal object Isolation {
             "SECOND_TENANT" to "eolent.tenants.seed[1].id",
             "SECOND_ADMINISTRATOR" to "eolent.identity.seed[1].principal-id",
             "NO_ROLE_USER" to "eolent.identity.seed[2].principal-id",
+            // Each principal in the tenant the test signs it in with.
+            "SECOND_TENANT" to "eolent.identity.seed[1].tenant-id",
+            "TENANT" to "eolent.identity.seed[2].tenant-id",
         )
 }
 
