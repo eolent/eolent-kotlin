@@ -10,6 +10,8 @@ import tools.jackson.core.StreamReadFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.io.InputStream
+import java.time.DateTimeException
+import java.time.Duration
 
 /** What the host supports, which decides which manifests it must refuse. */
 public data class ManifestOptions(
@@ -122,7 +124,47 @@ private class ManifestMapping(
             errors = node.list("errors", ::error),
             ui = node.get("ui")?.let(::ui),
             localization = node.get("localization")?.let { ManifestLocalization(it.text("defaultCulture"), it.texts("resources")) },
+            jobs = node.list("jobs", ::job),
         )
+
+    // The schema checks the shapes; a duration it accepts can still be too long for java.time, which is a problem here.
+    private fun job(node: JsonNode): ManifestJob {
+        val name = node.text("name")
+        val retry = node.get("retry")
+        return ManifestJob(
+            name = name,
+            tenancy = ManifestJob.Tenancy.fromWireName(node.text("tenancy")) ?: ManifestJob.Tenancy.HOST,
+            displayName = node.textOrNull("displayName"),
+            description = node.textOrNull("description"),
+            schedule =
+                node.get("schedule")?.let {
+                    ManifestJob.Schedule(it.text("cron"), it.textOrNull("timeZone") ?: "UTC", it.textOrNull("calendar"))
+                },
+            timeout = duration(node.textOrNull("timeout"), "job \"$name\" timeout") ?: ManifestJob.DEFAULT_TIMEOUT,
+            retry =
+                ManifestJob.Retry(
+                    // The schema bounds it to 1..20.
+                    maxAttempts = retry?.get("maxAttempts")?.decimalValue()?.toInt() ?: ManifestJob.DEFAULT_MAX_ATTEMPTS,
+                    backoff = duration(retry?.textOrNull("backoff"), "job \"$name\" retry backoff") ?: ManifestJob.DEFAULT_BACKOFF,
+                ),
+            missedRuns = if (node.textOrNull("missedRuns") == "skip") ManifestJob.MissedRuns.SKIP else ManifestJob.MissedRuns.RUN_ONCE,
+            runPermission = node.textOrNull("runPermission"),
+        )
+    }
+
+    private fun duration(
+        text: String?,
+        what: String,
+    ): Duration? =
+        text?.let {
+            try {
+                Duration.parse(it)
+            } catch (_: DateTimeException) {
+                null.also { problems += "$what \"$text\" is not a duration that fits java.time" }
+            } catch (_: ArithmeticException) {
+                null.also { problems += "$what \"$text\" is not a duration that fits java.time" }
+            }
+        }
 
     // The schema's pattern is looser than SemVer 2.0.0 (it allows `1.0.0-01`, and numbers beyond a Long), so a version
     // it accepts can still be refused here. The placeholder is never returned: the problem stops the manifest.

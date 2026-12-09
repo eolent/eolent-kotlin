@@ -1,7 +1,9 @@
 package com.eolentislabs.eolent.data
 
 import com.eolentislabs.eolent.kernel.settings.SettingKey
+import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.SettingStore
+import com.eolentislabs.eolent.kernel.settings.StoredSetting
 import org.springframework.jdbc.core.simple.JdbcClient
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -48,6 +50,40 @@ public class JdbcSettingStore(
             }
         jdbc.sql(sql).params(where(key) + listOf(json.writeValueAsString(value), vendor.instant(clock.instant()))).update()
     }
+
+    override fun entry(key: SettingKey): StoredSetting? =
+        jdbc
+            .sql("select value_json, updated_at from eolent_setting where name = ? and level = ? and tenant_id = ? and user_id = ?")
+            .params(where(key))
+            .query { rs, _ -> StoredSetting(json.readTree(rs.getString(1)), vendor.instant(rs, "updated_at")) }
+            .optional()
+            .orElse(null)
+
+    override fun all(names: Collection<String>): List<Pair<SettingKey, JsonNode>> {
+        if (names.isEmpty()) return emptyList()
+        return jdbc
+            .sql("select name, level, tenant_id, user_id, value_json from eolent_setting where name in (${names.joinToString { "?" }})")
+            .params(names.toList())
+            .query { rs, _ ->
+                val level = SettingLevel.valueOf(rs.getString("level").uppercase())
+                val tenant = vendor.uuid(rs, "tenant_id")?.takeIf { it != NONE }
+                val user = vendor.uuid(rs, "user_id")?.takeIf { it != NONE }
+                SettingKey(rs.getString("name"), level, tenant, user) to json.readTree(rs.getString("value_json"))
+            }.list()
+    }
+
+    override fun replace(
+        key: SettingKey,
+        expected: JsonNode,
+        value: JsonNode,
+    ): Boolean =
+        jdbc
+            .sql(
+                "update eolent_setting set value_json = ?, updated_at = ? " +
+                    "where name = ? and level = ? and tenant_id = ? and user_id = ? and value_json = ?",
+            ).params(
+                listOf(json.writeValueAsString(value), vendor.instant(clock.instant())) + where(key) + json.writeValueAsString(expected),
+            ).update() == 1
 
     override fun remove(key: SettingKey) {
         jdbc

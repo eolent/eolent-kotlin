@@ -260,6 +260,43 @@ class WebProjectTest {
     }
 
     @Test
+    fun `web add behind a proxy needs an @eolent web with the variant, and then asks for it and names the proxy's issuer`() {
+        // This release's @eolent/web (libs.versions.toml) is older than the first with the variant: refused before anything runs.
+        val (refused, refusal) = eolent("web", "add", "--auth", "proxy")
+        assertEquals(1, refused, refusal.toString())
+        assertTrue(refusal["error"].asString().contains(FIRST_PROXY_WEB), refusal.toString())
+        assertTrue(runs.none { "eolent-web" in it })
+        assertEquals(2, eolent("web", "add", "--auth", "cookie").first)
+
+        // A packed @eolent/web that has it (EOLENT_WEB_PACKAGE).
+        val packed = WebTool(runner, mapOf("EOLENT_WEB_PACKAGE" to "/tmp/eolent-web-0.2.0-alpha.7.tgz"))
+        val report = WebCommand(Args.parse(listOf("web", "add", "--auth", "proxy")), app, packed, runner).run()
+        assertTrue(report.ok, report.toString())
+        assertTrue(runs.last().containsAll(listOf("add", "--auth", "proxy")))
+        assertTrue(report.next.toString().contains("EOLENT_JWT_ISSUER_URI"), report.toString())
+    }
+
+    @Test
+    fun `the proxy check passes an @eolent web that has the variant, and refuses an older one with what to change`() {
+        val tool = WebTool(runner, emptyMap())
+        assertEquals(null, tool.proxyProblem(FIRST_PROXY_WEB))
+        assertEquals(null, tool.proxyProblem("0.3.0-alpha.1"))
+        val old = tool.proxyProblem("0.2.0-alpha.6")
+        assertTrue(old != null && old.contains(FIRST_PROXY_WEB) && !old.contains("null"), old.toString())
+        assertEquals(null, WebTool(runner, mapOf("EOLENT_WEB_PACKAGE" to "/tmp/web.tgz")).proxyProblem("0.2.0-alpha.6"))
+    }
+
+    @Test
+    fun `versions compare as SemVer with alpha, beta and rc`() {
+        assertTrue(isOlder("0.2.0-alpha.6", "0.2.0-alpha.7"))
+        assertTrue(isOlder("0.2.0-alpha.10", "0.2.0-beta.1"))
+        assertTrue(isOlder("0.2.0-rc.3", "0.2.0"))
+        assertTrue(!isOlder("0.2.0-alpha.7", "0.2.0-alpha.7"))
+        assertTrue(!isOlder("0.3.0-alpha.1", "0.2.0-alpha.7"))
+        assertTrue(!isOlder("unknown", "0.2.0-alpha.7"))
+    }
+
+    @Test
     fun `web add points the web project at this host, and web sync exports the API first`() {
         val (code, report) = eolent("web", "add", "--auth", "own")
         assertEquals(0, code, report.toString())

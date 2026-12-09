@@ -1,7 +1,9 @@
 package com.eolentislabs.eolent.kernel.settings
 
 import tools.jackson.databind.JsonNode
+import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -47,6 +49,23 @@ public interface SettingStore {
     /** The value stored at exactly this key, or null when none is set. */
     public fun get(key: SettingKey): JsonNode?
 
+    /** The value at exactly this key with the time of its last change, or null when none is set. */
+    public fun entry(key: SettingKey): StoredSetting? = get(key)?.let { StoredSetting(it, null) }
+
+    /** Every stored value of the settings [names], at every level: what the re-encryption of secrets reads. */
+    public fun all(names: Collection<String>): List<Pair<SettingKey, JsonNode>> = emptyList()
+
+    /** Replaces the value at [key] only while it still is [expected]; false when it changed or was removed meanwhile. */
+    public fun replace(
+        key: SettingKey,
+        expected: JsonNode,
+        value: JsonNode,
+    ): Boolean {
+        if (get(key) != expected) return false
+        set(key, value)
+        return true
+    }
+
     /** Stores a value at this key, replacing the earlier one. */
     public fun set(
         key: SettingKey,
@@ -57,17 +76,45 @@ public interface SettingStore {
     public fun remove(key: SettingKey)
 }
 
-/** A [SettingStore] in memory, for tests, samples and development. */
-public class InMemorySettingStore : SettingStore {
-    private val values = ConcurrentHashMap<SettingKey, JsonNode>()
+/** Whether a value is set at a level, and when it last changed (null when the store does not keep it). */
+public data class SettingState(
+    val isSet: Boolean,
+    val updatedAt: Instant?,
+)
 
-    override fun get(key: SettingKey): JsonNode? = values[key]?.deepCopy()
+/** A stored value and when it was last changed (null when the store does not keep it). */
+public data class StoredSetting(
+    val value: JsonNode,
+    val updatedAt: Instant?,
+)
+
+/** A [SettingStore] in memory, for tests, samples and development. */
+public class InMemorySettingStore(
+    private val clock: Clock = Clock.systemUTC(),
+) : SettingStore {
+    private val values = ConcurrentHashMap<SettingKey, StoredSetting>()
+
+    override fun get(key: SettingKey): JsonNode? = values[key]?.value?.deepCopy()
+
+    override fun entry(key: SettingKey): StoredSetting? = values[key]?.let { StoredSetting(it.value.deepCopy(), it.updatedAt) }
+
+    override fun all(names: Collection<String>): List<Pair<SettingKey, JsonNode>> =
+        values.entries.filter { it.key.name in names }.map { it.key to it.value.value.deepCopy() }
 
     override fun set(
         key: SettingKey,
         value: JsonNode,
     ) {
-        values[key] = value.deepCopy()
+        values[key] = StoredSetting(value.deepCopy(), clock.instant())
+    }
+
+    override fun replace(
+        key: SettingKey,
+        expected: JsonNode,
+        value: JsonNode,
+    ): Boolean {
+        val current = values[key] ?: return false
+        return current.value == expected && values.replace(key, current, StoredSetting(value.deepCopy(), clock.instant()))
     }
 
     override fun remove(key: SettingKey) {

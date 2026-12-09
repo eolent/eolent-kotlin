@@ -1,0 +1,20 @@
+{
+  "manifestVersion": "0.2",
+  "name": "widgets",
+  "version": "1.0.0",
+  "permissions": [
+    { "name": "Widgets.Jobs", "displayName": "Jobs" },
+    { "name": "Widgets.Jobs.Run", "displayName": "Run the jobs", "parent": "Widgets.Jobs" },
+    { "name": "Widgets.Jobs.Admin", "displayName": "Run the restricted job", "parent": "Widgets.Jobs" },
+    { "name": "Widgets.HostJobs", "displayName": "Host jobs", "scope": "host" },
+    { "name": "Widgets.HostJobs.Run", "displayName": "Run the host jobs", "parent": "Widgets.HostJobs", "scope": "host" }
+  ],
+  "jobs": [
+    { "name": "Widgets.Jobs.Touch", "tenancy": "perTenant", "runPermission": "Widgets.Jobs.Run" },
+    { "name": "Widgets.Jobs.Slow", "tenancy": "perTenant", "runPermission": "Widgets.Jobs.Run" },
+    { "name": "Widgets.Jobs.Fail", "tenancy": "perTenant", "retry": { "maxAttempts": 2, "backoff": "PT1S" }, "runPermission": "Widgets.Jobs.Run" },
+    { "name": "Widgets.Jobs.Restricted", "tenancy": "perTenant", "runPermission": "Widgets.Jobs.Admin" },
+    { "name": "Widgets.Jobs.Daily", "tenancy": "perTenant", "schedule": { "cron": "0 6 * * *", "timeZone": "Europe/Prague", "calendar": "workingDays:CZ" } },
+    { "name": "Widgets.Jobs.HostTouch", "tenancy": "host", "runPermission": "Widgets.HostJobs.Run" }
+  ]
+}

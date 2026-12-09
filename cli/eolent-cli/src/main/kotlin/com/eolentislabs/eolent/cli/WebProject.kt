@@ -233,6 +233,18 @@ internal class WebTool(
     val packageSpec: String
         get() = environment["EOLENT_WEB_PACKAGE"]?.takeIf { it.isNotBlank() } ?: "@eolent/web@${CliApp.buildVersions["eolentWeb"]}"
 
+    /**
+     * Why this release cannot write a web project behind a proxy: its @eolent/web is older than [FIRST_PROXY_WEB], the first
+     * with the proxy variant, and EOLENT_WEB_PACKAGE names no other. Null when it can. Asked before anything is written.
+     */
+    fun proxyProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? {
+        if (!environment["EOLENT_WEB_PACKAGE"].isNullOrBlank()) return null
+        if (version == null) return null
+        if (!isOlder(version, FIRST_PROXY_WEB)) return null
+        return "--auth proxy needs @eolent/web $FIRST_PROXY_WEB or later, and this command line runs $version: use the " +
+            "eolent of a later release, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
+    }
+
     /** Null when Node.js is there and new enough, else what to do about it. */
     fun nodeProblem(folder: Path): String? {
         val result = runner.run(listOf(if (windows) "node.exe" else "node", "--version"), folder)
@@ -291,7 +303,7 @@ internal class WebTool(
 }
 
 /**
- * `eolent web add [--auth oidc|own]` writes the application's web project into `web/` (`@eolent/web`'s template, the same
+ * `eolent web add [--auth oidc|own|proxy]` writes the application's web project into `web/` (`@eolent/web`'s template, the same
  * one the .NET stack writes), its development server pointed at the host on port 8081. `eolent web sync` writes the
  * host's API description without a database (`./gradlew eolentOpenApi`) and regenerates the web project's typed client.
  */
@@ -316,6 +328,7 @@ internal class WebCommand(
         if (sub == "sync" && !Files.isRegularFile(web.resolve("package.json"))) {
             return failed(command, "there is no web project in $WEB: eolent web add first")
         }
+        if (sub == "add" && auth == "proxy") tool.proxyProblem()?.let { return failed(command, it) }
         if (args.dryRun) return Report(command, ok = true, dryRun = true, steps = planned(sub == "add"), error = null)
         tool.nodeProblem(app.root)?.let { return failed(command, it) }
         return if (sub == "add") add(app, auth) else sync(app)
@@ -328,7 +341,7 @@ internal class WebCommand(
         when {
             sub != "add" && sub != "sync" -> "give the web command: eolent web add, or eolent web sync"
             args.positional.size > 2 -> "unexpected '${args.positional[2]}'"
-            auth != "oidc" && auth != "own" -> "--auth is oidc or own"
+            auth != "oidc" && auth != "own" && auth != "proxy" -> "--auth is oidc, own or proxy"
             else -> null
         }
 
@@ -354,10 +367,20 @@ internal class WebCommand(
                 "cd $WEB && npm install",
                 "eolent web sync",
                 "cd $WEB && npm run dev    (http://localhost:5173, with the host running)",
-                if (auth == "own") {
-                    "deploy/.env: COMPOSE_PROFILES=web    (Caddy serves the web project, see DEPLOYMENT.md)"
-                } else {
-                    "deploy/.env: COMPOSE_PROFILES=web, WEB_CLIENT_ID and WEB_SCOPE    (Caddy serves the web project, see DEPLOYMENT.md)"
+                when (auth) {
+                    "own" -> {
+                        "deploy/.env: COMPOSE_PROFILES=web    (Caddy serves the web project, see DEPLOYMENT.md)"
+                    }
+
+                    // Behind a proxy: the host verifies the proxy's tokens; the web project goes to the proxy's /login and /logout.
+                    "proxy" -> {
+                        "deploy/.env: COMPOSE_PROFILES=web, EOLENT_JWT_ISSUER_URI and EOLENT_JWT_AUDIENCE of your proxy, which goes in " +
+                            "front of the web project and the host    (the hub guide \"Using your company's sign-in and permission services\")"
+                    }
+
+                    else -> {
+                        "deploy/.env: COMPOSE_PROFILES=web, WEB_CLIENT_ID and WEB_SCOPE    (Caddy serves the web project, see DEPLOYMENT.md)"
+                    }
                 },
             )
         return Report("web add", ok = error == null, dryRun = false, steps = steps, error = error, next = next.takeIf { error == null })
@@ -405,3 +428,30 @@ internal class WebCommand(
         const val API_URL = "http://localhost:8081"
     }
 }
+
+/** The first @eolent/web that writes a web project behind a proxy (`add --auth proxy`). */
+internal const val FIRST_PROXY_WEB: String = "0.2.0-alpha.7"
+
+private val PRERELEASES = listOf("alpha", "beta", "rc")
+
+/**
+ * Whether [version] comes before [threshold] (SemVer with `-alpha.N`, `-beta.N`, `-rc.N` or none); a version that cannot be
+ * read is not judged.
+ */
+internal fun isOlder(
+    version: String,
+    threshold: String,
+): Boolean {
+    fun parse(text: String): List<Int>? {
+        val match = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?$""").matchEntire(text) ?: return null
+        val (major, minor, patch, label, number) = match.destructured
+        // A release comes after every prerelease of its version.
+        val pre = if (label.isEmpty()) Int.MAX_VALUE else PRERELEASES.indexOf(label) * PRERELEASE_RANK + number.toInt()
+        return listOf(major.toInt(), minor.toInt(), patch.toInt(), pre)
+    }
+    val given = parse(version) ?: return false
+    val first = parse(threshold) ?: return false
+    return given.zip(first).firstOrNull { (a, b) -> a != b }?.let { (a, b) -> a < b } ?: false
+}
+
+private const val PRERELEASE_RANK = 1_000_000

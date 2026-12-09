@@ -1,0 +1,13 @@
+package {{Package}}.api
+
+import com.eolentislabs.eolent.kernel.jobs.JobRegistration
+import {{Package}}.application.{{JobClass}}
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+
+/** Registers the code of the job {{JobName}}, which the module's manifest declares (the jobs module runs it). */
+@Configuration(proxyBeanMethods = false)
+class {{JobClass}}Configuration {
+    @Bean
+    fun {{jobBean}}(): JobRegistration = JobRegistration("{{JobName}}", {{JobClass}}())
+}

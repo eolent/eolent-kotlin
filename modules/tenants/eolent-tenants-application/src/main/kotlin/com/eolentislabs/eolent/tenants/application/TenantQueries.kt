@@ -3,7 +3,6 @@ package com.eolentislabs.eolent.tenants.application
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
-import com.eolentislabs.eolent.kernel.tenancy.ActiveTenants
 import com.eolentislabs.eolent.kernel.tenancy.TenantSeeds
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
@@ -24,8 +23,7 @@ public class TenantQueries(
     private val clock: Clock,
     private val options: TenantsOptions = TenantsOptions(),
 ) : TenantLookup,
-    TenantAdministratorHandover,
-    ActiveTenants {
+    TenantAdministratorHandover {
     /** One tenant; `404` when there is none. */
     public fun getRequired(id: UUID): Tenant = stores.tenants.get(id) ?: throw NotFoundException()
 
@@ -42,18 +40,6 @@ public class TenantQueries(
         status: TenantStatus?,
         text: String?,
     ): Int = stores.tenants.count(status, text)
-
-    /** Every active tenant, a page at a time (the kernel's tenant seeds run in each at startup). */
-    override fun activeTenantIds(): List<UUID> {
-        val ids = mutableListOf<UUID>()
-        var after: TenantPosition? = null
-        do {
-            val page = stores.tenants.list(PAGE, after, TenantStatus.ACTIVE, null)
-            ids += page.items.map { it.id }
-            after = page.items.lastOrNull()?.let { TenantPosition(it.createdAt, it.id) }
-        } while (page.hasMore && after != null)
-        return ids
-    }
 
     override fun get(id: UUID): TenantSummary? = stores.tenants.get(id)?.let(::summary)
 
@@ -72,10 +58,6 @@ public class TenantQueries(
     // that creates the administrator), or on its own.
     override fun complete(tenantId: UUID) {
         stores.pending.remove(tenantId)
-    }
-
-    private companion object {
-        const val PAGE = 200
     }
 
     private fun summary(tenant: Tenant) = TenantSummary(tenant.id, tenant.slug, tenant.name, tenant.status == TenantStatus.SUSPENDED)

@@ -10,6 +10,13 @@ x-host: &host-image
   image: {{name}}-host:${APP_VERSION:-local}
   # The settings of the host, by their Spring names (EOLENT_JWT_ISSUER_URI, EOLENT_TENANTS_SEED_0_SLUG, ...).
   env_file: .env
+  # The key ring of secret settings (new-key.sh), read-only. It is kept and backed up apart from the database. The key
+  # files are readable by their owner and group only (0640): the host's user joins the group of deploy/keys, which
+  # new-key.sh writes to .env, so no other account of the machine can read them.
+  volumes:
+    - ./keys:/run/eolent/keys:ro
+  group_add:
+    - "${EOLENT_KEYS_GID:?set EOLENT_KEYS_GID in .env to the group of deploy/keys (bash new-key.sh sets it)}"
 
 services:
   database:
@@ -60,6 +67,7 @@ services:
 {{/MySql}}
       SPRING_DATASOURCE_USERNAME: app
       SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD}
+      EOLENT_SECRETS_KEYS_PATH: /run/eolent/keys
     depends_on:
       database:
         condition: service_healthy
@@ -112,11 +120,14 @@ services:
       context: ../web
       # Vite puts the sign-in settings into the files, so they are build arguments. A web project that signs in at the
       # identity provider (`eolent web add`) refuses to build without them; one with the application's own sign-in
-      # (`--auth own`) needs none.
+      # (`--auth own`) needs none; one behind your proxy (`--auth proxy`) takes where the proxy's login and logout pages
+      # are, /login and /logout when they are empty.
       args:
         VITE_AUTHORITY: ${EOLENT_JWT_ISSUER_URI:-}
         VITE_CLIENT_ID: ${WEB_CLIENT_ID:-}
         VITE_SCOPE: ${WEB_SCOPE:-}
+        VITE_LOGIN_URL: ${WEB_LOGIN_URL:-}
+        VITE_LOGOUT_URL: ${WEB_LOGOUT_URL:-}
     image: {{name}}-web:${APP_VERSION:-local}
     restart: unless-stopped
     environment:
