@@ -77,6 +77,26 @@ class IdempotencyContractTest
         }
 
         @Test
+        fun `a completed claim with a longer retention keeps it, so a repeat on day 2 is still answered`() {
+            request {
+                store.claim(subject, key, "incoming", java.time.Duration.ofDays(7))
+                unitOfWork.run { em.persist(note()) }
+                store.complete(subject, key, response)
+            }
+            val expires =
+                jdbc.queryForObject("select expires_at from eolent_idempotency where idem_key = ?", java.sql.Timestamp::class.java, key)!!
+            // At least six days ahead: the 24 hours of a response would end on day 2.
+            assertTrue(
+                expires.toInstant() >
+                    java.time.Instant
+                        .now()
+                        .plus(java.time.Duration.ofDays(6)),
+                "expires at $expires",
+            )
+            assertNotNull(store.find(subject, key)?.response)
+        }
+
+        @Test
         fun `a request that does not commit leaves no claim and cannot store a response`() {
             request {
                 store.claim(subject, key, "hash-1")

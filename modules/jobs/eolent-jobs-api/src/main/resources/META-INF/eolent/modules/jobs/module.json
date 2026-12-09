@@ -1,0 +1,254 @@
+{
+  "manifestVersion": "0.2",
+  "name": "jobs",
+  "version": "0.2.0-alpha.6",
+  "displayName": "Jobs",
+  "description": "Background jobs: runs, schedules and holiday overrides (spec/jobs.md).",
+  "permissions": [
+    {
+      "name": "Jobs.Runs",
+      "displayName": "Job runs"
+    },
+    {
+      "name": "Jobs.Runs.Read",
+      "displayName": "See jobs and their runs",
+      "parent": "Jobs.Runs"
+    },
+    {
+      "name": "Jobs.Schedules",
+      "displayName": "Job schedules"
+    },
+    {
+      "name": "Jobs.Schedules.Manage",
+      "displayName": "Pause and resume job schedules",
+      "parent": "Jobs.Schedules"
+    },
+    {
+      "name": "Jobs.Calendars",
+      "displayName": "Calendars"
+    },
+    {
+      "name": "Jobs.Calendars.Manage",
+      "displayName": "Add and remove holidays",
+      "parent": "Jobs.Calendars"
+    },
+    {
+      "name": "Jobs.HostRuns",
+      "displayName": "Host job runs",
+      "scope": "host"
+    },
+    {
+      "name": "Jobs.HostRuns.Read",
+      "displayName": "See host jobs and their runs",
+      "parent": "Jobs.HostRuns",
+      "scope": "host"
+    },
+    {
+      "name": "Jobs.HostRuns.Prune",
+      "displayName": "Start the pruning of job runs",
+      "parent": "Jobs.HostRuns",
+      "scope": "host"
+    },
+    {
+      "name": "Jobs.HostSchedules",
+      "displayName": "Host job schedules",
+      "scope": "host"
+    },
+    {
+      "name": "Jobs.HostSchedules.Manage",
+      "displayName": "Pause and resume host job schedules",
+      "parent": "Jobs.HostSchedules",
+      "scope": "host"
+    }
+  ],
+  "entities": [
+    {
+      "name": "JobRun",
+      "tenancy": "tenantScoped",
+      "auditing": false,
+      "description": "A run of a perTenant or boundTenant job. The run is the record of itself and is not audited; starting it by hand is audited on its job's JobSchedule."
+    },
+    {
+      "name": "HostJobRun",
+      "tenancy": "none",
+      "auditing": false,
+      "description": "A run of a host job; not audited, like JobRun."
+    },
+    {
+      "name": "JobSchedule",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "description": "A job in a tenant, as the resource of the audited actions run, pause and resume; the resource id is the job's name. It has no rows of its own that the audit log records as changes."
+    },
+    {
+      "name": "HostJobSchedule",
+      "tenancy": "none",
+      "auditing": true,
+      "description": "A host job, as the resource of the audited actions run, pause and resume; like JobSchedule."
+    },
+    {
+      "name": "Holiday",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    }
+  ],
+  "events": [
+    {
+      "name": "jobs.run.failed",
+      "direction": "publishes",
+      "entity": "JobRun",
+      "description": "A run of a perTenant or boundTenant job failed its last attempt (spec/jobs.md, section 7)."
+    },
+    {
+      "name": "jobs.host-run.failed",
+      "direction": "publishes",
+      "entity": "HostJobRun",
+      "description": "A run of a host job failed its last attempt (spec/jobs.md, section 7)."
+    }
+  ],
+  "jobs": [
+    {
+      "name": "Jobs.Runs.Prune",
+      "displayName": "Remove old job runs",
+      "schedule": {
+        "cron": "30 3 * * *",
+        "timeZone": "UTC"
+      },
+      "tenancy": "host",
+      "timeout": "PT30M",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT5M"
+      },
+      "missedRuns": "runOnce",
+      "runPermission": "Jobs.HostRuns.Prune"
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "jobsJobsList",
+      "method": "GET",
+      "path": "/api/v1/jobs",
+      "permission": "Jobs.Runs.Read"
+    },
+    {
+      "operationId": "jobsJobsRun",
+      "method": "POST",
+      "path": "/api/v1/jobs/{jobName}/actions/run",
+      "permission": "Jobs.Runs.Read",
+      "entity": "JobSchedule"
+    },
+    {
+      "operationId": "jobsJobsPause",
+      "method": "POST",
+      "path": "/api/v1/jobs/{jobName}/actions/pause",
+      "permission": "Jobs.Schedules.Manage",
+      "entity": "JobSchedule"
+    },
+    {
+      "operationId": "jobsJobsResume",
+      "method": "POST",
+      "path": "/api/v1/jobs/{jobName}/actions/resume",
+      "permission": "Jobs.Schedules.Manage",
+      "entity": "JobSchedule"
+    },
+    {
+      "operationId": "jobsJobRunsList",
+      "method": "GET",
+      "path": "/api/v1/job-runs",
+      "permission": "Jobs.Runs.Read",
+      "entity": "JobRun"
+    },
+    {
+      "operationId": "jobsJobRunsGet",
+      "method": "GET",
+      "path": "/api/v1/job-runs/{jobRunId}",
+      "permission": "Jobs.Runs.Read",
+      "entity": "JobRun"
+    },
+    {
+      "operationId": "jobsHostJobsList",
+      "method": "GET",
+      "path": "/api/v1/host-jobs",
+      "permission": "Jobs.HostRuns.Read",
+      "tenancy": "none"
+    },
+    {
+      "operationId": "jobsHostJobsRun",
+      "method": "POST",
+      "path": "/api/v1/host-jobs/{jobName}/actions/run",
+      "permission": "Jobs.HostRuns.Read",
+      "tenancy": "none",
+      "entity": "HostJobSchedule"
+    },
+    {
+      "operationId": "jobsHostJobsPause",
+      "method": "POST",
+      "path": "/api/v1/host-jobs/{jobName}/actions/pause",
+      "permission": "Jobs.HostSchedules.Manage",
+      "tenancy": "none",
+      "entity": "HostJobSchedule"
+    },
+    {
+      "operationId": "jobsHostJobsResume",
+      "method": "POST",
+      "path": "/api/v1/host-jobs/{jobName}/actions/resume",
+      "permission": "Jobs.HostSchedules.Manage",
+      "tenancy": "none",
+      "entity": "HostJobSchedule"
+    },
+    {
+      "operationId": "jobsHostJobRunsList",
+      "method": "GET",
+      "path": "/api/v1/host-job-runs",
+      "permission": "Jobs.HostRuns.Read",
+      "tenancy": "none",
+      "entity": "HostJobRun"
+    },
+    {
+      "operationId": "jobsHostJobRunsGet",
+      "method": "GET",
+      "path": "/api/v1/host-job-runs/{hostJobRunId}",
+      "permission": "Jobs.HostRuns.Read",
+      "tenancy": "none",
+      "entity": "HostJobRun"
+    },
+    {
+      "operationId": "jobsHolidaysList",
+      "method": "GET",
+      "path": "/api/v1/holidays",
+      "permission": "Jobs.Runs.Read",
+      "entity": "Holiday"
+    },
+    {
+      "operationId": "jobsHolidaysCreate",
+      "method": "POST",
+      "path": "/api/v1/holidays",
+      "permission": "Jobs.Calendars.Manage",
+      "entity": "Holiday"
+    },
+    {
+      "operationId": "jobsHolidaysDelete",
+      "method": "DELETE",
+      "path": "/api/v1/holidays/{holidayId}",
+      "permission": "Jobs.Calendars.Manage",
+      "entity": "Holiday"
+    }
+  ],
+  "errors": [
+    {
+      "code": "Jobs.Runs.AlreadyRunning",
+      "status": 409,
+      "description": "The job has a run in progress in this tenant.",
+      "arguments": [
+        "job"
+      ]
+    }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": [
+      "i18n/jobs/en.json"
+    ]
+  }
+}

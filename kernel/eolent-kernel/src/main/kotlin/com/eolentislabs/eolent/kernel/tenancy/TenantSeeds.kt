@@ -14,11 +14,6 @@ public interface TenantSeed {
     public fun ensure()
 }
 
-/** The tenants that are active. The tenants module provides it; a single-tenant deployment needs none. */
-public interface ActiveTenants {
-    public fun activeTenantIds(): List<UUID>
-}
-
 /** Runs every [TenantSeed] in a tenant, as system work (no caller), in the order given. */
 public class TenantSeeds(
     seeds: List<TenantSeed>,
@@ -42,10 +37,10 @@ public class TenantSeeds(
      */
     public fun ensureAll(
         fixedTenantId: UUID?,
-        active: ActiveTenants?,
+        active: ActiveTenantList?,
     ): Map<UUID, RuntimeException> {
         if (seeds.isEmpty()) return emptyMap()
-        val tenants = fixedTenantId?.let(::listOf) ?: active?.activeTenantIds().orEmpty()
+        val tenants = fixedTenantId?.let(::listOf) ?: active?.listActive().orEmpty()
         val failures = linkedMapOf<UUID, RuntimeException>()
         for (tenant in tenants) {
             try {

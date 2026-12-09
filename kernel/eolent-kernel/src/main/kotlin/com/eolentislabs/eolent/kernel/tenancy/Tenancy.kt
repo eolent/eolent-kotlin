@@ -39,3 +39,16 @@ public data class TenancyOptions(
     /** The fixed tenant of a single-tenant deployment (step 4). */
     val fixedTenantId: UUID? = null,
 )
+
+/** Lists the tenants whose status is `active`: the targets of `perTenant` jobs. The tenants module provides it. */
+public fun interface ActiveTenantList {
+    public fun listActive(): List<UUID>
+}
+
+/**
+ * The bound tenant of a module (hub `spec/tenancy.md` section 4, ADR 0017): the one tenant its `boundTenant` jobs run in,
+ * or null when the deployment binds none.
+ */
+public fun interface BoundTenantProvider {
+    public fun boundTenant(module: String): UUID?
+}

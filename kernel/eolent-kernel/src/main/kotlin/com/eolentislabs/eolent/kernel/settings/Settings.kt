@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.manifest.ManifestSetting
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.secrets.SecretProtector
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import tools.jackson.databind.JsonNode
@@ -73,6 +74,8 @@ public class Settings(
     private val clock: Clock,
     private val options: SettingsOptions = SettingsOptions(),
     private val cache: SettingCache = SettingCache(),
+    /** Encrypts and decrypts secret settings; without it a secret can be neither written nor read. */
+    private val secrets: SecretProtector? = null,
 ) {
     private val declared: Map<String, ManifestSetting> = modules.manifests.flatMap { it.settings }.associateBy { it.name }
 
@@ -88,7 +91,7 @@ public class Settings(
         val who = context ?: current()
         for (level in levels(setting.scope)) {
             if (!hasOwner(level, who)) continue
-            read(key(setting, level, who))?.let { convert(setting.valueType, it) }?.let { return it }
+            read(key(setting, level, who))?.let { decode(setting, it) }?.let { return it }
         }
         return setting.default?.let { fromDefault(setting.valueType, it) } ?: typeDefault(setting.valueType)
     }
@@ -125,7 +128,7 @@ public class Settings(
         val setting = find(name)
         val who = context ?: current()
         if (level !in levels(setting.scope) || !hasOwner(level, who)) return null
-        return read(key(setting, level, who))?.let { convert(setting.valueType, it) }
+        return read(key(setting, level, who))?.let { decode(setting, it) }
     }
 
     /**
@@ -148,7 +151,7 @@ public class Settings(
         val who = context ?: current()
         checkLevel(setting, level, who)
         val json =
-            toJson(setting.valueType, value)
+            encode(setting, value)
                 ?: throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Pointer("/value"))
         val key = key(setting, level, who)
         store.set(key, json)
@@ -168,6 +171,83 @@ public class Settings(
         store.remove(key)
         cache.invalidate(key)
     }
+
+    /**
+     * The plain value of the secret setting [name] that applies (tenant, then global), or null when none is set: what a
+     * module's code sends to an outside service. Never log it.
+     */
+    public fun secret(
+        name: String,
+        context: SettingContext? = null,
+    ): String? {
+        val setting = find(name)
+        require(setting.valueType == ManifestSetting.ValueType.SECRET) { "The setting \"$name\" is not a secret setting." }
+        val who = context ?: current()
+        for (level in levels(setting.scope)) {
+            if (!hasOwner(level, who)) continue
+            read(key(setting, level, who))?.let { decode(setting, it) }?.let { return (it as ManifestValue.Text).value }
+        }
+        return null
+    }
+
+    /** Whether a value is stored at exactly [level], and when it last changed: what the API shows of a secret. */
+    public fun state(
+        name: String,
+        level: SettingLevel,
+        context: SettingContext? = null,
+    ): SettingState {
+        val setting = find(name)
+        val who = context ?: current()
+        if (level !in levels(setting.scope) || !hasOwner(level, who)) return SettingState(false, null)
+        val entry = store.entry(key(setting, level, who)) ?: return SettingState(false, null)
+        return SettingState(true, entry.updatedAt)
+    }
+
+    /**
+     * Writes [name]'s value at [key] again with the current key when it was protected with an older one, unless it changed
+     * meanwhile. Returns true when it wrote it. The re-encryption jobs call it for every stored secret.
+     */
+    public fun reencrypt(
+        name: String,
+        key: SettingKey,
+        stored: JsonNode,
+    ): Boolean {
+        val setting = find(name)
+        val protector = secrets ?: return false
+        if (setting.valueType != ManifestSetting.ValueType.SECRET || !stored.isString) return false
+        if (!protector.needsReencryption(stored.stringValue())) return false
+        val again = JsonNodeFactory.instance.stringNode(protector.protect(name, protector.unprotect(name, stored.stringValue())))
+        val replaced = store.replace(key, stored, again)
+        if (replaced) cache.invalidate(key)
+        return replaced
+    }
+
+    /** The names of the declared secret settings. */
+    public val secretNames: List<String> get() = declared.values.filter { it.valueType == ManifestSetting.ValueType.SECRET }.map { it.name }
+
+    private fun decode(
+        setting: ManifestSetting,
+        node: JsonNode,
+    ): ManifestValue? {
+        if (setting.valueType != ManifestSetting.ValueType.SECRET) return convert(setting.valueType, node)
+        if (!node.isString) return null
+        return ManifestValue.Text(protector(setting).unprotect(setting.name, node.stringValue()))
+    }
+
+    // A secret is protected before the store sees it; an empty one is refused (spec/settings.md section 2).
+    private fun encode(
+        setting: ManifestSetting,
+        value: ManifestValue,
+    ): JsonNode? {
+        if (setting.valueType != ManifestSetting.ValueType.SECRET) return toJson(setting.valueType, value)
+        val text = (value as? ManifestValue.Text)?.value?.takeIf { it.isNotEmpty() } ?: return null
+        return JsonNodeFactory.instance.stringNode(protector(setting).protect(setting.name, text))
+    }
+
+    private fun protector(setting: ManifestSetting): SecretProtector =
+        checkNotNull(secrets) {
+            "The secret setting \"${setting.name}\" needs the deployment's key ring: configure eolent.secrets (docs/configuration.md)."
+        }
 
     private fun typed(
         name: String,
@@ -278,7 +358,8 @@ private fun convert(
             if (node.isNumber) ManifestValue.Number(node.decimalValue()) else null
         }
 
-        ManifestSetting.ValueType.STRING -> {
+        // A secret's stored form is protected text; Settings decodes it, never this function.
+        ManifestSetting.ValueType.STRING, ManifestSetting.ValueType.SECRET -> {
             if (node.isString) ManifestValue.Text(node.stringValue()) else null
         }
     }
@@ -307,7 +388,7 @@ private fun toJson(
             nodes.numberNode(value.value)
         }
 
-        type == ManifestSetting.ValueType.STRING && value is ManifestValue.Text -> {
+        (type == ManifestSetting.ValueType.STRING || type == ManifestSetting.ValueType.SECRET) && value is ManifestValue.Text -> {
             nodes.stringNode(value.value)
         }
 
@@ -328,5 +409,5 @@ private fun typeDefault(type: ManifestSetting.ValueType): ManifestValue =
         ManifestSetting.ValueType.BOOLEAN -> ManifestValue.Bool(false)
         ManifestSetting.ValueType.INTEGER -> ManifestValue.Integer(0)
         ManifestSetting.ValueType.NUMBER -> ManifestValue.Number(BigDecimal.ZERO)
-        ManifestSetting.ValueType.STRING -> ManifestValue.Text("")
+        ManifestSetting.ValueType.STRING, ManifestSetting.ValueType.SECRET -> ManifestValue.Text("")
     }

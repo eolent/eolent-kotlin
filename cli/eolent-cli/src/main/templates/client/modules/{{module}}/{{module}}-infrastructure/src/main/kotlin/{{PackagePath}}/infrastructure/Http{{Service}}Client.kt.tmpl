@@ -1,0 +1,43 @@
+package {{Package}}.infrastructure
+
+import com.eolentislabs.eolent.http.EolentHttpClients
+{{#Key}}
+import com.eolentislabs.eolent.kernel.settings.Settings
+{{/Key}}
+import {{Package}}.application.{{Service}}Client
+
+/**
+ * {{Service}} over HTTP: timeouts, retries only for safe calls, a circuit breaker and telemetry from EolentHttpClients;
+ * the base address from the setting {{BaseSetting}}{{#Key}}, the API key from the secret setting {{KeySetting}}{{/Key}}.
+ */
+class Http{{Service}}Client(
+    clients: EolentHttpClients,
+{{#Key}}
+    private val settings: Settings,
+{{/Key}}
+) : {{Service}}Client {
+    // The address is an operator's setting: checked (no internal address, pinned, no redirect) like any address set at run time.
+    private val client =
+        clients.client("{{clientName}}") {
+            baseAddressSetting = "{{BaseSetting}}"
+            checkAddresses = true
+        }
+
+    override fun status(): Int =
+        client
+            .get()
+            .uri("/")
+{{#Key}}
+            .header("{{Header}}", apiKey())
+{{/Key}}
+            .retrieve()
+            .onStatus({ it.is4xxClientError }) { _, _ -> }
+            .toBodilessEntity()
+            .statusCode
+            .value()
+{{#Key}}
+
+    // The key of the current tenant, or the deployment's: never logged, never in an exception message.
+    private fun apiKey(): String = checkNotNull(settings.secret("{{KeySetting}}")) { "The secret setting {{KeySetting}} is not set." }
+{{/Key}}
+}
