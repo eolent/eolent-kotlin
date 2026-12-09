@@ -74,6 +74,14 @@ class CliApp internal constructor(
                 EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
             }
 
+            words == "job add" -> {
+                JobAdd(args, workingDirectory).run()
+            }
+
+            words == "client add" -> {
+                ClientAdd(args, workingDirectory).run()
+            }
+
             // Main starts the server itself (it writes no report); here only its usage problems are left.
             // (Args.parse's own problems are reported before this.)
             args.positional.first() == "mcp" -> {
@@ -187,6 +195,18 @@ class CliApp internal constructor(
                          same entity add again with --ui: a file that is already the same is skipped, and a file changed by
                          hand stops the command before it writes anything.
 
+              job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<5 fields>"]
+                         [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission]
+                         A background job (spec/jobs.md, docs/integrations.md): its class in the application layer, its
+                         registration, its manifest entry (the module prefix is added to the name) with the run
+                         permission <Module>.Jobs.Run (<Module>.HostJobs.Run for a host job), and a test. Without --cron
+                         it runs only when started. The job's work must be safe to run again for the same occurrence.
+              client add <Service> --module <Module> [--base-address <https address>] [--auth none|key] [--header <name>]
+                         A client of an outside service (docs/integrations.md): its interface, its implementation on
+                         EolentHttpClients (timeouts, safe retries, a circuit breaker), the setting <Module>.<Service>.
+                         BaseAddress and with --auth key the secret setting <Module>.<Service>.ApiKey sent in --header
+                         (X-Api-Key), and a test against recorded answers.
+
               migrations add <Name>
                          An empty migration for a change written by hand, with the next free version, in both databases'
                          folders (src/main/resources/db/migration/postgresql and mysql). entity add writes its table itself.
@@ -233,9 +253,36 @@ internal data class Args(
 
     companion object {
         private val knownFlags =
-            setOf("--json", "--dry-run", "--help", "--here", "--ui", "--delete", "--no-create", "--no-update", "--allow-database")
+            setOf(
+                "--json",
+                "--dry-run",
+                "--help",
+                "--here",
+                "--ui",
+                "--delete",
+                "--no-create",
+                "--no-update",
+                "--allow-database",
+                "--no-run-permission",
+            )
         private val knownOptions =
-            setOf("--database", "--package", "--entity", "--plural", "--module", "--field", "--auth", "--delete-permission", "--root")
+            setOf(
+                "--database",
+                "--package",
+                "--entity",
+                "--plural",
+                "--module",
+                "--field",
+                "--auth",
+                "--delete-permission",
+                "--root",
+                "--tenancy",
+                "--cron",
+                "--time-zone",
+                "--calendar",
+                "--base-address",
+                "--header",
+            )
 
         fun parse(words: List<String>): Args {
             val positional = mutableListOf<String>()
