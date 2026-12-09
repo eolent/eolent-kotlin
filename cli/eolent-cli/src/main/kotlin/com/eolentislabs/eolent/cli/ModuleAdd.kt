@@ -273,7 +273,8 @@ internal class EntityAdd(
         val code = EntityCode(entity!!, fields)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
-        planFiles(module, manifest, entity, plural, code, rows)
+        val isolationSeeded = Isolation.seeded(module.app)
+        planFiles(module, manifest, entity, plural, code, rows, isolationSeeded)
         val definitionPath = EntityDefinitions.path(module, entity)
         val guesses =
             guessed.map {
@@ -282,7 +283,7 @@ internal class EntityAdd(
             }
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
-        val next = guesses + next(module, plural)
+        val next = guesses + next(module, plural, isolationSeeded)
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
@@ -294,8 +295,9 @@ internal class EntityAdd(
     private fun next(
         module: ModuleNames,
         plural: String,
+        isolationSeeded: Boolean,
     ): List<String> =
-        listOfNotNull(Isolation.HINT.takeIf { !Isolation.seeded(module.app) }) +
+        listOfNotNull(Isolation.HINT.takeIf { !isolationSeeded }) +
             listOf(
                 "./gradlew build    (the generated test runs on a real database)",
                 "grant ${operations.permissions().joinToString { "${module.pascal}.$plural.$it" }} to the roles that need them",
@@ -309,6 +311,7 @@ internal class EntityAdd(
         plural: String,
         code: EntityCode,
         rows: List<Pair<String, String>>,
+        isolationSeeded: Boolean,
     ) {
         val fields = code.fields
         val tests =
@@ -318,7 +321,7 @@ internal class EntityAdd(
         val values =
             module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values() +
                 Lookups.values(rows) + ("PositionSize" to if (lookup) "4" else "3")
-        val isolation = Isolation.flags(module.app, operations)
+        val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
         Manifests.addEntity(manifest, module, entity, plural, operations)
@@ -664,12 +667,12 @@ internal object Isolation {
             "eolent.identity.seed[1] and [2]) do not both have the second tenant, its administrator and a user with no role " +
             "(add them together as eolent new writes them, then run entity add again for the test)"
 
-    /** The template flags of the isolation and permission tests: none when the seeds are not there. */
+    /** The template flags of the isolation and permission tests: none when [seeded] is false (see [seeded]). */
     fun flags(
-        app: Application,
+        seeded: Boolean,
         operations: EntityOperations,
     ): Set<String> =
-        if (!seeded(app)) {
+        if (!seeded) {
             emptySet()
         } else {
             setOfNotNull(
@@ -681,19 +684,30 @@ internal object Isolation {
             )
         }
 
-    /** Both halves: the constants the test signs in with, and the development seeds that make those principals exist. */
+    /**
+     * Both halves, and that they agree: each constant the test signs in with (`DevTokens.SECOND_TENANT`,
+     * `SECOND_ADMINISTRATOR`, `NO_ROLE_USER`) is the value of its development seed in `application-dev.properties`
+     * (`eolent.tenants.seed[1].id`, `eolent.identity.seed[1].principal-id`, `eolent.identity.seed[2].principal-id`), so the
+     * principals the test signs in as exist, in the tenants it names.
+     */
     fun seeded(app: Application): Boolean {
         val tokens = app.root.resolve("src/main/kotlin/${app.pkg.replace('.', '/')}/DevTokens.kt")
         val properties = app.root.resolve("src/main/resources/application-dev.properties")
         if (!Files.isRegularFile(tokens) || !Files.isRegularFile(properties)) return false
         val constants = Files.readString(tokens)
-        val seeds = Files.readString(properties)
-        return listOf("SECOND_TENANT", "SECOND_ADMINISTRATOR", "NO_ROLE_USER").all { it in constants } &&
-            SEEDS.all { it in seeds }
+        val seeds = Files.readAllLines(properties).map { it.trim() }
+        return SEEDS.all { (constant, key) ->
+            val value = Regex("""const val $constant = "([^"]+)"""").find(constants)?.groupValues?.get(1)
+            value != null && "$key=$value" in seeds
+        }
     }
 
     private val SEEDS =
-        listOf("eolent.tenants.seed[1].id=", "eolent.identity.seed[1].principal-id=", "eolent.identity.seed[2].principal-id=")
+        listOf(
+            "SECOND_TENANT" to "eolent.tenants.seed[1].id",
+            "SECOND_ADMINISTRATOR" to "eolent.identity.seed[1].principal-id",
+            "NO_ROLE_USER" to "eolent.identity.seed[2].principal-id",
+        )
 }
 
 /** The templates packed into this jar, with the index of each (a jar's resources cannot be listed). */

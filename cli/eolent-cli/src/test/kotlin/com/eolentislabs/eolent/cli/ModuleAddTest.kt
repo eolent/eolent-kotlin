@@ -285,6 +285,11 @@ class ModuleAddTest {
         assertEquals(0, eolent(app, "entity", "add", "Remark", "--module", "Tracker").first)
         assertFalse(app.resolve("src/test/kotlin/com/example/tickets/RemarksApiTest.kt").readText().contains("another tenant"))
         properties.writeText(seeded)
+        // The seeds are there, but not the principals the constants name (another seed in that place): no isolation checks.
+        properties.writeText(seeded.replace("eolent.identity.seed[1].principal-id=", "eolent.identity.seed[1].principal-id=x-"))
+        assertEquals(0, eolent(app, "entity", "add", "Note2", "--module", "Tracker").first)
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/Note2sApiTest.kt").readText().contains("another tenant"))
+        properties.writeText(seeded)
         // An application made before the seeds had them: the test leaves the checks out and the report says why.
         val tokens = app.resolve("src/main/kotlin/com/example/tickets/DevTokens.kt")
         tokens.writeText(tokens.readText().replace("SECOND_TENANT", "OTHER"))
