@@ -50,4 +50,18 @@ fun ratesLoad(rates: RatesService) = JobRegistration("Rates.Cnb.Load", EolentJob
 
 ## Webhooks in
 
-An outside service that calls the application (a payment gateway, a bank) gets an endpoint of its own in the module that owns the effect, made with the incoming-webhook helper of `eolent-kernel-web` (the next step of the integrations work; until it is merged this section describes what it will do). Before the handler runs, the helper limits the body, takes the tenant from the endpoint's configuration (never from the body alone), verifies the signature on the raw bytes with the secret from a secret setting, and claims the sender's event id, so a repeated notification has one effect. **The handler answers quickly**: it verifies, stores and answers `2xx`, and leaves longer work to a job or an event handler, so the sender's timeout never decides the outcome.
+An outside service that calls the application (a payment gateway, a bank) gets an endpoint of its own in the module that owns the effect, made with the incoming-webhook helper of `eolent-kernel-web`. Before the handler runs, the helper limits the body, takes the tenant from the endpoint's configuration (never from the body alone), verifies the signature on the raw bytes with the secret from a secret setting, and claims the sender's event id, so a repeated notification has one effect.
+
+```kotlin
+@Bean
+fun paymentsHook(payments: PaymentService) =
+    IncomingWebhookEndpoint(
+        name = "payments-gateway",
+        path = "/hooks/payments/{registration}",
+        tenant = IncomingTenant.ByRegistration("registration") { segment -> payments.tenantOfRegistration(segment) },
+        verification = IncomingVerification.StandardWebhooks, // or Hmac(header = "X-Signature", prefix = "sha256=") with eventId = IncomingEventId.JsonField("/id")
+        secretSetting = "Payments.Gateway.WebhookSecret",
+    ) { notification, outbox -> payments.record(notification, outbox); IncomingWebhookResponse(202) }
+```
+
+The handler runs inside a unit of work, which commits its changes and the claim of the event id together: a failed handler releases the claim, so the sender's retry runs again, and a repeated event id (kept 7 days) gets the first answer without a second effect, also while the first still runs (`409`). A request over the body limit (256 KiB) is `413`; a wrong or old signature, no signature and an unknown registration are the same `401`. **The handler answers quickly**: it verifies, stores and answers `2xx`, and leaves longer work to a job or an event handler, so the sender's timeout never decides the outcome.

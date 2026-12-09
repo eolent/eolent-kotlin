@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -36,11 +37,13 @@ public class JdbcIdempotencyStore(
         val subject: String,
         val key: String,
         val requestHash: String,
+        /** How long the completed response is kept at least. */
+        val retainFor: Duration = IdempotencyLimits.RESPONSE_LIFETIME,
     )
 
     private class Held {
         val pending = mutableListOf<Claim>()
-        val committed = mutableMapOf<Pair<String, String>, UUID>()
+        val committed = mutableMapOf<Pair<String, String>, Claim>()
     }
 
     private val held = ThreadLocal<Held>()
@@ -79,14 +82,28 @@ public class JdbcIdempotencyStore(
         held.set(Held().apply { pending += Claim(ids.next(), subject, key, requestHash) })
     }
 
+    override fun claim(
+        subject: String,
+        key: String,
+        requestHash: String,
+        retainFor: Duration,
+    ) {
+        held.set(
+            Held().apply {
+                pending +=
+                    Claim(ids.next(), subject, key, requestHash, maxOf(retainFor, IdempotencyLimits.RESPONSE_LIFETIME))
+            },
+        )
+    }
+
     override fun complete(
         subject: String,
         key: String,
         response: IdempotencyResponse,
     ): Boolean {
-        val id = held.get()?.committed?.get(subject to key)
+        val claim = held.get()?.committed?.get(subject to key)
         held.remove()
-        if (id == null) return false
+        if (claim == null) return false
         val updated =
             jdbc
                 .sql(
@@ -99,8 +116,9 @@ public class JdbcIdempotencyStore(
                     response.location,
                     response.etag,
                     response.body,
-                    vendor.instant(clock.instant() + IdempotencyLimits.RESPONSE_LIFETIME),
-                    vendor.uuid(id),
+                    // The claim's own retention when it is longer (an incoming webhook's 7 days), never shorter.
+                    vendor.instant(clock.instant() + claim.retainFor),
+                    vendor.uuid(claim.id),
                 ).update()
         return updated == 1
     }
@@ -109,10 +127,10 @@ public class JdbcIdempotencyStore(
         subject: String,
         key: String,
     ) {
-        val id = held.get()?.committed?.get(subject to key)
+        val claim = held.get()?.committed?.get(subject to key)
         held.remove()
-        if (id == null) return
-        jdbc.sql("delete from eolent_idempotency where id = ? and completed = ?").args(vendor.uuid(id), false).update()
+        if (claim == null) return
+        jdbc.sql("delete from eolent_idempotency where id = ? and completed = ?").args(vendor.uuid(claim.id), false).update()
     }
 
     /**
@@ -162,7 +180,7 @@ public class JdbcIdempotencyStore(
     /** The claims [saveClaims] returned are committed: this request may now complete or release its key. */
     internal fun saved(claims: List<Claim>) {
         val state = held.get() ?: return
-        for (claim in claims) state.committed[claim.subject to claim.key] = claim.id
+        for (claim in claims) state.committed[claim.subject to claim.key] = claim
     }
 
     /** The commit that saved [claims] failed and the attempt will be repeated: the next attempt saves them again. */
