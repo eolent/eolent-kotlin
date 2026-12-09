@@ -44,6 +44,11 @@ public class EolentSettingsAutoConfiguration {
         modules: ObjectProvider<ModuleSet>,
         environment: Environment,
     ): SecretProtectorHolder {
+        val production = environment.acceptsProfiles(Profiles.of("production", "prod"))
+        // Inline keys sit in the configuration next to everything else: for development and tests, never production.
+        check(!production || properties.inlineKeys.isEmpty()) {
+            "eolent.secrets.inline-keys is for development and tests: a production host keeps its keys in eolent.secrets.keys-path."
+        }
         val ring =
             when {
                 // A key folder without a current key is a deployment that has made no key yet: no ring, as with no folder.
@@ -61,7 +66,7 @@ public class EolentSettingsAutoConfiguration {
                 ?.flatMap { it.settings }
                 ?.filter { it.valueType == ManifestSetting.ValueType.SECRET }
                 .orEmpty()
-        check(ring != null || secrets.isEmpty() || !environment.acceptsProfiles(Profiles.of("production", "prod"))) {
+        check(ring != null || secrets.isEmpty() || !production) {
             "The installed modules declare secret settings (${secrets.joinToString { it.name }}), but no key ring is configured: set " +
                 "eolent.secrets.keys-path and eolent.secrets.current-key. Without the keys every stored secret is unreadable."
         }

@@ -1,0 +1,10 @@
+package {{Package}}.application
+
+/**
+ * The outside service {{Service}} as the {{Module}} module calls it (docs/integrations.md). Each call names what to look
+ * up, never an address; a service that cannot answer throws 503 Eolent.Unavailable.
+ */
+interface {{Service}}Client {
+    /** The status of the service's root: replace it with the calls the module needs. */
+    fun status(): Int
+}

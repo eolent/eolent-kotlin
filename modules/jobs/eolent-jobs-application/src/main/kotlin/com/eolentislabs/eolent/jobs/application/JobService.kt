@@ -236,13 +236,18 @@ public class JobService(
     ): JobRunRecord {
         val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
         val run = checkNotNull(scheduler.newRun(job.name, tenantId, trigger, starter, now))
+        var inserted = false
         try {
             unitOfWork.run { outbox ->
+                inserted = false
                 store.insertInTransaction(run)
+                inserted = true
                 record(outbox)
             }
         } catch (violation: UniqueViolationException) {
-            if (store.exists(run.job, run.tenantKey, run.scheduledAt)) throw violation
+            // The run and the lock are inserted together: a violation of either (a second start at the same instant hits
+            // the run's key) means a run of the job is in progress for this target. One after them is not, and stays.
+            if (inserted) throw violation
             throw ModuleException(ALREADY_RUNNING, "The job has a run in progress.", mapOf("job" to job.name))
         }
         return run

@@ -4,6 +4,8 @@ How a module of this stack talks to the world outside the application. The contr
 
 ## Calling an outside service
 
+`eolent client add <Service> --module <Module> [--base-address https://...] [--auth key]` writes such a client, its settings and a test.
+
 One client per outside service, made by `EolentHttpClients` (artifact `eolent-kernel-http`, a bean when the artifact is on the classpath):
 
 ```kotlin
@@ -27,7 +29,7 @@ What every client does, without code of its own:
 ### Addresses and credentials
 
 - **Addresses come from settings** (`baseAddressSetting`), read at every call, so a test or a staging deployment points the client elsewhere without a code change. An address a tenant or an operator can set is checked: `checkAddresses = true` resolves the host once, refuses private, loopback, link-local, unspecified and other internal addresses (IPv4, IPv6, IPv4-mapped and NAT64 IPv6), connects to the addresses that passed (a second, different DNS answer cannot redirect it) and keeps the host name for TLS. `https` is required. A test deployment may exempt `host:port` pairs with `eolent.outgoing-addresses.exempt`; a production profile refuses to start with one.
-- **Credentials are secret settings**, read with `settings.secret("Rates.Cnb.ApiKey")` in the tenant of the call, never in code or a configuration file of the repository (ADR 0020). A credential set at `global` scope, or in the deployment's configuration, is sent only to an address that tenants cannot change; a tenant that sets an address uses only its own `tenant` credential with it (ADR 0022 decision 5). No code enforces this: it is how a client is written. The clients that `eolent client add` writes (the command comes with the command line's step of the I4 plan) follow it: their base address is a `global` setting, checked like a tenant's. A client that lets tenants set the address must read the credential at `tenant` scope.
+- **Credentials are secret settings**, read with `settings.secret("Rates.Cnb.ApiKey")` in the tenant of the call, never in code or a configuration file of the repository (ADR 0020). A credential set at `global` scope, or in the deployment's configuration, is sent only to an address that tenants cannot change; a tenant that sets an address uses only its own `tenant` credential with it (ADR 0022 decision 5). No code enforces this: it is how a client is written. The clients that `eolent client add` writes follow it: their base address is a `global` setting, checked like a tenant's. A client that lets tenants set the address must read the credential at `tenant` scope.
 - **One operation per use.** An operation names what to look up, never where to call; it never forwards its caller's body or headers to an outside service (ADR 0022 decision 6).
 
 ### Testing a client
@@ -36,7 +38,7 @@ Serve recorded answers from the JDK's `com.sun.net.httpserver.HttpServer` on loo
 
 ## Background jobs
 
-A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
+`eolent job add <Name> --module <Module> [--cron "<5 fields>"] [--time-zone <IANA>] [--calendar <calendar>]` writes a job, its registration, its manifest entry and a test. A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
 
 ```kotlin
 @Bean
@@ -50,4 +52,18 @@ fun ratesLoad(rates: RatesService) = JobRegistration("Rates.Cnb.Load", EolentJob
 
 ## Webhooks in
 
-An outside service that calls the application (a payment gateway, a bank) gets an endpoint of its own in the module that owns the effect, made with the incoming-webhook helper of `eolent-kernel-web` (the next step of the integrations work; until it is merged this section describes what it will do). Before the handler runs, the helper limits the body, takes the tenant from the endpoint's configuration (never from the body alone), verifies the signature on the raw bytes with the secret from a secret setting, and claims the sender's event id, so a repeated notification has one effect. **The handler answers quickly**: it verifies, stores and answers `2xx`, and leaves longer work to a job or an event handler, so the sender's timeout never decides the outcome.
+An outside service that calls the application (a payment gateway, a bank) gets an endpoint of its own in the module that owns the effect, made with the incoming-webhook helper of `eolent-kernel-web`. Before the handler runs, the helper limits the body, takes the tenant from the endpoint's configuration (never from the body alone), verifies the signature on the raw bytes with the secret from a secret setting, and claims the sender's event id, so a repeated notification has one effect.
+
+```kotlin
+@Bean
+fun paymentsHook(payments: PaymentService) =
+    IncomingWebhookEndpoint(
+        name = "payments-gateway",
+        path = "/hooks/payments/{registration}",
+        tenant = IncomingTenant.ByRegistration("registration") { segment -> payments.tenantOfRegistration(segment) },
+        verification = IncomingVerification.StandardWebhooks, // or Hmac(header = "X-Signature", prefix = "sha256=") with eventId = IncomingEventId.JsonField("/id")
+        secretSetting = "Payments.Gateway.WebhookSecret",
+    ) { notification, outbox -> payments.record(notification, outbox); IncomingWebhookResponse(202) }
+```
+
+The handler runs inside a unit of work, which commits its changes and the claim of the event id together: a failed handler releases the claim, so the sender's retry runs again, and a repeated event id (kept 7 days) gets the first answer without a second effect, also while the first still runs (`409`). A request over the body limit (256 KiB) is `413`; a wrong or old signature, no signature and an unknown registration are the same `401`. **The handler answers quickly**: it verifies, stores and answers `2xx`, and leaves longer work to a job or an event handler, so the sender's timeout never decides the outcome.

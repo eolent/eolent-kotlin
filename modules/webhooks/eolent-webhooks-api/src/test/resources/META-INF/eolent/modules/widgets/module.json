@@ -1,0 +1,13 @@
+{
+  "manifestVersion": "0.2",
+  "name": "widgets",
+  "version": "1.0.0",
+  "entities": [
+    { "name": "Widget", "tenancy": "tenantScoped" },
+    { "name": "Gadget", "tenancy": "none" }
+  ],
+  "events": [
+    { "name": "widgets.widget.created", "direction": "publishes", "entity": "Widget" },
+    { "name": "widgets.gadget.created", "direction": "publishes", "entity": "Gadget" }
+  ]
+}
