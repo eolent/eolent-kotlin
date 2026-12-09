@@ -76,6 +76,8 @@ public data class ManifestDependency(
     val name: String,
     /** A [com.eolentislabs.eolent.kernel.versioning.VersionRange] as text: the reader checks it parses; the module set checks it holds. */
     val versionRange: String? = null,
+    /** The module works without it: it may be missing; when installed, its range and order hold (hub ADR 0023). */
+    val optional: Boolean = false,
 )
 
 public data class ManifestPermission(

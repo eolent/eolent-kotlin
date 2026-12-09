@@ -19,8 +19,10 @@
     { "name": "Jobs.HostSchedules.Manage", "displayName": "Pause and resume host job schedules", "parent": "Jobs.HostSchedules", "scope": "host" }
   ],
   "entities": [
-    { "name": "JobRun", "tenancy": "tenantScoped", "auditing": false },
-    { "name": "HostJobRun", "tenancy": "none", "auditing": false },
+    { "name": "JobRun", "tenancy": "tenantScoped", "auditing": false, "description": "A run of a perTenant or boundTenant job. The run is the record of itself and is not audited; starting it by hand is audited on its job's JobSchedule." },
+    { "name": "HostJobRun", "tenancy": "none", "auditing": false, "description": "A run of a host job; not audited, like JobRun." },
+    { "name": "JobSchedule", "tenancy": "tenantScoped", "auditing": true, "description": "A job in a tenant, as the resource of the audited actions run, pause and resume; the resource id is the job's name. It has no rows of its own that the audit log records as changes." },
+    { "name": "HostJobSchedule", "tenancy": "none", "auditing": true, "description": "A host job, as the resource of the audited actions run, pause and resume; like JobSchedule." },
     { "name": "Holiday", "tenancy": "tenantScoped", "auditing": true }
   ],
   "events": [
@@ -51,15 +53,15 @@
   ],
   "operations": [
     { "operationId": "jobsJobsList", "method": "GET", "path": "/api/v1/jobs", "permission": "Jobs.Runs.Read" },
-    { "operationId": "jobsJobsRun", "method": "POST", "path": "/api/v1/jobs/{jobName}/actions/run", "permission": "Jobs.Runs.Read", "entity": "JobRun" },
-    { "operationId": "jobsJobsPause", "method": "POST", "path": "/api/v1/jobs/{jobName}/actions/pause", "permission": "Jobs.Schedules.Manage" },
-    { "operationId": "jobsJobsResume", "method": "POST", "path": "/api/v1/jobs/{jobName}/actions/resume", "permission": "Jobs.Schedules.Manage" },
+    { "operationId": "jobsJobsRun", "method": "POST", "path": "/api/v1/jobs/{jobName}/actions/run", "permission": "Jobs.Runs.Read", "entity": "JobSchedule" },
+    { "operationId": "jobsJobsPause", "method": "POST", "path": "/api/v1/jobs/{jobName}/actions/pause", "permission": "Jobs.Schedules.Manage", "entity": "JobSchedule" },
+    { "operationId": "jobsJobsResume", "method": "POST", "path": "/api/v1/jobs/{jobName}/actions/resume", "permission": "Jobs.Schedules.Manage", "entity": "JobSchedule" },
     { "operationId": "jobsJobRunsList", "method": "GET", "path": "/api/v1/job-runs", "permission": "Jobs.Runs.Read", "entity": "JobRun" },
     { "operationId": "jobsJobRunsGet", "method": "GET", "path": "/api/v1/job-runs/{jobRunId}", "permission": "Jobs.Runs.Read", "entity": "JobRun" },
     { "operationId": "jobsHostJobsList", "method": "GET", "path": "/api/v1/host-jobs", "permission": "Jobs.HostRuns.Read", "tenancy": "none" },
-    { "operationId": "jobsHostJobsRun", "method": "POST", "path": "/api/v1/host-jobs/{jobName}/actions/run", "permission": "Jobs.HostRuns.Read", "tenancy": "none", "entity": "HostJobRun" },
-    { "operationId": "jobsHostJobsPause", "method": "POST", "path": "/api/v1/host-jobs/{jobName}/actions/pause", "permission": "Jobs.HostSchedules.Manage", "tenancy": "none" },
-    { "operationId": "jobsHostJobsResume", "method": "POST", "path": "/api/v1/host-jobs/{jobName}/actions/resume", "permission": "Jobs.HostSchedules.Manage", "tenancy": "none" },
+    { "operationId": "jobsHostJobsRun", "method": "POST", "path": "/api/v1/host-jobs/{jobName}/actions/run", "permission": "Jobs.HostRuns.Read", "tenancy": "none", "entity": "HostJobSchedule" },
+    { "operationId": "jobsHostJobsPause", "method": "POST", "path": "/api/v1/host-jobs/{jobName}/actions/pause", "permission": "Jobs.HostSchedules.Manage", "tenancy": "none", "entity": "HostJobSchedule" },
+    { "operationId": "jobsHostJobsResume", "method": "POST", "path": "/api/v1/host-jobs/{jobName}/actions/resume", "permission": "Jobs.HostSchedules.Manage", "tenancy": "none", "entity": "HostJobSchedule" },
     { "operationId": "jobsHostJobRunsList", "method": "GET", "path": "/api/v1/host-job-runs", "permission": "Jobs.HostRuns.Read", "tenancy": "none", "entity": "HostJobRun" },
     { "operationId": "jobsHostJobRunsGet", "method": "GET", "path": "/api/v1/host-job-runs/{hostJobRunId}", "permission": "Jobs.HostRuns.Read", "tenancy": "none", "entity": "HostJobRun" },
     { "operationId": "jobsHolidaysList", "method": "GET", "path": "/api/v1/holidays", "permission": "Jobs.Runs.Read", "entity": "Holiday" },

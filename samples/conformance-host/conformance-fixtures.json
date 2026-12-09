@@ -65,8 +65,35 @@
       "concurrency",
       "idempotency",
       "localization",
-      "groups"
+      "groups",
+      "jobs",
+      "secretSettings",
+      "webhooks",
+      "incomingWebhooks"
     ],
-    "culture": "cs"
+    "culture": "cs",
+    "tenancy": "multi"
+  },
+  "jobs": {
+    "succeeds": "Widgets.Jobs.Touch",
+    "slow": "Widgets.Jobs.Slow",
+    "fails": {
+      "name": "Widgets.Jobs.Fail",
+      "maxAttempts": 3
+    },
+    "restricted": "Widgets.Jobs.Restricted",
+    "host": "Widgets.Jobs.HostTouch"
+  },
+  "secretSettings": {
+    "name": "Widgets.Register.ApiKey"
+  },
+  "webhooks": {
+    "eventType": "widgets.widget.created",
+    "privateUrl": "https://127.0.0.1:9/hook"
+  },
+  "incomingWebhooks": {
+    "path": "/hooks/conformance/alpha",
+    "secretEnv": "EOLENT_INCOMING_WEBHOOK_SECRET",
+    "effectPath": "/api/v1/widgets?filter[name]={marker}"
   }
 }

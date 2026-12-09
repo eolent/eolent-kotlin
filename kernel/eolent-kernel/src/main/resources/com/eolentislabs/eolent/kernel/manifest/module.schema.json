@@ -81,6 +81,11 @@
         "versionRange": {
           "description": "Semantic version range, for example \">=1.0.0 <2.0.0\".",
           "type": "string"
+        },
+        "optional": {
+          "description": "True when the module works without the dependency: the application starts when it is not installed, and when it is installed its version range and order hold as for a required one (ADR 0023). The module's code must work without it.",
+          "type": "boolean",
+          "default": false
         }
       }
     },

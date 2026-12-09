@@ -36,6 +36,10 @@ class McpServerTest {
         val anchor = "// The modules of this application (eolent module add writes"
         app.resolve("settings.gradle.kts").writeText("$anchor their includes below this line).\n")
         app.resolve("build.gradle.kts").writeText("$anchor one line per module below this one).\n")
+        app.resolve("gradle").createDirectories()
+        app.resolve("gradle/libs.versions.toml").writeText(
+            "[libraries]\neolent-kernel-web = { module = \"com.eolentislabs.eolent:eolent-kernel-web\", version.ref = \"eolent\" }\n",
+        )
         app.resolve("AGENTS.md").writeText("# Tickets\n\n## Tenants\n\nEvery ticket belongs to one tenant.\n")
     }
 
@@ -85,7 +89,7 @@ class McpServerTest {
         val json = JacksonMcpJsonMapper(mapper)
         val served = mapper.readTree(json.writeValueAsString(server().tools()))
         assertEquals(contract(hub), contract(served))
-        assertEquals(12, served.size())
+        assertEquals(14, served.size())
         val withDatabase = server(allowDatabase = true).tools().map { it.name() }
         assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
         val (refused, _) = call("apply_migrations")
@@ -116,12 +120,25 @@ class McpServerTest {
             listOf("trackerCommentsList", "trackerCommentsCreate", "trackerCommentsGet", "trackerCommentsDelete"),
             operations!!["operations"].toList().map { it["operationId"].asString() },
         )
+        val status =
+            fields + listOf(mapOf("name" to "status", "type" to "string", "values" to listOf("Open", "Closed"), "default" to "Open"))
+        val (statusError, withStatus) = call("add_entity", mapOf("entity" to "Ticket", "module" to "Tracker", "fields" to status))
+        assertFalse(statusError, withStatus.toString())
+        val job = mapOf("module" to "Tracker", "name" to "Cleanup", "cron" to "0 3 * * *", "calendar" to "workingDays:CZ")
+        val (jobError, jobReport) = call("add_job", job)
+        assertFalse(jobError, jobReport.toString())
+        val (clientError, clientReport) =
+            call("add_client", mapOf("module" to "Tracker", "service" to "Cnb", "baseAddress" to "https://cnb.example", "auth" to "key"))
+        assertFalse(clientError, clientReport.toString())
+        val manifest = call("get_manifest", mapOf("module" to "Tracker")).second!!
+        assertEquals(listOf("Tracker.Cleanup"), manifest["jobs"].toList().map { it["name"].asString() })
+        assertTrue(manifest["settings"].toList().any { it["name"].asString() == "Tracker.Cnb.ApiKey" }, manifest.toString())
         val (_, migration) = call("add_migration", mapOf("name" to "AddNote", "provider" to "mysql"))
         // Without --allow-database the tool is not offered, so the step asks the person instead of naming it.
         val step = migration!!["next"].single { it.asString().contains("migrations apply") }.asString()
         assertFalse(step.contains("[tool: apply_migrations]"), step)
         assertTrue(step.contains("ask the person"), step)
-        assertTrue(app.resolve("src/main/resources/db/migration/mysql/V3__add_note.sql").exists())
+        assertTrue(app.resolve("src/main/resources/db/migration/mysql/V4__add_note.sql").exists())
         val (_, modules) = call("list_modules")
         assertEquals(listOf("tracker"), modules!!["modules"].toList().map { it["module"].asString() })
         assertEquals("tracker", call("get_manifest", mapOf("module" to "Tracker")).second!!["name"].asString())
@@ -152,7 +169,30 @@ class McpServerTest {
                         "fields" to listOf(mapOf("name" to "a", "type" to "string", "length" to "120")),
                     ),
             )
-        for ((tool, arguments) in refusals) assertTrue(server().call(tool, arguments).isError, "$tool $arguments")
+        val module = mapOf("module" to "Tracker")
+        val more =
+            listOf(
+                "add_entity" to mapOf("entity" to "Priority", "module" to "Tracker", "lookup" to true),
+                "add_entity" to mapOf("entity" to "Priority", "module" to "Tracker", "rows" to listOf(mapOf("code" to "High"))),
+                "add_entity" to
+                    mapOf(
+                        "entity" to "Project",
+                        "module" to "Tracker",
+                        "fields" to listOf(mapOf("name" to "a", "type" to "string", "default" to "Open")),
+                    ),
+                "add_entity" to
+                    mapOf(
+                        "entity" to "Project",
+                        "module" to "Tracker",
+                        "fields" to listOf(mapOf("name" to "a", "type" to "string", "values" to listOf("Open"), "default" to "Shut")),
+                    ),
+                "new_application" to mapOf("name" to "Other", "tenancy" to "single"),
+                "add_client" to module + mapOf("service" to "Cnb", "auth" to "oidc"),
+                "add_client" to module + mapOf("service" to "Cnb", "prefix" to "Acme"),
+                "add_job" to module + mapOf("name" to "Load", "runPermission" to "no"),
+                "add_job" to mapOf("name" to "Load"),
+            )
+        for ((tool, arguments) in refusals + more) assertTrue(server().call(tool, arguments).isError, "$tool $arguments")
         assertTrue(runs.isEmpty())
         assertFalse(app.resolve("modules").exists())
     }
@@ -269,7 +309,7 @@ class McpServerTest {
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
         stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
         assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
-        assertEquals(12, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(14, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
             process.errorStream

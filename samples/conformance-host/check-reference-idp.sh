@@ -10,6 +10,11 @@ jar="$(pwd)/samples/conformance-host/build/libs/conformance-host.jar"
 [ -f "$jar" ] || { echo "Build the sample first: ./gradlew :samples:conformance-host:bootJar" >&2; exit 1; }
 
 start_host() {
+  # A production host refuses inline keys: the key ring of the sample's secret settings is a folder with one random key,
+  # in check.sh's work folder, which its cleanup removes.
+  local keys="$WORK/keys"
+  [ -f "$keys/reference.key" ] || { mkdir -p "$keys" && head -c 32 /dev/urandom | base64 > "$keys/reference.key"; }
+  EOLENT_SECRETS_KEYS_PATH="$keys" EOLENT_SECRETS_CURRENT_KEY=reference \
   EOLENT_PORT="$HOST_PORT" EOLENT_DB_URL="$DB_URL" EOLENT_DB_USER="$DB_USER" EOLENT_DB_PASSWORD="$DB_PASSWORD" \
   EOLENT_CURSOR_KEY="$CURSOR_KEY" EOLENT_IDP_ISSUER="$IDP_ISSUER" EOLENT_IDP_AUDIENCE="$IDP_AUDIENCE" \
   EOLENT_FIRST_TENANT_ID="$FIRST_TENANT_ID" EOLENT_FIRST_TENANT_SLUG="$FIRST_TENANT_SLUG" \

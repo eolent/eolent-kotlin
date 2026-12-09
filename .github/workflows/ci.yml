@@ -481,6 +481,8 @@ jobs:
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
           # The tools of eolent mcp (names, inputs, annotations); McpServerTest compares the server with this copy.
           check spec/tooling/tools.v1.json cli/eolent-cli/src/test/resources/hub-spec/tools.v1.json
+          # The pinned holidays of the built-in calendars; WorkingDayCalendarsTest compares Jollyday's days with this copy.
+          check conformance/data/holidays.json kernel/eolent-kernel-jobs/src/test/resources/hub-spec/holidays.json
           check spec/audit-entry.schema.json modules/audit/eolent-audit-infrastructure/src/main/resources/com/eolentislabs/eolent/audit/infrastructure/audit-entry.schema.json
           # A module's manifest carries the version of this repository's packages (hub ADR 0004): everything else is the hub's.
           # Compared as JSON (jq -S), not byte for byte: the formatting and the order of keys do not count.
@@ -676,28 +678,38 @@ jobs:
           for i in $(seq 1 60); do ready > /dev/null 2>&1 && exit 0; sleep 2; done
           docker logs db; exit 1
       - run: ./gradlew :samples:conformance-host:bootJar
+      # The hub at the commit in hub-ref.txt: its suite, and the webhook receiver the webhooks category reads (spec/events.md
+      # section 9), on the loopback, which the host exempts from its check of private addresses (a test deployment only).
+      - name: Fetch the hub and start its webhook receiver
+        run: |
+          ref=$(tr -d '[:space:]' < hub-ref.txt)
+          git init -q hub
+          git -C hub fetch -q --depth 1 https://github.com/eolent/eolent.git "$ref"
+          git -C hub checkout -q FETCH_HEAD
+          node hub/conformance/webhook-receiver/server.mjs --port 8098 > "$RUNNER_TEMP/webhook-receiver.log" 2>&1 &
+          secret=$(cd hub && node -e 'import("./conformance/stub/webhooks.mjs").then((m) => console.log(m.INCOMING_SECRET))')
+          echo "EOLENT_INCOMING_WEBHOOK_SECRET=$secret" >> "$GITHUB_ENV"
       # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts, and issues
       # tokens with groups at its group token endpoint (EOLENT_GROUP_TOKENS_PORT, loopback only). It is a development
-      # host: its signing key and its data are public.
+      # host: its signing key, its secret key and its data are public. EOLENT_INCOMING_WEBHOOK_SECRET is the test secret of
+      # its incoming webhook endpoint, the one the suite signs with.
       - name: Start the sample host
         run: |
           EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" EOLENT_GROUP_TOKENS_PORT=8091 \
+            EOLENT_WEBHOOK_RECEIVER_ADDRESS=127.0.0.1:8098 \
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       # The hub's suite at the commit in hub-ref.txt, with every principal required.
       - name: Run the hub conformance suite
         run: |
-          ref=$(tr -d '[:space:]' < hub-ref.txt)
-          git init -q hub
-          git -C hub fetch -q --depth 1 https://github.com/eolent/eolent.git "$ref"
-          git -C hub checkout -q FETCH_HEAD
           set -a; . "$RUNNER_TEMP/tokens.env"; set +a
           cd hub
           EOLENT_BASE_URL=http://localhost:8080 \
           EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures.json" \
           EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
           EOLENT_GROUP_TOKEN_URL=http://127.0.0.1:8091/group-tokens \
+          EOLENT_WEBHOOK_RECEIVER_URL=http://127.0.0.1:8098 \
           node --test conformance/tests/*.test.mjs
       # The export mode (--eolent.openapi.export) starts the host without a database: its description must be the served one.
       - name: The description exported without a database is the one the host serves
