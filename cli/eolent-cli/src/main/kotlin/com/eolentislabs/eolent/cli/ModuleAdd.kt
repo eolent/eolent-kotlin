@@ -611,9 +611,10 @@ internal object ValueMessages {
  */
 internal object Isolation {
     const val HINT =
-        "the API test checks neither tenant isolation nor a missing permission: this application's DevTokens has no " +
-            "SECOND_TENANT (add the second tenant, its administrator and a user with no role as eolent new writes them, " +
-            "then run entity add again for the test)"
+        "the API test checks neither tenant isolation nor a missing permission: this application's DevTokens " +
+            "(SECOND_TENANT, SECOND_ADMINISTRATOR, NO_ROLE_USER) and application-dev.properties (eolent.tenants.seed[1], " +
+            "eolent.identity.seed[1] and [2]) do not both have the second tenant, its administrator and a user with no role " +
+            "(add them together as eolent new writes them, then run entity add again for the test)"
 
     /** The template flags of the isolation and permission tests: none when the seeds are not there. */
     fun flags(
@@ -632,10 +633,19 @@ internal object Isolation {
             )
         }
 
+    /** Both halves: the constants the test signs in with, and the development seeds that make those principals exist. */
     fun seeded(app: Application): Boolean {
-        val file = app.root.resolve("src/main/kotlin/${app.pkg.replace('.', '/')}/DevTokens.kt")
-        return Files.isRegularFile(file) && "SECOND_TENANT" in Files.readString(file)
+        val tokens = app.root.resolve("src/main/kotlin/${app.pkg.replace('.', '/')}/DevTokens.kt")
+        val properties = app.root.resolve("src/main/resources/application-dev.properties")
+        if (!Files.isRegularFile(tokens) || !Files.isRegularFile(properties)) return false
+        val constants = Files.readString(tokens)
+        val seeds = Files.readString(properties)
+        return listOf("SECOND_TENANT", "SECOND_ADMINISTRATOR", "NO_ROLE_USER").all { it in constants } &&
+            SEEDS.all { it in seeds }
     }
+
+    private val SEEDS =
+        listOf("eolent.tenants.seed[1].id=", "eolent.identity.seed[1].principal-id=", "eolent.identity.seed[2].principal-id=")
 }
 
 /** The templates packed into this jar, with the index of each (a jar's resources cannot be listed). */
