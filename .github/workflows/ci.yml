@@ -413,9 +413,12 @@ jobs:
           docker run -d --name db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 postgres:18
           for i in $(seq 1 60); do docker exec db pg_isready -U eolent -d eolent -h 127.0.0.1 > /dev/null 2>&1 && exit 0; sleep 2; done
           docker logs db; exit 1
+      # eolent-react's webhook test runs a receiver on 127.0.0.1:5199; the host's address check lets that one address through
+      # (development and samples only; a production profile refuses the setting).
       - name: Start the sample host
         run: |
           EOLENT_DB_URL=jdbc:postgresql://localhost:5432/eolent EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" \
+            EOLENT_WEBHOOK_RECEIVER_ADDRESS=127.0.0.1:5199 \
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar --server.port=18080 > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:18080/health/ready > /dev/null && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1

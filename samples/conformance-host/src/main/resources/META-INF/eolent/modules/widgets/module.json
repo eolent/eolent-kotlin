@@ -129,6 +129,19 @@
       "name": "Widgets.Jobs.HostTouch",
       "tenancy": "host",
       "runPermission": "Widgets.HostJobs.Run"
+    },
+    {
+      "name": "Widgets.Jobs.Daily",
+      "displayName": "Count the widgets on working days",
+      "description": "Scheduled example: on Czech working days at 06:00 Prague time, in every tenant.",
+      "schedule": {
+        "cron": "0 6 * * *",
+        "timeZone": "Europe/Prague",
+        "calendar": "workingDays:CZ"
+      },
+      "tenancy": "perTenant",
+      "timeout": "PT5M",
+      "missedRuns": "skip"
     }
   ]
 }
