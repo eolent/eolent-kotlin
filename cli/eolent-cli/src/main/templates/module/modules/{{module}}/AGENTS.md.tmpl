@@ -59,7 +59,8 @@ application's `src/test/kotlin/`.
   `i18n/en.json` and `i18n/cs.json` next to `module.json` (`{{Module}}.<Plural>.<Field>.<Value>`; translate the Czech).
 - A lookup (`--lookup --row Low --row High`) is a list a tenant manages: name, code and sortOrder. Its starting rows
   are `<Plural>StartingRows`, a tenant seed of the kernel: every tenant gets them, at the start and when it is created,
-  while it has none of the rows.
+  while it has none of the rows. So a tenant that deletes every row (a lookup made with `--delete`) gets the starting
+  rows back at the next start of the host.
 - A reference (`ref=`) is an id, with no foreign key: the list filters by it (`filter[<field>]=<id>`), a required one
   must name a row of the tenant (else 400), and a delete does not look for rows that still refer to the deleted
   one. Check that in the use case where it matters.

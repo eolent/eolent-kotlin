@@ -29,7 +29,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
   --row High`), for a list a tenant manages. The entity has the fields `name`, `code` and `sortOrder`, and its list
   sorts by `sortOrder`. Its definition and every reference to it carry `lookup: true`, so the web form shows a select
   of all its rows. Every tenant gets the starting rows, through the kernel's tenant seeds (made only while the
-  tenant has none of its rows).
+  tenant has none of its rows). A tenant that deletes every row of a lookup (one made with `--delete`) gets the
+  starting rows back at the next start: an empty lookup counts as not yet seeded.
 - **Changed: entity definitions are `definitionVersion` 2** (`modules/<module>/entities/<Entity>.json`): `values` and
   `default` on a field, and the `plural` of every reference's target. They need `@eolent/web` with definition version 2
   for `--ui`.
