@@ -164,7 +164,11 @@ jobs:
           set -e
           cat err.txt
           [ "$code" = 3 ]
-          grep -q "Eolent needs a JDK 25. None was found next to this JDK 11. Install one (it does not have to be your default Java)" err.txt
+          if ! grep -q "Eolent needs a JDK 25. None was found next to this JDK 11. Install one (it does not have to be your default Java)" err.txt; then
+            echo "JDKs in the places the launcher looks:"
+            ls -d /usr/lib/jvm/* ~/.sdkman/candidates/java/* ~/.asdf/installs/java/* ~/.jdks/* ~/.gradle/jdks/* 2>/dev/null || true
+            exit 1
+          fi
 
   generated-application:
     name: generated application (${{ matrix.database }})

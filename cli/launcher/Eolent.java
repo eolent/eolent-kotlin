@@ -65,6 +65,8 @@ public final class Eolent {
     }
 
     public static void main(String[] args) throws Exception {
+        // The JDK comes before the pin check on purpose: a machine with no JDK 25 learns that first (exit 3), also from the
+        // unpinned repository copy (which would say exit 6 once there is a JDK), as before this launcher looked for one.
         Path home = javaHome();
         if (args.length == 1 && "java-home".equals(args[0])) {
             System.out.println(home);
