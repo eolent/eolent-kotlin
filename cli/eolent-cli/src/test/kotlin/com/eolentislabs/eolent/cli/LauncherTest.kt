@@ -73,7 +73,7 @@ class LauncherTest {
                 .redirectError(work.resolve("err.txt").toFile())
                 .also { builder ->
                     builder.environment().keys.removeAll(
-                        listOf("EOLENT_REPOSITORY", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"),
+                        listOf("EOLENT_REPOSITORY", "EOLENT_JAVA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"),
                     )
                     builder.environment().putAll(environment)
                 }.start()
@@ -153,6 +153,62 @@ class LauncherTest {
     fun `passes the exit code of the command line on`() {
         assertEquals(2, run(launcher(), "frobnicate").code)
     }
+
+    @Test
+    fun `java-home prints the JDK it runs on when that is a JDK 25 and writes nothing else`() {
+        val result = run(launcher(), "java-home", properties = emptyList())
+        assertEquals(0, result.code, result.err)
+        assertEquals(Path.of(System.getProperty("java.home")).toRealPath().toString(), result.out.trim())
+        assertFalse(cached().exists(), "java-home downloads nothing")
+    }
+
+    @Test
+    fun `an EOLENT_JAVA_HOME that is not a JDK 25 stops it with exit 3 and its name`() {
+        val old = fakeJdk("jdk-21", "21.0.9", script = null)
+        val result = run(launcher(), "version", environment = mapOf("EOLENT_JAVA_HOME" to old.toString()))
+        assertEquals(3, result.code, result.err)
+        assertTrue(result.err.contains("EOLENT_JAVA_HOME is $old, which is JDK 21.0.9"), result.err)
+        assertEquals("", result.out)
+    }
+
+    @Test
+    fun `on another JDK the command line runs as a child process with the pin, its output and its exit code`() {
+        if (windows) return // the stand-in JDK below is a shell script
+        val other = fakeJdk("jdk-26", "26.0.1", script = Path.of(System.getProperty("java.home"), "bin", "java").toString())
+        val environment = mapOf("EOLENT_JAVA_HOME" to other.toString())
+        val result = run(launcher(), "version", "--json", environment = environment)
+        assertEquals(0, result.code, result.err)
+        assertTrue(result.out.trimStart().startsWith("{"), "stdout holds only the report: ${result.out}")
+        assertTrue(result.out.contains("SHA-256 $pin"), "the pin reaches the child: ${result.out}")
+        assertTrue(other.resolve("started").readText().contains("-Deolent.launcher.parent="), "the child knows its launcher")
+        assertEquals(2, run(launcher(), "frobnicate", environment = environment).code)
+    }
+
+    /** A folder that looks like a JDK of the version: a release file and a bin/java (a script running the real one). */
+    private fun fakeJdk(
+        name: String,
+        version: String,
+        script: String?,
+    ): Path {
+        val home = work.resolve(name).createDirectories()
+        home.resolve("release").writeText("JAVA_VERSION=\"$version\"\n")
+        val java = home.resolve("bin").createDirectories().resolve(if (windows) "java.exe" else "java")
+        java.writeText(
+            if (script == null) {
+                ""
+            } else {
+                """
+                #!/bin/sh
+                echo "$@" > '${home.resolve("started")}'
+                exec '$script' "$@"
+                """.trimIndent()
+            },
+        )
+        java.toFile().setExecutable(true)
+        return home
+    }
+
+    private val windows = System.getProperty("os.name").lowercase().contains("windows")
 
     @Test
     fun `downloads over HTTP through the proxy that http_proxyHost names`() {

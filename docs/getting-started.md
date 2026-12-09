@@ -6,7 +6,7 @@ The version on this page is `0.2.0-alpha.6`. Every `com.eolentislabs.eolent` art
 
 ## 0. What you need
 
-- JDK 25 (`java -version` says 25).
+- A JDK 25 installed. It does not have to be your default Java: the launcher below runs on any `java` from JDK 11 on and finds an installed JDK 25 by itself (`java Eolent.java java-home` prints which one; `EOLENT_JAVA_HOME` chooses another). Without one it says what to install, for example `brew install openjdk@25`, which leaves the default Java as it is.
 - Docker, for the database.
 - Node.js 22.18 or newer, for the web project of section 2.
 - For section 2b only, Gradle 9.9 once, to create the project's wrapper (`gradle --version`); an application made by `eolent new` brings its wrapper. Without it, install it from https://gradle.org/install (or `sdk install gradle 9.9.3`, `brew install gradle`).
