@@ -98,15 +98,15 @@ public class IncomingWebhookFilter(
             is IncomingTenant.ByRegistration -> match.groups[tenant.pathVariable]?.value?.let(tenant.registrations)
         }
 
-    // No secret set for the tenant is a failed verification, like a wrong signature.
+    // No secret set for the tenant is a failed verification, like a wrong signature. Any other failure (the database, a
+    // setting that is not a secret) is thrown, so the sender gets a 5xx and retries.
     private fun verified(
         endpoint: IncomingWebhookEndpoint,
         tenantId: UUID,
         headers: Map<String, String>,
         body: ByteArray,
     ): Boolean {
-        val secret =
-            runCatching { TenantContext.inTenant(tenantId) { settings()?.secret(endpoint.secretSetting) } }.getOrNull() ?: return false
+        val secret = TenantContext.inTenant(tenantId) { settings()?.secret(endpoint.secretSetting) } ?: return false
         return Signatures.verify(endpoint.verification, secret, headers, body, clock.instant(), endpoint.tolerance)
     }
 

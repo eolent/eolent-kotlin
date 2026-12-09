@@ -52,14 +52,16 @@ fun ratesLoad(rates: RatesService) = JobRegistration("Rates.Cnb.Load", EolentJob
 
 ## Webhooks in
 
-An outside service that calls the application (a payment gateway, a bank) gets an endpoint of its own in the module that owns the effect, made with the incoming-webhook helper of `eolent-kernel-web`. Before the handler runs, the helper limits the body, takes the tenant from the endpoint's configuration (never from the body alone), verifies the signature on the raw bytes with the secret from a secret setting, and claims the sender's event id, so a repeated notification has one effect. ```kotlin
+An outside service that calls the application (a payment gateway, a bank) gets an endpoint of its own in the module that owns the effect, made with the incoming-webhook helper of `eolent-kernel-web`. Before the handler runs, the helper limits the body, takes the tenant from the endpoint's configuration (never from the body alone), verifies the signature on the raw bytes with the secret from a secret setting, and claims the sender's event id, so a repeated notification has one effect.
+
+```kotlin
 @Bean
 fun paymentsHook(payments: PaymentService) =
     IncomingWebhookEndpoint(
         name = "payments-gateway",
         path = "/hooks/payments/{registration}",
         tenant = IncomingTenant.ByRegistration("registration") { segment -> payments.tenantOfRegistration(segment) },
-        verification = IncomingVerification.StandardWebhooks, // or IncomingVerification.Hmac(header = "X-Signature", prefix = "sha256=")
+        verification = IncomingVerification.StandardWebhooks, // or Hmac(header = "X-Signature", prefix = "sha256=") with eventId = IncomingEventId.JsonField("/id")
         secretSetting = "Payments.Gateway.WebhookSecret",
     ) { notification, outbox -> payments.record(notification, outbox); IncomingWebhookResponse(202) }
 ```
