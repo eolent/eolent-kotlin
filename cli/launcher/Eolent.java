@@ -309,7 +309,8 @@ public final class Eolent {
     private static int runChild(Path home, Path jar, String[] args) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         command.add(java(home).toString());
-        // The system properties the launcher was started with (a proxy, user.home) reach the command line too.
+        // The system properties the launcher was started with (a proxy, user.home) reach the command line too. Its other JVM
+        // flags (heap size, GC) do not: they were chosen for a launcher that downloads a file, not for the command line.
         for (String argument : ManagementFactory.getRuntimeMXBean().getInputArguments()) {
             if (argument.startsWith("-D") && !argument.startsWith("-Djdk.internal.") && !argument.startsWith("-Deolent.launcher.")) {
                 command.add(argument);

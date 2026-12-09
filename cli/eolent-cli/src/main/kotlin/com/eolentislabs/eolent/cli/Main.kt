@@ -32,5 +32,7 @@ private fun endWithLauncher() {
     if (launcher.isEmpty) {
         exitProcess(LAUNCHER_GONE)
     }
+    // halt, not exit: a launcher that is gone cannot be waited for, and no shutdown hook may keep this JVM alive. Output
+    // still buffered by the command line may be lost, which only matters when the launcher died while it was writing.
     launcher.get().onExit().thenRun { Runtime.getRuntime().halt(LAUNCHER_GONE) }
 }
