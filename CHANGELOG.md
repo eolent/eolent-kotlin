@@ -3,7 +3,26 @@
 What changed in each release of the `com.eolentislabs.eolent` artifacts, and what an upgrade asks of you. While the
 version is `0.x`, a release may break things; every break is listed here ([stability](docs/stability.md)).
 
-## Unreleased
+## 0.2.0-alpha.7
+
+The integration pieces (hub ADRs 0019 to 0022, plan `docs/plans/integrations-i4.md`): background jobs with schedules and working-day calendars, tenant and host settings with secrets, outgoing calls, webhooks and an incoming-webhook helper, each with its generator command. Five new artifacts: the jobs, settings and webhooks modules, `eolent-kernel-jobs` and `eolent-kernel-http`. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.7`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.7` (the jobs, settings and webhooks screens, the proxy sign-in and entity definition version 2).
+
+- **Added: background jobs** (#81, #82, #83; hub ADR 0019, `spec/jobs.md`). A module declares `jobs` in its manifest (cron, IANA zone, calendars, durations); `JobScheduler` claims an occurrence with a unique insert, retries with backoff, times out, takes over a stalled heartbeat and skips an overlap; the jobs module stores the runs per vendor and serves the operations of `spec/jobs.md` section 5 with holidays, failure events and audited run, pause and resume. The claim holds on PostgreSQL and MySQL (`JobsContractTest`, two scheduler instances, one stopped mid-attempt).
+- **Added: secret settings and the settings module** (#84, #85). A setting of `valueType` secret is encrypted with AES-256-GCM and a key ring (`eolent.secrets.keys-path`, `current-key`, `inline-keys`), the key id stored in each value; the settings module serves tenant and host settings and never returns a secret. The deployment kit keeps the key ring (`deploy/keys`, `new-key.sh`), `backup.sh` copies it to `KEY_BACKUP_DIR` (refused without one) and `restore.sh --keys-from` restores it; the template installs the jobs and settings modules with a development key.
+- **Added: outgoing calls** (#86, `eolent-kernel-http`, hub ADR 0022, `docs/integrations.md`). `EolentHttpClients` makes a `RestClient` per outside service on Apache HttpClient 5: timeouts per attempt and in total, retries only for safe or `RETRYABLE`-marked calls, a circuit breaker, no redirects, one span and one log line per attempt without query, headers or body, `503 Eolent.Unavailable` when the service cannot answer. A checked-address mode refuses private, loopback and link-local targets (`eolent.outgoing-addresses.exempt` lets a test deployment's receiver through; a production profile refuses to start with one).
+- **Added: webhooks** (#87, #88; hub ADR 0021, `spec/events.md` sections 9 and 10). `IncomingWebhookEndpoint` beans served in the order of section 10 (body limit, tenant from the endpoint, Standard Webhooks or HMAC on the raw bytes with a secret setting, the sender's event id claimed for 7 days); the webhooks module has tenant and host subscriptions, the secret shown once and stored with the key ring, rotation with an overlap (both signatures), a dispatcher with its own table and delivery statuses `pending`, `delivering`, `succeeded` and `failed`, and resend.
+- **Added: `eolent job add` and `eolent client add`** (#89, with the MCP tools). `job add` writes the job class, its registration, the manifest entry with a run permission and a test; `client add` writes a client in three layers on `EolentHttpClients`, its base-address and API-key settings and a test against recorded answers.
+- **Added: `eolent web add --auth proxy`** (#74): a web project for an application behind your own proxy that signs people in and adds the token (hub ADR 0016); it needs `@eolent/web` `0.2.0-alpha.7`.
+- **Conformance** (#90): the hub's categories for jobs, settings, webhooks and incoming webhooks pass on PostgreSQL and MySQL; the tools contract and the MCP inputs follow eolent/eolent#121.
+
+**Upgrade from `0.2.0-alpha.6`:**
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.7` and the SHA-256 of the published `eolent-cli` jar, which the release run prints).
+- The new modules are opt-in. Adding the jobs, settings or webhooks module adds its tables (their migrations run at startup, or in the deployment kit's `migrate` service). Secret settings need the key ring to be kept: mount `deploy/keys` and set `KEY_BACKUP_DIR` for `backup.sh`; an application of your own must keep the ring too, or stored secrets cannot be read after a restart.
+- A web project: raise the `@eolent/*` versions in `web/package.json` to `0.2.0-alpha.7`, add `@eolent/settings`, `@eolent/jobs` and `@eolent/webhooks`, register their screens as the template now does, then `npm install`.
+- Entity definitions are `definitionVersion` 2 (see the entries below); an application made before keeps working, and its generated API tests leave out the isolation checks until you add the second tenant seeds (`entity add` says which).
+
+Also in this release (the S2 changes):
+
 
 - **Added: tenant seeds** (`TenantSeed`, `ActiveTenants`, `TenantSeeds` in `kernel.tenancy`). A module registers a
   `TenantSeed` bean: the data every tenant starts with, made by an idempotent `ensure()` that runs with the tenant

@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "settings",
-  "version": "0.2.0-alpha.6",
+  "version": "0.2.0-alpha.7",
   "displayName": "Settings",
   "description": "Reads and changes the values of declared settings per tenant and for the deployment (spec/settings.md, section 3).",
   "permissions": [

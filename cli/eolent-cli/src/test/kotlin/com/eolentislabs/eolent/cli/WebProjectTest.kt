@@ -175,7 +175,7 @@ class WebProjectTest {
         val (code, written) = eolent("module", "add", "Tracker", "--entity", "Project", "--ui")
         assertEquals(0, code, written.toString())
         val screens = runs.last()
-        assertEquals(listOf("--yes", "--package", "@eolent/web@0.2.0-alpha.6", "eolent-web", "screens"), screens.subList(1, 6))
+        assertEquals(listOf("--yes", "--package", "@eolent/web@0.2.0-alpha.7", "eolent-web", "screens"), screens.subList(1, 6))
         assertTrue(screens.containsAll(listOf("--definition", "modules/tracker/entities/Project.json", "--web", "web", "--json")))
         assertTrue(written["steps"].any { it["target"].asString() == "web/a.tsx" })
     }
@@ -243,7 +243,7 @@ class WebProjectTest {
         assertEquals(0, code, report.toString())
         val add = runs.last()
         val expected =
-            listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.6")
+            listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.7")
         assertTrue(add.containsAll(expected))
         assertEquals(1, eolent("web", "sync").first, "no web project yet")
         app
