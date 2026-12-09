@@ -290,6 +290,11 @@ class ModuleAddTest {
         assertEquals(0, eolent(app, "entity", "add", "Note3", "--module", "Tracker").first)
         assertFalse(app.resolve("src/test/kotlin/com/example/tickets/Note3sApiTest.kt").readText().contains("another tenant"))
         properties.writeText(seeded)
+        // The second administrator is no administrator: it could not read, so the other tenant's 404 would be a 403.
+        properties.writeText(seeded.replace("eolent.identity.seed[1].administrator=true", "eolent.identity.seed[1].administrator=false"))
+        assertEquals(0, eolent(app, "entity", "add", "Note4", "--module", "Tracker").first)
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/Note4sApiTest.kt").readText().contains("another tenant"))
+        properties.writeText(seeded)
         // The seeds are there, but not the principals the constants name (another seed in that place): no isolation checks.
         properties.writeText(seeded.replace("eolent.identity.seed[1].principal-id=", "eolent.identity.seed[1].principal-id=x-"))
         assertEquals(0, eolent(app, "entity", "add", "Note2", "--module", "Tracker").first)
