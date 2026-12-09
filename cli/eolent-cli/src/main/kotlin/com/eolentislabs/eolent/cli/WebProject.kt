@@ -219,8 +219,9 @@ internal object ProcessRunner : ToolRunner {
     ): ToolResult {
         val process =
             runCatching {
-                // Every program started here gets this JDK as JAVA_HOME (node and npx ignore it): ./gradlew runs on this command line's JDK 25, whatever JDK the PATH or JAVA_HOME of the shell names: Gradle
-                // then uses it as the toolchain too, also where its detection cannot see it (Homebrew's keg-only openjdk@25).
+                // Every program started here gets this JDK as JAVA_HOME (node and npx ignore it). ./gradlew runs on this
+                // command line's JDK 25 whatever JDK the PATH or JAVA_HOME of the shell names, and Gradle then uses it as
+                // the toolchain too, also where its detection cannot see it (Homebrew's keg-only openjdk@25).
                 ProcessBuilder(command)
                     .directory(folder.toFile())
                     .also { it.environment()["JAVA_HOME"] = System.getProperty("java.home") }
