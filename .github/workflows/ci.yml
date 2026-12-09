@@ -156,7 +156,7 @@ jobs:
         run: sudo rm -rf /usr/lib/jvm/*
       - run: |
           set +e
-          java cli/launcher/Eolent.java version 2> err.txt
+          "$JAVA_HOME/bin/java" cli/launcher/Eolent.java version 2> err.txt
           code=$?
           set -e
           cat err.txt
