@@ -25,8 +25,6 @@ public class TenantSeeds(
 ) {
     private val seeds: List<TenantSeed> = seeds.toList()
 
-    public val isEmpty: Boolean get() = seeds.isEmpty()
-
     /** Runs the seeds in [tenantId]; the first that fails stops the rest, and its exception is thrown. */
     public fun ensure(tenantId: UUID) {
         if (seeds.isEmpty()) return
