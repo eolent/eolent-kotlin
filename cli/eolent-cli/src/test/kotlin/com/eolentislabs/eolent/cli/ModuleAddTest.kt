@@ -273,6 +273,18 @@ class ModuleAddTest {
         assertTrue(test.contains("another tenant neither reads nor changes a project"))
         assertTrue(test.contains("DevTokens.NO_ROLE_USER"))
         assertTrue(app.resolve("src/main/resources/application-dev.properties").readText().contains("eolent.tenants.seed[1].id="))
+        // A create-only entity with the seeds: the isolation test's etag line once in that test, once in the first one.
+        assertEquals(0, eolent(app, "entity", "add", "Memo", "--module", "Tracker", "--no-update").first)
+        val memos = app.resolve("src/test/kotlin/com/example/tickets/MemosApiTest.kt").readText()
+        assertEquals(2, Regex("assertNotNull\\(etag\\)").findAll(memos).count(), memos)
+        assertTrue(memos.contains("another tenant neither reads nor changes a memo"))
+        // The constants without the seeds in application-dev.properties are not enough either.
+        val properties = app.resolve("src/main/resources/application-dev.properties")
+        val seeded = properties.readText()
+        properties.writeText(seeded.lines().filterNot { it.startsWith("eolent.identity.seed[2].") }.joinToString("\n"))
+        assertEquals(0, eolent(app, "entity", "add", "Remark", "--module", "Tracker").first)
+        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/RemarksApiTest.kt").readText().contains("another tenant"))
+        properties.writeText(seeded)
         // An application made before the seeds had them: the test leaves the checks out and the report says why.
         val tokens = app.resolve("src/main/kotlin/com/example/tickets/DevTokens.kt")
         tokens.writeText(tokens.readText().replace("SECOND_TENANT", "OTHER"))
