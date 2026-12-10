@@ -63,8 +63,8 @@ With Claude Code, the [Eolent plugin](https://github.com/eolent/eolent-claude-pl
 java eolent/Eolent.java web add --auth own   # the web project, signing in with the host's own tokens (Node.js 22.18 or newer)
 java eolent/Eolent.java module add Tracking --entity Ticket --field title:string:required --ui
 docker compose up -d                         # the development database
-JAVA_HOME="$(java eolent/Eolent.java java-home)" && export JAVA_HOME   # Gradle on a JDK 25; if this fails, do not run ./gradlew
-./gradlew bootRun --args='--spring.profiles.active=dev'
+# Gradle on a JDK 25; when java-home fails, nothing after it runs
+JAVA_HOME="$(java eolent/Eolent.java java-home)" && export JAVA_HOME && ./gradlew bootRun --args='--spring.profiles.active=dev'
 ```
 
 In PowerShell, set it with `$jdk = java eolent/Eolent.java java-home; if ($LASTEXITCODE -eq 0) { $env:JAVA_HOME = $jdk }` instead. When `java-home` fails it says what to install; do not run `./gradlew` with another Java then.
