@@ -61,7 +61,7 @@ Each platform module migrates its own tables at startup, with a Flyway history o
 
 ## Secret settings: `eolent.secrets.*`
 
-The key ring of secret settings and webhook signing secrets (hub ADR 0020): AES-256-GCM, the key id stored with each value. Keep the keys apart from the database and back them up whenever the database is backed up: a value whose key is lost cannot be read. A host whose modules declare a secret setting does not start under a `production` or `prod` profile without a key ring.
+The key ring of secret settings, [secrets of records](secrets.md) and webhook signing secrets (hub ADRs 0020 and 0026): AES-256-GCM, the key id stored with each value. Keep the keys apart from the database and back them up whenever the database is backed up: a value whose key is lost cannot be read. A host whose modules declare a secret setting or a secret column does not start under a `production` or `prod` profile without a key ring.
 
 | Property | Default | Meaning |
 |---|---|---|

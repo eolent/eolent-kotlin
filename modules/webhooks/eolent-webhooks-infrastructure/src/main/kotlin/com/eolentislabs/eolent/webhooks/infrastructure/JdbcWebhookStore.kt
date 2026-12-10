@@ -85,18 +85,36 @@ public class JdbcWebhookStore(
     ): Boolean =
         jdbc
             .sql(
-                "update eolent_webhook_subscription set url = ?, event_types = ?, active = ?, secret_protected = ?, secret_set_at = ?, " +
-                    "previous_secret_protected = ?, previous_secret_until = ?, failing_since = ?, updated_at = ?, version = ? " +
+                // The secrets are not written here: a change read before the re-encryption job rewrote them would put the old
+                // protected text back. Rotation writes them ([updateSecrets]).
+                "update eolent_webhook_subscription set url = ?, event_types = ?, active = ?, failing_since = ?, updated_at = ?, " +
+                    "version = ? " +
                     "where id = ? and tenant_key = ? and version = ?",
             ).args(
                 subscription.url,
                 json.writeValueAsString(subscription.eventTypes),
                 subscription.active,
+                at(subscription.failingSince),
+                at(subscription.updatedAt),
+                subscription.version,
+                vendor.uuid(subscription.id),
+                vendor.uuid(subscription.tenantKey),
+                expectedVersion,
+            ).update() == 1
+
+    override fun updateSecrets(
+        subscription: Subscription,
+        expectedVersion: Int,
+    ): Boolean =
+        jdbc
+            .sql(
+                "update eolent_webhook_subscription set secret_protected = ?, secret_set_at = ?, previous_secret_protected = ?, " +
+                    "previous_secret_until = ?, updated_at = ?, version = ? where id = ? and tenant_key = ? and version = ?",
+            ).args(
                 subscription.secretProtected,
                 at(subscription.secretSetAt),
                 subscription.previousSecretProtected,
                 at(subscription.previousSecretUntil),
-                at(subscription.failingSince),
                 at(subscription.updatedAt),
                 subscription.version,
                 vendor.uuid(subscription.id),
@@ -343,25 +361,14 @@ public class JdbcWebhookStore(
             .args(false, at(now), vendor.uuid(subscriptionId), true)
             .update() == 1
 
-    override fun allSubscriptions(): List<Subscription> =
-        jdbc
-            .sql("$SUBSCRIPTION order by id")
-            .query { rs, _ -> subscription(rs) }
-            .list()
-
-    override fun replaceSecrets(
-        subscription: Subscription,
-        secret: String,
-        previous: String?,
-    ): Boolean =
+    override fun dropEndedSecrets(now: Instant): Int =
         jdbc
             .sql(
-                "update eolent_webhook_subscription set secret_protected = ?, previous_secret_protected = ?, version = version + 1" +
-                    // Without a previous secret, no end of its overlap either.
-                    (if (previous == null) ", previous_secret_until = null" else "") +
-                    " where id = ? and version = ?",
-            ).args(secret, previous, vendor.uuid(subscription.id), subscription.version)
-            .update() == 1
+                "update eolent_webhook_subscription set previous_secret_protected = null, previous_secret_until = null, " +
+                    "version = version + 1 where previous_secret_protected is not null " +
+                    "and (previous_secret_until is null or previous_secret_until <= ?)",
+            ).args(at(now))
+            .update()
 
     override fun prune(
         before: Instant,

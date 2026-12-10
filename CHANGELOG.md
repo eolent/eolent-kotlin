@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: secrets of records** (hub ADR 0026, `spec/settings.md` section 2a, [docs/secrets.md](docs/secrets.md)): `SecretPurposes.record`, `SecretColumn` and `RecordSecrets` for a secret per row of a module's data. The re-encryption jobs of the settings module now also rewrite declared columns.
+- **Changed: the webhook signing secrets are protected per row** instead of under one purpose. Existing rows are read as before and rewritten by `Webhooks.Secrets.Reencrypt` (daily, where the jobs module runs); the host warns after its start while a row is still on the old purpose. A later release removes the old purpose: do not upgrade to it while the warning appears. **Upgrade every instance together:** an instance of the previous release cannot read a secret this one has written, so a delivery it makes of such a subscription fails and is retried.
+- **Breaking, for code that uses the webhooks classes directly:** `WebhookService` and `WebhookDispatcher` take `RecordSecrets` instead of `SecretProtector`, `WebhookService.PURPOSE` is gone, and `WebhookStore` has `updateSecrets` and `dropEndedSecrets` instead of `allSubscriptions` and `replaceSecrets`; `update` no longer writes the secrets.
 - **Added: a Kotlin implementation of the Parties add-on module**, in its own repository, [eolent-parties-kotlin](https://github.com/eolent/eolent-parties-kotlin)
   (plan: `docs/plans/parties-kotlin.md`). It builds on the released artifacts of this repository and is not released yet.
 - **Changed: the generated application's `README.md` and `AGENTS.md`, and `docs/getting-started.md`,** run `./gradlew` on the JDK 25 that

@@ -4,13 +4,14 @@ import com.eolentislabs.eolent.http.EolentHttpClients
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
-import com.eolentislabs.eolent.kernel.secrets.SecretProtector
+import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
+import com.eolentislabs.eolent.kernel.secrets.SecretUnreadableException
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.webhooks.application.Delivery
 import com.eolentislabs.eolent.webhooks.application.DeliveryStatus
 import com.eolentislabs.eolent.webhooks.application.Subscription
 import com.eolentislabs.eolent.webhooks.application.WebhookOptions
-import com.eolentislabs.eolent.webhooks.application.WebhookService
+import com.eolentislabs.eolent.webhooks.application.WebhookSecrets
 import com.eolentislabs.eolent.webhooks.application.WebhookSignatures
 import com.eolentislabs.eolent.webhooks.application.WebhookStore
 import org.springframework.context.SmartLifecycle
@@ -68,7 +69,7 @@ public class WebhookSubscriber(
 @Suppress("LongParameterList")
 public class WebhookDispatcher(
     private val store: WebhookStore,
-    private val secrets: SecretProtector,
+    private val secrets: RecordSecrets,
     clients: EolentHttpClients,
     private val unitOfWork: UnitOfWork,
     private val clock: Clock = Clock.systemUTC(),
@@ -157,11 +158,13 @@ public class WebhookDispatcher(
         val timestamp = clock.instant().epochSecond
         val keys =
             listOfNotNull(
-                secrets.unprotect(WebhookService.PURPOSE, subscription.secretProtected),
+                secrets.reveal(WebhookSecrets.CURRENT, subscription.id, subscription.secretProtected),
                 subscription.previousSecretProtected
                     ?.takeIf { subscription.previousSecretUntil?.isAfter(clock.instant()) == true }
-                    ?.let { secrets.unprotect(WebhookService.PURPOSE, it) },
+                    ?.let { secrets.reveal(WebhookSecrets.PREVIOUS, subscription.id, it) },
             )
+        // Never an unsigned request.
+        if (keys.isEmpty()) throw SecretUnreadableException("The signing secret of the subscription cannot be decrypted.")
         return client
             .post()
             .uri(java.net.URI(subscription.url))
