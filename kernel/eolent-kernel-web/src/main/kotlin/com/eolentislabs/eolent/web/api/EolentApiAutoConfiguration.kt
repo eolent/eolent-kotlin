@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.web.api
 
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.web.EolentProperties
 import com.eolentislabs.eolent.web.ProblemWriter
 import com.eolentislabs.eolent.web.openapi.EolentOpenApiCustomizer
@@ -41,7 +42,12 @@ public class EolentApiAutoConfiguration {
     public fun eolentOperationCustomizer(registry: OperationRegistry): EolentOperationCustomizer = EolentOperationCustomizer(registry)
 
     @Bean
-    public fun eolentOpenApiCustomizer(kotlin: KotlinRequiredProperties): EolentOpenApiCustomizer = EolentOpenApiCustomizer(kotlin)
+    public fun eolentOpenApiCustomizer(
+        kotlin: KotlinRequiredProperties,
+        registry: OperationRegistry,
+        tenancy: ObjectProvider<TenancyOptions>,
+    ): EolentOpenApiCustomizer =
+        EolentOpenApiCustomizer(kotlin, if (tenancy.ifAvailable?.isSingle == true) registry.hostOnly else emptySet())
 
     /** Required properties from Kotlin constructors (springdoc picks up every ModelConverter bean). */
     @Bean

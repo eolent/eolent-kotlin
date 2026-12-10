@@ -15,6 +15,7 @@ import com.eolentislabs.eolent.kernel.events.EventOptions
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.manifest.ManifestEvent
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.tenancy.BuiltInTenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
@@ -29,6 +30,7 @@ import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean
@@ -69,14 +71,60 @@ public class EolentSecurityAutoConfiguration {
     public fun eolentBearerAuthenticator(
         properties: EolentProperties,
         mapping: ObjectProvider<TokenClaimsMapping>,
+        tenancy: TenancyOptions,
     ): BearerAuthenticator =
-        jwtDecoder(properties.jwt)?.let { JwtBearerAuthenticator(it, mapping.getIfAvailable { TokenClaimsMapping.UNCHANGED }) }
-            ?: BearerAuthenticator.NONE
+        jwtDecoder(properties.jwt)?.let {
+            JwtBearerAuthenticator(it, tenancy, mapping.getIfAvailable { TokenClaimsMapping.UNCHANGED })
+        } ?: BearerAuthenticator.NONE
 
     @Bean
     @ConditionalOnMissingBean
-    public fun eolentTenancyOptions(properties: EolentProperties): TenancyOptions =
-        TenancyOptions(properties.tenancy.baseDomain, properties.tenancy.reservedLabels, properties.tenancy.fixedTenantId)
+    public fun eolentTenancyOptions(properties: EolentProperties): TenancyOptions {
+        val tenancy = properties.tenancy
+
+        @Suppress("DEPRECATION")
+        val fixed = tenancy.fixedTenantId
+        if (fixed != null) {
+            System.getLogger(EolentSecurityAutoConfiguration::class.java.name).log(
+                System.Logger.Level.WARNING,
+                "eolent.tenancy.fixed-tenant-id is deprecated and will be removed; use eolent.tenancy.mode=single.",
+            )
+        }
+        return TenancyOptions(
+            tenancy.baseDomain,
+            tenancy.reservedLabels,
+            fixed,
+            tenancy.mode,
+            tenancy.builtInTenantId,
+            tenancy.builtInTenantName,
+        )
+    }
+
+    /** The start-up checks of a `single` deployment that need more than the tenancy settings. */
+    @Bean
+    public fun eolentSingleTenancyCheck(
+        tenancy: TenancyOptions,
+        modules: ModuleSet,
+        properties: EolentProperties,
+    ): SingleTenancyCheck {
+        // Checked when the bean is made, before any application runner or request.
+        if (tenancy.isSingle) {
+            check(modules.manifests.none { it.name == TENANTS_MODULE }) {
+                "eolent.tenancy.mode=single has no tenants module: remove eolent-tenants, or set the mode to multi."
+            }
+            check(!properties.access.hostPrincipalsMayHoldTenantPermissions) {
+                "eolent.tenancy.mode=single has no host principals: " +
+                    "remove eolent.access.host-principals-may-hold-tenant-permissions."
+            }
+        }
+        return SingleTenancyCheck()
+    }
+
+    /** A `single` deployment knows its one tenant without the tenants module. */
+    @Bean
+    @ConditionalOnMissingBean(TenantDirectory::class)
+    @ConditionalOnProperty(prefix = "eolent.tenancy", name = ["mode"], havingValue = "single")
+    public fun eolentBuiltInTenantDirectory(tenancy: TenancyOptions): BuiltInTenantDirectory = BuiltInTenantDirectory(tenancy)
 
     @Bean
     @ConditionalOnMissingBean
@@ -191,8 +239,12 @@ public class EolentSecurityAutoConfiguration {
         )
     }
 
+    /** Present once the start-up checks of the tenancy mode have passed. */
+    public class SingleTenancyCheck internal constructor()
+
     internal companion object {
         const val MIN_SECRET_BYTES = 32
+        const val TENANTS_MODULE = "tenants"
 
         val NO_TENANTS: TenantDirectory =
             object : TenantDirectory {

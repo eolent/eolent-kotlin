@@ -5,8 +5,13 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: the `single` tenancy mode in the kernel** (hub ADR 0017, step K-S1 of `docs/plans/single-mode-tenancy.md`). `eolent.tenancy.mode=single` with `built-in-tenant-id` runs every request in one built-in tenant, without host principals or host-only operations; the default stays `multi`. A host with the identity module cannot use it yet (K-S2). `TenancyOptions` has new properties, and `EolentClaims.callerOf` and `JwtBearerAuthenticator` now require the deployment's `TenancyOptions` (`callerOf(claims, tenancy)`, `JwtBearerAuthenticator(decoder, tenancy, mapping)`), so no caller is read in the wrong mode.
+- **Deprecated: `eolent.tenancy.fixed-tenant-id`.** Use `eolent.tenancy.mode=single`; the hub removes the fixed tenant once both stacks have the single mode.
 - **Added: a Kotlin implementation of the Parties add-on module**, in its own repository, [eolent-parties-kotlin](https://github.com/eolent/eolent-parties-kotlin)
   (plan: `docs/plans/parties-kotlin.md`). It builds on the released artifacts of this repository and is not released yet.
+- **Changed: the generated application's `README.md` and `AGENTS.md`, and `docs/getting-started.md`,** run `./gradlew` on the JDK 25 that
+  `java eolent/Eolent.java java-home` prints (given as `JAVA_HOME`), so they work with another default Java. When `java-home` fails, do not run
+  `./gradlew` with another Java.
 - **Added: allowed private networks for outgoing calls** (hub ADR 0025). The operator lists, per client, the private networks it may reach (`eolent.outgoing-addresses.clients.<name>.allowed-networks`), instead of turning the address check off; loopback, link-local, unspecified, multicast and cloud metadata addresses stay refused, and the webhooks module takes no list. New: `OutgoingCallOptions.allowedNetworks` and `OutgoingAddressPolicy.forClient`. `OutgoingAddressProperties` and the constructor of `OutgoingAddressPolicy` gained a parameter: code that passed `dns` by position names it now.
 - **Fixed: an empty or `null` id in a list answers `400`, not `500`.** `POST /api/v1/users` with `"roleIds": [""]`, and
   a `null` permission or webhook event type, are `400 Eolent.Validation` with `Eolent.Validation.Invalid` at the value

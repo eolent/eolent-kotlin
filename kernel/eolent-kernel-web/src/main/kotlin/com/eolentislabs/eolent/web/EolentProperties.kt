@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.web
 
+import com.eolentislabs.eolent.kernel.tenancy.TenancyMode
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.net.URI
 import java.util.UUID
@@ -42,8 +43,15 @@ public data class EolentProperties(
         val baseDomain: String? = null,
         /** Labels that never take part in resolution, for example `api` or `www`. */
         val reservedLabels: Set<String> = emptySet(),
-        /** The one tenant of a single-tenant deployment. */
+        /** The one tenant of a `multi` deployment that serves one tenant. */
+        @Deprecated("Use eolent.tenancy.mode=single. The hub removes the fixed tenant.")
         val fixedTenantId: UUID? = null,
+        /** `single` or `multi` (hub `spec/tenancy.md` section 2a). */
+        val mode: TenancyMode = TenancyMode.MULTI,
+        /** The one tenant of a `single` deployment; never the nil UUID. */
+        val builtInTenantId: UUID? = null,
+        /** The built-in tenant's display name. */
+        val builtInTenantName: String? = null,
     )
 
     /**

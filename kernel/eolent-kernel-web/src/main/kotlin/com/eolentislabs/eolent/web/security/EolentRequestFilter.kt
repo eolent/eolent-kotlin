@@ -91,11 +91,18 @@ public class EolentRequestFilter(
                 if (operation?.needsCaller == true) return writer.write(request, response, Problem.of(refused))
                 Authentication.Invalid
             }
-        val caller = (authentication as? Authentication.Valid)?.caller
+        // A single deployment knows only users and agents of its built-in tenant, whatever authenticator made the caller.
+        val builtIn = checks.tenancy.builtInTenantId
+        val caller = (authentication as? Authentication.Valid)?.caller?.takeIf { builtIn == null || it.tenantId == builtIn }
         // An invalid token counts as no caller, as in other bearer schemes: it is refused where the operation needs a caller,
         // and a public operation answers as it would without it.
         if (caller == null && operation?.needsCaller == true) {
             return writer.write(request, response, Problem(PlatformErrors.UNAUTHENTICATED))
+        }
+        // Host-only operations are not offered in a single deployment: nobody there could pass them, and 404 tells a
+        // tenant principal nothing about them.
+        if (checks.tenancy.isSingle && operation?.hostOnly == true) {
+            return writer.write(request, response, Problem(PlatformErrors.NOT_FOUND))
         }
         val tenancy = operation?.tenancy ?: Tenancy.NONE
         val resolution = resolve(request, caller, tenancy)

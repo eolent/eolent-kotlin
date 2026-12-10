@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.web.security
 
 import com.eolentislabs.eolent.kernel.access.FeatureName
 import com.eolentislabs.eolent.kernel.access.PermissionName
+import com.eolentislabs.eolent.kernel.access.PermissionScope
 import com.eolentislabs.eolent.kernel.manifest.ManifestOperation
 import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
@@ -45,6 +46,8 @@ public class OperationRequirements(
     public val idempotent: Boolean = false,
     /** The operation requires `If-Match`. */
     public val ifMatch: Boolean = false,
+    /** Only a host principal can call it: it uses no tenant and its permission is a host permission. */
+    public val hostOnly: Boolean = false,
 ) {
     /** True when the operation answers `401` without a caller. */
     public val needsCaller: Boolean = authenticated || permission != null || feature != null
@@ -60,6 +63,19 @@ public class OperationRegistry(
 
     private val byId: Map<String, ManifestOperation> = modules.manifests.flatMap { it.operations }.associateBy { it.operationId }
     private val moduleOf: Map<String, String> = modules.manifests.flatMap { m -> m.operations.map { it.operationId to m.name } }.toMap()
+
+    private val hostPermissions: Set<String> =
+        modules.permissions.all
+            .filter { it.scope == PermissionScope.HOST }
+            .map { it.name.toString() }
+            .toSet()
+
+    /** The operations only a host principal can call; a `single` deployment does not offer them. */
+    public val hostOnly: Set<String> =
+        byId.values
+            .filter { it.tenancy == ManifestTenancy.NONE && it.permission in hostPermissions }
+            .map { it.operationId }
+            .toSet()
 
     init {
         // The manifest checks of the kernel refuse this already; repeated here so the request filter never meets it.
@@ -80,6 +96,7 @@ public class OperationRegistry(
             annotation.authenticated,
             annotation.idempotent,
             annotation.ifMatch,
+            operation.operationId in hostOnly,
         )
     }
 
