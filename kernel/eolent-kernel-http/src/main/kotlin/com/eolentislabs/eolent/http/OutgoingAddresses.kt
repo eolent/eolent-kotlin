@@ -10,6 +10,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
 import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 
 /** A host and port that a test deployment exempts from the address check, for example the conformance webhook receiver. */
 public data class ExemptAddress(
@@ -27,14 +28,56 @@ public class RefusedAddressException(
  * section 9): `https` outside development, no private, loopback, link-local, unspecified or otherwise internal address
  * (IPv4, IPv6, IPv4-mapped and NAT64 IPv6), the addresses that passed used for the connection ([resolver]), and the
  * [exempt] pairs of a test deployment let through.
+ *
+ * A client whose operator lists private networks for it (`allowed-networks`, hub ADR 0025) may reach addresses inside
+ * them: [forClient] gives its policy. Loopback, link-local, unspecified, multicast and cloud metadata addresses stay
+ * refused whatever a list says. A policy that is not asked for a client allows no private address.
  */
 public class OutgoingAddressPolicy(
     exempt: Collection<ExemptAddress> = emptySet(),
     /** False only in development and tests: `http` is then allowed too. */
     public val requireHttps: Boolean = true,
+    clients: Map<String, List<String>> = emptyMap(),
     private val dns: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
 ) {
     private val exempt: Set<ExemptAddress> = exempt.map { it.copy(host = it.host.lowercase()) }.toSet()
+
+    // The lists by the name they were given under; shared with the policies of forClient.
+    private var lists =
+        ConcurrentHashMap<String, List<Block>>(
+            clients.filterValues { it.isNotEmpty() }.mapValues { (client, entries) -> OutgoingNetworks.parse(client, entries) },
+        )
+    private var client: String? = null
+
+    private constructor(parent: OutgoingAddressPolicy, client: String) :
+        this(parent.exempt, parent.requireHttps, emptyMap(), parent.dns) {
+        this.lists = parent.lists
+        this.client = client
+    }
+
+    /**
+     * The policy of the client [name]: it also allows the private networks listed for it. Use it to check an operator's
+     * target before it is stored for that client; never for an address that a tenant sets.
+     */
+    public fun forClient(name: String): OutgoingAddressPolicy = OutgoingAddressPolicy(this, name)
+
+    /** The names the lists were given under. */
+    internal fun listed(): Set<String> = lists.keys.toSet()
+
+    internal fun networksOf(name: String): List<Block> =
+        lists.entries
+            .filter { OutgoingNetworks.names(it.key, name) }
+            .flatMap { it.value }
+            .distinct()
+
+    /** Adds the networks a client lists in code to those of the configuration. */
+    internal fun allow(
+        name: String,
+        entries: List<String>,
+    ) {
+        val networks = OutgoingNetworks.parse(name, entries)
+        if (networks.isNotEmpty()) lists.merge(name, networks) { before, added -> (before + added).distinct() }
+    }
 
     /**
      * Checks [uri] as a target: its scheme and every address its host resolves to. Throws [RefusedAddressException]
@@ -65,9 +108,10 @@ public class OutgoingAddressPolicy(
     }
 
     /**
-     * The resolver of the connections of a checked client: it resolves a host once, refuses it when any address is not
-     * public, and gives the connection exactly the addresses that passed, so a second, different DNS answer cannot redirect
-     * it (DNS rebinding). The host name stays the connection's for TLS.
+     * The resolver of the connections of a checked client: it resolves a host once, refuses it when any address is
+     * neither public nor in a listed network, and gives the connection exactly the addresses that passed, so a second,
+     * different DNS answer cannot redirect it (DNS rebinding). An answer that needs a list gives its first address only.
+     * The host name stays the connection's for TLS.
      */
     public val resolver: DnsResolver =
         object : DnsResolver {
@@ -84,13 +128,32 @@ public class OutgoingAddressPolicy(
                 emptyArray()
             }
         if (addresses.isEmpty()) refuse("The host $host does not resolve.")
+        if (addresses.all(::isPublic)) return addresses
+        val networks = client?.let { networksOf(it) }.orEmpty()
         addresses
-            .firstOrNull {
-                !isPublic(
-                    it,
-                )
-            }?.let { refuse("The host $host resolves to ${it.hostAddress}, which is not a public address.") }
-        return addresses
+            .firstOrNull { !isPublic(it) && !isIn(it, networks) }
+            ?.let { refuseInternal(host, it, listed = networks.isNotEmpty()) }
+        // spec/events.md section 9: an answer that needs the list is pinned to its first address.
+        return arrayOf(addresses.first())
+    }
+
+    private fun isIn(
+        address: InetAddress,
+        networks: List<Block>,
+    ): Boolean = OutgoingNetworks.unmapped(address).let { bytes -> networks.any { it.contains(bytes) } }
+
+    private fun refuseInternal(
+        host: String,
+        address: InetAddress,
+        listed: Boolean,
+    ): Nothing {
+        val why =
+            when {
+                !listed -> "which is not a public address"
+                OutgoingNetworks.isFloor(address) -> "which is refused whatever allowed-networks says"
+                else -> "which is not in allowed-networks of the client \"$client\""
+            }
+        refuse("The host $host resolves to ${address.hostAddress}, $why.")
     }
 
     private fun isExempt(uri: URI): Boolean {
@@ -157,43 +220,5 @@ public class OutgoingAddressPolicy(
             ).map(Block::of)
 
         private val EMBEDDING = listOf("::ffff:0:0/96", "::/96", "64:ff9b::/96").map(Block::of)
-    }
-
-    /** An address block, `<address>/<prefix length>`. */
-    private class Block(
-        private val network: ByteArray,
-        private val prefix: Int,
-    ) {
-        fun contains(address: ByteArray): Boolean {
-            if (address.size != network.size) return false
-            val whole = prefix / BITS
-            if (!address.copyOfRange(0, whole).contentEquals(network.copyOfRange(0, whole))) return false
-            val rest = prefix % BITS
-            if (rest == 0) return true
-            val mask = (BYTE shl (BITS - rest)) and BYTE
-            return (address[whole].toInt() and mask) == (network[whole].toInt() and mask)
-        }
-
-        companion object {
-            private const val BITS = 8
-            private const val BYTE = 0xff
-
-            fun of(text: String): Block {
-                val (address, prefix) = text.split('/')
-                // ::ffff:0:0 is turned into an IPv4 address by getByName; the block needs its 16 bytes.
-                val bytes =
-                    if (address ==
-                        "::ffff:0:0"
-                    ) {
-                        ByteArray(V6).also {
-                            it[10] = -1
-                            it[11] = -1
-                        }
-                    } else {
-                        InetAddress.getByName(address).address
-                    }
-                return Block(bytes, prefix.toInt())
-            }
-        }
     }
 }

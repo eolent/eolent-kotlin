@@ -27,6 +27,7 @@ import org.springframework.web.util.UriBuilder
 import org.springframework.web.util.UriBuilderFactory
 import java.net.URI
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 
 /** How a client calls one outside service (the convention of `docs/integrations.md`). */
 public class OutgoingCallOptions {
@@ -70,6 +71,14 @@ public class OutgoingCallOptions {
     /** For an address a tenant or an operator can set: the [OutgoingAddressPolicy] checks and pins it. */
     public var checkAddresses: Boolean = false
 
+    /**
+     * Private networks this client may reach although [checkAddresses] refuses internal addresses (hub ADR 0025), as CIDR
+     * ranges, added to `eolent.outgoing-addresses.clients.<name>.allowed-networks`. Which networks a deployment has is the
+     * operator's knowledge, so prefer configuration; in code set only fixed values, never one from a setting, an entity or
+     * a request. Needs [checkAddresses].
+     */
+    public var allowedNetworks: List<String> = emptyList()
+
     private companion object {
         const val DEFAULT_CONNECT_SECONDS = 5L
         const val DEFAULT_ATTEMPT_SECONDS = 10L
@@ -98,12 +107,19 @@ public object OutgoingCalls {
  * never followed, and for [OutgoingCallOptions.checkAddresses] the address check. A call that cannot be answered (a
  * timeout, a connection failure, a `5xx` after the retries, an open circuit) throws `503 Eolent.Unavailable`; the outside
  * service's body is never passed on.
+ *
+ * A client that has a list of private networks is named in one warning. Create a client when its bean is constructed: a
+ * host does not start with a list for a name that no client was created for by then.
  */
 public class EolentHttpClients(
     private val settings: Settings? = null,
     private val observations: ObservationRegistry = ObservationRegistry.NOOP,
     private val addresses: OutgoingAddressPolicy = OutgoingAddressPolicy(),
 ) {
+    // The client each list was used by, and the clients whose list was logged.
+    private val usedBy = ConcurrentHashMap<String, String>()
+    private val logged = ConcurrentHashMap.newKeySet<String>()
+
     /** The client named [name] (it names it in logs, spans and its circuit). */
     public fun client(
         name: String,
@@ -114,6 +130,7 @@ public class EolentHttpClients(
             options.baseUrl == null || options.baseAddressSetting == null,
         ) { "Give the client $name a base address or a setting, not both." }
         require(options.maxAttempts >= 1) { "A call has at least one attempt." }
+        val policy = listsFor(name, options)
         val breaker =
             CircuitBreaker.of(
                 name,
@@ -128,10 +145,10 @@ public class EolentHttpClients(
         val builder =
             RestClient
                 .builder()
-                .requestFactory(requestFactory(options))
+                .requestFactory(requestFactory(options, policy))
                 .observationRegistry(observations)
                 .observationConvention(WithoutQuery)
-                .requestInterceptor(Resilience(name, options, breaker, addresses))
+                .requestInterceptor(Resilience(name, options, breaker, policy))
         when {
             options.baseAddressSetting != null -> {
                 builder.uriBuilderFactory(
@@ -146,7 +163,46 @@ public class EolentHttpClients(
         return builder.build()
     }
 
-    private fun requestFactory(options: OutgoingCallOptions): HttpComponentsClientHttpRequestFactory {
+    // The address policy of the client, after the rules of its list of private networks.
+    private fun listsFor(
+        name: String,
+        options: OutgoingCallOptions,
+    ): OutgoingAddressPolicy {
+        check(options.checkAddresses || (options.allowedNetworks.isEmpty() && addresses.networksOf(name).isEmpty())) {
+            "The client \"$name\" has allowed-networks but does not check addresses: set checkAddresses, or remove the list."
+        }
+        addresses.allow(name, options.allowedNetworks)
+        val networks = addresses.networksOf(name)
+        if (networks.isNotEmpty()) {
+            for (key in addresses.listed().filter { OutgoingNetworks.names(it, name) }) {
+                val other = usedBy.putIfAbsent(key, name)
+                check(other == null || other == name) {
+                    "The list of private networks \"$key\" fits both clients \"$other\" and \"$name\": rename one of them."
+                }
+            }
+            if (logged.add(name)) {
+                System.getLogger(EolentHttpClients::class.java.name).log(
+                    System.Logger.Level.WARNING,
+                    "Outgoing client $name may reach the private networks ${networks.joinToString()}",
+                )
+            }
+        }
+        return addresses.forClient(name)
+    }
+
+    /** Refuses a list that no client was created for, once every bean of the application is constructed. */
+    internal fun checkListedClients() {
+        val unknown = addresses.listed() - usedBy.keys
+        check(unknown.isEmpty()) {
+            "allowed-networks is configured for ${unknown.sorted().joinToString { "\"$it\"" }}, but no client of that name " +
+                "was created by EolentHttpClients while the application started."
+        }
+    }
+
+    private fun requestFactory(
+        options: OutgoingCallOptions,
+        policy: OutgoingAddressPolicy,
+    ): HttpComponentsClientHttpRequestFactory {
         val connections =
             PoolingHttpClientConnectionManagerBuilder
                 .create()
@@ -157,7 +213,7 @@ public class EolentHttpClients(
                         .setSocketTimeout(Timeout.of(options.attemptTimeout))
                         .build(),
                 )
-        if (options.checkAddresses) connections.setDnsResolver(addresses.resolver)
+        if (options.checkAddresses) connections.setDnsResolver(policy.resolver)
         val client =
             HttpClients
                 .custom()

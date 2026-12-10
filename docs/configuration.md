@@ -91,6 +91,7 @@ With `eolent-kernel-http` (`docs/integrations.md`): the check of outgoing addres
 |---|---|---|
 | `eolent.outgoing-addresses.exempt` | none | `host:port` pairs let through the check, for a test deployment (the conformance suite's webhook receiver); a `production` or `prod` profile refuses to start with one |
 | `eolent.outgoing-addresses.require-https` | `true` | `false` allows `http` targets, for development and tests only; refused under a production profile |
+| `eolent.outgoing-addresses.clients.<name>.allowed-networks` | none | private networks (CIDR) that the client `<name>` may reach although it checks addresses (hub ADR 0025); the host does not start with an entry or a name that is not allowed (`docs/integrations.md`, "A system on a private network") |
 
 ## Tenants: `eolent.tenants.*`
 

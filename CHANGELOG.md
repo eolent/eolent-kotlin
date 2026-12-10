@@ -3,6 +3,10 @@
 What changed in each release of the `com.eolentislabs.eolent` artifacts, and what an upgrade asks of you. While the
 version is `0.x`, a release may break things; every break is listed here ([stability](docs/stability.md)).
 
+## Unreleased
+
+- **Added: allowed private networks for outgoing calls** (hub ADR 0025). The operator lists, per client, the private networks it may reach (`eolent.outgoing-addresses.clients.<name>.allowed-networks`), instead of turning the address check off; loopback, link-local, unspecified, multicast and cloud metadata addresses stay refused, and the webhooks module takes no list. New: `OutgoingCallOptions.allowedNetworks` and `OutgoingAddressPolicy.forClient`. `OutgoingAddressProperties` and the constructor of `OutgoingAddressPolicy` gained a parameter: code that passed `dns` by position names it now.
+
 ## 0.2.0-alpha.7
 
 The integration pieces (hub ADRs 0019 to 0022, plan `docs/plans/integrations-i4.md`): background jobs with schedules and working-day calendars, tenant and host settings with secrets, outgoing calls, webhooks and an incoming-webhook helper, each with its generator command. Fifteen new artifacts (42 in all): the jobs, settings and webhooks modules with their layers, `eolent-kernel-jobs` and `eolent-kernel-http`. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.7`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.7` (the jobs, settings and webhooks screens, the proxy sign-in and entity definition version 2).
