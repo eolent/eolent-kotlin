@@ -4,7 +4,12 @@ An application on [Eolent](https://github.com/eolent/eolent) {{EolentVersion}}, 
 
 ## Run it
 
-Needs JDK 25 and Docker.
+Needs a JDK 25 and Docker. The JDK 25 does not have to be your default Java: `java eolent/Eolent.java java-home` prints the one the Eolent command line uses (it needs `java` 11 or later on the PATH, and says what to install when there is no JDK 25). Give it to Gradle in each terminal where you run `./gradlew`:
+
+```bash
+JAVA_HOME="$(java eolent/Eolent.java java-home)" && export JAVA_HOME
+# PowerShell: $env:JAVA_HOME = java eolent/Eolent.java java-home
+```
 
 ```bash
 docker compose up -d

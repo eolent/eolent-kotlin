@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Changed: the generated application's `README.md` and `AGENTS.md`** run `./gradlew` on the JDK 25 that
+  `java eolent/Eolent.java java-home` prints (given as `JAVA_HOME`), so they work with another default Java.
+
 - **Added: allowed private networks for outgoing calls** (hub ADR 0025). The operator lists, per client, the private networks it may reach (`eolent.outgoing-addresses.clients.<name>.allowed-networks`), instead of turning the address check off; loopback, link-local, unspecified, multicast and cloud metadata addresses stay refused, and the webhooks module takes no list. New: `OutgoingCallOptions.allowedNetworks` and `OutgoingAddressPolicy.forClient`. `OutgoingAddressProperties` and the constructor of `OutgoingAddressPolicy` gained a parameter: code that passed `dns` by position names it now.
 
 ## 0.2.0-alpha.7

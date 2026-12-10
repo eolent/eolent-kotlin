@@ -63,6 +63,7 @@ With Claude Code, the [Eolent plugin](https://github.com/eolent/eolent-claude-pl
 java eolent/Eolent.java web add --auth own   # the web project, signing in with the host's own tokens (Node.js 22.18 or newer)
 java eolent/Eolent.java module add Tracking --entity Ticket --field title:string:required --ui
 docker compose up -d                         # the development database
+JAVA_HOME="$(java eolent/Eolent.java java-home)" && export JAVA_HOME   # Gradle on a JDK 25 (PowerShell: $env:JAVA_HOME = java eolent/Eolent.java java-home)
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 ```
 
