@@ -8,8 +8,16 @@ Needs a JDK 25 and Docker. The JDK 25 does not have to be your default Java: `ja
 
 ```bash
 JAVA_HOME="$(java eolent/Eolent.java java-home)" && export JAVA_HOME
-# PowerShell: $env:JAVA_HOME = java eolent/Eolent.java java-home
 ```
+
+In PowerShell:
+
+```powershell
+$jdk = java eolent/Eolent.java java-home
+if ($LASTEXITCODE -eq 0) { $env:JAVA_HOME = $jdk }
+```
+
+When `java-home` fails it says what to install; do not run `./gradlew` with another Java then.
 
 ```bash
 docker compose up -d
