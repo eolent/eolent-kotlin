@@ -75,7 +75,7 @@
           "type": "string"
         },
         "fields": {
-          "description": "The fields. The first text field names a row in lookups; omit for one required text field called name.",
+          "description": "The fields. The first string field names a row in lookups (a secret never does); omit for one required text field called name.",
           "type": [
             "array",
             "null"
@@ -394,7 +394,7 @@
           "default": null
         },
         "fields": {
-          "description": "The fields of the first entity, as for add_entity. The first text field names a row in lookups; omit for one required text field called name.",
+          "description": "The fields of the first entity, as for add_entity. The first string field names a row in lookups (a secret never does); omit for one required text field called name.",
           "type": [
             "array",
             "null"
