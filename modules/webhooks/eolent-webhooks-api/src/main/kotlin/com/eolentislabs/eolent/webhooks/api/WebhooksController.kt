@@ -81,10 +81,9 @@ public data class CreateWebhookSubscriptionBody(
     @ApiRequired val eventTypes: List<String>?,
 )
 
-/** The body of a change (JSON Merge Patch). */
+/** The body of a change (JSON Merge Patch), for the API document: [change] reads the patch itself. */
 public data class UpdateWebhookSubscriptionBody(
     val url: String? = null,
-    @param:JsonSetter(contentNulls = Nulls.FAIL)
     val eventTypes: List<String>? = null,
     val active: Boolean? = null,
 )
@@ -309,7 +308,7 @@ private fun change(patch: Map<String, Any?>): SubscriptionChange {
     val url = if ("url" in patch) patch["url"] as? String ?: failAt("/url") else null
     val types =
         if ("eventTypes" in patch) {
-            (patch["eventTypes"] as? List<*>)?.map { it as? String ?: failAt("/eventTypes") }
+            (patch["eventTypes"] as? List<*>)?.mapIndexed { i, type -> type as? String ?: failAt("/eventTypes/$i") }
                 ?: failAt("/eventTypes")
         } else {
             null
