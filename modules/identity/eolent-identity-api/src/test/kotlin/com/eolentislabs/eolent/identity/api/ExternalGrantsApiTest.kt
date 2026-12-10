@@ -179,6 +179,71 @@ class ExternalGrantsApiTest
             assertEquals(503, status(token, "/api/v1/users"))
         }
 
+        // The denied attempts of the users list in tenant A, once the recording (in the background, then through the outbox)
+        // has had the chance to arrive.
+        private fun deniedUserLists(expected: Int? = null): Int {
+            val vendor = SqlVendor.of(dataSource)
+            var count = 0
+            repeat(DENIED_WAIT_STEPS) {
+                dispatcher.dispatchDue()
+                count =
+                    jdbc.queryForObject(
+                        "select count(*) from eolent_audit_entry where tenant_id = ? and outcome = 'denied' and operation = 'identityUsersList'",
+                        Int::class.java,
+                        vendor.uuid(TENANT),
+                    )!!
+                if (expected == null || count == expected) return count
+                Thread.sleep(DENIED_WAIT_MILLIS)
+            }
+            return count
+        }
+
+        @Test
+        fun `a refusal by the permission service is a denied attempt in the audit log, its outage is not`() {
+            val subject = person()
+            val token = providerToken(subject, "$subject@alpha.example", verified = true)
+            val before = deniedUserLists()
+            PermissionService.failing = true
+            assertEquals(503, status(token, "/api/v1/users"))
+            PermissionService.failing = false
+            assertEquals(403, status(token, "/api/v1/users"))
+            // Only the 403 is recorded: had the 503 been recorded too, the count would pass before + 1.
+            assertEquals(before + 1, deniedUserLists(before + 1))
+            Thread.sleep(DENIED_WAIT_MILLIS)
+            assertEquals(before + 1, deniedUserLists(), "the outage left no denied entry")
+        }
+
+        @Test
+        fun `a check URI that names only the resource or only the verb is enough when the mapping varies only in it`() {
+            fun problems(
+                uri: String,
+                vararg rows: Pair<String, String>,
+            ) = ExternalGrantsConfiguration.problems(
+                IdentityProperties.ExternalGrants(
+                    checkUri = uri,
+                    mapping =
+                        rows.map { (resource, verb) ->
+                            IdentityProperties.ExternalGrantMapping(resource, verb, listOf("Identity.Users.Read"))
+                        },
+                ),
+                modules,
+            )
+            // Several resources, one verb: {verb} is not needed.
+            assertEquals(
+                emptyList(),
+                problems("https://perm.example/check?subject={subject}&resource={resource}", "users" to "view", "roles" to "view"),
+            )
+            // One resource, several verbs: {resource} is not needed.
+            assertEquals(
+                emptyList(),
+                problems(
+                    "https://perm.example/check?subject={subject}&verb={verb}",
+                    "users" to "view",
+                    "users" to "list",
+                ),
+            )
+        }
+
         @Test
         fun `the administrator stays the identity module's, and role changes answer 409`() {
             assertEquals(200, asAdmin("GET", "/api/v1/roles"), "reading roles keeps working")
@@ -254,6 +319,9 @@ class ExternalGrantsApiTest
         }
 
         companion object {
+            private const val DENIED_WAIT_STEPS = 50
+            private const val DENIED_WAIT_MILLIS = 100L
+
             @JvmStatic
             @DynamicPropertySource
             fun properties(registry: DynamicPropertyRegistry) {
