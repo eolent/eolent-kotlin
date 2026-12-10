@@ -219,7 +219,6 @@ jobs:
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
             --field reporter:long --field externalId:guid --field projectId:guid:ref=Project --field priorityId:guid:ref=Priority \
             --field apiToken:secret --field webhookSecret:secret:required
-          java eolent/Eolent.java module add Vault --entity Source --field name:string:required --field password:secret:required
       - name: eolent migrations add, a change written by hand in both databases' files (the build below runs it)
         working-directory: ${{ runner.temp }}/Tickets
         env:
@@ -239,6 +238,7 @@ jobs:
           java eolent/Eolent.java entity add Comment --module Tracker --field body:string:required:500 \
             --field projectId:guid:ref=Project --field ticketId:guid:required:ref=Ticket --delete --delete-permission Moderate --no-update
           java eolent/Eolent.java entity add Account --module Tracker --no-create --delete
+          java eolent/Eolent.java module add Vault --entity Source --field name:string:required --field password:secret:required
       - name: eolent job add and client add, per tenant and host, with and without a schedule and a key (their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
         env:
