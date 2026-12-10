@@ -58,6 +58,7 @@
       "probePath": "/api/v1/tenants"
     }
   },
+  "userInvitation": { "path": "/api/v1/users", "body": { "email": "{unique}@alpha.example" } },
   "deployment": {
     "fixedTenant": false,
     "capabilities": [
