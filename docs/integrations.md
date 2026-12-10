@@ -25,6 +25,7 @@ What every client does, without code of its own:
 - **Telemetry.** Each call is a span under the current trace (a job run's trace when a job calls) and one log line per attempt: `outgoing client=cnb method=GET path=/daily.txt outcome=200 durationMs=84 attempt=1`. Never the query, a header or a body. Calls are not stored in the database: the run of a job links to its trace.
 - **Failures are 503.** A call that cannot be answered (a timeout, a connection failure, a `5xx` after the retries, an open circuit) throws `503 Eolent.Unavailable`, which an operation answers with `Retry-After`. A `4xx` is the caller's to map to the module's own error: the outside service's body is never passed to the caller as it is (ADR 0022 decision 7).
 - **No redirects** are followed.
+- **No HTTP proxy** is used, by any client: the application needs a direct route to the services it calls, webhook receivers included. When a proxy is configured for a target of a client that checks addresses (`http.proxyHost`, `https.proxyHost`, `HTTP_PROXY`, `HTTPS_PROXY`, unless the no-proxy list excludes the target), one warning names the client.
 
 ### Addresses and credentials
 

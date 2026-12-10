@@ -120,6 +120,10 @@ public class EolentHttpClients(
     private val usedBy = ConcurrentHashMap<String, String>()
     private val logged = ConcurrentHashMap.newKeySet<String>()
 
+    // The checked clients that were told about a proxy.
+    private val toldOfProxy = ConcurrentHashMap.newKeySet<String>()
+    private val proxy = ConfiguredProxy()
+
     /** The client named [name] (it names it in logs, spans and its circuit). */
     public fun client(
         name: String,
@@ -148,7 +152,7 @@ public class EolentHttpClients(
                 .requestFactory(requestFactory(options, policy))
                 .observationRegistry(observations)
                 .observationConvention(WithoutQuery)
-                .requestInterceptor(Resilience(name, options, breaker, policy))
+                .requestInterceptor(Resilience(name, options, breaker, policy) { warnOfProxy(name, it) })
         when {
             options.baseAddressSetting != null -> {
                 builder.uriBuilderFactory(
@@ -161,6 +165,19 @@ public class EolentHttpClients(
             }
         }
         return builder.build()
+    }
+
+    // No client uses a proxy; for a checked one, whose targets a person sets, an operator who expects it is told once why
+    // a call does not arrive. The proxy's address is not logged: it can hold a password.
+    private fun warnOfProxy(
+        name: String,
+        target: URI,
+    ) {
+        if (name in toldOfProxy || !proxy.appliesTo(target) || !toldOfProxy.add(name)) return
+        System.getLogger(EolentHttpClients::class.java.name).log(
+            System.Logger.Level.WARNING,
+            "outgoing client=$name checks addresses, so it connects directly and does not use the configured HTTP proxy",
+        )
     }
 
     // The address policy of the client, after the rules of its list of private networks.
@@ -252,6 +269,7 @@ public class EolentHttpClients(
         private val options: OutgoingCallOptions,
         private val breaker: CircuitBreaker,
         private val addresses: OutgoingAddressPolicy,
+        private val checked: (URI) -> Unit,
     ) : ClientHttpRequestInterceptor {
         private val logger = System.getLogger(EolentHttpClients::class.java.name)
         private val backoff = IntervalFunction.ofExponentialRandomBackoff(options.retryBackoff, 2.0, RANDOMIZATION)
@@ -261,7 +279,10 @@ public class EolentHttpClients(
             body: ByteArray,
             execution: ClientHttpRequestExecution,
         ): ClientHttpResponse {
-            if (options.checkAddresses) checkAddress(request)
+            if (options.checkAddresses) {
+                checkAddress(request)
+                checked(request.uri)
+            }
             val retryable = request.method in SAFE || request.attributes[OutgoingCalls.RETRYABLE] == true
             val attempts = if (retryable) options.maxAttempts else 1
             val started = System.nanoTime()
