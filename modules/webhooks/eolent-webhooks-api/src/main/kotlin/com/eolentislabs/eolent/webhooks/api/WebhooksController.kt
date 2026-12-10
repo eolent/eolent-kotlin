@@ -20,6 +20,8 @@ import com.eolentislabs.eolent.webhooks.application.Subscription
 import com.eolentislabs.eolent.webhooks.application.SubscriptionChange
 import com.eolentislabs.eolent.webhooks.application.SubscriptionWithSecret
 import com.eolentislabs.eolent.webhooks.application.WebhookService
+import com.fasterxml.jackson.annotation.JsonSetter
+import com.fasterxml.jackson.annotation.Nulls
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
@@ -75,10 +77,11 @@ public data class WebhookDeliveryListResponse(
 /** The body of creation. */
 public data class CreateWebhookSubscriptionBody(
     @ApiRequired val url: String?,
+    @param:JsonSetter(contentNulls = Nulls.FAIL)
     @ApiRequired val eventTypes: List<String>?,
 )
 
-/** The body of a change (JSON Merge Patch). */
+/** The body of a change (JSON Merge Patch), for the API document: [change] reads the patch itself. */
 public data class UpdateWebhookSubscriptionBody(
     val url: String? = null,
     val eventTypes: List<String>? = null,
@@ -305,7 +308,7 @@ private fun change(patch: Map<String, Any?>): SubscriptionChange {
     val url = if ("url" in patch) patch["url"] as? String ?: failAt("/url") else null
     val types =
         if ("eventTypes" in patch) {
-            (patch["eventTypes"] as? List<*>)?.map { it as? String ?: failAt("/eventTypes") }
+            (patch["eventTypes"] as? List<*>)?.mapIndexed { i, type -> type as? String ?: failAt("/eventTypes/$i") }
                 ?: failAt("/eventTypes")
         } else {
             null
