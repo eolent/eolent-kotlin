@@ -5,6 +5,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: allowed private networks for outgoing calls** (hub ADR 0025). The operator lists, per client, the private networks it may reach (`eolent.outgoing-addresses.clients.<name>.allowed-networks`), instead of turning the address check off; loopback, link-local, unspecified, multicast and cloud metadata addresses stay refused, and the webhooks module takes no list. New: `OutgoingCallOptions.allowedNetworks` and `OutgoingAddressPolicy.forClient`. `OutgoingAddressProperties` and the constructor of `OutgoingAddressPolicy` gained a parameter: code that passed `dns` by position names it now.
 - **Fixed: an empty or `null` id in a list answers `400`, not `500`.** `POST /api/v1/users` with `"roleIds": [""]`, and
   a `null` permission or webhook event type, are `400 Eolent.Validation` with `Eolent.Validation.Invalid` at the value
   (`/roleIds/0`).
