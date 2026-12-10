@@ -179,7 +179,9 @@ class CliApp internal constructor(
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
-                         type one of string, int, long, decimal, bool, date, datetime, guid (default:
+                         type one of string, int, long, decimal, bool, date, datetime, guid, secret (a value that is
+                         written and never read back; its name ends in Password, Secret, Token, ApiKey or PrivateKey,
+                         required is its only option and --ui is refused) (default:
                          name:string:required:200). The first required text field without values names, sorts, filters
                          and searches (q) the rows; ref= names an entity of the same module (a list filter, required
                          only with :required, no foreign key); values= are the PascalCase

@@ -15,6 +15,9 @@ internal enum class FieldType(
     DATE("LocalDate", "LocalDate.EPOCH"),
     DATETIME("Instant", "Instant.EPOCH"),
     GUID("UUID", "UUID(0, 0)"),
+
+    /** A secret of the record: written, never read back (hub spec/settings.md section 2a). */
+    SECRET("String", "\"\""),
 }
 
 /**
@@ -46,6 +49,7 @@ internal data class EntityField(
         const val DEFAULT_PRECISION = 18
         const val DEFAULT_SCALE = 4
         const val MAX_PRECISION = 38
+        private val SECRET_SUFFIXES = listOf("Password", "Secret", "Token", "ApiKey", "PrivateKey")
         private val IDENTIFIER = Regex("^[a-z][A-Za-z0-9]*$")
         private val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
         private val RESERVED = setOf("id", "version", "createdAt", "updatedAt", "tenantId", "etag", "lockVersion")
@@ -81,6 +85,11 @@ internal data class EntityField(
                         "the field \"${field!!.name}\" is given twice"
                 }
                 fields += field!!
+            }
+            // A secret shows as <name>IsSet in the API, so no other field may have that name.
+            fields.firstOrNull { it.type == FieldType.SECRET && fields.any { other -> other.name == "${it.name}IsSet" } }?.let {
+                return emptyList<EntityField>() to
+                    "the secret \"${it.name}\" shows as ${it.name}IsSet, which is also a field; choose another name"
             }
             if (fields.none { it.type == FieldType.STRING && it.required && it.values.isEmpty() }) {
                 return emptyList<EntityField>() to
@@ -214,7 +223,8 @@ internal data class EntityField(
             val type =
                 FieldType.entries.firstOrNull { it.name.equals(parts[1], ignoreCase = true) }
                     ?: return null to
-                        "the type \"${parts[1]}\" of \"$name\" is not one of string, int, long, decimal, bool, date, datetime, guid"
+                        "the type \"${parts[1]}\" of \"$name\" is not one of string, int, long, decimal, bool, date, datetime, guid, secret"
+            if (type == FieldType.SECRET) return secret(name, parts.drop(2))
             var field = EntityField(name, type, required = false)
             val seen = mutableSetOf<String>()
             for (option in parts.drop(2)) {
@@ -228,6 +238,25 @@ internal data class EntityField(
             }
             return valuesProblem(field)?.let { null to it } ?: (field to null)
         }
+
+        private fun secret(
+            name: String,
+            options: List<String>,
+        ): Pair<EntityField?, String?> =
+            when {
+                SECRET_SUFFIXES.none { name.endsWith(it, ignoreCase = true) } -> {
+                    null to
+                        "the secret \"$name\" must have a name that ends in ${SECRET_SUFFIXES.joinToString()}, so that the audit log redacts it"
+                }
+
+                options.size > 1 || options.any { !it.equals("required", ignoreCase = true) } -> {
+                    null to "a secret takes no option but required; \"$name\" has \"${options.joinToString(":")}\""
+                }
+
+                else -> {
+                    EntityField(name, FieldType.SECRET, required = options.isNotEmpty(), length = MAX_LENGTH) to null
+                }
+            }
 
         private fun kindOf(option: String): String? =
             when {
@@ -291,10 +320,14 @@ internal class EntityCode(
      */
     val displayIndexed: Boolean = display.length <= DISPLAY_INDEX_MAX
 
+    /** The secrets of the record: protected, written and never read back. */
+    val secrets: List<EntityField> = fields.filter { it.type == FieldType.SECRET }
+
     /** The entities whose ids the fields hold. */
     val references: List<String> = fields.mapNotNull { it.reference }.distinct()
 
-    fun values(): Map<String, String> = fieldValues() + referenceValues() + testNames(display.length)
+    fun values(): Map<String, String> =
+        fieldValues() + referenceValues() + secretValues(entity, variable, fields) + testNames(display.length)
 
     private fun fieldValues(): Map<String, String> =
         mapOf(
@@ -308,7 +341,7 @@ internal class EntityCode(
             "DomainProperties" to fields.joinToString("\n") { "    val ${it.name}: ${it.kotlinType}," },
             "DomainConstants" to
                 fields
-                    .filter { it.type == FieldType.STRING }
+                    .filter { it.type == FieldType.STRING || it.type == FieldType.SECRET }
                     .joinToString("\n") { "        const val MAX_${EntityNames.upperSnake(it.name)} = ${it.length}" } +
                 valueFields.joinToString("") { valuesConstant(it) },
             "RowColumns" to
@@ -322,7 +355,13 @@ internal class EntityCode(
             "PatchValues" to
                 fields.joinToString(
                     "\n",
-                ) { "                    ${it.name} = if (\"${it.name}\" in patch) ${read(it, "patch")} else before.${it.name}," },
+                ) {
+                    "                    ${it.name} = if (\"${it.name}\" in patch) ${read(
+                        it,
+                        "patch",
+                        id = "before.id",
+                    )} else before.${it.name},"
+                },
             "AuditPuts" to fields.joinToString("\n") { "            .put(\"${it.name}\", ${auditValue(it)})" },
             "ReferenceChecks" to fields.filter { it.reference != null }.joinToString("\n") { referenceCheck(it) },
             "StorePortReferences" to
@@ -354,7 +393,9 @@ internal class EntityCode(
         field: EntityField,
         source: String,
         create: Boolean = false,
+        id: String = "id",
     ): String {
+        if (field.type == FieldType.SECRET) return readSecret(entity, field, source, id)
         val max =
             when (field.type) {
                 FieldType.STRING -> ", $entity.MAX_${EntityNames.upperSnake(field.name)}"
@@ -388,7 +429,7 @@ internal class EntityCode(
         val value = "$variable.${field.name}"
         val optional = if (field.required) "" else "?"
         return when (field.type) {
-            FieldType.STRING, FieldType.INT, FieldType.LONG, FieldType.DECIMAL, FieldType.BOOL -> value
+            FieldType.STRING, FieldType.SECRET, FieldType.INT, FieldType.LONG, FieldType.DECIMAL, FieldType.BOOL -> value
             else -> "$value$optional.toString()"
         }
     }
@@ -403,6 +444,7 @@ internal class EntityCode(
     private fun postgres(field: EntityField): String =
         when (field.type) {
             FieldType.STRING -> "varchar(${field.length})"
+            FieldType.SECRET -> "text"
             FieldType.INT -> "integer"
             FieldType.LONG -> "bigint"
             FieldType.DECIMAL -> "numeric(${field.precision}, ${field.scale})"
@@ -415,6 +457,7 @@ internal class EntityCode(
     private fun mysql(field: EntityField): String =
         when (field.type) {
             FieldType.STRING -> "varchar(${field.length})"
+            FieldType.SECRET -> "text"
             FieldType.INT -> "int"
             FieldType.LONG -> "bigint"
             FieldType.DECIMAL -> "decimal(${field.precision}, ${field.scale})"
@@ -475,6 +518,7 @@ private val TEST_NAMES =
         "isolated" to "l",
         "taken" to "t",
         "refused" to "u",
+        "secret" to "k",
     )
 
 // The texts the generated test gives the naming field. They are words, and one letter each where the field is too
@@ -492,6 +536,7 @@ private fun testNames(length: Int): Map<String, String> {
 internal fun testSample(field: EntityField): String =
     when (field.type) {
         FieldType.STRING -> "\"${field.default ?: field.values.firstOrNull() ?: testText(field)}\""
+        FieldType.SECRET -> "\"sample-secret-1\""
         FieldType.INT, FieldType.LONG -> "1"
         FieldType.DECIMAL -> "\"12.50\""
         FieldType.BOOL -> "true"

@@ -74,7 +74,16 @@ internal object ToolSpecs {
                     "properties" to
                         mapOf(
                             "name" to optional("The field name: letters and digits, starting with a letter.", "string"),
-                            "type" to optional("One of string, int, long, decimal, bool, date, datetime, guid.", "string"),
+                            "type" to
+                                optional(
+                                    "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret " +
+                                        "is a value of the record that is written and never read (hub spec/settings.md " +
+                                        "section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, " +
+                                        "ignoring case (or is one of these), it takes no other field option but required, " +
+                                        "it is not for a lookup entity, and with ui the call is refused; the tool checks " +
+                                        "these and refuses the call before anything is written.",
+                                    "string",
+                                ),
                             "required" to optional("True when a value is required (default false).", "boolean"),
                             "length" to optional("The longest text, for a string field (default 100).", "integer"),
                             "precision" to optional("The number of digits of a decimal field (default 18).", "integer"),

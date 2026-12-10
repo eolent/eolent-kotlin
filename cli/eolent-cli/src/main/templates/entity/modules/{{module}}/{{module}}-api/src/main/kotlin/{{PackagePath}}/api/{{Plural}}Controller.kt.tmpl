@@ -15,11 +15,20 @@ import {{Package}}.application.{{Entity}}Position
 import {{Package}}.application.{{Entity}}Query
 import {{Package}}.application.{{Entity}}Sort
 import {{Package}}.application.{{Plural}}
+{{^Secrets}}
 import {{Package}}.domain.{{Entity}}
+{{/Secrets}}
+{{#Secrets}}
+import {{Package}}.domain.{{Entity}} as {{Entity}}Record
+{{/Secrets}}
 {{#IfMatch}}
 import jakarta.servlet.http.HttpServletRequest
 {{/IfMatch}}
 import jakarta.servlet.http.HttpServletResponse
+{{#Secrets}}
+import java.math.BigDecimal
+import java.time.LocalDate
+{{/Secrets}}
 {{#Delete}}
 import org.springframework.web.bind.annotation.DeleteMapping
 {{/Delete}}
@@ -73,7 +82,7 @@ class {{Plural}}Controller(
             )
         val (found, total) = {{plural}}.list(query, request.includeTotal)
         val position = { e: {{Entity}} -> listOf(e.{{display}}, e.createdAt.toString(){{#Lookup}}, e.sortOrder.toString(){{/Lookup}}, e.id.toString()) }
-        return cursors.page(found.take(request.limit), request, found.size > request.limit, position, total)
+        return cursors.page(found.take(request.limit){{ListRespond}}, request, found.size > request.limit, position, total)
     }
 
 {{#Create}}
@@ -87,7 +96,7 @@ class {{Plural}}Controller(
         response.status = CREATED
         response.setHeader("Location", "/api/v1/{{path}}/${created.id}")
         Versions.setETag(response, created.version)
-        return created
+        return created{{Respond}}
     }
 {{/Create}}
 
@@ -99,7 +108,7 @@ class {{Plural}}Controller(
     ): {{Entity}} {
         val found = {{plural}}.get({{entity}}Id)
         Versions.setETag(response, found.version)
-        return found
+        return found{{Respond}}
     }
 
 {{#Update}}
@@ -113,7 +122,7 @@ class {{Plural}}Controller(
     ): {{Entity}} {
         val changed = {{plural}}.update({{entity}}Id, patch) { current -> Versions.requireIfMatch(request, current.version) }
         Versions.setETag(response, changed.version)
-        return changed
+        return changed{{Respond}}
     }
 {{/Update}}
 {{#Delete}}
@@ -140,3 +149,16 @@ class {{Plural}}Controller(
         const val POSITION = {{PositionSize}}
     }
 }
+{{#Secrets}}
+
+/** A {{entityWords}} as the API shows it: of a secret only whether it is set, never its value. */
+data class {{Entity}}(
+    val id: UUID,
+{{ResponseProperties}}
+    val version: String,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+)
+
+private fun {{Entity}}Record.response() = {{Entity}}(id, {{ResponseArguments}}, version, createdAt, updatedAt)
+{{/Secrets}}

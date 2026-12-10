@@ -207,7 +207,7 @@ jobs:
         run: |
           java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
-      - name: eolent module add and entity add, with a field of every type, a field of values, a lookup and references (their tests run in the build below)
+      - name: eolent module add and entity add, with a field of every type, a field of values, secrets, a lookup and references (their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
@@ -217,7 +217,9 @@ jobs:
           java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
             --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
-            --field reporter:long --field externalId:guid --field projectId:guid:ref=Project --field priorityId:guid:ref=Priority
+            --field reporter:long --field externalId:guid --field projectId:guid:ref=Project --field priorityId:guid:ref=Priority \
+            --field apiToken:secret --field webhookSecret:secret:required
+          java eolent/Eolent.java module add Vault --entity Source --field name:string:required --field password:secret:required
       - name: eolent migrations add, a change written by hand in both databases' files (the build below runs it)
         working-directory: ${{ runner.temp }}/Tickets
         env:

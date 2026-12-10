@@ -7,6 +7,10 @@ import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+{{#Secrets}}
+import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
+import com.eolentislabs.eolent.kernel.secrets.SecretColumn
+{{/Secrets}}
 {{#Lookup}}
 import com.eolentislabs.eolent.kernel.tenancy.TenantSeed
 {{/Lookup}}
@@ -29,6 +33,9 @@ class {{Plural}}(
     private val audit: AuditTrail,
     private val ids: IdGenerator,
     private val clock: Clock,
+{{#Secrets}}
+    private val secrets: RecordSecrets,
+{{/Secrets}}
 ) {
     fun create(body: Map<String, Any?>): {{Entity}} {
         val created = newRow(body)
@@ -97,8 +104,16 @@ class {{Plural}}(
 {{/Lookup}}
     private fun newRow(body: Map<String, Any?>): {{Entity}} {
         val now = now()
+{{#Secrets}}
+        val id = ids.next()
+{{/Secrets}}
         return {{Entity}}(
+{{^Secrets}}
             id = ids.next(),
+{{/Secrets}}
+{{#Secrets}}
+            id = id,
+{{/Secrets}}
 {{CreateValues}}
             version = newVersion(),
             createdAt = now,
@@ -161,3 +176,16 @@ class {{Plural}}StartingRows(
     }
 }
 {{/Lookup}}
+{{#Secrets}}
+
+/**
+ * The secret columns of {{pluralWords}} (hub spec/settings.md section 2a): written and never read back by the API,
+ * protected under the purpose of their row. The re-encryption jobs of the settings module walk them.
+ */
+object {{Entity}}Secrets {
+    private const val MODULE_NAME = "{{moduleName}}"
+    private const val TABLE_NAME = "{{table}}"
+
+{{SecretColumns}}
+}
+{{/Secrets}}
