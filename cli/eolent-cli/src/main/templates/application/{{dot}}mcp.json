@@ -1,6 +1,7 @@
 {
   "mcpServers": {
     "eolent": {
+      "type": "stdio",
       "command": "java",
       "args": ["eolent/Eolent.java", "mcp"]
     }

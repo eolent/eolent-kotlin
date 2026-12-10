@@ -90,6 +90,13 @@ class ModuleAddTest {
                 files.filter { Files.isRegularFile(it) }.map { it.readText() }.toList()
             }
         assertFalse(sources.any { "{{" in it }, "every placeholder is filled")
+        // Codex reads at most 32 KiB of AGENTS.md files together: a module's within 8 KiB, with the application's within 30 KiB.
+        val guide = Files.size(app.resolve("modules/tracker/AGENTS.md"))
+        assertTrue(guide <= 8 * 1024, "the module's AGENTS.md is over 8 KiB")
+        assertTrue(
+            guide + Files.size(app.resolve("AGENTS.md")) <= 30 * 1024,
+            "the AGENTS.md files of the application and a module are over 30 KiB",
+        )
     }
 
     @Test

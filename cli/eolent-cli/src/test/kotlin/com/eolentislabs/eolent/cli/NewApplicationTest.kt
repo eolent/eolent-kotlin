@@ -90,6 +90,10 @@ class NewApplicationTest {
         assertTrue(app.resolve("gradle/libs.versions.toml").readText().contains("eolent-kernel-data-postgresql"))
         assertFalse(app.resolve("build.gradle.kts").readText().contains("mysql-connector-j"))
         assertFalse(app.resolve("build.gradle.kts").readText().contains("{{"), "every placeholder is filled")
+        val server = mapper.readTree(app.resolve(".mcp.json").readText())["mcpServers"]["eolent"]
+        assertEquals("stdio", server["type"].asString(), "the type that Cursor requires and the other clients accept")
+        // Codex reads at most 32 KiB of AGENTS.md files together (the root's and the folder's own); the root stays within 22 KiB.
+        assertTrue(Files.size(app.resolve("AGENTS.md")) <= ROOT_GUIDE_LIMIT, "the application's AGENTS.md is over 22 KiB")
     }
 
     @Test
@@ -215,5 +219,6 @@ class NewApplicationTest {
 
     private companion object {
         const val TIMEOUT_SECONDS = 60L
+        const val ROOT_GUIDE_LIMIT = 22L * 1024
     }
 }
