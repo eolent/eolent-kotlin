@@ -48,7 +48,8 @@
     },
     "administrator": {
       "group": "conformance-admins",
-      "tenantId": "d3e5f7a9-2b4c-4d6e-8f0a-1b2c3d4e5f60"
+      "tenantId": "d3e5f7a9-2b4c-4d6e-8f0a-1b2c3d4e5f60",
+      "reportPrincipal": "host"
     },
     "handAssigned": {
       "subject": "0192f000-0000-7000-8000-0000000000a2"

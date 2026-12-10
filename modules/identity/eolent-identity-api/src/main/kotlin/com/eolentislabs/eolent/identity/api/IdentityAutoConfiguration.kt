@@ -26,6 +26,7 @@ import com.eolentislabs.eolent.identity.infrastructure.JdbcPrincipalStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleAssignmentStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleGrantStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleStore
+import com.eolentislabs.eolent.identity.infrastructure.JdbcTenantAdministratorReport
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
@@ -34,6 +35,7 @@ import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
+import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorReport
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import org.springframework.beans.factory.ObjectProvider
@@ -137,6 +139,14 @@ public class IdentityAutoConfiguration {
         stores: IdentityStores,
         modules: ModuleSet,
     ): RoleQueries = RoleQueries(stores, modules.permissions)
+
+    /** What the tenants module's host reads say about a tenant's administrator. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantAdministratorReport(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): TenantAdministratorReport = JdbcTenantAdministratorReport(JdbcClient.create(dataSource), schema.vendor)
 
     @Bean
     public fun eolentIdentityTenantCreated(
