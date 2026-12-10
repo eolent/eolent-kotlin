@@ -1,0 +1,363 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.ZoneId
+import java.util.Locale
+
+/** What `job add` and `client add` share: the module named by --module, its manifest, and the plan of files. */
+private class InModule(
+    val module: ModuleNames,
+    val manifest: ObjectNode,
+    val plan: FilePlan,
+)
+
+private fun inModule(
+    args: Args,
+    workingDirectory: Path,
+): Pair<InModule?, String?> {
+    val name = args.option("module") ?: return null to "give the module: --module <Module>"
+    if (!name.matches(PASCAL)) return null to "the module name '$name' must be PascalCase"
+    val app = Application.at(workingDirectory) ?: return null to Application.NOT_AN_APPLICATION
+    val module = ModuleNames(name, app)
+    val manifest =
+        Manifests.read(module.manifest)
+            ?: return null to "there is no module $name (no ${workingDirectory.relativize(module.manifest)}): eolent module add $name first"
+    return InModule(module, manifest, FilePlan(workingDirectory, args.dryRun)) to null
+}
+
+private val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
+private val NODES = JsonNodeFactory.instance
+
+private fun addOnce(
+    array: ArrayNode,
+    item: ObjectNode,
+) {
+    if (array.none { it["name"]?.asString() == item["name"]?.asString() }) array.add(item)
+}
+
+/**
+ * `eolent job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<five fields>"]
+ * [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission]`: a background job (hub `spec/jobs.md`): its class
+ * in the application layer, its registration in the api layer, its manifest entry with a run permission, and a test.
+ */
+internal class JobAdd(
+    private val args: Args,
+    private val workingDirectory: Path,
+) {
+    fun run(): Report {
+        val given = args.positional.getOrNull(2) ?: return failed("give the job's name: eolent job add <Name> --module <Module>")
+        val (context, contextProblem) = inModule(args, workingDirectory)
+        if (contextProblem != null) return failed(contextProblem)
+        val (module, manifest, plan) = Triple(context!!.module, context.manifest, context.plan)
+        val name = if (given.startsWith("${module.pascal}.")) given else "${module.pascal}.$given"
+        val tenancy = args.option("tenancy") ?: "perTenant"
+        val cron = args.option("cron")
+        val zone = args.option("time-zone") ?: "UTC"
+        val calendar = args.option("calendar")
+        val problem = problem(given, name, tenancy, cron, zone, calendar)
+        if (problem != null) return failed(problem)
+        val host = tenancy == "host"
+        val runPermission =
+            if (args.flag("no-run-permission")) {
+                null
+            } else if (host) {
+                "${module.pascal}.HostJobs.Run"
+            } else {
+                "${module.pascal}.Jobs.Run"
+            }
+        val jobClass = name.removePrefix("${module.pascal}.").split('.').joinToString("") + "Job"
+        val values =
+            module.values() +
+                mapOf(
+                    "JobName" to name,
+                    "JobClass" to jobClass,
+                    "jobBean" to jobClass.replaceFirstChar { it.lowercase(Locale.ROOT) },
+                    "Tenancy" to tenancy,
+                    "Cron" to cron.orEmpty().trim(),
+                    "TimeZone" to zone,
+                )
+        val flags = setOfNotNull("Host".takeIf { host }, "Tenant".takeIf { !host }, "Scheduled".takeIf { cron != null })
+        plan.template("job", TemplateEngine(values, flags))
+        addJob(manifest, module, name, tenancy, cron?.trim(), zone, calendar, runPermission)
+        plan.change(
+            workingDirectory.relativize(module.manifest).toString(),
+            Manifests.text(manifest),
+            "the job $name and its run permission",
+        )
+        plan.commit(COMMAND)?.let { return it }
+        val next =
+            listOfNotNull(
+                "write the job's work in $jobClass: through the module's use cases, safe to run again for the same occurrence",
+                runPermission?.let { "grant $it to the roles that may start the job by hand" },
+                "./gradlew build",
+            )
+        return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+    }
+
+    @Suppress("LongParameterList")
+    private fun problem(
+        given: String,
+        name: String,
+        tenancy: String,
+        cron: String?,
+        zone: String,
+        calendar: String?,
+    ): String? =
+        when {
+            !name.matches(JOB_NAME) -> {
+                "the job name '$given' must be PascalCase segments separated by dots, for example Cnb.Load"
+            }
+
+            tenancy !in TENANCIES -> {
+                "--tenancy is perTenant, host or boundTenant, not '$tenancy'"
+            }
+
+            // Single spaces only, as the manifest schema and JobSchedule read it: no doubled space, tab or other whitespace.
+            cron != null && !cron.trim().matches(CRON_SHAPE) -> {
+                "--cron has five fields separated by single spaces: minute hour day-of-month month day-of-week"
+            }
+
+            zone !in ZoneId.getAvailableZoneIds() -> {
+                "--time-zone '$zone' is not an IANA time zone name"
+            }
+
+            calendar != null &&
+                !calendar.matches(
+                    CALENDAR,
+                )
+            -> {
+                "--calendar '$calendar' is not a calendar name (workingDays, workingDays:CZ, ...)"
+            }
+
+            cron == null && (
+                args.option(
+                    "time-zone",
+                ) != null || calendar != null
+            ) -> {
+                "--time-zone and --calendar belong to a schedule: give --cron"
+            }
+
+            else -> {
+                null
+            }
+        }
+
+    @Suppress("LongParameterList")
+    private fun addJob(
+        manifest: ObjectNode,
+        module: ModuleNames,
+        name: String,
+        tenancy: String,
+        cron: String?,
+        zone: String,
+        calendar: String?,
+        runPermission: String?,
+    ) {
+        if (runPermission != null) {
+            val group = runPermission.substringBeforeLast('.')
+            val permissions = manifest.withArray("permissions")
+            val scope = if (tenancy == "host") "host" else null
+            addOnce(
+                permissions,
+                NODES
+                    .objectNode()
+                    .put("name", group)
+                    .put(
+                        "displayName",
+                        if (scope !=
+                            null
+                        ) {
+                            "Host jobs"
+                        } else {
+                            "Jobs"
+                        },
+                    ).also { if (scope != null) it.put("scope", scope) },
+            )
+            addOnce(
+                permissions,
+                NODES
+                    .objectNode()
+                    .put("name", runPermission)
+                    .put("displayName", "Start ${module.pascal}'s jobs by hand")
+                    .put("parent", group)
+                    .also { if (scope != null) it.put("scope", scope) },
+            )
+        }
+        val job = NODES.objectNode().put("name", name).put("tenancy", tenancy)
+        if (cron != null) {
+            job
+                .putObject("schedule")
+                .put("cron", cron)
+                .put("timeZone", zone)
+                .also { if (calendar != null) it.put("calendar", calendar) }
+        }
+        if (runPermission != null) job.put("runPermission", runPermission)
+        addOnce(manifest.withArray("jobs"), job)
+    }
+
+    private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
+
+    private companion object {
+        const val COMMAND = "job add"
+
+        // Five fields, single spaces between them.
+        val CRON_SHAPE = Regex("[^\\s]+( [^\\s]+){4}")
+        val TENANCIES = setOf("perTenant", "host", "boundTenant")
+        val JOB_NAME = Regex("^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$")
+        val CALENDAR = Regex("^[a-z][A-Za-z0-9]*(:[A-Za-z0-9-]+)?$")
+    }
+}
+
+/**
+ * `eolent client add <Service> --module <Module> [--base-address <https address>] [--auth none|key] [--header <name>]`:
+ * a client of an outside service (`docs/integrations.md`): its interface in the application layer, its implementation on
+ * EolentHttpClients in the infrastructure layer, its registration, the setting of its base address and, with `--auth
+ * key`, a secret setting for its API key, and a test against recorded answers.
+ */
+internal class ClientAdd(
+    private val args: Args,
+    private val workingDirectory: Path,
+) {
+    fun run(): Report {
+        val service = args.positional.getOrNull(2) ?: return failed("give the service: eolent client add <Service> --module <Module>")
+        val (context, contextProblem) = inModule(args, workingDirectory)
+        if (contextProblem != null) return failed(contextProblem)
+        val (module, manifest, plan) = Triple(context!!.module, context.manifest, context.plan)
+        val auth = args.option("auth") ?: "none"
+        val base = args.option("base-address")
+        val header = args.option("header") ?: "X-Api-Key"
+        val problem = problem(service, auth, base, header)
+        if (problem != null) return failed(problem)
+        val key = auth == "key"
+        val baseSetting = "${module.pascal}.$service.BaseAddress"
+        val keySetting = "${module.pascal}.$service.ApiKey"
+        val values =
+            module.values() +
+                mapOf(
+                    "Service" to service,
+                    "BaseSetting" to baseSetting,
+                    "KeySetting" to keySetting,
+                    "Header" to header,
+                    "clientName" to "${module.kebab}-${EntityNames.words(service).joinToString("-")}",
+                    "clientBean" to service.replaceFirstChar { it.lowercase(Locale.ROOT) } + "Client",
+                )
+        plan.template("client", TemplateEngine(values, setOfNotNull("Key".takeIf { key })))
+        addSettings(manifest, service, base, baseSetting, keySetting.takeIf { key })
+        plan.change(workingDirectory.relativize(module.manifest).toString(), Manifests.text(manifest), "the settings of $service")
+        wireHttp(plan, module)
+        plan.commit(COMMAND)?.let { return it }
+        val next =
+            listOfNotNull(
+                "write the calls in ${service}Client and Http${service}Client: each names what to look up, never an address",
+                "set $baseSetting for the deployment".takeIf { base == null },
+                "set the secret setting $keySetting (the settings module's operations)".takeIf { key },
+                "./gradlew build",
+            )
+        return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+    }
+
+    private fun problem(
+        service: String,
+        auth: String,
+        base: String?,
+        header: String,
+    ): String? =
+        when {
+            !service.matches(PASCAL) -> "the service '$service' must be one PascalCase word, for example Cnb"
+            auth !in setOf("none", "key") -> "--auth is none or key, not '$auth'"
+            base != null && !base.startsWith("https://") -> "--base-address is an absolute https address"
+            !header.matches(HEADER) -> "--header '$header' is not a header name"
+            args.option("header") != null && auth != "key" -> "--header names the header of the API key: give --auth key"
+            else -> null
+        }
+
+    // The settings of the client: its base address, and with a key the secret setting.
+    private fun addSettings(
+        manifest: ObjectNode,
+        service: String,
+        base: String?,
+        baseSetting: String,
+        keySetting: String?,
+    ) {
+        val settings = manifest.withArray("settings")
+        addOnce(
+            settings,
+            NODES
+                .objectNode()
+                .put("name", baseSetting)
+                .put("valueType", "string")
+                .put("description", "The base address of $service.")
+                .put("default", base ?: "https://${service.lowercase(Locale.ROOT)}.example.invalid")
+                // The deployment's, never a tenant's: the credentials go where it points (hub ADR 0022 decision 5).
+                .put("scope", "global"),
+        )
+        if (keySetting != null) {
+            addOnce(
+                settings,
+                NODES
+                    .objectNode()
+                    .put(
+                        "name",
+                        keySetting,
+                    ).put("valueType", "secret")
+                    .put("description", "The API key of $service.")
+                    .put("scope", "tenant"),
+            )
+        }
+    }
+
+    // The client is in the infrastructure layer, which then needs eolent-kernel-http; the catalog gets its line.
+    private fun wireHttp(
+        plan: FilePlan,
+        module: ModuleNames,
+    ) {
+        val catalog = "gradle/libs.versions.toml"
+        val catalogText = workingDirectory.resolve(catalog).takeIf { Files.isRegularFile(it) }?.let(Files::readString)
+        if (catalogText == null) return plan.fail(catalog, "$catalog is missing")
+        val line = "eolent-kernel-http = { module = \"com.eolentislabs.eolent:eolent-kernel-http\", version.ref = \"eolent\" }"
+        if (line !in catalogText.lines()) {
+            val anchor = catalogText.lines().indexOfFirst { it.startsWith("eolent-kernel-web = ") }
+            if (anchor < 0) return plan.fail(catalog, "$catalog has no eolent-kernel-web line: add this line by hand: $line")
+            plan.change(
+                catalog,
+                catalogText
+                    .lines()
+                    .toMutableList()
+                    .apply {
+                        add(anchor + 1, line)
+                    }.joinToString("\n")
+                    .toByteArray(),
+                "eolent-kernel-http",
+            )
+        }
+        val build = "modules/${module.kebab}/${module.kebab}-infrastructure/build.gradle.kts"
+        val buildText = workingDirectory.resolve(build).takeIf { Files.isRegularFile(it) }?.let(Files::readString)
+        if (buildText == null) return plan.fail(build, "$build is missing")
+        // api: the client's constructor takes EolentHttpClients, which the api layer's configuration passes in.
+        val dependency = "    api(libs.eolent.kernel.http)"
+        if (dependency in buildText.lines()) return
+        val at = buildText.lines().indexOfLast { it.trim() == "}" }
+        if (at < 0) return plan.fail(build, "$build has no dependencies block: add this line by hand: $dependency")
+        plan.change(
+            build,
+            buildText
+                .lines()
+                .toMutableList()
+                .apply { add(at, dependency) }
+                .joinToString("\n")
+                .toByteArray(),
+            "eolent-kernel-http",
+        )
+    }
+
+    private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
+
+    private companion object {
+        const val COMMAND = "client add"
+        val HEADER = Regex("^[A-Za-z][A-Za-z0-9-]*$")
+    }
+}

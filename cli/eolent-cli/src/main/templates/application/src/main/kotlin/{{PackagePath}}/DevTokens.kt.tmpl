@@ -29,5 +29,12 @@ class DevTokens {
         /** The development tenant and its administrator, as seeded in application-dev.properties. */
         const val TENANT = "{{DevTenantId}}"
         const val ADMINISTRATOR = "{{DevAdministratorId}}"
+
+        /** A second tenant and its administrator, for the tests of tenant isolation. */
+        const val SECOND_TENANT = "{{DevSecondTenantId}}"
+        const val SECOND_ADMINISTRATOR = "{{DevSecondAdministratorId}}"
+
+        /** A user of the first tenant with no role, for the tests of a missing permission. */
+        const val NO_ROLE_USER = "{{DevNoRoleUserId}}"
     }
 }

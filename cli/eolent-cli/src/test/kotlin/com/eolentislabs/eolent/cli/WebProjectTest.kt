@@ -122,6 +122,65 @@ class WebProjectTest {
     }
 
     @Test
+    fun `a lookup has its own fields and starting rows as a tenant seed, and a reference to it says so`() {
+        val (code, report) =
+            eolent(
+                "module",
+                "add",
+                "Tracker",
+                "--entity",
+                "Priority",
+                "--plural",
+                "Priorities",
+                "--lookup",
+                "--row",
+                "Low",
+                "--row",
+                "High=Very high",
+            )
+        assertEquals(0, code, report.toString())
+        val priority = definition("Priority")
+        assertTrue(priority["lookup"].asBoolean())
+        assertEquals("name code sortOrder", priority["fields"].joinToString(" ") { it["name"].asString() })
+        val rows =
+            app
+                .resolve(
+                    "modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application/Priorities.kt",
+                ).readText()
+        assertTrue(rows.contains("class PrioritiesStartingRows(") && rows.contains(") : TenantSeed {"), rows)
+        assertTrue(rows.contains("""mapOf<String, Any?>("code" to "High", "name" to "Very high", "sortOrder" to 20)"""), rows)
+        assertEquals(
+            0,
+            eolent(
+                "entity",
+                "add",
+                "Ticket",
+                "--module",
+                "Tracker",
+                "--field",
+                "title:string:required",
+                "--field",
+                "priorityId:guid:ref=Priority",
+            ).first,
+        )
+        assertTrue(definition("Ticket")["references"]["priorityId"]["lookup"].asBoolean())
+        assertEquals(null, definition("Ticket")["lookup"])
+    }
+
+    @Test
+    fun `a lookup takes no fields, and a row needs a lookup`() {
+        val (withField, why) = eolent("module", "add", "Tracker", "--entity", "Priority", "--lookup", "--field", "x:string:required")
+        assertEquals(1, withField)
+        assertTrue(why["error"].asString().contains("leave out --field"))
+        val (withoutLookup, because) = eolent("module", "add", "Tracker", "--entity", "Priority", "--row", "Low")
+        assertEquals(1, withoutLookup)
+        assertTrue(because["error"].asString().contains("give --lookup too"))
+        val (twice, again) = eolent("module", "add", "Tracker", "--entity", "Priority", "--lookup", "--row", "Low", "--row", "Low")
+        assertEquals(1, twice)
+        assertTrue(again["error"].asString().contains("given twice"))
+    }
+
+    @Test
     fun `a reference without the target's definition takes its plural from the manifest`() {
         assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Person", "--plural", "People").first)
         Files.delete(app.resolve("modules/tracker/entities/Person.json"))
@@ -175,7 +234,7 @@ class WebProjectTest {
         val (code, written) = eolent("module", "add", "Tracker", "--entity", "Project", "--ui")
         assertEquals(0, code, written.toString())
         val screens = runs.last()
-        assertEquals(listOf("--yes", "--package", "@eolent/web@0.2.0-alpha.6", "eolent-web", "screens"), screens.subList(1, 6))
+        assertEquals(listOf("--yes", "--package", "@eolent/web@0.2.0-alpha.7", "eolent-web", "screens"), screens.subList(1, 6))
         assertTrue(screens.containsAll(listOf("--definition", "modules/tracker/entities/Project.json", "--web", "web", "--json")))
         assertTrue(written["steps"].any { it["target"].asString() == "web/a.tsx" })
     }
@@ -201,12 +260,12 @@ class WebProjectTest {
     }
 
     @Test
-    fun `web add behind a proxy needs an @eolent web with the variant, and then asks for it and names the proxy's issuer`() {
-        // This release's @eolent/web (libs.versions.toml) is older than the first with the variant: refused before anything runs.
-        val (refused, refusal) = eolent("web", "add", "--auth", "proxy")
-        assertEquals(1, refused, refusal.toString())
-        assertTrue(refusal["error"].asString().contains(FIRST_PROXY_WEB), refusal.toString())
-        assertTrue(runs.none { "eolent-web" in it })
+    fun `web add behind a proxy asks for the variant and names the proxy's issuer`() {
+        // This release's @eolent/web (libs.versions.toml) is the first with the variant, so nothing is refused;
+        // the refusal of an older one is the next test.
+        val (added, report0) = eolent("web", "add", "--auth", "proxy")
+        assertEquals(0, added, report0.toString())
+        assertTrue(runs.last().containsAll(listOf("add", "--auth", "proxy")), runs.last().toString())
         assertEquals(2, eolent("web", "add", "--auth", "cookie").first)
 
         // A packed @eolent/web that has it (EOLENT_WEB_PACKAGE).
@@ -243,7 +302,7 @@ class WebProjectTest {
         assertEquals(0, code, report.toString())
         val add = runs.last()
         val expected =
-            listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.6")
+            listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.7")
         assertTrue(add.containsAll(expected))
         assertEquals(1, eolent("web", "sync").first, "no web project yet")
         app

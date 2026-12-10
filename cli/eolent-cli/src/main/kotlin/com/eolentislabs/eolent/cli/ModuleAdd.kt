@@ -249,12 +249,14 @@ internal class EntityAdd(
     // The entities a reference points at whose definition was missing, described from the manifest instead.
     private val guessed = mutableListOf<String>()
     private val operations = EntityOperations.of(args)
+    private val lookup = args.flag("lookup")
 
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
         val plural = args.option("plural") ?: entity?.let { "${it}s" }
-        val (fields, fieldProblem) = EntityField.parseAll(args.options("field"))
-        val problem = problem(entity, plural, fieldProblem)
+        val (fields, fieldProblem) = fields()
+        val (rows, rowProblem) = Lookups.rows(args.options("row"))
+        val problem = problem(entity, plural, fieldProblem ?: rowProblem)
         if (problem != null) return failed(problem)
         val module =
             knownModule ?: run {
@@ -271,19 +273,8 @@ internal class EntityAdd(
         val code = EntityCode(entity!!, fields)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
-        val tests =
-            ReferenceTests(ReferredEntity(entity, plural, fields), module.pkg, operations.create) {
-                EntityDefinitions.referred(module, manifest, it)
-            }
-        val values = module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values()
-        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags()))
-        Manifests.addEntity(manifest, module, entity, plural, operations)
-        ValueMessages.add(plan, manifest, module, plural, code.valueFields)
-        plan.change(
-            workingDirectory.relativize(module.manifest).toString(),
-            Manifests.text(manifest),
-            "the entity $entity, its permissions and operations",
-        )
+        val isolationSeeded = Isolation.seeded(module.app)
+        planFiles(module, manifest, entity, plural, code, rows, isolationSeeded)
         val definitionPath = EntityDefinitions.path(module, entity)
         val guesses =
             guessed.map {
@@ -292,18 +283,75 @@ internal class EntityAdd(
             }
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
-        val next =
-            guesses +
-                listOf(
-                    "./gradlew build    (the generated test runs on a real database)",
-                    "grant ${operations.permissions().joinToString { "${module.pascal}.$plural.$it" }} to the roles that need them",
-                )
+        val next = guesses + next(module, plural, isolationSeeded)
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
             Report(command, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
         }
     }
+
+    /** What to do next, after the files are written. */
+    private fun next(
+        module: ModuleNames,
+        plural: String,
+        isolationSeeded: Boolean,
+    ): List<String> =
+        listOfNotNull(Isolation.HINT.takeIf { !isolationSeeded }) +
+            listOf(
+                "./gradlew build    (the generated test runs on a real database)",
+                "grant ${operations.permissions().joinToString { "${module.pascal}.$plural.$it" }} to the roles that need them",
+            )
+
+    /** The entity's files from the template, and the manifest's and catalogs' changes. */
+    private fun planFiles(
+        module: ModuleNames,
+        manifest: ObjectNode,
+        entity: String,
+        plural: String,
+        code: EntityCode,
+        rows: List<Pair<String, String>>,
+        isolationSeeded: Boolean,
+    ) {
+        val fields = code.fields
+        val tests =
+            ReferenceTests(ReferredEntity(entity, plural, fields), module.pkg, operations.create) {
+                DefinitionReader.referred(module, manifest, it)
+            }
+        val values =
+            module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values() +
+                Lookups.values(rows) + ("PositionSize" to if (lookup) "4" else "3")
+        val isolation = Isolation.flags(isolationSeeded, operations)
+        val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
+        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
+        Manifests.addEntity(manifest, module, entity, plural, operations)
+        ValueMessages.add(plan, manifest, module, plural, code.valueFields)
+        plan.change(
+            workingDirectory.relativize(module.manifest).toString(),
+            Manifests.text(manifest),
+            "the entity $entity, its permissions and operations",
+        )
+    }
+
+    /** The fields of `--field`, or a lookup's own (`--lookup`, which takes no `--field`; `--row` needs it). */
+    private fun fields(): Pair<List<EntityField>, String?> =
+        when {
+            lookup && args.options("field").isNotEmpty() -> {
+                emptyList<EntityField>() to "a lookup's fields are name, code and sortOrder: leave out --field"
+            }
+
+            lookup -> {
+                Lookups.FIELDS to null
+            }
+
+            args.options("row").isNotEmpty() -> {
+                emptyList<EntityField>() to "--row is a starting row of a lookup: give --lookup too"
+            }
+
+            else -> {
+                EntityField.parseAll(args.options("field"))
+            }
+        }
 
     /** The template flags of what the entity has. */
     private fun flags(
@@ -312,9 +360,12 @@ internal class EntityAdd(
     ): Set<String> {
         val references = code.references.isNotEmpty()
         return setOfNotNull(
+            "Lookup".takeIf { lookup },
             "References".takeIf { references },
             "CreateReferences".takeIf { references && operations.create },
             "CreateValues".takeIf { code.valueFields.isNotEmpty() && operations.create },
+            "UpdateValues".takeIf { code.valueFields.isNotEmpty() && operations.update },
+            "ValuesTest".takeIf { code.valueFields.isNotEmpty() && (operations.create || operations.update) },
             "CreateDefault".takeIf { fields.any { it.default != null } && operations.create },
             "DisplayIndexed".takeIf { code.displayIndexed },
         ) + operations.flags()
@@ -337,7 +388,10 @@ internal class EntityAdd(
                 "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)"
         }
         uiProblem(module.app)?.let { return null to it }
-        return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed)
+        return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
+            // A lookup: its references are a select of all its rows.
+            if (lookup) it.first?.put("lookup", true)
+        }
     }
 
     /** With --ui, after the backend's files: the entity's screens in the web project, written by eolent-web. */
@@ -599,6 +653,67 @@ internal object ValueMessages {
 
     /** `InProgress` as words: `In progress`. */
     fun label(code: String): String = EntityNames.words(code).joinToString(" ").replaceFirstChar { it.uppercase(Locale.ROOT) }
+}
+
+/**
+ * Whether the application's development seeds have the second tenant and the user with no role that the generated API
+ * tests of isolation and of a missing permission sign in as (`eolent new` writes them since definition version 2; an
+ * older application's tests leave those checks out).
+ */
+internal object Isolation {
+    const val HINT =
+        "the API test checks neither tenant isolation nor a missing permission: this application's DevTokens " +
+            "(SECOND_TENANT, SECOND_ADMINISTRATOR, NO_ROLE_USER) and application-dev.properties (eolent.tenants.seed[1], " +
+            "eolent.identity.seed[1] and [2]) do not both have the second tenant, its administrator and a user with no role " +
+            "(add them together as eolent new writes them, then run entity add again for the test)"
+
+    /** The template flags of the isolation and permission tests: none when [seeded] is false (see [seeded]). */
+    fun flags(
+        seeded: Boolean,
+        operations: EntityOperations,
+    ): Set<String> =
+        if (!seeded) {
+            emptySet()
+        } else {
+            setOfNotNull(
+                "Isolation",
+                "IsolationCreate".takeIf { operations.create },
+                "IsolationUpdate".takeIf { operations.update },
+                "IsolationDelete".takeIf { operations.delete },
+                "IsolationNoIfMatch".takeIf { !operations.update && !operations.delete },
+            )
+        }
+
+    /**
+     * Both halves, and that they agree: each constant the test signs in with (`DevTokens.SECOND_TENANT`,
+     * `SECOND_ADMINISTRATOR`, `NO_ROLE_USER`) is the value of its development seed in `application-dev.properties`
+     * (`eolent.tenants.seed[1].id`, `eolent.identity.seed[1].principal-id`, `eolent.identity.seed[2].principal-id`), and the
+     * second administrator is seeded into `SECOND_TENANT` and the user with no role into `TENANT` (the `tenant-id` of those
+     * two identity seeds), so the principals the test signs in as exist, in the tenants it names.
+     */
+    fun seeded(app: Application): Boolean {
+        val tokens = app.root.resolve("src/main/kotlin/${app.pkg.replace('.', '/')}/DevTokens.kt")
+        val properties = app.root.resolve("src/main/resources/application-dev.properties")
+        if (!Files.isRegularFile(tokens) || !Files.isRegularFile(properties)) return false
+        val constants = Files.readString(tokens)
+        val seeds = Files.readAllLines(properties).map { it.trim() }
+        // The second administrator must be an administrator: the other tenant's reads answer 404 only for someone who may read.
+        return "eolent.identity.seed[1].administrator=true" in seeds &&
+            SEEDS.all { (constant, key) ->
+                val value = Regex("""const val $constant = "([^"]+)"""").find(constants)?.groupValues?.get(1)
+                value != null && "$key=$value" in seeds
+            }
+    }
+
+    private val SEEDS =
+        listOf(
+            "SECOND_TENANT" to "eolent.tenants.seed[1].id",
+            "SECOND_ADMINISTRATOR" to "eolent.identity.seed[1].principal-id",
+            "NO_ROLE_USER" to "eolent.identity.seed[2].principal-id",
+            // Each principal in the tenant the test signs it in with.
+            "SECOND_TENANT" to "eolent.identity.seed[1].tenant-id",
+            "TENANT" to "eolent.identity.seed[2].tenant-id",
+        )
 }
 
 /** The templates packed into this jar, with the index of each (a jar's resources cannot be listed). */

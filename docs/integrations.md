@@ -4,6 +4,8 @@ How a module of this stack talks to the world outside the application. The contr
 
 ## Calling an outside service
 
+`eolent client add <Service> --module <Module> [--base-address https://...] [--auth key]` writes such a client, its settings and a test.
+
 One client per outside service, made by `EolentHttpClients` (artifact `eolent-kernel-http`, a bean when the artifact is on the classpath):
 
 ```kotlin
@@ -23,12 +25,34 @@ What every client does, without code of its own:
 - **Telemetry.** Each call is a span under the current trace (a job run's trace when a job calls) and one log line per attempt: `outgoing client=cnb method=GET path=/daily.txt outcome=200 durationMs=84 attempt=1`. Never the query, a header or a body. Calls are not stored in the database: the run of a job links to its trace.
 - **Failures are 503.** A call that cannot be answered (a timeout, a connection failure, a `5xx` after the retries, an open circuit) throws `503 Eolent.Unavailable`, which an operation answers with `Retry-After`. A `4xx` is the caller's to map to the module's own error: the outside service's body is never passed to the caller as it is (ADR 0022 decision 7).
 - **No redirects** are followed.
+- **No HTTP proxy** is used, by any client: the application needs a direct route to the services it calls, webhook receivers included. When a proxy is configured for a target of a client that checks addresses (`http.proxyHost`, `https.proxyHost`, `HTTP_PROXY`, `HTTPS_PROXY`, unless the no-proxy list excludes the target), one warning names the client.
 
 ### Addresses and credentials
 
-- **Addresses come from settings** (`baseAddressSetting`), read at every call, so a test or a staging deployment points the client elsewhere without a code change. An address a tenant or an operator can set is checked: `checkAddresses = true` resolves the host once, refuses private, loopback, link-local, unspecified and other internal addresses (IPv4, IPv6, IPv4-mapped and NAT64 IPv6), connects to the addresses that passed (a second, different DNS answer cannot redirect it) and keeps the host name for TLS. `https` is required. A test deployment may exempt `host:port` pairs with `eolent.outgoing-addresses.exempt`; a production profile refuses to start with one.
-- **Credentials are secret settings**, read with `settings.secret("Rates.Cnb.ApiKey")` in the tenant of the call, never in code or a configuration file of the repository (ADR 0020). A credential set at `global` scope, or in the deployment's configuration, is sent only to an address that tenants cannot change; a tenant that sets an address uses only its own `tenant` credential with it (ADR 0022 decision 5). No code enforces this: it is how a client is written. The clients that `eolent client add` writes (the command comes with the command line's step of the I4 plan) follow it: their base address is a `global` setting, checked like a tenant's. A client that lets tenants set the address must read the credential at `tenant` scope.
+- **Addresses come from settings** (`baseAddressSetting`), read at every call, so a test or a staging deployment points the client elsewhere without a code change. An address a tenant or an operator can set is checked: `checkAddresses = true` resolves the host once, refuses private, loopback, link-local, unspecified and other internal addresses (IPv4, IPv6, IPv4-mapped and NAT64 IPv6), unless the operator listed its private network for that client (below), connects to the addresses that passed (a second, different DNS answer cannot redirect it) and keeps the host name for TLS. `https` is required. A test deployment may exempt `host:port` pairs with `eolent.outgoing-addresses.exempt`; a production profile refuses to start with one.
+- **Credentials are secret settings**, read with `settings.secret("Rates.Cnb.ApiKey")` in the tenant of the call, never in code or a configuration file of the repository (ADR 0020). A credential set at `global` scope, or in the deployment's configuration, is sent only to an address that tenants cannot change; a tenant that sets an address uses only its own `tenant` credential with it (ADR 0022 decision 5). No code enforces this: it is how a client is written. The clients that `eolent client add` writes follow it: their base address is a `global` setting, checked like a tenant's. A client that lets tenants set the address must read the credential at `tenant` scope.
 - **One operation per use.** An operation names what to look up, never where to call; it never forwards its caller's body or headers to an outside service (ADR 0022 decision 6).
+
+### A system on a private network
+
+An outside system that the company runs itself (a source-code server, an ERP) often has a private address, which the check refuses. Do not turn the check off for it: that also drops the pinning, the `https` requirement and the refusal of the cloud metadata address. Instead the operator lists the networks that one client may reach (hub ADR 0025), by the name the client is created with (`clients.client("git-server")`):
+
+```properties
+eolent.outgoing-addresses.clients.git-server.allowed-networks=10.20.0.0/16,fd00:1234::/48
+```
+
+An environment variable cannot hold a dash, so there the name is written without its dashes: `EOLENT_OUTGOINGADDRESSES_CLIENTS_GITSERVER_ALLOWEDNETWORKS_0`, `_1` and so on. A name with a dot or another character is written in brackets in a properties file (`clients[git.server]`). The client needs `checkAddresses = true`.
+
+- A private address is allowed only when the **resolved** address is inside one of the client's networks. A name with several addresses is allowed only when every one of them is public or allowed, and a call that needs the list is made to the first address of the answer only: if that address cannot be reached, the call fails and no other one is tried (for example a private name that also has an IPv6 address on a network without IPv6, when the resolver gives that one first). Pinning and `https` outside development stay.
+- Loopback, link-local, unspecified and multicast addresses and the cloud metadata addresses (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`) are refused whatever the list says; an IPv4-mapped IPv6 address is judged as its IPv4 address.
+- The host does not start, and the message names the entry or the client, when an entry is not a CIDR range, overlaps loopback, link-local, unspecified or multicast addresses, or is not wholly inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`. A range that holds a metadata address, such as `100.64.0.0/10`, is accepted, and the metadata address stays refused at every request. It also does not start when no client of a listed name is created, when that client does not check addresses, when one list fits two clients, or when the name is `webhooks`: subscriber addresses are tenant data and keep the strict check.
+- So create a client when its bean is constructed, as above and as `eolent client add` writes it. A client created later (lazily, or with `spring.main.lazy-initialization`) is not there when the host checks the names.
+- Each client with a list is logged once, when it is created, as a warning.
+- The list comes from the deployment's configuration. `OutgoingCallOptions.allowedNetworks` sets one in code, for fixed values only; never fill either from a setting, an entity, a request or a subscription.
+- **Never list a client whose targets a tenant sets.** The host refuses a list for `webhooks` by its name, but it cannot tell that about a client of your own.
+- **A broad range is broad.** `10.0.0.0/8` lets the client reach the whole company network, services that trust the network included. List the networks of the system and no more.
+
+A module that stores an operator's target for such a client checks it with `addresses.forClient("git-server").check(uri)` (or `checkInput`), with the `OutgoingAddressPolicy` bean; the policy without `forClient` allows no private address.
 
 ### Testing a client
 
@@ -36,7 +60,7 @@ Serve recorded answers from the JDK's `com.sun.net.httpserver.HttpServer` on loo
 
 ## Background jobs
 
-A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
+`eolent job add <Name> --module <Module> [--cron "<5 fields>"] [--time-zone <IANA>] [--calendar <calendar>]` writes a job, its registration, its manifest entry and a test. A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
 
 ```kotlin
 @Bean

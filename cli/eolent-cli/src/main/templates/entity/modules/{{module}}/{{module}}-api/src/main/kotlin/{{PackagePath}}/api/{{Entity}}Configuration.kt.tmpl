@@ -5,6 +5,9 @@ import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import {{Package}}.application.{{Entity}}Store
 import {{Package}}.application.{{Plural}}
+{{#Lookup}}
+import {{Package}}.application.{{Plural}}StartingRows
+{{/Lookup}}
 import {{Package}}.infrastructure.Jpa{{Entity}}Store
 import jakarta.persistence.EntityManager
 import org.springframework.context.annotation.Bean
@@ -25,4 +28,9 @@ class {{Entity}}Configuration {
         ids: IdGenerator,
         clock: Clock,
     ): {{Plural}} = {{Plural}}(store, unitOfWork, audit, ids, clock)
+{{#Lookup}}
+
+    @Bean
+    fun {{plural}}StartingRows({{plural}}: {{Plural}}): {{Plural}}StartingRows = {{Plural}}StartingRows({{plural}})
+{{/Lookup}}
 }

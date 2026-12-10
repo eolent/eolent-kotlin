@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
       # The data contracts run in the data job below, one per database of the matrix.
-      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test -x :modules:jobs:eolent-jobs-api:test -x :modules:settings:eolent-settings-api:test
+      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test -x :modules:jobs:eolent-jobs-api:test -x :modules:settings:eolent-settings-api:test -x :modules:webhooks:eolent-webhooks-api:test
       - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
         run: ./gradlew checkLicense
       - name: Software bill of materials
@@ -50,6 +50,125 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew :cli:eolent-cli:test :cli:eolent-cli:compileLauncher
+
+  launcher-other-jdk:
+    name: launcher on another JDK (${{ matrix.os }})
+    # A developer whose default Java is not 25: JDK 17 is the `java` on the PATH and JAVA_HOME, and a JDK 25 is installed
+    # where people install one: on Linux the runner's own under /usr/lib/jvm, on macOS Homebrew's keg-only openjdk@25 (the
+    # start skill's advice), on Windows under Program Files\Eclipse Adoptium (where the MSI puts it). The launcher finds it
+    # and runs the command line on it: java-home, eolent new, an MCP initialize round-trip with the launcher killed hard
+    # afterwards (no command line may be left), and on Linux eolent migrations apply, whose ./gradlew runs on JDK 25 too.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        id: jdk25
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: The command line's jar (all artifacts on Linux, for migrations apply)
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            ./gradlew publishAllPublicationsToStagingRepository
+          else
+            ./gradlew :cli:eolent-cli:publishAllPublicationsToStagingRepository
+          fi
+      - name: The launcher, pinned to the command line of this commit
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          jar="build/staging-deploy/com/eolentislabs/eolent/eolent-cli/$version/eolent-cli-$version.jar"
+          sha=$(sha256sum "$jar" 2>/dev/null || shasum -a 256 "$jar")
+          sha=${sha%% *}
+          mkdir -p "$RUNNER_TEMP/launcher"
+          sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
+      - name: A JDK 25 installed where people install one
+        env:
+          JDK25: ${{ steps.jdk25.outputs.path }}
+        run: |
+          case "$RUNNER_OS" in
+            Linux) ls -d /usr/lib/jvm/*25* ;;
+            macOS)
+              # The runner's own JDKs go, so that only Homebrew's can be found.
+              sudo rm -rf /Library/Java/JavaVirtualMachines/*
+              brew install openjdk@25
+              ls "$(brew --prefix)/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home/release" ;;
+            Windows) mkdir -p "/c/Program Files/Eclipse Adoptium" && cp -r "$(cygpath "$JDK25")" "/c/Program Files/Eclipse Adoptium/jdk-25-ci" ;;
+          esac
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: java-home finds the JDK 25, not the setup-java one
+        run: |
+          java -version 2>&1 | head -1 | grep -q '"17\.'
+          home=$(java "$RUNNER_TEMP/launcher/Eolent.java" java-home)
+          echo "found $home"
+          grep -q '^JAVA_VERSION="25' "$home/release"
+          case "$RUNNER_OS:$home" in
+            Linux:/usr/lib/jvm/*|macOS:*openjdk@25*|Windows:*Eclipse\ Adoptium*jdk-25-ci*) ;;
+            *) echo "expected the JDK 25 installed above"; exit 1 ;;
+          esac
+      - name: eolent new
+        working-directory: ${{ runner.temp }}
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: java launcher/Eolent.java new Tickets
+      - name: eolent mcp answers initialize, and ends with the launcher
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          if python3 --version >/dev/null 2>&1; then python=python3; else python=python; fi
+          "$python" tools/cli/check-launcher-jdk.py "$RUNNER_TEMP/Tickets"
+      - name: eolent migrations apply, with JDK 17 on the PATH
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          docker compose up -d
+          for attempt in $(seq 1 60); do
+            docker compose exec -T database pg_isready -h 127.0.0.1 -U tickets -d tickets >/dev/null 2>&1 && break
+            [ "$attempt" = 60 ] && { docker compose logs database; exit 1; }
+            sleep 2
+          done
+          java eolent/Eolent.java migrations apply
+          docker compose down -v
+
+  launcher-old-jdk:
+    name: launcher with no JDK 25 (JDK 11 only)
+    # The message and exit 3 when no JDK 25 is installed anywhere the launcher looks.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "11"
+      - name: Remove the runner's JDK 25 (the JDK 11 above is linked from /usr/lib/jvm too, so only the 25s go)
+        run: |
+          sudo rm -rf /usr/lib/jvm/*25*
+          ! ls -d /usr/lib/jvm/*25* 2>/dev/null
+          test -x "$JAVA_HOME/bin/java"
+      - run: |
+          set +e
+          "$JAVA_HOME/bin/java" cli/launcher/Eolent.java version 2> err.txt
+          code=$?
+          set -e
+          cat err.txt
+          [ "$code" = 3 ]
+          if ! grep -q "Eolent needs a JDK 25. None was found next to this JDK 11. Install one (it does not have to be your default Java)" err.txt; then
+            echo "JDKs in the places the launcher looks:"
+            ls -d /usr/lib/jvm/* ~/.sdkman/candidates/java/* ~/.asdf/installs/java/* ~/.jdks/* ~/.gradle/jdks/* 2>/dev/null || true
+            exit 1
+          fi
 
   generated-application:
     name: generated application (${{ matrix.database }})
@@ -88,16 +207,17 @@ jobs:
         run: |
           java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
-      - name: eolent module add and entity add, with a field of every type, a field of values and a reference (their tests run in the build below)
+      - name: eolent module add and entity add, with a field of every type, a field of values, a lookup and references (their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
           java eolent/Eolent.java module add Tracker --entity Project
+          java eolent/Eolent.java entity add Priority --module Tracker --plural Priorities --lookup --row Low --row Normal --row High
           java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
             --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
             --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
-            --field reporter:long --field externalId:guid --field projectId:guid:ref=Project
+            --field reporter:long --field externalId:guid --field projectId:guid:ref=Project --field priorityId:guid:ref=Priority
       - name: eolent migrations add, a change written by hand in both databases' files (the build below runs it)
         working-directory: ${{ runner.temp }}/Tickets
         env:
@@ -105,7 +225,7 @@ jobs:
         run: |
           java eolent/Eolent.java migrations add AddTicketNote
           for vendor in postgresql mysql; do
-            echo "alter table tracker_ticket add column note varchar(200);" >> src/main/resources/db/migration/$vendor/V3__add_ticket_note.sql
+            echo "alter table tracker_ticket add column note varchar(200);" >> src/main/resources/db/migration/$vendor/V4__add_ticket_note.sql
           done
           java eolent/Eolent.java migrations add AddTicketNote --json > "$RUNNER_TEMP/migrations.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/migrations.json"
@@ -144,7 +264,7 @@ jobs:
           java eolent/Eolent.java migrations apply
           # A repeat has nothing to apply.
           java eolent/Eolent.java migrations apply
-          history "select count(*) from flyway_schema_history where version = '3' and success" | grep -qx 1
+          history "select count(*) from flyway_schema_history where version = '4' and success" | grep -qx 1
           docker compose down -v
       # No database runs in this job (the tests used Testcontainers): the export must not need one.
       - name: The API description without a database
@@ -186,7 +306,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: react/package.json
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: pnpm
@@ -208,7 +328,10 @@ jobs:
           sha=$(sha256sum "$jar" | cut -d' ' -f1)
           mkdir -p "$RUNNER_TEMP/launcher"
           sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
-      - name: eolent new, web add, and two entities with --ui
+      # The module of plan S2: a lookup with starting rows (Priority), a parent with a status of fixed values that refers
+      # to it (Ticket), and a child with a required reference to the parent (Comment), so the ticket's page has a
+      # section of its comments.
+      - name: eolent new, web add, and a module with a lookup, a parent and a child, all with --ui
         working-directory: ${{ runner.temp }}
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
@@ -217,15 +340,20 @@ jobs:
           cd Tickets
           java eolent/Eolent.java web add --auth ${{ matrix.auth }}
           java eolent/Eolent.java module add TimeTracking --entity Project --ui
-          java eolent/Eolent.java entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int \
-            --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
-            --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
-            --field projectId:guid:ref=Project --ui
-          java eolent/Eolent.java entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int \
-            --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
-            --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
-            --field projectId:guid:ref=Project --ui --json > "$RUNNER_TEMP/repeat.json"
+          java eolent/Eolent.java entity add Priority --module TimeTracking --plural Priorities --lookup \
+            --row Low --row Normal --row High --ui
+          ticket=(entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int
+            --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open'
+            --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime
+            --field projectId:guid:ref=Project --field priorityId:guid:ref=Priority --ui)
+          java eolent/Eolent.java "${ticket[@]}"
+          java eolent/Eolent.java "${ticket[@]}" --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[] | select(.action == "edit") | .status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
+          java eolent/Eolent.java entity add Comment --module TimeTracking --field body:string:required:500 \
+            --field ticketId:guid:required:ref=Ticket --delete --ui
+          # The section is written and mounted on the ticket's page (on both sign-ins; the browser check proves it works).
+          test -f web/src/modules/time-tracking/ticket-comments.tsx
+          grep -q '<TicketComments ticketId={ticket.id} />' web/src/modules/time-tracking/ticket.tsx
       - name: npm install and eolent web sync
         working-directory: ${{ runner.temp }}/Tickets
         env:
@@ -247,6 +375,11 @@ jobs:
       - name: The web project's type check and tests
         working-directory: ${{ runner.temp }}/Tickets/web
         run: npm run typecheck && npm test
+      # The backend of the same module (Testcontainers): once, the sign-in does not change it.
+      - name: The backend's build and tests
+        if: matrix.auth == 'own'
+        working-directory: ${{ runner.temp }}/Tickets
+        run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
       # The kit's web service for a web project that signs in at a provider: the image builds with the issuer and the
       # client of deploy/.env (Vite puts the issuer into the files) and refuses to build without the client id.
       - name: The deployment kit's web image with the identity provider's settings
@@ -328,7 +461,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - uses: gradle/actions/setup-gradle@v6
@@ -362,6 +495,8 @@ jobs:
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
           # The tools of eolent mcp (names, inputs, annotations); McpServerTest compares the server with this copy.
           check spec/tooling/tools.v1.json cli/eolent-cli/src/test/resources/hub-spec/tools.v1.json
+          # The pinned holidays of the built-in calendars; WorkingDayCalendarsTest compares Jollyday's days with this copy.
+          check conformance/data/holidays.json kernel/eolent-kernel-jobs/src/test/resources/hub-spec/holidays.json
           check spec/audit-entry.schema.json modules/audit/eolent-audit-infrastructure/src/main/resources/com/eolentislabs/eolent/audit/infrastructure/audit-entry.schema.json
           # A module's manifest carries the version of this repository's packages (hub ADR 0004): everything else is the hub's.
           # Compared as JSON (jq -S), not byte for byte: the formatting and the order of keys do not count.
@@ -411,16 +546,19 @@ jobs:
           docker run -d --name db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 postgres:18
           for i in $(seq 1 60); do docker exec db pg_isready -U eolent -d eolent -h 127.0.0.1 > /dev/null 2>&1 && exit 0; sleep 2; done
           docker logs db; exit 1
+      # eolent-react's webhook test runs a receiver on 127.0.0.1:5199; the host's address check lets that one address through
+      # (development and samples only; a production profile refuses the setting).
       - name: Start the sample host
         run: |
           EOLENT_DB_URL=jdbc:postgresql://localhost:5432/eolent EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" \
+            EOLENT_WEBHOOK_RECEIVER_ADDRESS=127.0.0.1:5199 \
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar --server.port=18080 > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:18080/health/ready > /dev/null && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: react/package.json
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: pnpm
@@ -539,7 +677,7 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       # The sample's database: public development credentials.
@@ -557,28 +695,38 @@ jobs:
           for i in $(seq 1 60); do ready > /dev/null 2>&1 && exit 0; sleep 2; done
           docker logs db; exit 1
       - run: ./gradlew :samples:conformance-host:bootJar
+      # The hub at the commit in hub-ref.txt: its suite, and the webhook receiver the webhooks category reads (spec/events.md
+      # section 9), on the loopback, which the host exempts from its check of private addresses (a test deployment only).
+      - name: Fetch the hub and start its webhook receiver
+        run: |
+          ref=$(tr -d '[:space:]' < hub-ref.txt)
+          git init -q hub
+          git -C hub fetch -q --depth 1 https://github.com/eolent/eolent.git "$ref"
+          git -C hub checkout -q FETCH_HEAD
+          node hub/conformance/webhook-receiver/server.mjs --port 8098 > "$RUNNER_TEMP/webhook-receiver.log" 2>&1 &
+          secret=$(cd hub && node -e 'import("./conformance/stub/webhooks.mjs").then((m) => console.log(m.INCOMING_SECRET))')
+          echo "EOLENT_INCOMING_WEBHOOK_SECRET=$secret" >> "$GITHUB_ENV"
       # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts, and issues
       # tokens with groups at its group token endpoint (EOLENT_GROUP_TOKENS_PORT, loopback only). It is a development
-      # host: its signing key and its data are public.
+      # host: its signing key, its secret key and its data are public. EOLENT_INCOMING_WEBHOOK_SECRET is the test secret of
+      # its incoming webhook endpoint, the one the suite signs with.
       - name: Start the sample host
         run: |
           EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" EOLENT_GROUP_TOKENS_PORT=8091 \
+            EOLENT_WEBHOOK_RECEIVER_ADDRESS=127.0.0.1:8098 \
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       # The hub's suite at the commit in hub-ref.txt, with every principal required.
       - name: Run the hub conformance suite
         run: |
-          ref=$(tr -d '[:space:]' < hub-ref.txt)
-          git init -q hub
-          git -C hub fetch -q --depth 1 https://github.com/eolent/eolent.git "$ref"
-          git -C hub checkout -q FETCH_HEAD
           set -a; . "$RUNNER_TEMP/tokens.env"; set +a
           cd hub
           EOLENT_BASE_URL=http://localhost:8080 \
           EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures.json" \
           EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
           EOLENT_GROUP_TOKEN_URL=http://127.0.0.1:8091/group-tokens \
+          EOLENT_WEBHOOK_RECEIVER_URL=http://127.0.0.1:8098 \
           node --test conformance/tests/*.test.mjs
       # The export mode (--eolent.openapi.export) starts the host without a database: its description must be the served one.
       - name: The description exported without a database is the one the host serves
@@ -646,4 +794,4 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - name: Shared data contracts on a real ${{ matrix.image }} (Docker, Testcontainers)
-        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test :modules:identity:eolent-identity-api:test :modules:jobs:eolent-jobs-api:test :modules:settings:eolent-settings-api:test -Peolent.db=${{ matrix.image }}
+        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test :modules:identity:eolent-identity-api:test :modules:jobs:eolent-jobs-api:test :modules:settings:eolent-settings-api:test :modules:webhooks:eolent-webhooks-api:test -Peolent.db=${{ matrix.image }}

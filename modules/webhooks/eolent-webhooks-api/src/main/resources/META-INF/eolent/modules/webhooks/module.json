@@ -1,0 +1,199 @@
+{
+  "manifestVersion": "0.2",
+  "name": "webhooks",
+  "version": "0.2.0-alpha.7",
+  "displayName": "Webhooks",
+  "description": "Delivers events to HTTP receivers outside the application (spec/events.md, section 9).",
+  "permissions": [
+    {
+      "name": "Webhooks.Subscriptions",
+      "displayName": "Webhook subscriptions"
+    },
+    {
+      "name": "Webhooks.Subscriptions.Manage",
+      "displayName": "Manage webhook subscriptions and their deliveries",
+      "parent": "Webhooks.Subscriptions"
+    },
+    {
+      "name": "Webhooks.HostSubscriptions",
+      "displayName": "Host webhook subscriptions",
+      "scope": "host"
+    },
+    {
+      "name": "Webhooks.HostSubscriptions.Manage",
+      "displayName": "Manage host webhook subscriptions and their deliveries",
+      "parent": "Webhooks.HostSubscriptions",
+      "scope": "host"
+    }
+  ],
+  "entities": [
+    {
+      "name": "WebhookSubscription",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "WebhookDelivery",
+      "tenancy": "tenantScoped",
+      "auditing": false
+    },
+    {
+      "name": "HostWebhookSubscription",
+      "tenancy": "none",
+      "auditing": true
+    },
+    {
+      "name": "HostWebhookDelivery",
+      "tenancy": "none",
+      "auditing": false
+    }
+  ],
+  "events": [
+    {
+      "name": "webhooks.subscription.paused",
+      "direction": "publishes",
+      "entity": "WebhookSubscription",
+      "description": "A tenant subscription was set inactive after its deliveries failed for the configured period."
+    },
+    {
+      "name": "webhooks.host-subscription.paused",
+      "direction": "publishes",
+      "entity": "HostWebhookSubscription",
+      "description": "A host subscription was set inactive after its deliveries failed for the configured period."
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "webhooksSubscriptionsList",
+      "method": "GET",
+      "path": "/api/v1/webhook-subscriptions",
+      "permission": "Webhooks.Subscriptions.Manage",
+      "entity": "WebhookSubscription"
+    },
+    {
+      "operationId": "webhooksSubscriptionsCreate",
+      "method": "POST",
+      "path": "/api/v1/webhook-subscriptions",
+      "permission": "Webhooks.Subscriptions.Manage",
+      "entity": "WebhookSubscription"
+    },
+    {
+      "operationId": "webhooksSubscriptionsGet",
+      "method": "GET",
+      "path": "/api/v1/webhook-subscriptions/{webhookSubscriptionId}",
+      "permission": "Webhooks.Subscriptions.Manage",
+      "entity": "WebhookSubscription"
+    },
+    {
+      "operationId": "webhooksSubscriptionsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/webhook-subscriptions/{webhookSubscriptionId}",
+      "permission": "Webhooks.Subscriptions.Manage",
+      "entity": "WebhookSubscription"
+    },
+    {
+      "operationId": "webhooksSubscriptionsDelete",
+      "method": "DELETE",
+      "path": "/api/v1/webhook-subscriptions/{webhookSubscriptionId}",
+      "permission": "Webhooks.Subscriptions.Manage",
+      "entity": "WebhookSubscription"
+    },
+    {
+      "operationId": "webhooksSubscriptionsRotateSecret",
+      "method": "POST",
+      "path": "/api/v1/webhook-subscriptions/{webhookSubscriptionId}/actions/rotate-secret",
+      "permission": "Webhooks.Subscriptions.Manage",
+      "entity": "WebhookSubscription"
+    },
+    {
+      "operationId": "webhooksDeliveriesList",
+      "method": "GET",
+      "path": "/api/v1/webhook-deliveries",
+      "permission": "Webhooks.Subscriptions.Manage",
+      "entity": "WebhookDelivery"
+    },
+    {
+      "operationId": "webhooksDeliveriesResend",
+      "method": "POST",
+      "path": "/api/v1/webhook-deliveries/{webhookDeliveryId}/actions/resend",
+      "permission": "Webhooks.Subscriptions.Manage",
+      "entity": "WebhookDelivery"
+    },
+    {
+      "operationId": "webhooksHostSubscriptionsList",
+      "method": "GET",
+      "path": "/api/v1/host-webhook-subscriptions",
+      "permission": "Webhooks.HostSubscriptions.Manage",
+      "tenancy": "none",
+      "entity": "HostWebhookSubscription"
+    },
+    {
+      "operationId": "webhooksHostSubscriptionsCreate",
+      "method": "POST",
+      "path": "/api/v1/host-webhook-subscriptions",
+      "permission": "Webhooks.HostSubscriptions.Manage",
+      "tenancy": "none",
+      "entity": "HostWebhookSubscription"
+    },
+    {
+      "operationId": "webhooksHostSubscriptionsDelete",
+      "method": "DELETE",
+      "path": "/api/v1/host-webhook-subscriptions/{hostWebhookSubscriptionId}",
+      "permission": "Webhooks.HostSubscriptions.Manage",
+      "tenancy": "none",
+      "entity": "HostWebhookSubscription"
+    },
+    {
+      "operationId": "webhooksHostSubscriptionsRotateSecret",
+      "method": "POST",
+      "path": "/api/v1/host-webhook-subscriptions/{hostWebhookSubscriptionId}/actions/rotate-secret",
+      "permission": "Webhooks.HostSubscriptions.Manage",
+      "tenancy": "none",
+      "entity": "HostWebhookSubscription"
+    },
+    {
+      "operationId": "webhooksHostDeliveriesList",
+      "method": "GET",
+      "path": "/api/v1/host-webhook-deliveries",
+      "permission": "Webhooks.HostSubscriptions.Manage",
+      "tenancy": "none",
+      "entity": "HostWebhookDelivery"
+    },
+    {
+      "operationId": "webhooksHostDeliveriesResend",
+      "method": "POST",
+      "path": "/api/v1/host-webhook-deliveries/{hostWebhookDeliveryId}/actions/resend",
+      "permission": "Webhooks.HostSubscriptions.Manage",
+      "tenancy": "none",
+      "entity": "HostWebhookDelivery"
+    }
+  ],
+  "jobs": [
+    {
+      "name": "Webhooks.Deliveries.Prune",
+      "displayName": "Remove old webhook deliveries",
+      "schedule": {
+        "cron": "45 3 * * *",
+        "timeZone": "UTC"
+      },
+      "tenancy": "host",
+      "timeout": "PT30M",
+      "missedRuns": "runOnce"
+    },
+    {
+      "name": "Webhooks.Secrets.Reencrypt",
+      "displayName": "Re-encrypt the webhook signing secrets with the current key",
+      "schedule": {
+        "cron": "20 4 * * *",
+        "timeZone": "UTC"
+      },
+      "tenancy": "host",
+      "timeout": "PT30M",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT5M"
+      },
+      "missedRuns": "runOnce"
+    }
+  ]
+}

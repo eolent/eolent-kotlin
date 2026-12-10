@@ -4,7 +4,7 @@ Guidance for coding agents (and people) working on {{Name}}.
 
 ## What this is
 
-An application on Eolent {{EolentVersion}} (Kotlin, Spring Boot 4, Spring MVC on virtual threads) on {{DatabaseTitle}}. Eolent brings the platform modules (tenants, identity, audit, localization) and checks every module's manifest at startup. `eolent.json` names the stack and the Eolent version; the Eolent command line of that version runs with `java eolent/Eolent.java <command>` (JDK 25 must be the `java` on the PATH).
+An application on Eolent {{EolentVersion}} (Kotlin, Spring Boot 4, Spring MVC on virtual threads) on {{DatabaseTitle}}. Eolent brings the platform modules (tenants, identity, audit, localization) and checks every module's manifest at startup. `eolent.json` names the stack and the Eolent version; the Eolent command line of that version runs with `java eolent/Eolent.java <command>` (any `java` from JDK 11 on starts it; it runs the command line on a JDK 25 installed on this machine, which does not have to be the default Java, and `java eolent/Eolent.java java-home` prints which one; `EOLENT_JAVA_HOME` chooses another).
 
 ## Layout
 

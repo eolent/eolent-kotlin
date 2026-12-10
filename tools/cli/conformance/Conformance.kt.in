@@ -1,0 +1,87 @@
+package @PACKAGE@
+
+import @PACKAGE@.widgets.application.Widgets
+import com.eolentislabs.eolent.kernel.jobs.EolentJob
+import com.eolentislabs.eolent.kernel.jobs.JobRegistration
+import com.eolentislabs.eolent.kernel.manifest.ManifestValue
+import com.eolentislabs.eolent.kernel.settings.SettingContext
+import com.eolentislabs.eolent.kernel.settings.SettingLevel
+import com.eolentislabs.eolent.kernel.settings.Settings
+import com.eolentislabs.eolent.web.incoming.IncomingTenant
+import com.eolentislabs.eolent.web.incoming.IncomingVerification
+import com.eolentislabs.eolent.web.incoming.IncomingWebhookEndpoint
+import com.eolentislabs.eolent.web.incoming.IncomingWebhookResponse
+import org.springframework.beans.factory.InitializingBean
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import tools.jackson.databind.json.JsonMapper
+import java.util.UUID
+
+/**
+ * Written by tools/cli/check-conformance.sh into the generated application, never by `eolent`: the jobs, the secret of
+ * the incoming endpoint and the endpoint the hub's jobs, secretSettings and incomingWebhooks categories call for. An
+ * application writes its own; `eolent job add` writes the jobs' skeletons.
+ */
+@Configuration(proxyBeanMethods = false)
+class ConformanceIntegrations {
+    @Bean
+    fun touchJob(widgets: Widgets): JobRegistration =
+        JobRegistration("Widgets.Jobs.Touch", EolentJob { context -> widgets.create(mapOf("name" to "job ${context.runId}")) })
+
+    @Bean
+    fun slowJob(): JobRegistration =
+        JobRegistration(
+            "Widgets.Jobs.Slow",
+            EolentJob { context ->
+                repeat(SLOW_STEPS) {
+                    context.checkNotCancelled()
+                    Thread.sleep(SLOW_STEP_MILLIS)
+                }
+            },
+        )
+
+    @Bean
+    fun failJob(): JobRegistration = JobRegistration("Widgets.Jobs.Fail", EolentJob { error("The conformance job fails every attempt.") })
+
+    @Bean
+    fun restrictedJob(): JobRegistration = JobRegistration("Widgets.Jobs.Restricted", EolentJob { })
+
+    @Bean
+    fun hostTouchJob(): JobRegistration = JobRegistration("Widgets.Jobs.HostTouch", EolentJob { })
+
+    @Bean
+    fun conformanceHook(widgets: Widgets): IncomingWebhookEndpoint =
+        IncomingWebhookEndpoint(
+            name = "conformance",
+            path = "/hooks/conformance/{registration}",
+            tenant = IncomingTenant.ByRegistration("registration") { if (it == "alpha") ALPHA else null },
+            verification = IncomingVerification.StandardWebhooks,
+            secretSetting = "Widgets.Hooks.Secret",
+        ) { notification, outbox ->
+            val marker = JSON.readTree(notification.body).at("/data/marker").asString()
+            widgets.create(outbox, mapOf("name" to marker))
+            IncomingWebhookResponse(ACCEPTED)
+        }
+
+    @Bean
+    fun incomingSecretSeed(
+        settings: Settings,
+        @Value("\${EOLENT_INCOMING_WEBHOOK_SECRET:}") secret: String,
+        // The export of the API description (--eolent.openapi.export) runs without a database: nothing is seeded.
+        @Value("\${eolent.openapi.export:}") export: String,
+    ): InitializingBean =
+        InitializingBean {
+            if (secret.isNotBlank() && export.isBlank()) {
+                settings.set("Widgets.Hooks.Secret", SettingLevel.TENANT, ManifestValue.Text(secret), SettingContext(ALPHA))
+            }
+        }
+
+    private companion object {
+        val ALPHA: UUID = UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10")
+        val JSON: JsonMapper = JsonMapper.builder().build()
+        const val SLOW_STEPS = 25
+        const val SLOW_STEP_MILLIS = 100L
+        const val ACCEPTED = 202
+    }
+}

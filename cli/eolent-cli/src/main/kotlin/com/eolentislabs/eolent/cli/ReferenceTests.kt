@@ -1,5 +1,8 @@
 package com.eolentislabs.eolent.cli
 
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.nio.file.Files
 import java.util.Locale
 
 /** An entity of the module as the generated test makes a row of it: its plural (the use case's name) and its fields. */
@@ -79,5 +82,51 @@ internal class ReferenceTests(
             |            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { $variable.create(body) }.id.toString()
             |        }
             """.trimMargin()
+    }
+}
+
+/** Reads what the CLI needs from the other entities' definitions (`modules/<module>/entities/<Entity>.json`). */
+internal object DefinitionReader {
+    private val mapper = JsonMapper.builder().build()
+
+    /** Whether the entity's definition marks it a lookup (`lookup: true`). */
+    fun isLookup(
+        module: ModuleNames,
+        entity: String,
+    ): Boolean {
+        val file = module.app.root.resolve(EntityDefinitions.path(module, entity))
+        return runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()?.get("lookup")?.asBoolean() == true
+    }
+
+    /**
+     * Another entity of the module as the generated test makes a row of it: from its definition, else (an entity made
+     * before definitions existed) its plural from the manifest and the default field `name`.
+     */
+    fun referred(
+        module: ModuleNames,
+        manifest: JsonNode,
+        entity: String,
+    ): ReferredEntity {
+        val file = module.app.root.resolve(EntityDefinitions.path(module, entity))
+        val definition =
+            runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
+                ?: return ReferredEntity(
+                    entity,
+                    EntityDefinitions.pluralOf(manifest, entity),
+                    listOf(EntityField("name", FieldType.STRING, required = true)),
+                )
+        val fields =
+            definition["fields"].toList().map { field ->
+                EntityField(
+                    name = field["name"].asString(),
+                    type = FieldType.valueOf(field["type"].asString().uppercase(Locale.ROOT)),
+                    required = field["required"].asBoolean(),
+                    length = field["length"]?.asInt() ?: EntityField.DEFAULT_LENGTH,
+                    reference = field["reference"]?.asString(),
+                    values = field["values"]?.toList()?.map { it.asString() }.orEmpty(),
+                    default = field["default"]?.asString(),
+                )
+            }
+        return ReferredEntity(entity, definition["plural"].asString(), fields)
     }
 }

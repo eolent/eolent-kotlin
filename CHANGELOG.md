@@ -7,6 +7,46 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 - **Added: a Kotlin implementation of the Parties add-on module**, in its own repository, [eolent-parties-kotlin](https://github.com/eolent/eolent-parties-kotlin)
   (plan: `docs/plans/parties-kotlin.md`). It builds on the released artifacts of this repository and is not released yet.
+- **Added: allowed private networks for outgoing calls** (hub ADR 0025). The operator lists, per client, the private networks it may reach (`eolent.outgoing-addresses.clients.<name>.allowed-networks`), instead of turning the address check off; loopback, link-local, unspecified, multicast and cloud metadata addresses stay refused, and the webhooks module takes no list. New: `OutgoingCallOptions.allowedNetworks` and `OutgoingAddressPolicy.forClient`. `OutgoingAddressProperties` and the constructor of `OutgoingAddressPolicy` gained a parameter: code that passed `dns` by position names it now.
+
+## 0.2.0-alpha.7
+
+The integration pieces (hub ADRs 0019 to 0022, plan `docs/plans/integrations-i4.md`): background jobs with schedules and working-day calendars, tenant and host settings with secrets, outgoing calls, webhooks and an incoming-webhook helper, each with its generator command. Fifteen new artifacts (42 in all): the jobs, settings and webhooks modules with their layers, `eolent-kernel-jobs` and `eolent-kernel-http`. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.7`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.7` (the jobs, settings and webhooks screens, the proxy sign-in and entity definition version 2).
+
+- **Added: background jobs** (#81, #82, #83; hub ADR 0019, `spec/jobs.md`). A module declares `jobs` in its manifest (cron, IANA zone, calendars, durations); `JobScheduler` claims an occurrence with a unique insert, retries with backoff, times out, takes over a stalled heartbeat and skips an overlap; the jobs module stores the runs per vendor and serves the operations of `spec/jobs.md` section 5 with holidays, failure events and audited run, pause and resume. The claim holds on PostgreSQL and MySQL (`JobsContractTest`, two scheduler instances, one stopped mid-attempt).
+- **Added: secret settings and the settings module** (#84, #85). A setting of `valueType` secret is encrypted with AES-256-GCM and a key ring (`eolent.secrets.keys-path`, `current-key`, `inline-keys`), the key id stored in each value; the settings module serves tenant and host settings and never returns a secret. The deployment kit keeps the key ring (`deploy/keys`, `new-key.sh`), `backup.sh` copies it to `KEY_BACKUP_DIR` (refused without one) and `restore.sh --keys-from` restores it; the template installs the jobs and settings modules with a development key.
+- **Added: outgoing calls** (#86, `eolent-kernel-http`, hub ADR 0022, `docs/integrations.md`). `EolentHttpClients` makes a `RestClient` per outside service on Apache HttpClient 5: timeouts per attempt and in total, retries only for safe or `RETRYABLE`-marked calls, a circuit breaker, no redirects, one span and one log line per attempt without query, headers or body, `503 Eolent.Unavailable` when the service cannot answer. A checked-address mode refuses private, loopback and link-local targets (`eolent.outgoing-addresses.exempt` lets a test deployment's receiver through; a production profile refuses to start with one).
+- **Added: webhooks** (#87, #88; hub ADR 0021, `spec/events.md` sections 9 and 10). `IncomingWebhookEndpoint` beans served in the order of section 10 (body limit, tenant from the endpoint, Standard Webhooks or HMAC on the raw bytes with a secret setting, the sender's event id claimed for 7 days); the webhooks module has tenant and host subscriptions, the secret shown once and stored with the key ring, rotation with an overlap (both signatures), a dispatcher with its own table and delivery statuses `pending`, `delivering`, `succeeded` and `failed`, and resend.
+- **Added: `eolent job add` and `eolent client add`** (#89, with the MCP tools). `job add` writes the job class, its registration, the manifest entry with a run permission and a test; `client add` writes a client in three layers on `EolentHttpClients`, its base-address and API-key settings and a test against recorded answers.
+- **Added: `eolent web add --auth proxy`** (#74): a web project for an application behind your own proxy that signs people in and adds the token (hub ADR 0016); it needs `@eolent/web` `0.2.0-alpha.7`.
+- **Conformance** (#90): the hub's categories for jobs, settings, webhooks and incoming webhooks pass on PostgreSQL and MySQL; the tools contract and the MCP inputs follow eolent/eolent#121. The platform comparison with the React kit's description now covers these modules too (#94): a subscription read has no `secret`, creation and rotation answer with a required one, the delivery list has no total, and a host job's run takes no `Idempotency-Key`.
+- **Changed: JDK 25 no longer has to be your default Java** (#92). The launcher (`eolent/Eolent.java`) starts on any `java`
+  from JDK 11 on and, when that is not a JDK 25, runs the command line as a child process on an installed JDK 25 it
+  finds: `EOLENT_JAVA_HOME` (when set, nothing else is tried), `JAVA_HOME`, macOS's `java_home` and
+  `/Library/Java/JavaVirtualMachines`, Homebrew's keg-only `openjdk@25`, SDKMAN, asdf, IntelliJ's `~/.jdks`, Gradle's
+  `~/.gradle/jdks`, `/usr/lib/jvm`, and the usual folders under Program Files. `java eolent/Eolent.java java-home`
+  prints the JDK it uses. With none it exits 3 and names an install command that leaves the default Java as it is
+  (`brew install openjdk@25` on macOS). The command line gives its JDK to `./gradlew` as `JAVA_HOME`, so
+  `migrations apply` and `web sync` work with another Java on the `PATH`. An application's copy of the launcher
+  changes only when you copy the new one from an application made by this release.
+
+**Upgrade from `0.2.0-alpha.6`:**
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.7` and the SHA-256 of the published `eolent-cli` jar, `2b10bdceb8605fa9c58b2c049d7554c109728fff410a060036d89bbdf26a855d`, as in the getting-started page).
+- The new modules are opt-in. Adding the jobs, settings or webhooks module adds its tables (their migrations run at startup, or in the deployment kit's `migrate` service). Secret settings need the key ring to be kept: mount `deploy/keys` and set `KEY_BACKUP_DIR` for `backup.sh`; an application of your own must keep the ring too, or stored secrets cannot be read after a restart.
+- A web project: raise the `@eolent/*` versions in `web/package.json` to `0.2.0-alpha.7`, add `@eolent/settings`, `@eolent/jobs` and `@eolent/webhooks`, register their screens as the template now does, then `npm install`.
+- Entity definitions are `definitionVersion` 2 (see the entries below); an application made before keeps working, and its generated API tests leave out the isolation checks until you add the second tenant seeds (`entity add` says which).
+
+Also in this release (the S2 changes):
+
+- **Added: tenant seeds** (`TenantSeed`, `ActiveTenants`, `TenantSeeds` in `kernel.tenancy`). A module registers a
+  `TenantSeed` bean: the data every tenant starts with, made by an idempotent `ensure()` that runs with the tenant
+  set. At every start the seeds run in every tenant (the fixed tenant of a single-tenant deployment, else every active
+  tenant the tenants module lists), after the tenants of `eolent.tenants.seed` are created. The tenants module runs
+  them for a new tenant from its `tenants.tenant.created` event, with the outbox's retries. A tenant whose seeds fail at
+  the start is logged and skipped (the next start tries again). A seed may run twice at once, so it checks and writes
+  in one serializable unit of work, or treats a unique violation as already seeded. The start pass runs every seed in
+  every tenant in turn, so it grows with the number of tenants; a seed that fails in a new tenant until the outbox
+  gives up leaves that tenant to the next start.
 - **Added: fields of fixed values** (`eolent entity add`, `module add`). `--field status:string:values=Open|InProgress|Closed:default=Open`:
   the server refuses another value with `400 Eolent.Validation` at the field's pointer, a create without the field takes
   the default, each value has a label in the module's `i18n/en.json` and `i18n/cs.json`
@@ -17,6 +57,17 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
   `--field ticketId:guid:required:ref=Ticket` refuses a create without it, or naming no row of the tenant, with `400`;
   the generated test makes the referred rows first, through their use cases. No foreign key: a delete does not look for
   rows that refer to it. A required reference to the entity itself is refused (its first row could not be made).
+- **Added: isolation and permission checks in every generated API test.** `eolent new` seeds a second development
+  tenant (`second`) with its administrator, and a user of the first tenant with no role (`DevTokens.SECOND_TENANT`,
+  `SECOND_ADMINISTRATOR`, `NO_ROLE_USER`). Each entity's API test checks that the other tenant neither reads, lists,
+  changes nor deletes a row, and that the user without a role is refused (403). In an application made before, the
+  test leaves these checks out and `entity add` says which seeds to add.
+- **Added: lookup entities** (`entity add Priority --module Tracker --plural Priorities --lookup --row Low --row Normal
+  --row High`), for a list a tenant manages. The entity has the fields `name`, `code` and `sortOrder`, and its list
+  sorts by `sortOrder`. Its definition and every reference to it carry `lookup: true`, so the web form shows a select
+  of all its rows. Every tenant gets the starting rows, through the kernel's tenant seeds (made only while the
+  tenant has none of its rows). A tenant that deletes every row of a lookup (one made with `--delete`) gets the
+  starting rows back at the next start: an empty lookup counts as not yet seeded.
 - **Changed: entity definitions are `definitionVersion` 2** (`modules/<module>/entities/<Entity>.json`): `values` and
   `default` on a field, and the `plural` of every reference's target. They need `@eolent/web` with definition version 2
   for `--ui`.

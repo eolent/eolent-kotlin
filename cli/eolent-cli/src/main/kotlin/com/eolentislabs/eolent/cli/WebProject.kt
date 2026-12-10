@@ -54,16 +54,17 @@ internal object EntityDefinitions {
                 } else {
                     other(module, manifest, target, strict, guessed) ?: return null to missing(module, target)
                 }
-            references.set(
-                field.name,
+            val reference =
                 nodes
                     .objectNode()
                     .put("entity", target)
                     .put("apiPath", apiPath)
                     .put("idParam", idParam(target))
                     .put("display", display)
-                    .put("plural", targetPlural),
-            )
+                    .put("plural", targetPlural)
+            // A reference to a lookup is a select of all its rows, ordered by sortOrder.
+            if (target != entity && DefinitionReader.isLookup(module, target)) reference.put("lookup", true)
+            references.set(field.name, reference)
         }
         val definition =
             nodes
@@ -118,36 +119,8 @@ internal object EntityDefinitions {
         }
     }
 
-    /**
-     * Another entity of the module as the generated test makes a row of it: from its definition, else (an entity made
-     * before definitions existed) its plural from the manifest and the default field `name`.
-     */
-    fun referred(
-        module: ModuleNames,
-        manifest: JsonNode,
-        entity: String,
-    ): ReferredEntity {
-        val file = module.app.root.resolve(path(module, entity))
-        val definition =
-            runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
-                ?: return ReferredEntity(entity, pluralOf(manifest, entity), listOf(EntityField("name", FieldType.STRING, required = true)))
-        val fields =
-            definition["fields"].toList().map { field ->
-                EntityField(
-                    name = field["name"].asString(),
-                    type = FieldType.valueOf(field["type"].asString().uppercase(Locale.ROOT)),
-                    required = field["required"].asBoolean(),
-                    length = field["length"]?.asInt() ?: EntityField.DEFAULT_LENGTH,
-                    reference = field["reference"]?.asString(),
-                    values = field["values"]?.toList()?.map { it.asString() }.orEmpty(),
-                    default = field["default"]?.asString(),
-                )
-            }
-        return ReferredEntity(entity, definition["plural"].asString(), fields)
-    }
-
     // The plural of an entity, from the permission of its List operation in the manifest (<Module>.<Plural>.Read).
-    private fun pluralOf(
+    fun pluralOf(
         manifest: JsonNode,
         target: String,
     ): String =
@@ -218,8 +191,15 @@ internal object ProcessRunner : ToolRunner {
         folder: Path,
     ): ToolResult {
         val process =
-            runCatching { ProcessBuilder(command).directory(folder.toFile()).start() }
-                .getOrElse { return ToolResult(-1, "", "${command.first()} could not be started: ${it.message}") }
+            runCatching {
+                // Every program started here gets this JDK as JAVA_HOME (node and npx ignore it). ./gradlew runs on this
+                // command line's JDK 25 whatever JDK the PATH or JAVA_HOME of the shell names, and Gradle then uses it as
+                // the toolchain too, also where its detection cannot see it (Homebrew's keg-only openjdk@25).
+                ProcessBuilder(command)
+                    .directory(folder.toFile())
+                    .also { it.environment()["JAVA_HOME"] = System.getProperty("java.home") }
+                    .start()
+            }.getOrElse { return ToolResult(-1, "", "${command.first()} could not be started: ${it.message}") }
         process.outputStream.close()
         // Both streams are read while the program runs, so a full pipe never blocks it.
         // Both streams are read on threads, so the timeout below covers a program that hangs with its streams open; the

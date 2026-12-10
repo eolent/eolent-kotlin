@@ -1,20 +1,147 @@
 {
   "manifestVersion": "0.2",
   "name": "widgets",
-  "version": "0.2.0-alpha.6",
+  "version": "0.2.0-alpha.7",
   "displayName": "Widgets",
   "description": "The conformance sample's one tenant-scoped collection.",
   "permissions": [
-    { "name": "Widgets.Widgets", "displayName": "Widgets" },
-    { "name": "Widgets.Widgets.Read", "parent": "Widgets.Widgets" },
-    { "name": "Widgets.Widgets.Create", "parent": "Widgets.Widgets" },
-    { "name": "Widgets.Widgets.Update", "parent": "Widgets.Widgets" }
+    {
+      "name": "Widgets.Widgets",
+      "displayName": "Widgets"
+    },
+    {
+      "name": "Widgets.Widgets.Read",
+      "parent": "Widgets.Widgets"
+    },
+    {
+      "name": "Widgets.Widgets.Create",
+      "parent": "Widgets.Widgets"
+    },
+    {
+      "name": "Widgets.Widgets.Update",
+      "parent": "Widgets.Widgets"
+    },
+    {
+      "name": "Widgets.Jobs",
+      "displayName": "Conformance jobs"
+    },
+    {
+      "name": "Widgets.Jobs.Run",
+      "parent": "Widgets.Jobs"
+    },
+    {
+      "name": "Widgets.Jobs.Admin",
+      "parent": "Widgets.Jobs"
+    },
+    {
+      "name": "Widgets.HostJobs",
+      "scope": "host"
+    },
+    {
+      "name": "Widgets.HostJobs.Run",
+      "parent": "Widgets.HostJobs",
+      "scope": "host"
+    }
   ],
-  "entities": [{ "name": "Widget" }],
+  "entities": [
+    {
+      "name": "Widget"
+    }
+  ],
   "operations": [
-    { "operationId": "widgetsWidgetsList", "method": "GET", "path": "/api/v1/widgets", "permission": "Widgets.Widgets.Read", "entity": "Widget" },
-    { "operationId": "widgetsWidgetsCreate", "method": "POST", "path": "/api/v1/widgets", "permission": "Widgets.Widgets.Create", "entity": "Widget" },
-    { "operationId": "widgetsWidgetsGet", "method": "GET", "path": "/api/v1/widgets/{widgetId}", "permission": "Widgets.Widgets.Read", "entity": "Widget" },
-    { "operationId": "widgetsWidgetsUpdate", "method": "PATCH", "path": "/api/v1/widgets/{widgetId}", "permission": "Widgets.Widgets.Update", "entity": "Widget" }
+    {
+      "operationId": "widgetsWidgetsList",
+      "method": "GET",
+      "path": "/api/v1/widgets",
+      "permission": "Widgets.Widgets.Read",
+      "entity": "Widget"
+    },
+    {
+      "operationId": "widgetsWidgetsCreate",
+      "method": "POST",
+      "path": "/api/v1/widgets",
+      "permission": "Widgets.Widgets.Create",
+      "entity": "Widget"
+    },
+    {
+      "operationId": "widgetsWidgetsGet",
+      "method": "GET",
+      "path": "/api/v1/widgets/{widgetId}",
+      "permission": "Widgets.Widgets.Read",
+      "entity": "Widget"
+    },
+    {
+      "operationId": "widgetsWidgetsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/widgets/{widgetId}",
+      "permission": "Widgets.Widgets.Update",
+      "entity": "Widget"
+    }
+  ],
+  "settings": [
+    {
+      "name": "Widgets.Register.ApiKey",
+      "valueType": "secret",
+      "scope": "tenant",
+      "description": "A tenant secret of the secretSettings category."
+    },
+    {
+      "name": "Widgets.Hooks.Secret",
+      "valueType": "secret",
+      "scope": "tenant",
+      "description": "The incoming webhook's whsec_ secret."
+    }
+  ],
+  "events": [
+    {
+      "name": "widgets.widget.created",
+      "direction": "publishes",
+      "entity": "Widget"
+    }
+  ],
+  "jobs": [
+    {
+      "name": "Widgets.Jobs.Touch",
+      "tenancy": "perTenant",
+      "runPermission": "Widgets.Jobs.Run"
+    },
+    {
+      "name": "Widgets.Jobs.Slow",
+      "tenancy": "perTenant",
+      "runPermission": "Widgets.Jobs.Run"
+    },
+    {
+      "name": "Widgets.Jobs.Fail",
+      "tenancy": "perTenant",
+      "timeout": "PT30S",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT1S"
+      },
+      "runPermission": "Widgets.Jobs.Run"
+    },
+    {
+      "name": "Widgets.Jobs.Restricted",
+      "tenancy": "perTenant",
+      "runPermission": "Widgets.Jobs.Admin"
+    },
+    {
+      "name": "Widgets.Jobs.HostTouch",
+      "tenancy": "host",
+      "runPermission": "Widgets.HostJobs.Run"
+    },
+    {
+      "name": "Widgets.Jobs.Daily",
+      "displayName": "Count the widgets on working days",
+      "description": "Scheduled example: on Czech working days at 06:00 Prague time, in every tenant.",
+      "schedule": {
+        "cron": "0 6 * * *",
+        "timeZone": "Europe/Prague",
+        "calendar": "workingDays:CZ"
+      },
+      "tenancy": "perTenant",
+      "timeout": "PT5M",
+      "missedRuns": "skip"
+    }
   ]
 }

@@ -67,7 +67,7 @@ The key ring of secret settings and webhook signing secrets (hub ADR 0020): AES-
 |---|---|---|
 | `eolent.secrets.keys-path` | none | a folder of key files `<id>.key`, each 32 random bytes in Base64 (`openssl rand -base64 32`) |
 | `eolent.secrets.current-key` | none | the id of the key new values are written with; older keys stay readable |
-| `eolent.secrets.inline-keys.<id>` | none | a key given inline instead of a folder, for development and tests |
+| `eolent.secrets.inline-keys.<id>` | none | a key given inline instead of a folder, for development and tests; a `production` or `prod` profile refuses to start with one (keys belong in `eolent.secrets.keys-path`) |
 
 To rotate: add a new key file, make it the current key, restart every instance, and let the re-encryption jobs (`Settings.Secrets.Reencrypt`, `Settings.HostSecrets.Reencrypt`, daily) write the old values again; remove the old key only after their runs report that no value uses it.
 
@@ -91,6 +91,7 @@ With `eolent-kernel-http` (`docs/integrations.md`): the check of outgoing addres
 |---|---|---|
 | `eolent.outgoing-addresses.exempt` | none | `host:port` pairs let through the check, for a test deployment (the conformance suite's webhook receiver); a `production` or `prod` profile refuses to start with one |
 | `eolent.outgoing-addresses.require-https` | `true` | `false` allows `http` targets, for development and tests only; refused under a production profile |
+| `eolent.outgoing-addresses.clients.<name>.allowed-networks` | none | private networks (CIDR) that the client `<name>` may reach although it checks addresses (hub ADR 0025); the host does not start with an entry or a name that is not allowed (`docs/integrations.md`, "A system on a private network") |
 
 ## Tenants: `eolent.tenants.*`
 
