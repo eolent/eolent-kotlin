@@ -201,7 +201,10 @@ public class EolentOperationCustomizer(
 /** The parts of the description that every operation shares: the `bearerAuth` scheme and the `Problem` schema. */
 public class EolentOpenApiCustomizer(
     private val kotlin: KotlinRequiredProperties? = null,
-    /** The `operationId`s the description leaves out: the host-only operations of a `single` deployment. */
+    /**
+     * The `operationId`s the description leaves out: the host-only operations of a `single` deployment. Schemas only they
+     * used stay among the components, unreferenced.
+     */
     private val notOffered: Set<String> = emptySet(),
 ) : GlobalOpenApiCustomizer {
     private fun leaveOut(openApi: OpenAPI) {

@@ -35,7 +35,7 @@ public object EolentClaims {
      */
     public fun callerOf(
         claims: Map<String, Any?>,
-        tenancy: TenancyOptions = TenancyOptions(),
+        tenancy: TenancyOptions,
     ): Caller? {
         val builtIn = tenancy.builtInTenantId ?: return read(claims)
         // Only an absent claim means the built-in tenant; whatever is there is read as it is and must be that tenant.
@@ -111,7 +111,7 @@ public fun interface TokenClaimsMapping {
  */
 public class JwtBearerAuthenticator(
     private val decoder: JwtDecoder,
-    private val tenancy: TenancyOptions = TenancyOptions(),
+    private val tenancy: TenancyOptions,
     private val mapping: TokenClaimsMapping = TokenClaimsMapping.UNCHANGED,
 ) : BearerAuthenticator {
     override fun authenticate(token: String): Caller? {
