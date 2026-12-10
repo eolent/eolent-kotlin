@@ -140,7 +140,11 @@ public class OutgoingAddressPolicy(
     private fun isIn(
         address: InetAddress,
         networks: List<Block>,
-    ): Boolean = OutgoingNetworks.unmapped(address).let { bytes -> networks.any { it.contains(bytes) } }
+    ): Boolean {
+        if (OutgoingNetworks.isRefusedAlways(address)) return false
+        val bytes = OutgoingNetworks.unmapped(address)
+        return networks.any { it.contains(bytes) }
+    }
 
     private fun refuseInternal(
         host: String,
@@ -150,7 +154,7 @@ public class OutgoingAddressPolicy(
         val why =
             when {
                 !listed -> "which is not a public address"
-                OutgoingNetworks.isFloor(address) -> "which is refused whatever allowed-networks says"
+                OutgoingNetworks.isRefusedAlways(address) -> "which is refused whatever allowed-networks says"
                 else -> "which is not in allowed-networks of the client \"$client\""
             }
         refuse("The host $host resolves to ${address.hostAddress}, $why.")

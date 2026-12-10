@@ -66,7 +66,8 @@ class OutgoingNetworksTest {
         address: String,
         allowed: Boolean,
     ) {
-        val policy = listed(address, "10.20.0.0/16", "fd00:1234::/48", "100.100.0.0/24", "100.100.1.0/24")
+        // The shared range and fd00::/8 hold metadata addresses: listing them does not allow those.
+        val policy = listed(address, "10.20.0.0/16", "fd00:1234::/48", "100.64.0.0/10", "fd00:ec2::/32")
         val check = assertThatCode { policy.check(URI("https://git.example.test/")) }
         if (allowed) check.doesNotThrowAnyException() else check.isInstanceOf(RefusedAddressException::class.java)
     }
@@ -112,14 +113,34 @@ class OutgoingNetworksTest {
             "169.254.0.0/16", "127.0.0.0/8", "0.0.0.0/0", "::/0", "fe80::/10", "8.8.8.0/24", "1.20.0.0/16", "10.0.0.0/7",
             "172.0.0.0/8", "::ffff:10.20.0.0/112", "fd00::/6", "10.20.0.5/16", "10.20.0.0", "10.20/16", "010.0.0.0/8",
             "10.0.0.0/33", "10.0.0.0/+8", "intranet", "intranet/8", "fd00::1%en0/128", "",
-            // Ranges that hold a cloud metadata address inside a private class.
-            "100.64.0.0/10", "100.100.100.200/32", "fc00::/7", "fd00::/8", "fd00:ec2::/32",
         ],
     )
     fun `an entry that is not allowed is refused by name`(entry: String) {
         assertThatThrownBy { OutgoingAddressPolicy(clients = mapOf("partner" to listOf("10.20.0.0/16", entry))) }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("\"$entry\"")
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "100.100.100.200, 100.64.0.0/10",
+        "::ffff:100.100.100.200, 100.64.0.0/10",
+        "100.100.100.200, 100.100.100.200/32",
+        "fd00:ec2::254, fc00::/7",
+        "fd00:ec2::254, fd00::/8",
+        "169.254.169.254, 10.0.0.0/8",
+        "192.0.0.192, 10.0.0.0/8",
+    )
+    fun `a cloud metadata address is refused at the request although a listed range holds it`(
+        address: String,
+        network: String,
+    ) {
+        // Alone, and beside a listed address in the same answer.
+        for (answer in listOf(address, "10.20.0.5 $address")) {
+            val policy = listed(answer, "10.20.0.0/16", network)
+            assertThatThrownBy { policy.check(URI("https://metadata.example.test/")) }.hasMessageContaining("whatever")
+            assertThatThrownBy { policy.resolver.resolve("metadata.example.test") }.isInstanceOf(RefusedAddressException::class.java)
+        }
     }
 
     private val runner = ApplicationContextRunner().withConfiguration(AutoConfigurations.of(EolentHttpAutoConfiguration::class.java))

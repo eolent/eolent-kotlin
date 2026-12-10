@@ -62,22 +62,22 @@ internal object OutgoingNetworks {
     /** The delivery client of the webhooks module: its targets are tenant data, so it never gets a list. */
     private const val WEBHOOKS = "webhooks"
 
-    // Refused whatever a list says: loopback, link-local, unspecified, multicast, and the cloud metadata addresses that
-    // fall outside those (inside the shared range, inside fc00::/7 and 192.0.0.192).
+    // Refused whatever a list says; a list entry that overlaps one stops the host.
     private val floor =
         listOf(
             "0.0.0.0/8",
             "127.0.0.0/8",
             "169.254.0.0/16",
             "224.0.0.0/4",
-            "100.100.100.200/32",
-            "192.0.0.192/32",
             "::/128",
             "::1/128",
             "fe80::/10",
             "ff00::/8",
-            "fd00:ec2::254/128",
         ).map(Block::of)
+
+    // The cloud metadata addresses outside the floor above (inside the shared range, inside fc00::/7, and 192.0.0.192):
+    // refused at every request, whatever a list says. A list entry that holds one is accepted.
+    private val metadata = listOf("100.100.100.200/32", "fd00:ec2::254/128", "192.0.0.192/32").map(Block::of)
 
     // The only classes a list may name addresses of.
     private val privateClasses =
@@ -108,7 +108,7 @@ internal object OutgoingNetworks {
         return entries.map { parseEntry(client, it) }.distinct()
     }
 
-    fun isFloor(address: InetAddress): Boolean = unmapped(address).let { bytes -> floor.any { it.contains(bytes) } }
+    fun isRefusedAlways(address: InetAddress): Boolean = unmapped(address).let { bytes -> (floor + metadata).any { it.contains(bytes) } }
 
     /** The bytes an address is judged by: IPv4 for an IPv4-mapped IPv6 address. */
     fun unmapped(address: InetAddress): ByteArray = InetAddress.getByAddress(address.address).address
@@ -127,7 +127,7 @@ internal object OutgoingNetworks {
         val block = Block(address, prefix)
         check(block.isNetworkAddress()) { reason("has bits set after its prefix, so it is not the address of a network") }
         check(floor.none { it.overlaps(block) }) {
-            reason("overlaps loopback, link-local, unspecified, multicast or cloud metadata addresses, which are always refused")
+            reason("overlaps loopback, link-local, unspecified or multicast addresses, which are always refused")
         }
         check(privateClasses.any { it.contains(block) }) {
             reason("is not wholly inside a private class (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7)")
