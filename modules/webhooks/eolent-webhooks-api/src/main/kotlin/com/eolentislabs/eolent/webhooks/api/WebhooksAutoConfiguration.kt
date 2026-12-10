@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.data.EolentSchema
 import com.eolentislabs.eolent.data.EolentSettingsAutoConfiguration
 import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
+import com.eolentislabs.eolent.data.SecretColumnRows
 import com.eolentislabs.eolent.data.SecretProtectorHolder
 import com.eolentislabs.eolent.http.EolentHttpAutoConfiguration
 import com.eolentislabs.eolent.http.EolentHttpClients
@@ -12,9 +13,11 @@ import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.jobs.EolentJob
 import com.eolentislabs.eolent.kernel.jobs.JobRegistration
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
-import com.eolentislabs.eolent.kernel.secrets.SecretProtector
+import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
+import com.eolentislabs.eolent.kernel.secrets.SecretColumn
 import com.eolentislabs.eolent.webhooks.application.TargetCheck
 import com.eolentislabs.eolent.webhooks.application.WebhookOptions
+import com.eolentislabs.eolent.webhooks.application.WebhookSecrets
 import com.eolentislabs.eolent.webhooks.application.WebhookService
 import com.eolentislabs.eolent.webhooks.infrastructure.JdbcWebhookStore
 import com.eolentislabs.eolent.webhooks.infrastructure.WebhookDispatcher
@@ -84,6 +87,13 @@ public class WebhooksAutoConfiguration {
     @Bean
     public fun eolentWebhooksSchema(): ModuleSchema = ModuleSchema("webhooks")
 
+    // Declared as secret columns: a production host keeps its key ring, and the re-encryption jobs reach them.
+    @Bean
+    public fun eolentWebhookSecret(): SecretColumn = WebhookSecrets.CURRENT
+
+    @Bean
+    public fun eolentWebhookPreviousSecret(): SecretColumn = WebhookSecrets.PREVIOUS
+
     @Bean
     @ConditionalOnMissingBean
     public fun eolentWebhookStore(
@@ -102,6 +112,7 @@ public class WebhooksAutoConfiguration {
     public fun eolentWebhookService(
         store: JdbcWebhookStore,
         secrets: SecretProtectorHolder,
+        records: RecordSecrets,
         addresses: OutgoingAddressPolicy,
         unitOfWork: UnitOfWork,
         audit: ObjectProvider<AuditTrail>,
@@ -110,7 +121,7 @@ public class WebhooksAutoConfiguration {
     ): WebhookService =
         WebhookService(
             store,
-            protector(secrets),
+            requireKeys(secrets, records),
             TargetCheck { url, pointer -> addresses.checkInput(url, pointer) },
             unitOfWork,
             audit.ifAvailable,
@@ -123,12 +134,22 @@ public class WebhooksAutoConfiguration {
     public fun eolentWebhookDispatcher(
         store: JdbcWebhookStore,
         secrets: SecretProtectorHolder,
+        records: RecordSecrets,
         clients: EolentHttpClients,
         unitOfWork: UnitOfWork,
         properties: WebhooksProperties,
         clock: ObjectProvider<Clock>,
     ): WebhookDispatcher =
-        WebhookDispatcher(store, protector(secrets), clients, unitOfWork, clock.getIfAvailable { Clock.systemUTC() }, properties.options())
+        WebhookDispatcher(
+            store,
+            requireKeys(secrets, records),
+            clients,
+            unitOfWork,
+            clock.getIfAvailable {
+                Clock.systemUTC()
+            },
+            properties.options(),
+        )
 
     @Bean
     @ConditionalOnProperty(prefix = "eolent.webhooks", name = ["deliver"], havingValue = "true", matchIfMissing = true)
@@ -156,53 +177,45 @@ public class WebhooksAutoConfiguration {
         )
 
     /**
-     * Writes signing secrets protected with an older key of the ring again with the current one, and drops a previous
-     * secret whose overlap after a rotation has ended (it signs nothing any more).
+     * Drops a previous secret whose overlap after a rotation has ended (it signs nothing any more), then writes signing
+     * secrets protected with an older key of the ring, or under the purpose used before hub ADR 0026, again.
      */
     @Bean
     public fun eolentWebhooksReencrypt(
         store: JdbcWebhookStore,
         secrets: SecretProtectorHolder,
+        records: RecordSecrets,
+        rows: SecretColumnRows,
         clock: ObjectProvider<Clock>,
     ): JobRegistration =
         JobRegistration(
             "Webhooks.Secrets.Reencrypt",
             EolentJob { context ->
-                val protector = protector(secrets)
-                var written = 0
-                val now = clock.getIfAvailable { Clock.systemUTC() }.instant()
-                for (subscription in store.allSubscriptions()) {
-                    context.checkNotCancelled()
-                    val ended = subscription.previousSecretProtected != null && subscription.previousSecretUntil?.isAfter(now) != true
-                    val previous = subscription.previousSecretProtected?.takeUnless { ended }
-                    val old = listOfNotNull(subscription.secretProtected, previous)
-                    if (old.none(protector::needsReencryption) && !ended) continue
-                    val again = { value: String ->
-                        protector.protect(WebhookService.PURPOSE, protector.unprotect(WebhookService.PURPOSE, value))
+                requireKeys(secrets, records)
+                store.dropEndedSecrets(clock.getIfAvailable { Clock.systemUTC() }.instant())
+                val written =
+                    listOf(WebhookSecrets.CURRENT, WebhookSecrets.PREVIOUS).sumOf { column ->
+                        rows.reencrypt(column, null) { context.checkNotCancelled() }.rewritten
                     }
-                    if (store.replaceSecrets(
-                            subscription,
-                            again(subscription.secretProtected),
-                            previous?.let(again),
-                        )
-                    ) {
-                        written++
-                    }
-                }
                 System
                     .getLogger(
                         WebhooksAutoConfiguration::class.java.name,
-                    ).log(System.Logger.Level.INFO, "Re-encrypted the secrets of $written webhook subscriptions")
+                    ).log(System.Logger.Level.INFO, "Re-encrypted $written signing secrets of webhook subscriptions")
             },
         )
 
     private companion object {
         const val BATCH = 500
 
-        fun protector(holder: SecretProtectorHolder): SecretProtector =
+        fun requireKeys(
+            holder: SecretProtectorHolder,
+            records: RecordSecrets,
+        ): RecordSecrets {
             checkNotNull(holder.protector) {
                 "The webhooks module stores its signing secrets with the key ring of secret settings: configure eolent.secrets " +
                     "(keys-path or inline-keys, and current-key)."
             }
+            return records
+        }
     }
 }
