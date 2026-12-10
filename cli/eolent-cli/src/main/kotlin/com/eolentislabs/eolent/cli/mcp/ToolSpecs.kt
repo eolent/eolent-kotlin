@@ -105,11 +105,18 @@ internal object ToolSpecs {
             "default" to null,
         )
 
-    private val lookup = flag("A list a tenant manages (name, code, sortOrder): not supported in this version on Kotlin.")
+    private val lookup =
+        flag(
+            "Make the entity a lookup, a list a tenant manages (a priority, a category): its fields are name, code and sortOrder " +
+                "(give no fields), its list sorts by sortOrder, a reference to it is a select of all its rows, and every tenant " +
+                "gets the starting rows. A status the code relies on is a field with values instead.",
+        )
 
     private val rows =
         mapOf(
-            "description" to "With lookup: the starting rows. Not supported in this version on Kotlin.",
+            "description" to
+                "With lookup: the starting rows, in their order (sortOrder 10, 20, ...). Without lookup true, a call with rows is " +
+                "refused and nothing is written.",
             "type" to listOf("array", "null"),
             "items" to
                 mapOf(

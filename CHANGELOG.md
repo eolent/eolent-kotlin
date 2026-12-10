@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: lookups through MCP.** `add_module` and `add_entity` of `eolent mcp` take `lookup` and `rows` (`{ code, name? }`
+  in their order), as `--lookup` and `--row Code=Name` on the command line; before, the Kotlin server refused them. `rows`
+  without `lookup: true`, and a lookup with `fields`, are refused before anything is written.
 - **Added: the `single` tenancy mode in the kernel** (hub ADR 0017, step K-S1 of `docs/plans/single-mode-tenancy.md`). `eolent.tenancy.mode=single` with `built-in-tenant-id` runs every request in one built-in tenant, without host principals or host-only operations; the default stays `multi`. A host with the identity module cannot use it yet (K-S2). `TenancyOptions` has new properties, and `EolentClaims.callerOf` and `JwtBearerAuthenticator` now require the deployment's `TenancyOptions` (`callerOf(claims, tenancy)`, `JwtBearerAuthenticator(decoder, tenancy, mapping)`), so no caller is read in the wrong mode.
 - **Deprecated: `eolent.tenancy.fixed-tenant-id`.** Use `eolent.tenancy.mode=single`; the hub removes the fixed tenant once both stacks have the single mode.
 - **Added: a Kotlin implementation of the Parties add-on module**, in its own repository, [eolent-parties-kotlin](https://github.com/eolent/eolent-parties-kotlin)

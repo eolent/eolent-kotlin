@@ -172,8 +172,6 @@ class McpServerTest {
         val module = mapOf("module" to "Tracker")
         val more =
             listOf(
-                "add_entity" to mapOf("entity" to "Priority", "module" to "Tracker", "lookup" to true),
-                "add_entity" to mapOf("entity" to "Priority", "module" to "Tracker", "rows" to listOf(mapOf("code" to "High"))),
                 "add_entity" to
                     mapOf(
                         "entity" to "Project",
@@ -195,6 +193,41 @@ class McpServerTest {
         for ((tool, arguments) in refusals + more) assertTrue(server().call(tool, arguments).isError, "$tool $arguments")
         assertTrue(runs.isEmpty())
         assertFalse(app.resolve("modules").exists())
+    }
+
+    @Test
+    fun `a lookup's inputs that break the contract are refused before anything runs`() {
+        val priority = mapOf<String, Any?>("entity" to "Priority", "module" to "Tracker")
+        val fields = listOf(mapOf("name" to "a", "type" to "string"))
+        val refused =
+            listOf(
+                priority + ("rows" to listOf(mapOf("code" to "High"))),
+                priority + ("lookup" to true) + ("fields" to fields),
+                priority + ("lookup" to true) + ("rows" to listOf(mapOf("name" to "High"))),
+                priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "A=B"))),
+            )
+        for (arguments in refused) assertTrue(server().call("add_entity", arguments).isError, "$arguments")
+        assertTrue(runs.isEmpty())
+        assertFalse(app.resolve("modules").exists())
+    }
+
+    @Test
+    fun `add_module and add_entity make lookups with their starting rows`() {
+        val rows = listOf(mapOf("code" to "Low"), mapOf("code" to "High", "name" to "Very high"))
+        assertFalse(
+            call(
+                "add_module",
+                mapOf("name" to "Tracker", "entity" to "Priority", "plural" to "Priorities", "lookup" to true, "rows" to rows),
+            ).first,
+        )
+        val application = "modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application"
+        val seed = app.resolve("$application/Priorities.kt").readText()
+        assertTrue(seed.contains("""mapOf<String, Any?>("code" to "Low", "name" to "Low", "sortOrder" to 10)"""), seed)
+        assertTrue(seed.contains("""mapOf<String, Any?>("code" to "High", "name" to "Very high", "sortOrder" to 20)"""), seed)
+        assertFalse(
+            call("add_entity", mapOf("entity" to "Category", "module" to "Tracker", "plural" to "Categories", "lookup" to true)).first,
+        )
+        assertTrue(app.resolve("modules/tracker/entities/Category.json").readText().contains("\"lookup\" : true"))
     }
 
     @Test

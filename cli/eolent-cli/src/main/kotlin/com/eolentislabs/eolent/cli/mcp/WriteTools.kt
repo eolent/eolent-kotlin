@@ -255,8 +255,8 @@ internal object Inputs {
                     "single is not supported yet"
             }
 
-            arguments["lookup"] == true || arguments["rows"] != null -> {
-                lookupProblem(arguments)
+            name == "add_module" || name == "add_entity" -> {
+                LookupInputs.problem(arguments)
             }
 
             else -> {
@@ -277,6 +277,7 @@ internal object Inputs {
         Arguments.text(arguments, "plural")?.let { words += listOf("--plural", it) }
         fields(arguments["fields"]).forEach { words += listOf("--field", it) }
         words += flag(arguments, "ui")
+        words += LookupInputs.words(arguments)
         if (!operations) return words
         for (name in listOf("delete", "noCreate", "noUpdate")) words += flag(arguments, name)
         Arguments.text(arguments, "deletePermission")?.let { words += listOf("--delete-permission", it) }
@@ -300,14 +301,6 @@ internal object Inputs {
 
     private val webAuths = setOf("oidc", "own", "proxy")
     private val clientAuths = setOf("none", "key")
-
-    // Lookup entities (eolent/eolent#121) come with a later version of the entity templates.
-    private fun lookupProblem(arguments: Map<String, Any?>): String =
-        if (arguments["lookup"] != true) {
-            "rows belong to a lookup: give lookup true"
-        } else {
-            "lookup is not supported in this version of the Kotlin stack; make the list an entity with a code field instead"
-        }
 
     private fun requiredOf(name: String): List<String> =
         when (name) {
@@ -409,4 +402,46 @@ internal object Inputs {
 
     private const val DEFAULT_PRECISION = 18
     private const val DEFAULT_SCALE = 4
+}
+
+/** `lookup` and `rows` of add_module and add_entity: the checks of the hub's tools contract, and the command line's words. */
+internal object LookupInputs {
+    /** Rows need lookup, and a lookup takes no fields. */
+    fun problem(arguments: Map<String, Any?>): String? {
+        val rows = arguments["rows"]
+        if (rows != null && rows !is List<*>) return "rows is a list of rows"
+        val list = rows.orEmpty()
+        val lookup = arguments["lookup"] == true
+        return when {
+            !lookup && list.isNotEmpty() -> "rows belong to a lookup: give lookup true"
+            lookup && !(arguments["fields"] as? List<*>).isNullOrEmpty() -> LOOKUP_FIELDS
+            else -> list.firstNotNullOfOrNull(::rowProblem)
+        }
+    }
+
+    /** `--lookup`, and `--row Code[=Name]` for each row. */
+    fun words(arguments: Map<String, Any?>): List<String> {
+        val rows = (arguments["rows"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+        return Inputs.flag(arguments, "lookup") + rows.flatMap { listOf("--row", rowText(it)) }
+    }
+
+    private const val LOOKUP_FIELDS = "a lookup's fields are name, code and sortOrder: leave out fields"
+
+    private fun rowText(row: Map<*, *>): String {
+        val name = (row["name"] as? String)?.takeIf { it.isNotBlank() }
+        return listOfNotNull(row["code"] as String, name).joinToString("=")
+    }
+
+    // A row becomes the command line's Code=Name: the code may not hold the separator; the command line checks the rest.
+    private fun rowProblem(row: Any?): String? {
+        val map = row as? Map<*, *>
+        val code = map?.get("code") as? String
+        val name = map?.get("name")
+        return when {
+            code.isNullOrEmpty() -> "every row needs a code"
+            code.contains('=') -> "the row \"$code\" has a '=' in its code; the name is the property name"
+            name != null && name !is String -> "the name of the row \"$code\" is a text"
+            else -> null
+        }
+    }
 }
