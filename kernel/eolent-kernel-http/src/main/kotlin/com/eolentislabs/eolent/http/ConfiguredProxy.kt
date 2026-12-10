@@ -53,10 +53,12 @@ internal class ConfiguredProxy(
         return domain.isNotEmpty() && (host == domain || host.endsWith(".$domain"))
     }
 
-    private fun isLoopback(host: String): Boolean = host == "localhost" || host == "::1" || host.startsWith("127.")
+    // A name that merely starts with "127." is not loopback: only an address of 127.0.0.0/8 is.
+    private fun isLoopback(host: String): Boolean = host == "localhost" || host == "::1" || loopbackV4.matches(host)
 
     private companion object {
         const val HTTP = 80
         const val HTTPS = 443
+        val loopbackV4 = Regex("""127(\.\d{1,3}){3}""")
     }
 }
