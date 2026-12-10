@@ -57,14 +57,15 @@ public class UserService(
         return emailDecides(email) {
             unitOfWork.run { outbox ->
                 if (stores.principals.findByEmail(email) != null) throw rules.emailTaken(email)
-                val wanted = request.roleIds.orEmpty().distinct()
-                val roles = wanted.mapNotNull(stores.roles::get)
+                val named = request.roleIds.orEmpty()
+                val found = named.distinct().associateWith(stores.roles::get)
+                val roles = found.values.filterNotNull()
                 rules.requireHeld(held, roles)
-                if (roles.size != wanted.size) {
-                    throw ValidationException(
-                        listOf(ValidationItem(PlatformErrors.Items.UNKNOWN_VALUE, ProblemLocation.Pointer("/roleIds"))),
-                    )
-                }
+                val unknown =
+                    named.indices.filter { found[named[it]] == null }.map {
+                        ValidationItem(PlatformErrors.Items.UNKNOWN_VALUE, ProblemLocation.Pointer("/roleIds/$it"))
+                    }
+                if (unknown.isNotEmpty()) throw ValidationException(unknown)
                 val now = rules.now()
                 val principal =
                     Principal(

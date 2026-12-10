@@ -683,7 +683,7 @@
           "default": false
         },
         "auth": {
-          "description": "How people sign in: oidc (an external identity provider, the default) or own (the host issues and checks its own tokens for the application\u0027s accounts: no identity provider, no identity module, a deployment kit with TOKENS_SIGNINGKEY).",
+          "description": "How people sign in: oidc (an external identity provider, the default), own (the host issues and checks its own tokens for the application\u0027s accounts: no identity provider, no identity module, a deployment kit with TOKENS_SIGNINGKEY) or proxy (a host like oidc, whose tokens come from your proxy in front of the application, and a web project that signs in at that proxy and holds no token; needs @eolent/web 0.2.0-alpha.7 or later).",
           "type": [
             "string",
             "null"

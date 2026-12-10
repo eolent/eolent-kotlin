@@ -365,6 +365,29 @@ class WebhooksTest
             assertEquals(404, call("GET", "/api/v1/webhook-subscriptions/$id").status)
         }
 
+        @Test
+        fun `a value that cannot be read is a validation error at its place in the body`() {
+            val url = Receiver.base + "/n"
+            val types = listOf("widgets.*", null)
+            val id = subscribe("/n").body!!.get("id").stringValue()
+            val cases =
+                listOf(
+                    call("POST", "/api/v1/webhook-subscriptions", body = mapOf("url" to url, "eventTypes" to types)) to "/eventTypes/1",
+                    call("PATCH", "/api/v1/webhook-subscriptions/$id", body = mapOf("eventTypes" to types)) to "/eventTypes/1",
+                    call("POST", "/api/v1/webhook-subscriptions", body = mapOf("url" to emptyMap<String, Any>())) to "/url",
+                )
+            for ((answer, pointer) in cases) {
+                assertEquals(400, answer.status, answer.text)
+                val item =
+                    answer.body!!
+                        .get("errors")
+                        .elements()
+                        .single()
+                assertEquals("Eolent.Validation.Invalid", item.get("code").stringValue())
+                assertEquals(pointer, item.get("pointer").stringValue())
+            }
+        }
+
         /**
          * A receiver that keeps failing: the delivery is retried with doubling waits, and when every attempt has failed for
          * the pause period the subscription is set inactive and its paused event is published. On a controlled clock.
