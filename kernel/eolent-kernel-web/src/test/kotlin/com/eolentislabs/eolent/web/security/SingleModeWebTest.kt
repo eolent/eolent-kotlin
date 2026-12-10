@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
+import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
@@ -30,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private const val SINGLE_SECRET = "a test key of at least thirty-two bytes for HS256"
 private const val BUILT_IN = "6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10"
@@ -137,6 +140,22 @@ class SingleModeWebTest {
         val holding = EolentProperties(access = EolentProperties.Access(hostPrincipalsMayHoldTenantPermissions = true))
         assertFailsWith<IllegalStateException> { security.eolentSingleTenancyCheck(single, without, holding) }
         security.eolentSingleTenancyCheck(single, without, EolentProperties())
+    }
+
+    @Test
+    fun `the deprecated fixed tenant, bound from its property, is refused in a single deployment`() {
+        val bound =
+            Binder(
+                MapConfigurationPropertySource(
+                    mapOf(
+                        "eolent.tenancy.mode" to "single",
+                        "eolent.tenancy.built-in-tenant-id" to BUILT_IN,
+                        "eolent.tenancy.fixed-tenant-id" to BUILT_IN,
+                    ),
+                ),
+            ).bind("eolent", EolentProperties::class.java).get()
+        val refusal = assertFailsWith<IllegalArgumentException> { EolentSecurityAutoConfiguration().eolentTenancyOptions(bound) }
+        assertTrue("fixed-tenant-id" in refusal.message.orEmpty(), refusal.message)
     }
 
     @Test

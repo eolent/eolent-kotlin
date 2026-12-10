@@ -194,8 +194,27 @@ class UsersApiTest
             assertEquals("Eolent.PermissionNotHeld", refused.code)
             val unknown = UUID.randomUUID().toString()
             assertEquals("Eolent.PermissionNotHeld", invite("carol@example.com", administratorRole(), unknown).code)
-            assertEquals(listOf("Eolent.Validation.UnknownValue" to "/roleIds"), invite("carol@example.com", mighty, unknown).items())
+            assertEquals(listOf("Eolent.Validation.UnknownValue" to "/roleIds/1"), invite("carol@example.com", mighty, unknown).items())
             assertEquals(0, call("GET", "/api/v1/users?q=carol").body!!.get("items").size(), "nothing was invited")
+        }
+
+        @Test
+        fun `a role id that names no role is a validation error at its place in the list`() {
+            val readers = role("Readers", "Identity.Roles.Read")
+            for (bad in listOf<String?>("", "not-a-uuid", null, UUID.randomUUID().toString())) {
+                val answer = call("POST", "/api/v1/users", mapOf("email" to "carol@example.com", "roleIds" to listOf(readers, bad)))
+                assertEquals(400, answer.status, "roleIds [.., $bad]")
+                assertEquals("Eolent.Validation", answer.code)
+                assertEquals(listOf("/roleIds/1"), answer.items().map { it.second }, "roleIds [.., $bad]")
+            }
+            assertEquals(0, call("GET", "/api/v1/users?q=carol").body!!.get("items").size(), "nothing was invited")
+        }
+
+        @Test
+        fun `a null permission is a validation error at its place in the list`() {
+            val id = role("Nothing", "Identity.Roles.Read")
+            val answer = call("POST", "/api/v1/roles/$id/grants", mapOf("permissions" to listOf<String?>(null)))
+            assertEquals(listOf("Eolent.Validation.Invalid" to "/permissions/0"), answer.items())
         }
 
         @Test

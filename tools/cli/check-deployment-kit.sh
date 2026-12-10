@@ -87,6 +87,11 @@ if [[ "$profile" == web ]]; then
   done
   [[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q web)")" == healthy ]] || fail "the web service is not healthy"
   echo "ok    Caddy serves the web project at / (its index for a record's address, its built script) and passes the API"
+  # WEB_CONNECT_ORIGINS (hub ADR 0022) reaches the web service from .env or the shell, and is empty when it is not set.
+  origins() { compose config --format json | jq -r '.services.web.environment.WEB_CONNECT_ORIGINS // empty'; }
+  [[ -z "$(origins)" ]] || fail "WEB_CONNECT_ORIGINS is not empty when it is not set"
+  [[ "$(WEB_CONNECT_ORIGINS=https://maps.example.com origins)" == https://maps.example.com ]] || fail "the web service does not pass WEB_CONNECT_ORIGINS on"
+  echo "ok    the web service passes WEB_CONNECT_ORIGINS on"
 fi
 
 # `docker port` lists only the ports published on the machine (compose port answers even for an unpublished one).
