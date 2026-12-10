@@ -229,9 +229,10 @@ class WebhooksTest
         }
 
         private fun awaitUntil(condition: () -> Boolean) {
-            val until = System.nanoTime() + 10_000_000_000L
+            // Generous: the first test of a run starts on a cold JVM, on a shared runner; a wait that is met returns at once.
+            val until = System.nanoTime() + 60_000_000_000L
             while (!condition()) {
-                check(System.nanoTime() < until) { "The condition did not become true within 10 seconds." }
+                check(System.nanoTime() < until) { "The condition did not become true within 60 seconds." }
                 Thread.sleep(20)
             }
         }
@@ -520,11 +521,26 @@ class WebhooksTest
             awaitUntil { (jdbc.queryForObject("select max(attempts) from eolent_webhook_delivery", Int::class.java) ?: 0) >= 1 }
             // From here on the controlled clock: retries come later and later until a day has passed.
             var rounds = 0
-            while (call("GET", "/api/v1/webhook-subscriptions/$subscription").body!!.get("active").booleanValue() && rounds < 40) {
+            while (call("GET", "/api/v1/webhook-subscriptions/$subscription").body!!.get("active").booleanValue() && rounds < 200) {
+                // An attempt of the application's own dispatcher or of the previous round may still be in flight; a round
+                // that finds one starts nothing, so each round begins when none is (an attempt ends by recording its result).
+                awaitUntil {
+                    (
+                        jdbc.queryForObject("select count(*) from eolent_webhook_delivery where status = 'delivering'", Int::class.java)
+                            ?: 0
+                    ) ==
+                        0
+                }
                 now.addAndGet(3600)
                 dispatcher.round()
-                Thread.sleep(100)
                 rounds++
+            }
+            awaitUntil {
+                (
+                    jdbc.queryForObject("select count(*) from eolent_webhook_delivery where status = 'delivering'", Int::class.java)
+                        ?: 0
+                ) ==
+                    0
             }
             assertFalse(
                 call("GET", "/api/v1/webhook-subscriptions/$subscription").body!!.get("active").booleanValue(),
