@@ -180,7 +180,8 @@ class ExternalGrantsApiTest
         }
 
         // The denied attempts of the users list in tenant A, once the recording (in the background, then through the outbox)
-        // has had the chance to arrive.
+        // has had the chance to arrive. It returns as soon as the count is `expected`; otherwise it reads for the whole
+        // settle period, DENIED_WAIT_STEPS times DENIED_WAIT_MILLIS (5 s), so a count that is never reached waits it out.
         private fun deniedUserLists(expected: Int? = null): Int {
             val vendor = SqlVendor.of(dataSource)
             var count = 0
