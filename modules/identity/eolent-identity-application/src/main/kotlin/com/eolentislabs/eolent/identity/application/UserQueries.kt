@@ -41,7 +41,8 @@ public class UserQueries(
 public class TenantCreatedSubscriber(
     private val roles: RoleService,
     private val assignments: RoleAssignments,
-    private val handover: TenantAdministratorHandover,
+    /** Null without the tenants module, whose event then never comes. */
+    private val handover: TenantAdministratorHandover?,
     private val unitOfWork: UnitOfWork,
 ) : EventSubscriber {
     override val eventTypes: Set<String> = setOf(TenantEvents.CREATED)
@@ -54,7 +55,7 @@ public class TenantCreatedSubscriber(
             unitOfWork.run { outbox ->
                 roles.ensureAdministratorRole(outbox)
                 if (hasAdministrator) {
-                    handover.find(tenantId)?.let { email ->
+                    handover?.find(tenantId)?.let { email ->
                         assignments.stageAdministrator(email, outbox)
                         handover.complete(tenantId)
                     }
@@ -71,7 +72,8 @@ public class TenantCreatedSubscriber(
  * together both succeed: the one that loses the race on the address is repeated and finds the user the other created.
  */
 public class TenantAdministratorInvitations(
-    private val tenants: TenantLookup,
+    /** Null without the tenants module: there is no tenant to invite into. */
+    private val tenants: TenantLookup?,
     private val assignments: RoleAssignments,
     private val unitOfWork: UnitOfWork,
     private val audit: AuditTrail? = null,
@@ -81,7 +83,7 @@ public class TenantAdministratorInvitations(
         email: String?,
     ) {
         UserValidation.invite(InviteUser(email))
-        if (tenants.get(tenantId) == null) throw NotFoundException()
+        if (tenants?.get(tenantId) == null) throw NotFoundException()
         // The host operator acts in the tenant for exactly this write, as itself: it stays the actor of the entry.
         // This operation is the one exception to the switch permission (its own host permission guards it).
         val address = checkNotNull(email)

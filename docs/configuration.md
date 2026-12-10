@@ -29,8 +29,11 @@ The host verifies bearer tokens with one key source. With none set, every token 
 A `single` deployment refuses to start with `fixed-tenant-id`, `base-domain`, `reserved-labels`, the tenants module or
 `eolent.access.host-principals-may-hold-tenant-permissions`. It ignores `X-Eolent-Tenant`, treats a token without
 `tenant_id` as the built-in tenant's, refuses a token naming another tenant, and does not offer host-only operations
-(404, left out of the OpenAPI description). The identity module needs the tenants module until step K-S2 of the
-[plan](plans/single-mode-tenancy.md), and `eolent new` makes `multi` applications until K-S3.
+(404, left out of the OpenAPI description). The identity module runs without the tenants module. In `single` it has no host operators: it refuses
+`eolent.identity.bootstrap.host-operators`, `eolent.identity.host-seed` and `eolent.identity.sign-in.group-roles.host-roles`,
+a token with no tenant claim is a user of the built-in tenant, and the first administrators are the addresses of
+`eolent.identity.bootstrap.tenant-administrators`. `eolent new` makes `multi` applications until step K-S3 of the
+[plan](plans/single-mode-tenancy.md).
 
 ## Permissions: `eolent.access.*`
 
@@ -131,7 +134,8 @@ With `eolent-kernel-http` (`docs/integrations.md`): the check of outgoing addres
 | `eolent.identity.external-grants.timeout` | `2s` | the connect and read timeout of each check |
 | `eolent.identity.sign-in.principal-id-issuers` | none | **development**: issuers whose tokens carry the principal id as `sub` and pass as they are (`urn:eolent:own-token-issuer` for `OwnTokenIssuer`) |
 | `eolent.identity.bootstrap.host-operators[n].issuer`, `.subject`, `.display-name` | none | the first host operators of a new installation, by the issuer and subject of their tokens; created with the host administrator role only while there is no host operator |
-| `eolent.identity.seed[n].tenant-id`, `.principal-id`, `.email` (required) | none | **development**: users created at startup, active, with these ids |
+| `eolent.identity.bootstrap.tenant-administrators[n]` | none | `single` only: the e-mail addresses of the first administrators, invited at startup to the administrator role. An address is invited once: one that already has an invitation or a user is left as it is, so a demoted or disabled administrator stays so |
+| `eolent.identity.seed[n].tenant-id`, `.principal-id`, `.email` | none | **development**: users created at startup, active, with these ids; `principal-id` and `email` are required, `tenant-id` is required in `multi`, and in `single` it is the built-in tenant's or left out |
 | `eolent.identity.seed[n].administrator`, `.permissions` | `false`, empty | the seeded user is the tenant's administrator, or holds these permissions through a role `seed:<principal-id>` |
 | `eolent.identity.host-seed[n].principal-id` (required) | none | **development**: host operators created at startup, with this id |
 | `eolent.identity.host-seed[n].issuer`, `.subject` | `urn:eolent:own-token-issuer`, the principal id | the issuer and subject the operator's tokens carry; set both for an operator of an identity provider |

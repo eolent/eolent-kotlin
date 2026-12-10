@@ -82,7 +82,12 @@ open class IdentityTestApplication {
 }
 
 /** The database of this run: -Peolent.db=postgres:18 (or mysql:9.7, ...); one container for the whole run. */
-object TestDatabase {
+object TestDatabase : DatabaseOfItsOwn()
+
+/** The database of the deployments without the tenants module: nothing the other tests seed is in it. */
+object SingleDatabase : DatabaseOfItsOwn()
+
+open class DatabaseOfItsOwn {
     private val image: String = System.getProperty("eolent.db")?.takeIf { it.isNotBlank() } ?: "postgres:18"
 
     private val container: JdbcDatabaseContainer<*> by lazy {

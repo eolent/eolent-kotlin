@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.identity.application.PrincipalCache
 import com.eolentislabs.eolent.identity.application.SignIn
 import com.eolentislabs.eolent.identity.application.SignInResolver
 import com.eolentislabs.eolent.identity.application.SignInResult
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
 import com.eolentislabs.eolent.web.security.EolentClaims
@@ -20,15 +21,18 @@ import java.util.UUID
  * claim names ([SignInResolver]); the provider's subject is kept as [PROVIDER_SUBJECT]. Refused (401): a person with no
  * user or a disabled one, a tenant claim that is not a UUID or names no tenant, and an agent's token. A token with no
  * tenant claim is a host operator's: it becomes the operator registered with its issuer and subject ([HostAccess]), or
- * is refused. Tokens of an issuer in [IdentityProperties.SignIn.principalIdIssuers] already carry the principal id and
- * pass as they are.
+ * is refused. A `single` deployment has no host operators: a token with no tenant claim is the built-in tenant's, and a
+ * tenant claim that names another tenant is refused. Tokens of an issuer in [IdentityProperties.SignIn.principalIdIssuers]
+ * already carry the principal id and pass as they are.
  */
 public class IdentitySignIn(
     private val resolver: SignInResolver,
     private val cache: PrincipalCache,
-    private val tenants: TenantLookup,
+    /** Says which tenants exist in a `multi` deployment; null when nothing does, and then nobody of a tenant signs in. */
+    private val tenants: TenantLookup?,
     private val settings: IdentityProperties.SignIn,
     private val host: HostAccess,
+    private val tenancy: TenancyOptions,
     private val groupRoles: GroupRoles? = null,
     private val hostGroupRoles: HostGroupRoles? = null,
 ) : TokenClaimsMapping {
@@ -45,12 +49,10 @@ public class IdentitySignIn(
         }
         val subject = claims[names.subject] as? String
         // An agent signs in through its own issuer only.
-        val agent = EolentClaims.PRINCIPAL_TYPE in claims && claims[EolentClaims.PRINCIPAL_TYPE] != "user"
-        if (issuer.isNullOrEmpty() || subject.isNullOrEmpty() || agent) return null
-        // A token with no tenant claim is a host operator's; one with a tenant claim that is not a UUID fails closed and is
-        // never read as a host operator's.
-        if (names.tenant !in claims) return operator(issuer, subject, claims, token)
-        val tenant = uuid(claims[names.tenant]) ?: return null
+        if (issuer.isNullOrEmpty() || subject.isNullOrEmpty() || isAgent(claims)) return null
+        // In `multi`, a token with no tenant claim is a host operator's.
+        if (!tenancy.isSingle && names.tenant !in claims) return operator(issuer, subject, claims, token)
+        val tenant = tenancy.tenantOf(claims, names.tenant) ?: return null
         val principal = principalOf(tenant, issuer, subject, claims) ?: return null
         reconcile(tenant, principal, token)
         return claims.filterKeys { it != EolentClaims.SUBJECT && it != PROVIDER_SUBJECT && it != names.subject } +
@@ -98,7 +100,7 @@ public class IdentitySignIn(
         val result =
             TenantContext.inTenant(tenant) {
                 // A tenant claim is the provider's: a tenant that does not exist gets no users.
-                if (tenants.get(tenant) == null) SignInResult.REFUSED else resolver.resolve(signIn)
+                if (tenant != tenancy.builtInTenantId && tenants?.get(tenant) == null) SignInResult.REFUSED else resolver.resolve(signIn)
             }
         result.knownPrincipalId?.let { cache.put(key, PrincipalCache.Known(it, result.principalId != null), readAt) }
         return result.principalId
@@ -106,8 +108,8 @@ public class IdentitySignIn(
 
     // A token of a principal-id issuer names the user itself: a tenant user, not an agent or a host principal.
     private fun ownPrincipal(claims: Map<String, Any?>): Pair<UUID, UUID>? {
-        if (claims[EolentClaims.PRINCIPAL_TYPE].let { it != null && it != "user" }) return null
-        val tenant = uuid(claims[EolentClaims.TENANT]) ?: return null
+        // Another tenant's token is refused by the kernel; nothing of it is reconciled first.
+        val tenant = tenancy.tenantOf(claims, EolentClaims.TENANT) ?: return null
         return uuid(claims[EolentClaims.SUBJECT])?.let { tenant to it }
     }
 
@@ -184,15 +186,29 @@ public class IdentitySignIn(
 
     private val log: System.Logger = System.getLogger(IdentitySignIn::class.java.name)
 
-    private fun uuid(value: Any?): UUID? = (value as? String)?.takeIf { CANONICAL_UUID.matches(it) }?.let(UUID::fromString)
-
     public companion object {
         /** The claim that keeps the identity provider's own subject of the person. */
         public const val PROVIDER_SUBJECT: String = "idp_sub"
 
         private const val IAT = "iat"
         private const val EXP = "exp"
-
-        private val CANONICAL_UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }
+}
+
+private val CANONICAL_UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+private fun uuid(value: Any?): UUID? = (value as? String)?.takeIf { CANONICAL_UUID.matches(it) }?.let(UUID::fromString)
+
+// Anything but an absent `principal_type` or `user`.
+private fun isAgent(claims: Map<String, Any?>): Boolean =
+    EolentClaims.PRINCIPAL_TYPE in claims && claims[EolentClaims.PRINCIPAL_TYPE] != "user"
+
+// The tenant a person signs in to. A claim that is not a UUID fails closed, and is never read as a host operator's.
+// In `single`, only an absent claim means the built-in tenant, and no other tenant exists.
+private fun TenancyOptions.tenantOf(
+    claims: Map<String, Any?>,
+    name: String,
+): UUID? {
+    if (name !in claims) return builtInTenantId
+    return uuid(claims[name])?.takeIf { builtInTenantId == null || it == builtInTenantId }
 }

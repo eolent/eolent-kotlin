@@ -196,6 +196,9 @@ public class UserService(
     }
 }
 
+/** Whether [email] is an address an invitation accepts. */
+public fun isInvitableAddress(email: String): Boolean = runCatching { UserValidation.invite(InviteUser(email)) }.isSuccess
+
 /** The checks of the user requests that need no data; every violation is reported at once. */
 internal object UserValidation {
     // An address: something, one @, a host with a dot; no spaces. The identity provider verifies it for real.
