@@ -188,7 +188,8 @@ class ExternalGrantsApiTest
                 dispatcher.dispatchDue()
                 count =
                     jdbc.queryForObject(
-                        "select count(*) from eolent_audit_entry where tenant_id = ? and outcome = 'denied' and operation = 'identityUsersList'",
+                        "select count(*) from eolent_audit_entry " +
+                            "where tenant_id = ? and outcome = 'denied' and operation = 'identityUsersList'",
                         Int::class.java,
                         vendor.uuid(TENANT),
                     )!!
