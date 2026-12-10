@@ -266,6 +266,16 @@ class WebhooksTest
         }
 
         @Test
+        fun `an unreadable current secret fails the delivery, although the previous one is still valid`() {
+            val id = subscribe("/unreadable").body!!.get("id").stringValue()
+            assertEquals(200, call("POST", "/api/v1/webhook-subscriptions/$id/actions/rotate-secret").status)
+            jdbc.update("update eolent_webhook_subscription set secret_protected = ?", "v1:k1:AAAA")
+            publish(TENANT_A.id)
+            awaitUntil { (jdbc.queryForObject("select max(attempts) from eolent_webhook_delivery", Int::class.java) ?: 0) >= 1 }
+            assertTrue(Receiver.at("/unreadable").isEmpty(), "nothing is sent with the previous secret alone")
+        }
+
+        @Test
         fun `a subscription receives its tenant's events, signed with the secret shown once`() {
             val created = subscribe("/a")
             assertEquals(201, created.status, created.text)

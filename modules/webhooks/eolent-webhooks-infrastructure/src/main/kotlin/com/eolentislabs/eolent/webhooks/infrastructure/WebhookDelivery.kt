@@ -156,15 +156,18 @@ public class WebhookDispatcher(
     ): Int {
         val body = delivery.eventJson.toByteArray(Charsets.UTF_8)
         val timestamp = clock.instant().epochSecond
+        // Without the current secret the attempt fails: the receiver was given it, so the previous one alone would be
+        // refused, and nothing would say why. Never an unsigned request.
+        val current =
+            secrets.reveal(WebhookSecrets.CURRENT, subscription.id, subscription.secretProtected)
+                ?: throw SecretUnreadableException("The signing secret of the subscription cannot be decrypted.")
         val keys =
             listOfNotNull(
-                secrets.reveal(WebhookSecrets.CURRENT, subscription.id, subscription.secretProtected),
+                current,
                 subscription.previousSecretProtected
                     ?.takeIf { subscription.previousSecretUntil?.isAfter(clock.instant()) == true }
                     ?.let { secrets.reveal(WebhookSecrets.PREVIOUS, subscription.id, it) },
             )
-        // Never an unsigned request.
-        if (keys.isEmpty()) throw SecretUnreadableException("The signing secret of the subscription cannot be decrypted.")
         return client
             .post()
             .uri(java.net.URI(subscription.url))
