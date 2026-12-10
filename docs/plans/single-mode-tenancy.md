@@ -111,7 +111,7 @@ Each is a separate PR that cites this plan, in this order:
 | K-S4 | The sample's `single` profile and fixtures; the conformance jobs in both modes | CI green with every run on `EOLENT_REQUIRE_ALL_PRINCIPALS=1` |
 | K-S5 | From single to multi: the procedure in the generated `DEPLOYMENT.md` and the integration test | the test reads in `multi` the data written in `single`, on both databases |
 
-K-S0 is done: it landed with [eolent-kotlin#90](https://github.com/eolent/eolent-kotlin/pull/90) (titled "I4 step 9"), the last pull request of I4, which moved `hub-ref.txt` to `fcc5e35`, a hub commit after `3541f4d`. The copies came with it, `identityMeAccessGet` returns `tenancy` as the constant `multi`, and `new_application` declares `tenancy` and refuses `single` with a message that says it is not supported yet. K-S1 is next.
+K-S0 is done: the wait for `add_job` ended with [eolent-kotlin#89](https://github.com/eolent/eolent-kotlin/pull/89), and K-S0 itself landed with [eolent-kotlin#90](https://github.com/eolent/eolent-kotlin/pull/90), which moved `hub-ref.txt` to `fcc5e35`, a hub commit after `3541f4d`. The copies came with it, `identityMeAccessGet` returns `tenancy` as the constant `multi`, and `new_application` declares `tenancy` and refuses `single` with a message that says it is not supported yet. K-S1 is next.
 
 Follow-ups outside this repository: the hub removes the fixed tenant once K-S1 to K-S4 have landed; eolent-react reads `tenancy` (shared with eolent-dotnet).
 
