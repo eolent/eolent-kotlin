@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.web.security
 
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.web.EolentProperties
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
@@ -70,6 +71,7 @@ class AudienceTest {
         val authenticator =
             JwtBearerAuthenticator(
                 assertNotNull(EolentSecurityAutoConfiguration.jwtDecoder(EolentProperties.Jwt(secret = secret, audience = "eolent"))),
+                TenancyOptions(),
             )
         assertNotNull(authenticator.authenticate(token("eolent")))
         assertNull(authenticator.authenticate(token(null)))
@@ -100,11 +102,16 @@ class TokenClaimsMappingTest {
 
     @Test
     fun `the mapping decides the principal, refuses with null, and a failure of its own is not a refusal`() {
-        assertNull(JwtBearerAuthenticator(decoder).authenticate(token), "a subject that is not a UUID is nobody")
-        val mapped = JwtBearerAuthenticator(decoder) { it + (EolentClaims.SUBJECT to principal) }.authenticate(token)
+        assertNull(JwtBearerAuthenticator(decoder, TenancyOptions()).authenticate(token), "a subject that is not a UUID is nobody")
+        val mapped = JwtBearerAuthenticator(decoder, TenancyOptions()) { it + (EolentClaims.SUBJECT to principal) }.authenticate(token)
         assertTrue(mapped?.id.toString() == principal, mapped.toString())
-        assertNull(JwtBearerAuthenticator(decoder) { null }.authenticate(token))
-        assertFailsWith<IllegalStateException> { JwtBearerAuthenticator(decoder) { error("database down") }.authenticate(token) }
-        assertNull(JwtBearerAuthenticator(decoder) { error("never called") }.authenticate("not a token"))
+        assertNull(JwtBearerAuthenticator(decoder, TenancyOptions()) { null }.authenticate(token))
+        assertFailsWith<IllegalStateException> {
+            JwtBearerAuthenticator(
+                decoder,
+                TenancyOptions(),
+            ) { error("database down") }.authenticate(token)
+        }
+        assertNull(JwtBearerAuthenticator(decoder, TenancyOptions()) { error("never called") }.authenticate("not a token"))
     }
 }

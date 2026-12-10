@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.identity.api
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.access.PermissionScope
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.web.security.EolentOperation
@@ -33,6 +34,7 @@ public class AccessController(
     private val access: AccessEvaluator,
     private val modules: ModuleSet,
     private val tenants: TenantDirectory,
+    private val tenancy: TenancyOptions,
     private val tenantFeatures: ObjectProvider<TenantFeatures>,
 ) {
     @GetMapping("/api/v1/me/access")
@@ -42,9 +44,8 @@ public class AccessController(
         val caller = checkNotNull(TenantContext.currentCaller)
         response.setHeader("Cache-Control", "private, no-store")
         return mapOf(
-            // The deployment's tenancy mode (hub spec/permissions.md section 4, ADR 0017). This stack runs multi only so far:
-            // the single mode is planned (docs/plans/single-mode-tenancy.md).
-            "tenancy" to "multi",
+            // The deployment's tenancy mode (hub spec/permissions.md section 4, ADR 0017).
+            "tenancy" to tenancy.mode.name.lowercase(),
             "tenantId" to tenantId.toString(),
             "tenantName" to tenants.findById(tenantId)?.name,
             // What the request checks apply in this tenant: a switched host principal's too, and the tenant's overrides.
