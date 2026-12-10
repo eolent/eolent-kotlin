@@ -210,8 +210,8 @@ class ExternalGrantsApiTest
             assertEquals(403, status(token, "/api/v1/users"))
             // Only the 403 is recorded: had the 503 been recorded too, the count would pass before + 1.
             assertEquals(before + 1, deniedUserLists(before + 1))
-            Thread.sleep(DENIED_WAIT_MILLIS)
-            assertEquals(before + 1, deniedUserLists(), "the outage left no denied entry")
+            // Given the time a late entry of the 503 would need too (the whole wait), the count is still one more.
+            assertEquals(before + 1, deniedUserLists(before + 2), "the outage left no denied entry")
         }
 
         @Test
@@ -243,6 +243,11 @@ class ExternalGrantsApiTest
                     "users" to "list",
                 ),
             )
+            // The same URIs where the mapping varies in the other one: then the missing placeholder is reported.
+            val noVerb = problems("https://perm.example/check?subject={subject}&resource={resource}", "users" to "view", "users" to "list")
+            assertTrue(noVerb.single().contains("{verb}"), noVerb.toString())
+            val noResource = problems("https://perm.example/check?subject={subject}&verb={verb}", "users" to "view", "roles" to "view")
+            assertTrue(noResource.single().contains("{resource}"), noResource.toString())
         }
 
         @Test
