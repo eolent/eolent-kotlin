@@ -26,6 +26,8 @@ import com.eolentislabs.eolent.web.api.Versions
 import com.eolentislabs.eolent.web.api.page
 import com.eolentislabs.eolent.web.openapi.ApiRequired
 import com.eolentislabs.eolent.web.security.EolentOperation
+import com.fasterxml.jackson.annotation.JsonSetter
+import com.fasterxml.jackson.annotation.Nulls
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
@@ -62,6 +64,8 @@ public data class UserResponse(
 public data class InviteUserBody(
     @ApiRequired val email: String?,
     val displayName: String? = null,
+    // A null or empty id is refused where it stands (400 at /roleIds/<index>), never handed on as a null.
+    @param:JsonSetter(contentNulls = Nulls.FAIL)
     val roleIds: List<UUID>? = null,
 )
 

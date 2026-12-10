@@ -20,6 +20,8 @@ import com.eolentislabs.eolent.webhooks.application.Subscription
 import com.eolentislabs.eolent.webhooks.application.SubscriptionChange
 import com.eolentislabs.eolent.webhooks.application.SubscriptionWithSecret
 import com.eolentislabs.eolent.webhooks.application.WebhookService
+import com.fasterxml.jackson.annotation.JsonSetter
+import com.fasterxml.jackson.annotation.Nulls
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
@@ -75,12 +77,14 @@ public data class WebhookDeliveryListResponse(
 /** The body of creation. */
 public data class CreateWebhookSubscriptionBody(
     @ApiRequired val url: String?,
+    @param:JsonSetter(contentNulls = Nulls.FAIL)
     @ApiRequired val eventTypes: List<String>?,
 )
 
 /** The body of a change (JSON Merge Patch). */
 public data class UpdateWebhookSubscriptionBody(
     val url: String? = null,
+    @param:JsonSetter(contentNulls = Nulls.FAIL)
     val eventTypes: List<String>? = null,
     val active: Boolean? = null,
 )

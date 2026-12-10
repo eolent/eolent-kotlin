@@ -3,6 +3,15 @@
 What changed in each release of the `com.eolentislabs.eolent` artifacts, and what an upgrade asks of you. While the
 version is `0.x`, a release may break things; every break is listed here ([stability](docs/stability.md)).
 
+## Unreleased
+
+- **Fixed: an empty or `null` id in a list answers `400`, not `500`.** `POST /api/v1/users` with `"roleIds": [""]`, and
+  a `null` permission or webhook event type, are `400 Eolent.Validation` with `Eolent.Validation.Invalid` at the value
+  (`/roleIds/0`).
+- **Changed: a body value of the wrong type is `Eolent.Validation.Invalid` with a pointer**, not
+  `Eolent.Validation.Malformed` without one. `Malformed` stays for a body that cannot be parsed.
+- **Changed: an unknown role id in an invitation** is reported at its place (`/roleIds/<index>`), not at `/roleIds`.
+
 ## 0.2.0-alpha.7
 
 The integration pieces (hub ADRs 0019 to 0022, plan `docs/plans/integrations-i4.md`): background jobs with schedules and working-day calendars, tenant and host settings with secrets, outgoing calls, webhooks and an incoming-webhook helper, each with its generator command. Fifteen new artifacts (42 in all): the jobs, settings and webhooks modules with their layers, `eolent-kernel-jobs` and `eolent-kernel-http`. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.7`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.7` (the jobs, settings and webhooks screens, the proxy sign-in and entity definition version 2).

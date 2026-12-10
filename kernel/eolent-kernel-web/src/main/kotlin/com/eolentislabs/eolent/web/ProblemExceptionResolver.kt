@@ -28,6 +28,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver
 import org.springframework.web.servlet.ModelAndView
 import org.springframework.web.servlet.NoHandlerFoundException
 import org.springframework.web.servlet.resource.NoResourceFoundException
+import tools.jackson.databind.DatabindException
 
 /**
  * Turns every exception that reaches Spring MVC into a problem details response (hub `spec/error-format.md`): Eolent's
@@ -76,7 +77,7 @@ public class ProblemExceptionResolver(
     // A request whose body or parameters cannot be read: 400 Eolent.Validation with an item that says where.
     private fun inputProblem(exception: Exception): Problem? =
         when (exception) {
-            is HttpMessageNotReadableException -> Problem.validation(ValidationItem(PlatformErrors.Items.MALFORMED))
+            is HttpMessageNotReadableException -> unreadableBody(exception)
 
             is MissingServletRequestParameterException -> parameter(PlatformErrors.Items.REQUIRED, exception.parameterName)
 
@@ -87,6 +88,18 @@ public class ProblemExceptionResolver(
 
             else -> null
         }
+
+    // A value of the body that cannot be read as its type is invalid, at its own place; a body that cannot be parsed is
+    // malformed.
+    private fun unreadableBody(exception: HttpMessageNotReadableException): Problem {
+        val path = (exception.cause as? DatabindException)?.path.orEmpty()
+        if (path.isEmpty()) return Problem.validation(ValidationItem(PlatformErrors.Items.MALFORMED))
+        val pointer =
+            path.joinToString("") { step ->
+                "/" + (step.propertyName?.replace("~", "~0")?.replace("/", "~1") ?: step.index.toString())
+            }
+        return Problem.validation(ValidationItem(PlatformErrors.Items.INVALID, ProblemLocation.Pointer(pointer)))
+    }
 
     private fun frameworkProblem(exception: Exception): Problem =
         when (exception) {
