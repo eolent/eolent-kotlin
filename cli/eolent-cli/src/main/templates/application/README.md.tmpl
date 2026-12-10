@@ -14,7 +14,8 @@ In PowerShell:
 
 ```powershell
 $jdk = java eolent/Eolent.java java-home
-if ($LASTEXITCODE -eq 0) { $env:JAVA_HOME = $jdk }
+if ($LASTEXITCODE -ne 0) { Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue; throw 'java-home failed: install a JDK 25 (see the message above), then run this again' }
+$env:JAVA_HOME = $jdk
 ```
 
 When `java-home` fails it says what to install; do not run `./gradlew` with another Java then.

@@ -67,7 +67,7 @@ docker compose up -d                         # the development database
 JAVA_HOME="$(java eolent/Eolent.java java-home)" && export JAVA_HOME && ./gradlew bootRun --args='--spring.profiles.active=dev'
 ```
 
-In PowerShell, set it with `$jdk = java eolent/Eolent.java java-home; if ($LASTEXITCODE -eq 0) { $env:JAVA_HOME = $jdk }` instead. When `java-home` fails it says what to install; do not run `./gradlew` with another Java then.
+In PowerShell, set it with `$jdk = java eolent/Eolent.java java-home; if ($LASTEXITCODE -ne 0) { Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue; throw 'java-home failed: install a JDK 25 (see the message above), then run this again' }; $env:JAVA_HOME = $jdk` instead. When `java-home` fails it says what to install; do not run `./gradlew` with another Java then.
 
 The host listens on port 8081 and prints a development token for the seeded administrator (`DEV TOKEN admin@tickets.example: ...`); `cd web && npm install && npm run dev` installs the web project's dependencies (the first time) and serves the screens on http://localhost:5173. Every command takes `--dry-run` (shows what it would write) and `--json`, and never overwrites a file; `java eolent/Eolent.java help` lists them, and `eolent mcp` is the MCP server for coding agents. The application's `AGENTS.md` says how to run it, sign in at an identity provider and add more.
 
