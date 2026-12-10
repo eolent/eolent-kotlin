@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.web.security
 
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtException
 import java.util.UUID
@@ -28,8 +29,21 @@ public object EolentClaims {
      * neither. Null when the claims are not a valid principal. A claim
      * that is present but not a UUID fails closed: it never falls through to a reading with less privilege checking,
      * such as a user token with a broken tenant claim being taken for a host principal.
+     *
+     * In a `single` deployment ([tenancy], hub `spec/tenancy.md` section 2a) there are no host principals: a token
+     * without `tenant_id` is a user (or agent) of the built-in tenant, and a `tenant_id` that is present must be it.
      */
-    public fun callerOf(claims: Map<String, Any?>): Caller? {
+    public fun callerOf(
+        claims: Map<String, Any?>,
+        tenancy: TenancyOptions = TenancyOptions(),
+    ): Caller? {
+        val builtIn = tenancy.builtInTenantId ?: return read(claims)
+        // Only an absent claim means the built-in tenant; whatever is there is read as it is and must be that tenant.
+        val bound = if (TENANT in claims) claims else claims + (TENANT to builtIn.toString())
+        return read(bound)?.takeIf { it.tenantId == builtIn }
+    }
+
+    private fun read(claims: Map<String, Any?>): Caller? {
         val id = uuid(claims[SUBJECT]) ?: return null
         // Present means present: a tenant_id that is there but null is malformed, not absent.
         val tenant = if (TENANT !in claims) null else uuid(claims[TENANT]) ?: return null
@@ -97,11 +111,12 @@ public fun interface TokenClaimsMapping {
  */
 public class JwtBearerAuthenticator(
     private val decoder: JwtDecoder,
+    private val tenancy: TenancyOptions = TenancyOptions(),
     private val mapping: TokenClaimsMapping = TokenClaimsMapping.UNCHANGED,
 ) : BearerAuthenticator {
     override fun authenticate(token: String): Caller? {
         val claims = decode(token) ?: return null
-        return mapping.map(claims)?.let(EolentClaims::callerOf)
+        return mapping.map(claims)?.let { EolentClaims.callerOf(it, tenancy) }
     }
 
     // Any failure to decode or check the token refuses it (401); none may turn into a 500 or let the request through.

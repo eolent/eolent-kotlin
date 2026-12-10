@@ -201,8 +201,23 @@ public class EolentOperationCustomizer(
 /** The parts of the description that every operation shares: the `bearerAuth` scheme and the `Problem` schema. */
 public class EolentOpenApiCustomizer(
     private val kotlin: KotlinRequiredProperties? = null,
+    /** The `operationId`s the description leaves out: the host-only operations of a `single` deployment. */
+    private val notOffered: Set<String> = emptySet(),
 ) : GlobalOpenApiCustomizer {
+    private fun leaveOut(openApi: OpenAPI) {
+        val paths = openApi.paths ?: return
+        paths.values.forEach { item ->
+            item
+                .readOperationsMap()
+                .filterValues { it.operationId in notOffered }
+                .keys
+                .forEach { item.operation(it, null) }
+        }
+        paths.entries.removeIf { it.value.readOperationsMap().isEmpty() }
+    }
+
     override fun customise(openApi: OpenAPI) {
+        leaveOut(openApi)
         val components = openApi.components ?: Components().also { openApi.components = it }
         // ApiRequired: required and not null, whatever the Kotlin type says.
         kotlin?.notNull?.forEach { (name, properties) ->
