@@ -92,4 +92,20 @@ class EntityFieldTest {
         assertEquals("import app.tracker.application.Projects\nimport app.tracker.application.Tickets", test.getValue("TestImports"))
         assertTrue("CreateRequiredReference" in tests.flags())
     }
+
+    @Test
+    fun `the generated test sends texts that fit their fields`() {
+        for (length in listOf(1, 3, 8, 9)) {
+            val (fields, _) = EntityField.parseAll(listOf("title:string:required:$length", "code:string:required:3"))
+            val values = EntityCode("Ticket", fields).values()
+            val names = values.filterKeys { it.startsWith("Test") && it != "TestSearch" }.values
+            assertTrue(names.all { it.length <= length }, "$length: $names")
+            assertEquals(names.size, names.toSet().size, "$length: $names")
+            val search = values.getValue("TestSearch")
+            assertEquals(listOf(values.getValue("TestFirst")), names.filter { it.contains(search, ignoreCase = true) })
+            val tests = ReferenceTests(ReferredEntity("Ticket", "Tickets", fields), "app.tracker", create = true) { error("none") }
+            val title = "a title".takeIf { it.length <= length } ?: "title".take(length)
+            assertEquals(""""title" to "$title", "code" to "cod"""", tests.values().getValue("TestCreateBody"))
+        }
+    }
 }
