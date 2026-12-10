@@ -43,7 +43,13 @@ change it by hand; its first lines and its `llms.txt` have a sentence marked "To
 
 ## Run it locally
 
-Needs JDK 25 and Docker. With the development profile's own tokens (no identity provider), as README.md shows:
+Needs a JDK 25 and Docker. Run every `./gradlew` command of this file on the JDK 25 the command line uses, which does not have to be the default Java: first, in the same shell,
+
+```bash
+JAVA_HOME="$(java eolent/Eolent.java java-home)" && export JAVA_HOME && ./gradlew --version
+```
+
+When `java-home` fails it says what to install; do not run `./gradlew` with another Java then. With the development profile's own tokens (no identity provider), as README.md shows:
 `docker compose up -d`, then `./gradlew bootRun --args='--spring.profiles.active=dev'`; the host prints a development token.
 
 With the **reference identity provider** (a local ZITADEL that gives every token the `tenant_id` claim; local use only),
