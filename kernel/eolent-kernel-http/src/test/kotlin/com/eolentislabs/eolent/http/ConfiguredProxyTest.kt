@@ -37,6 +37,8 @@ class ConfiguredProxyTest {
         "https://127.0.0.1/, HTTPS_PROXY, , false",
         "https://127.example.test/, HTTPS_PROXY, , true",
         "https://127.255.255.255/, HTTPS_PROXY, , false",
+        // Not an address: java.net.URI gives it no host, so there is nothing to warn about.
+        "https://127.999.1.1/, HTTPS_PROXY, , false",
         "https://127.0.0.1.example.test/, HTTPS_PROXY, , true",
     )
     fun `the environment's proxy applies unless NO_PROXY excludes the target`(
