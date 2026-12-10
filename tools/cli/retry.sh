@@ -11,5 +11,6 @@ retry() {
     sleep "$delay"
     delay=$((delay * 3))
   done
+  echo "attempt 3 of 3: $*" >&2
   "$@"
 }
