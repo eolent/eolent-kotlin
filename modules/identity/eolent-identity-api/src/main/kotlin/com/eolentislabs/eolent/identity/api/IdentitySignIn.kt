@@ -108,6 +108,8 @@ public class IdentitySignIn(
 
     // A token of a principal-id issuer names the user itself: a tenant user, not an agent or a host principal.
     private fun ownPrincipal(claims: Map<String, Any?>): Pair<UUID, UUID>? {
+        // An agent is never a tenant user, so nothing of its token is reconciled.
+        if (isAgent(claims)) return null
         // Another tenant's token is refused by the kernel; nothing of it is reconciled first.
         val tenant = tenancy.tenantOf(claims, EolentClaims.TENANT) ?: return null
         return uuid(claims[EolentClaims.SUBJECT])?.let { tenant to it }

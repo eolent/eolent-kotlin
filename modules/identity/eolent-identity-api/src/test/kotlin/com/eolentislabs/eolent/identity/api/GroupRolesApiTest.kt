@@ -162,6 +162,32 @@ class GroupRolesApiTest
         }
 
         @Test
+        fun `an agent token of a principal-id issuer is never reconciled as the user it names`() {
+            role("Clerk")
+            val subject = person()
+            access(token(subject, emptyList<String>()))
+            val user = userOf(subject)
+            val claims =
+                JWTClaimsSet
+                    .Builder()
+                    .issuer("urn:eolent:own-token-issuer")
+                    .subject(user)
+                    .issueTime(Date.from(Instant.ofEpochSecond(start + 1)))
+                    .expirationTime(Date.from(Instant.ofEpochSecond(start + 61)))
+                    .claim("tenant_id", TENANT.toString())
+                    .claim("principal_type", "agent")
+                    .claim("on_behalf_of", ADMIN.id.toString())
+                    .claim("groups", listOf("clerks"))
+                    .build()
+            val agent =
+                SignedJWT(JWSHeader(JWSAlgorithm.HS256), claims)
+                    .apply { sign(MACSigner("a test key of at least thirty-two bytes for HS256".toByteArray())) }
+                    .serialize()
+            access(agent)
+            assertEquals(emptyList(), roles(user))
+        }
+
+        @Test
         fun `a token without the groups claim removes nothing`() {
             val clerk = role("Clerk")
             val subject = person()
