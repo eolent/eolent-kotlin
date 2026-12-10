@@ -11,6 +11,7 @@ import com.eolentislabs.eolent.tenants.application.TenantPosition
 import com.eolentislabs.eolent.tenants.application.TenantQueries
 import com.eolentislabs.eolent.tenants.application.TenantService
 import com.eolentislabs.eolent.tenants.application.UpdateTenant
+import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorReport
 import com.eolentislabs.eolent.tenants.domain.Tenant
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
@@ -21,10 +22,12 @@ import com.eolentislabs.eolent.web.api.Versions
 import com.eolentislabs.eolent.web.api.page
 import com.eolentislabs.eolent.web.openapi.ApiRequired
 import com.eolentislabs.eolent.web.security.EolentOperation
+import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
@@ -48,6 +51,9 @@ public data class TenantResponse(
     val version: String,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** `active`, `invited` or `none`, in the list and the read of one tenant where a module holds the roles. */
+    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+    val administrator: String? = null,
 )
 
 /** The first administrator named when a tenant is created. */
@@ -74,6 +80,7 @@ public class TenantsController(
     private val service: TenantService,
     private val queries: TenantQueries,
     private val cursors: ListCursors,
+    private val administrators: ObjectProvider<TenantAdministratorReport>,
 ) {
     @GetMapping("/api/v1/tenants")
     @EolentOperation("tenantsTenantsList")
@@ -87,7 +94,7 @@ public class TenantsController(
         val total = if (request.includeTotal) queries.count(status, request.search).toLong() else null
         val page = queries.list(request.limit, after, status, request.search)
         val position = { t: TenantResponse -> listOf(t.createdAt.toString(), t.id.toString()) }
-        return cursors.page(page.items.map(::show), request, page.hasMore, position, total)
+        return cursors.page(withAdministrators(page.items.map(::show)), request, page.hasMore, position, total)
     }
 
     @PostMapping("/api/v1/tenants")
@@ -111,7 +118,7 @@ public class TenantsController(
     public fun get(
         @PathVariable tenantId: String,
         response: HttpServletResponse,
-    ): TenantResponse = shown(queries.getRequired(id(tenantId)), response)
+    ): TenantResponse = withAdministrators(listOf(shown(queries.getRequired(id(tenantId)), response))).single()
 
     @PatchMapping("/api/v1/tenants/{tenantId}", consumes = ["application/merge-patch+json", "application/json"])
     @EolentOperation("tenantsTenantsUpdate", ifMatch = true)
@@ -142,6 +149,13 @@ public class TenantsController(
         @PathVariable tenantId: String,
         response: HttpServletResponse,
     ): TenantResponse = shown(service.reactivate(id(tenantId)), response)
+
+    // Only the two reads report it. A host without the module that holds the roles says nothing.
+    private fun withAdministrators(tenants: List<TenantResponse>): List<TenantResponse> {
+        val report = administrators.ifAvailable ?: return tenants
+        val states = report.statesOf(tenants.map { it.id })
+        return tenants.map { it.copy(administrator = states[it.id]?.apiName) }
+    }
 }
 
 // filter[status]: none or both names mean every tenant; one name filters.
