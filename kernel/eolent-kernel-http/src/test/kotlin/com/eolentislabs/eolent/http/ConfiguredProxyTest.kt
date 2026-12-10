@@ -36,6 +36,8 @@ class ConfiguredProxyTest {
         "https://git.example.test/, HTTPS_PROXY, ample.test, true",
         "https://127.0.0.1/, HTTPS_PROXY, , false",
         "https://127.example.test/, HTTPS_PROXY, , true",
+        "https://127.255.255.255/, HTTPS_PROXY, , false",
+        "https://127.0.0.1.example.test/, HTTPS_PROXY, , true",
     )
     fun `the environment's proxy applies unless NO_PROXY excludes the target`(
         target: String,
