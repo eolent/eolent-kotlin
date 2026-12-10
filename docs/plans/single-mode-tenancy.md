@@ -22,7 +22,7 @@ A `single` deployment has one built-in tenant, no tenant resolution and no host 
 - **The access endpoint.** `GET /api/v1/me/access` is the identity module's (`AccessController`, `identityMeAccessGet`) and returns `tenantId`, `tenantName`, `permissions` and `features`, not yet `tenancy`.
 - **Identity and tenants.** The identity manifest lists `tenants` as a dependency, and every dependency is required. Identity creates a new tenant's administrator role and first administrator on `tenants.tenant.created`, and its sign-in looks the token's tenant up and takes a token without a tenant claim to a host operator.
 - **The template.** `eolent new` writes one kind of application: the tenants module (`libs.eolent.tenants`), `eolent.tenants.seed` in the dev and local-idp profiles, and in `deploy/.env.example` the first tenant with its administrator and the first host operator.
-- **The hub pin.** `hub-ref.txt` is `e60f598`. The single-mode conformance category (eolent/eolent#105), ADR 0023 with `optional` in `spec/module.schema.json` and in `spec/examples/identity.module.json`, and `new_application.tenancy` in `spec/tooling/tools.v1.json` (eolent/eolent#115, `3541f4d`) all came later. The **hub copies** job requires the copies of those files to match the pin, so the pin has to move before K-S2 and K-S3 can change them.
+- **The hub pin.** When this plan was written `hub-ref.txt` was `e60f598`. The single-mode conformance category (eolent/eolent#105), ADR 0023 with `optional` in `spec/module.schema.json` and in `spec/examples/identity.module.json`, and `new_application.tenancy` in `spec/tooling/tools.v1.json` (eolent/eolent#115, `3541f4d`) all came later. The **hub copies** job requires the copies of those files to match the pin, so the pin has to move before K-S2 and K-S3 can change them.
 
 ## Design
 
@@ -110,6 +110,8 @@ Each is a separate PR that cites this plan, in this order:
 | K-S3 | `eolent new --tenancy` (default `single`), the deployment kit, the reference provider check and the documentation per mode, MCP `new_application.tenancy`. This changes what an MCP call without `tenancy` makes, from `multi` (K-S0 to K-S3) to `single`, as `eolent new` without `--tenancy` does; the change is in the changelog and the tool passes the mode to `eolent new` explicitly in both cases | generated applications build, test and pass the deployment kit and reference provider checks in both modes |
 | K-S4 | The sample's `single` profile and fixtures; the conformance jobs in both modes | CI green with every run on `EOLENT_REQUIRE_ALL_PRINCIPALS=1` |
 | K-S5 | From single to multi: the procedure in the generated `DEPLOYMENT.md` and the integration test | the test reads in `multi` the data written in `single`, on both databases |
+
+K-S0 is done: it landed with the last step of I4 ([eolent-kotlin#90](https://github.com/eolent/eolent-kotlin/pull/90)), which moved `hub-ref.txt` to `fcc5e35`, a hub commit after `3541f4d`. The copies came with it, `identityMeAccessGet` returns `tenancy` as the constant `multi`, and `new_application` declares `tenancy` and refuses `single`. K-S1 is next.
 
 Follow-ups outside this repository: the hub removes the fixed tenant once K-S1 to K-S4 have landed; eolent-react reads `tenancy` (shared with eolent-dotnet).
 
