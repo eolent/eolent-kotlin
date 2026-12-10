@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.webhooks.api
 
+import com.eolentislabs.eolent.data.SecretColumnRows
 import com.eolentislabs.eolent.data.SecretProtectorHolder
 import com.eolentislabs.eolent.http.EolentHttpClients
 import com.eolentislabs.eolent.http.ExemptAddress
@@ -7,6 +8,8 @@ import com.eolentislabs.eolent.http.OutgoingAddressPolicy
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
+import com.eolentislabs.eolent.kernel.secrets.SecretPurposes
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -17,6 +20,7 @@ import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import com.eolentislabs.eolent.webhooks.application.Delivery
 import com.eolentislabs.eolent.webhooks.application.DeliveryStatus
 import com.eolentislabs.eolent.webhooks.application.WebhookOptions
+import com.eolentislabs.eolent.webhooks.application.WebhookSecrets
 import com.eolentislabs.eolent.webhooks.infrastructure.JdbcWebhookStore
 import com.eolentislabs.eolent.webhooks.infrastructure.WebhookDispatcher
 import com.standardwebhooks.Webhook
@@ -167,6 +171,8 @@ class WebhooksTest
         private val unitOfWork: UnitOfWork,
         private val store: JdbcWebhookStore,
         private val secrets: SecretProtectorHolder,
+        private val records: RecordSecrets,
+        private val rows: SecretColumnRows,
     ) {
         private val mapper = JsonMapper.builder().build()
 
@@ -234,6 +240,40 @@ class WebhooksTest
             secret: String,
             received: Receiver.Received,
         ) = Webhook(secret).verify(received.body, received.headers)
+
+        @Test
+        fun `a secret stored before per-row purposes still signs, and re-encryption moves it to its row`() {
+            val created = subscribe("/legacy")
+            val secret = created.body!!.get("secret").stringValue()
+            val id = UUID.fromString(created.body.get("id").stringValue())
+            val legacy = secrets.protector!!.protect(SecretPurposes.WEBHOOK_SUBSCRIPTION, secret)
+            jdbc.update("update eolent_webhook_subscription set secret_protected = ?", legacy)
+            publish(TENANT_A.id)
+            awaitUntil { Receiver.at("/legacy").isNotEmpty() }
+            verify(secret, Receiver.at("/legacy").single())
+            assertEquals(1, rows.countLegacy(WebhookSecrets.CURRENT).legacy)
+            val before = store.subscriptionById(id)!!
+
+            assertEquals(1, rows.reencrypt(WebhookSecrets.CURRENT, null).rewritten)
+
+            val after = store.subscriptionById(id)!!
+            assertEquals(before.version, after.version, "the value did not change, so the version does not")
+            assertEquals(secret, records.reveal(WebhookSecrets.CURRENT, id, after.secretProtected))
+            assertEquals(0, rows.countLegacy(WebhookSecrets.CURRENT).legacy)
+            // A change read before the rewrite does not put the old text back.
+            assertTrue(store.update(before.copy(active = false, version = before.version + 1), before.version))
+            assertEquals(after.secretProtected, store.subscriptionById(id)!!.secretProtected)
+        }
+
+        @Test
+        fun `an unreadable current secret fails the delivery, although the previous one is still valid`() {
+            val id = subscribe("/unreadable").body!!.get("id").stringValue()
+            assertEquals(200, call("POST", "/api/v1/webhook-subscriptions/$id/actions/rotate-secret").status)
+            jdbc.update("update eolent_webhook_subscription set secret_protected = ?", "v1:k1:AAAA")
+            publish(TENANT_A.id)
+            awaitUntil { (jdbc.queryForObject("select max(attempts) from eolent_webhook_delivery", Int::class.java) ?: 0) >= 1 }
+            assertTrue(Receiver.at("/unreadable").isEmpty(), "nothing is sent with the previous secret alone")
+        }
 
         @Test
         fun `a subscription receives its tenant's events, signed with the secret shown once`() {
@@ -466,7 +506,7 @@ class WebhooksTest
             val dispatcher =
                 WebhookDispatcher(
                     store,
-                    secrets.protector!!,
+                    RecordSecrets(secrets.protector),
                     EolentHttpClients(
                         addresses = OutgoingAddressPolicy(listOf(ExemptAddress("127.0.0.1", Receiver.port)), requireHttps = false),
                     ),

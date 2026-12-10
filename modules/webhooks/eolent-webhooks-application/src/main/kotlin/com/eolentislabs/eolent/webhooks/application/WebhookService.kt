@@ -12,7 +12,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
-import com.eolentislabs.eolent.kernel.secrets.SecretProtector
+import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
@@ -50,7 +50,7 @@ public data class SubscriptionChange(
 @Suppress("TooManyFunctions", "LongParameterList") // One method per operation of the manifest.
 public class WebhookService(
     private val store: WebhookStore,
-    private val secrets: SecretProtector,
+    private val secrets: RecordSecrets,
     private val targets: TargetCheck,
     private val unitOfWork: UnitOfWork,
     private val audit: AuditTrail?,
@@ -72,14 +72,15 @@ public class WebhookService(
         validate(url, eventTypes, required = true)
         val now = now()
         val secret = WebhookSignatures.newSecret()
+        val id = UUID.randomUUID()
         val subscription =
             Subscription(
-                id = UUID.randomUUID(),
+                id = id,
                 tenantId = tenant(host),
                 url = checkNotNull(url),
                 eventTypes = checkNotNull(eventTypes),
                 active = true,
-                secretProtected = secrets.protect(PURPOSE, secret),
+                secretProtected = secrets.protect(WebhookSecrets.CURRENT, id, secret),
                 secretSetAt = now,
                 previousSecretProtected = null,
                 previousSecretUntil = null,
@@ -148,17 +149,20 @@ public class WebhookService(
         val current = get(id, host)
         val now = now()
         val secret = WebhookSignatures.newSecret()
+        // Each column has its own purpose, so the old secret is protected again for the previous one. A secret that
+        // cannot be read cannot stay valid.
+        val previous = secrets.reveal(WebhookSecrets.CURRENT, id, current.secretProtected)
         val rotated =
             current.copy(
-                secretProtected = secrets.protect(PURPOSE, secret),
+                secretProtected = secrets.protect(WebhookSecrets.CURRENT, id, secret),
                 secretSetAt = now,
-                previousSecretProtected = current.secretProtected,
-                previousSecretUntil = now + options.rotationOverlap,
+                previousSecretProtected = previous?.let { secrets.protect(WebhookSecrets.PREVIOUS, id, it) },
+                previousSecretUntil = previous?.let { now + options.rotationOverlap },
                 updatedAt = now,
                 version = current.version + 1,
             )
         unitOfWork.run { outbox ->
-            if (!store.update(rotated, current.version)) throw ConcurrencyConflictException()
+            if (!store.updateSecrets(rotated, current.version)) throw ConcurrencyConflictException()
             audit?.recordAction(outbox, MODULE, entity(host), id.toString(), "rotate-secret")
         }
         return SubscriptionWithSecret(rotated, secret)
@@ -233,9 +237,6 @@ public class WebhookService(
 
     public companion object {
         public const val MODULE: String = "webhooks"
-
-        /** The purpose of the signing secrets in the key ring. */
-        public const val PURPOSE: String = "Webhooks.Subscription"
 
         // An event type (`billing.invoice.confirmed`) or a module prefix (`billing.*`).
         private val EVENT_TYPE = Regex("^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*(\\.\\*)?$")

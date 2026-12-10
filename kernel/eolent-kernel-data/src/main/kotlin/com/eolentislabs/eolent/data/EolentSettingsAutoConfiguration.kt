@@ -2,6 +2,8 @@ package com.eolentislabs.eolent.data
 
 import com.eolentislabs.eolent.kernel.manifest.ManifestSetting
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
+import com.eolentislabs.eolent.kernel.secrets.SecretColumn
 import com.eolentislabs.eolent.kernel.secrets.SecretProtector
 import com.eolentislabs.eolent.kernel.settings.SettingStore
 import com.eolentislabs.eolent.kernel.settings.Settings
@@ -43,6 +45,7 @@ public class EolentSettingsAutoConfiguration {
         properties: SecretsProperties,
         modules: ObjectProvider<ModuleSet>,
         environment: Environment,
+        columns: ObjectProvider<SecretColumn>,
     ): SecretProtectorHolder {
         val production = environment.acceptsProfiles(Profiles.of("production", "prod"))
         // Inline keys sit in the configuration next to everything else: for development and tests, never production.
@@ -70,8 +73,38 @@ public class EolentSettingsAutoConfiguration {
             "The installed modules declare secret settings (${secrets.joinToString { it.name }}), but no key ring is configured: set " +
                 "eolent.secrets.keys-path and eolent.secrets.current-key. Without the keys every stored secret is unreadable."
         }
+        val records =
+            columns
+                .orderedStream()
+                .map { it.module }
+                .toList()
+                .distinct()
+        check(ring != null || records.isEmpty() || !production) {
+            "The modules ${records.joinToString()} store secrets of records, but no key ring is configured: set " +
+                "eolent.secrets.keys-path and eolent.secrets.current-key."
+        }
         return SecretProtectorHolder(ring?.let(::AesGcmSecretProtector))
     }
+
+    /** The secrets of records (hub `spec/settings.md` section 2a); without a key ring it can protect and reveal nothing. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRecordSecrets(secrets: SecretProtectorHolder): RecordSecrets = RecordSecrets(secrets.protector)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentSecretColumnRows(
+        dataSource: DataSource,
+        schema: EolentSchema,
+        secrets: RecordSecrets,
+    ): SecretColumnRows = SecretColumnRows(JdbcClient.create(dataSource), schema.vendor, secrets)
+
+    @Bean
+    public fun eolentLegacySecretCheck(
+        columns: ObjectProvider<SecretColumn>,
+        rows: SecretColumnRows,
+        secrets: SecretProtectorHolder,
+    ): LegacySecretCheck = LegacySecretCheck(if (secrets.protector == null) emptyList() else columns.orderedStream().toList(), rows)
 
     @Bean
     @ConditionalOnMissingBean

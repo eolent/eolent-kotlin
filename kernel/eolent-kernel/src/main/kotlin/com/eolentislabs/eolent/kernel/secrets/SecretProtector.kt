@@ -2,7 +2,7 @@ package com.eolentislabs.eolent.kernel.secrets
 
 /**
  * Encrypts secret values before they are stored (hub ADR 0020, `spec/settings.md` section 2): a secret setting's value
- * (the purpose is the setting's name) and a webhook subscription's signing secret (`Webhooks.Subscription`). The key of
+ * (the purpose is the setting's name) and a secret of a record ([RecordSecrets], one purpose per row). The key of
  * each value is named in its protected form, so values written with an older key of the ring stay readable until they
  * are written again with the current one. No method puts a value into an exception message.
  */

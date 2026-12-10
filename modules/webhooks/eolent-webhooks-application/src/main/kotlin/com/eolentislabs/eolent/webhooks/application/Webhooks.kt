@@ -190,6 +190,12 @@ public interface WebhookStore {
         expectedVersion: Int,
     ): Boolean
 
+    /** Writes the secrets of a rotated [subscription]; conditional on [expectedVersion], like [update]. */
+    public fun updateSecrets(
+        subscription: Subscription,
+        expectedVersion: Int,
+    ): Boolean
+
     /** Deletes the subscription and its deliveries; false when there is none. */
     public fun delete(
         id: UUID,
@@ -266,15 +272,8 @@ public interface WebhookStore {
         now: Instant,
     ): Boolean
 
-    /** Every subscription, for the re-encryption of the secrets. */
-    public fun allSubscriptions(): List<Subscription>
-
-    /** Writes the protected secrets of [subscription] again; conditional on its version. */
-    public fun replaceSecrets(
-        subscription: Subscription,
-        secret: String,
-        previous: String?,
-    ): Boolean
+    /** Drops every previous secret whose overlap after a rotation has ended at [now]; the number dropped. */
+    public fun dropEndedSecrets(now: Instant): Int
 
     /** Deletes ended deliveries older than [before], at most [limit]. */
     public fun prune(
