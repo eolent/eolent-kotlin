@@ -390,7 +390,8 @@ jobs:
           printf '%s\n' COMPOSE_PROJECT_NAME=eolent-web-image COMPOSE_PROFILES=web DATABASE_PASSWORD=unused \
             EOLENT_JWT_ISSUER_URI=https://idp.example.test WEB_CLIENT_ID=web-client "WEB_SCOPE=openid profile" \
             "EOLENT_KEYS_GID=$(id -g)" >> .env
-          docker compose build web
+          . "$GITHUB_WORKSPACE/tools/cli/retry.sh"
+          retry docker compose build web
           docker run --rm --entrypoint sh tickets-web:local -c 'grep -rlq "https://idp.example.test" /srv/assets'
           sed -i 's/^WEB_CLIENT_ID=.*/WEB_CLIENT_ID=/' .env
           if docker compose build web > "$RUNNER_TEMP/no-client.log" 2>&1; then echo "The web image built without a client id."; exit 1; fi
