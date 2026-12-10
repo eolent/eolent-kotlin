@@ -49,6 +49,10 @@ public object TenantResolver {
         options: TenancyOptions,
         canSwitchTenants: () -> Boolean,
     ): TenantResolution {
+        // A single deployment resolves nothing (section 2a): the header and the host name are not even read.
+        options.builtInTenant?.let { builtIn ->
+            return TenantResolution(tenant = builtIn.takeIf { operation == Tenancy.TENANT_SCOPED })
+        }
         // The format check comes before the permission check and any lookup.
         val headerId =
             signals.header?.let { raw ->
@@ -107,7 +111,7 @@ public object TenantResolver {
         canSwitchTenants: () -> Boolean,
     ): TenantResolution {
         var canActInSuspended = false
-        val namesTenant = headerId != null || label != null || options.fixedTenantId != null
+        val namesTenant = headerId != null || label != null || options.onlyTenantId != null
         if (namesTenant && signals.isHostPrincipal) {
             // Checked before any lookup, so the answer never depends on whether the tenant exists.
             if (!canSwitchTenants()) return fail(TenantError.FORBIDDEN)
@@ -117,7 +121,7 @@ public object TenantResolver {
         if (named.error != null) return named
         val tenant =
             named.tenant
-                ?: options.fixedTenantId?.let { directory.findById(it) ?: return fail(TenantError.NOT_FOUND) }
+                ?: options.onlyTenantId?.let { directory.findById(it) ?: return fail(TenantError.NOT_FOUND) }
                 ?: return if (operation == Tenancy.TENANT_SCOPED) fail(TenantError.REQUIRED) else TenantResolution()
         return finish(tenant, operation, canActInSuspended)
     }

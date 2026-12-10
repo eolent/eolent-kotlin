@@ -294,7 +294,7 @@ internal class EntityCode(
     /** The entities whose ids the fields hold. */
     val references: List<String> = fields.mapNotNull { it.reference }.distinct()
 
-    fun values(): Map<String, String> = fieldValues() + referenceValues()
+    fun values(): Map<String, String> = fieldValues() + referenceValues() + testNames(display.length)
 
     private fun fieldValues(): Map<String, String> =
         mapOf(
@@ -454,10 +454,44 @@ internal class EntityCode(
     }
 }
 
+// "a <name>", else as much of the name as the field takes.
+private fun testText(field: EntityField): String = "a ${field.name}".takeIf { it.length <= field.length } ?: field.name.take(field.length)
+
+/** Each word the generated test names a row with, and the letter that stands for it in a short naming field. */
+private val TEST_NAMES =
+    mapOf(
+        "first" to "f",
+        "second" to "s",
+        "renamed" to "r",
+        "gone" to "g",
+        "fixed" to "i",
+        "none" to "n",
+        "valued" to "v",
+        "changing" to "c",
+        "defaulted" to "d",
+        "orphan" to "o",
+        "referring" to "p",
+        "other" to "h",
+        "isolated" to "l",
+        "taken" to "t",
+        "refused" to "u",
+    )
+
+// The texts the generated test gives the naming field. They are words, and one letter each where the field is too
+// short for the longest of them: distinct either way, and the search finds the first row only.
+private fun testNames(length: Int): Map<String, String> {
+    val short = length < TEST_NAMES.keys.maxOf { it.length }
+    val names =
+        TEST_NAMES.entries.associate { (word, letter) ->
+            "Test" + word.replaceFirstChar { it.uppercase(Locale.ROOT) } to if (short) letter else word
+        }
+    return names + ("TestSearch" to if (short) TEST_NAMES.getValue("first").uppercase(Locale.ROOT) else "IRS")
+}
+
 /** A value of [field] that the generated test sends. */
 internal fun testSample(field: EntityField): String =
     when (field.type) {
-        FieldType.STRING -> "\"${field.default ?: field.values.firstOrNull() ?: "a ${field.name}"}\""
+        FieldType.STRING -> "\"${field.default ?: field.values.firstOrNull() ?: testText(field)}\""
         FieldType.INT, FieldType.LONG -> "1"
         FieldType.DECIMAL -> "\"12.50\""
         FieldType.BOOL -> "true"

@@ -49,7 +49,7 @@ public class EolentTenantSeedsAutoConfiguration {
         private val logger: System.Logger = System.getLogger(EolentTenantSeedsAutoConfiguration::class.java.name)
 
         override fun run(args: ApplicationArguments) {
-            seeds.ensureAll(tenancy.ifAvailable?.fixedTenantId, active.ifAvailable).forEach { (tenant, failure) ->
+            seeds.ensureAll(tenancy.ifAvailable?.onlyTenantId, active.ifAvailable).forEach { (tenant, failure) ->
                 logger.log(System.Logger.Level.WARNING, "The tenant seeds failed in tenant $tenant; the next start tries again.", failure)
             }
         }

@@ -237,6 +237,15 @@ jobs:
           java eolent/Eolent.java entity add Comment --module Tracker --field body:string:required:500 \
             --field projectId:guid:ref=Project --field ticketId:guid:required:ref=Ticket --delete --delete-permission Moderate --no-update
           java eolent/Eolent.java entity add Account --module Tracker --no-create --delete
+      - name: eolent job add and client add, per tenant and host, with and without a schedule and a key (their tests run in the build below)
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java eolent/Eolent.java job add Cnb.Load --module Tracker --cron '0 6 * * 1-5' --time-zone Europe/Prague --calendar workingDays:CZ
+          java eolent/Eolent.java job add Cleanup --module Tracker --tenancy host --no-run-permission
+          java eolent/Eolent.java client add Svc --module Tracker --auth key
+          java eolent/Eolent.java client add PublicRates --module Tracker --base-address https://rates.example.com
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
