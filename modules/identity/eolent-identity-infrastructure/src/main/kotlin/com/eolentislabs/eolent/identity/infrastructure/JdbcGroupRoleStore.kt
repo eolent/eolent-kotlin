@@ -45,6 +45,13 @@ public class JdbcGroupRoleStore(
             .list()
             .toSet()
 
+    override fun countHolders(roleId: UUID): Int =
+        jdbc
+            .sql("select count(*) from eolent_identity_role_assignment where tenant_id = ? and role_id = ? and from_groups = ?")
+            .params(listOf(tenant(), vendor.uuid(roleId), true))
+            .query(Int::class.java)
+            .single()
+
     override fun add(
         principalId: UUID,
         roleId: UUID,

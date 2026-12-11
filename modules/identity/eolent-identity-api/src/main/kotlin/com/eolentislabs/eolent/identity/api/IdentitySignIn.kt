@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.identity.api
 
+import com.eolentislabs.eolent.identity.application.GroupMappingRecorder
 import com.eolentislabs.eolent.identity.application.GroupRoles
 import com.eolentislabs.eolent.identity.application.HostAccess
 import com.eolentislabs.eolent.identity.application.HostGroupRoles
@@ -35,12 +36,15 @@ public class IdentitySignIn(
     private val tenancy: TenancyOptions,
     private val groupRoles: GroupRoles? = null,
     private val hostGroupRoles: HostGroupRoles? = null,
+    /** Counts what tokens carried, for the report of the mapping (hub `spec/permissions.md` section 2); null records nothing. */
+    private val recorder: GroupMappingRecorder? = null,
 ) : TokenClaimsMapping {
     override fun map(claims: Map<String, Any?>): Map<String, Any?>? {
         val names = settings.claims
         // The groups of the token (hub spec/tokens.md section 3): present but not an array of strings is malformed, and a
         // token that carries them for assignments from groups needs its iat and a short life.
         val token = tokenGroups(claims) ?: return null
+        record(claims, token)
         // Spring reads `iss` as a URL when it is one: its text is what the provider wrote.
         val issuer = claims[names.issuer]?.toString()
         if (issuer != null && issuer in settings.principalIdIssuers) {
@@ -140,6 +144,23 @@ public class IdentitySignIn(
         val groups = token.groups
         val issuedAt = token.issuedAt ?: return
         if (groups is Groups.Present) roles.reconcile(id, groups.names, issuedAt)
+    }
+
+    // The report of the mapping counts what tokens carried: the groups, or the lack of the claim. An agent's token is never
+    // given roles from groups and is left out; so is a token whose groups claim is malformed (it is refused or ignored).
+    private fun record(
+        claims: Map<String, Any?>,
+        token: TokenGroups,
+    ) {
+        val recorder = recorder ?: return
+        if (isAgent(claims)) return
+        // With no mapping on, the groups are not read for roles, so they are read here, without refusing the token.
+        val on = groupRoles?.enabled == true || hostGroupRoles?.enabled == true
+        val groups = if (on) token.groups else groupsOf(claims) ?: return
+        when (groups) {
+            is Groups.Present -> recorder.recordToken(groups.names)
+            Groups.Absent -> recorder.recordToken(null)
+        }
     }
 
     private data class TokenGroups(

@@ -89,6 +89,8 @@ public class ExternalRoleGrants(
     private val rows: List<ExternalGrantRow>,
     private val clock: Clock,
     private val cacheDuration: Duration,
+    /** Told what the permission service answered, for the report of the mapping; null records nothing. */
+    private val recorder: GroupMappingRecorder? = null,
 ) : RoleGrants {
     init {
         require(!cacheDuration.isNegative && cacheDuration <= MAX_CACHE) { "The external grants are kept for 0 to 60 seconds." }
@@ -141,6 +143,8 @@ public class ExternalRoleGrants(
             } catch (failure: ExternalGrantsUnavailableException) {
                 throw PlatformException(PlatformErrors.UNAVAILABLE, "The permission service did not answer.", failure)
             }
+        // The report of the mapping learns when the service last allowed each row (never the person asked about).
+        recorder?.let { r -> ours.forEach { row -> r.recordExternal(scope, row.check, row.check in passed) } }
         val permissions =
             ours
                 .filter { it.check in passed }
