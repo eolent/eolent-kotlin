@@ -8,7 +8,6 @@ import com.eolentislabs.eolent.identity.application.GroupSightingStore
 import com.eolentislabs.eolent.identity.application.SightingKinds
 import com.eolentislabs.eolent.identity.application.SightingUpdate
 import org.springframework.context.SmartLifecycle
-import org.springframework.dao.DataAccessException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -89,21 +88,23 @@ public class GroupMappingRecorderService(
         if (batch.isNotEmpty()) write(batch)
     }
 
-    // Bookkeeping never fails a request, so a failure is logged and the batch is dropped.
+    // Bookkeeping never fails a request and never stops the worker, so any failure is logged and the batch is dropped.
+    @Suppress("TooGenericExceptionCaught")
     private fun write(batch: List<SightingUpdate>) {
         try {
             val now = clock.instant()
             store.ensureSince(now)
             store.upsert(batch, now)
-        } catch (failure: DataAccessException) {
+        } catch (failure: RuntimeException) {
             log.log(System.Logger.Level.WARNING, "${batch.size} updates for the report of the mapping were not recorded.", failure)
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun prune() {
         try {
             store.prune(clock.instant() - GroupMappingReport.WINDOW)
-        } catch (failure: DataAccessException) {
+        } catch (failure: RuntimeException) {
             log.log(System.Logger.Level.WARNING, "The old rows of the report of the mapping could not be dropped.", failure)
         }
     }
