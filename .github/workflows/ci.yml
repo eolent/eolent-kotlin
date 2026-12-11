@@ -461,14 +461,19 @@ jobs:
         run: cat "$RUNNER_TEMP/deployment-kit.log"
 
   conformance-generated:
-    name: conformance (generated application, ${{ matrix.database }})
+    name: conformance (generated application, ${{ matrix.database }}, ${{ matrix.tenancy }})
     # The hub's conformance suite at hub-ref.txt against an application made by `eolent new` with a module made by
-    # `eolent module add` (tools/cli/check-conformance.sh): every principal required.
+    # `eolent module add` (tools/cli/check-conformance.sh): every principal required. `single` (the default of `eolent
+    # new`) on both databases, `multi` on PostgreSQL only (plan docs/plans/single-mode-tenancy.md, question 4).
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         database: [postgresql, mysql]
+        tenancy: [single]
+        include:
+          - database: postgresql
+            tenancy: multi
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -487,7 +492,7 @@ jobs:
           sha=$(sha256sum "$jar" | cut -d' ' -f1)
           mkdir -p "$RUNNER_TEMP/launcher"
           sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
-          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Shop --database ${{ matrix.database }} --tenancy multi
+          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Shop --database ${{ matrix.database }} --tenancy ${{ matrix.tenancy }}
       - run: tools/cli/check-conformance.sh "$RUNNER_TEMP/Shop" build/staging-deploy "$(tr -d '[:space:]' < hub-ref.txt)"
 
   hub-copy:
@@ -787,9 +792,38 @@ jobs:
           curl -sf "https://raw.githubusercontent.com/eolent/eolent-react/$ref/packages/api-client/openapi/platform.v1.json" -o "$RUNNER_TEMP/platform.v1.json"
           curl -sf http://localhost:8080/openapi/v1.json -o "$RUNNER_TEMP/host.json"
           node tools/platform-openapi/compare.mjs "$RUNNER_TEMP/platform.v1.json" "$RUNNER_TEMP/host.json" tools/platform-openapi/pending.txt
+      # The single profile (hub ADR 0017, plan K-S4): the same host as a single deployment, on the same database. One built-in
+      # tenant (the hub's tenant "a"), no tenants module, no host principals; its people's tokens carry no tenant_id. Its
+      # fixtures claim deployment.tenancy single and hostOnlyPaths, so the suite's single-mode category runs, with every
+      # principal required. The description it exports without a database must be the one it serves, host-only operations
+      # left out in both.
+      - name: Run the hub conformance suite on the single profile
+        run: |
+          pkill -f conformance-host.jar || true
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:8080/ || break; sleep 1; done
+          SPRING_PROFILES_ACTIVE=single EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens-single.env" \
+            nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host-single.log" 2>&1 &
+          ready=0
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && ready=1 && break; sleep 2; done
+          [ "$ready" = 1 ] || { cat "$RUNNER_TEMP/host-single.log"; exit 1; }
+          set -a; . "$RUNNER_TEMP/tokens-single.env"; set +a
+          (cd hub &&
+            EOLENT_BASE_URL=http://localhost:8080 \
+            EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures-single.json" \
+            EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
+            node --test conformance/tests/*.test.mjs)
+          java -jar samples/conformance-host/build/libs/conformance-host.jar --spring.profiles.active=single \
+            --eolent.openapi.export="$RUNNER_TEMP/exported-single.json" --spring.datasource.url=jdbc:postgresql://127.0.0.1:1/none
+          curl -sf http://localhost:8080/openapi/v1.json | jq -S 'del(.servers)' > "$RUNNER_TEMP/served-single.json"
+          jq -S . "$RUNNER_TEMP/exported-single.json" > "$RUNNER_TEMP/exported-single-sorted.json"
+          diff "$RUNNER_TEMP/served-single.json" "$RUNNER_TEMP/exported-single-sorted.json"
+          ! jq -e '.paths | keys[] | select(startswith("/api/v1/tenants"))' "$RUNNER_TEMP/served-single.json"
       - name: Host log
         if: failure()
         run: cat "$RUNNER_TEMP/host.log"
+      - name: Single profile host log
+        if: failure()
+        run: cat "$RUNNER_TEMP/host-single.log"
 
   wrapper:
     name: Gradle wrapper

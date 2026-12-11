@@ -4,6 +4,8 @@ import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
+import com.eolentislabs.eolent.web.DiscoveredModules
+import com.eolentislabs.eolent.web.ModuleDiscovery
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
@@ -40,6 +42,18 @@ object Seed {
     val TENANT_A_LIMITED = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000a1"), ALPHA.id)
     val HOST = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f0"))
     val HOST_SWITCH = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f1"))
+
+    /**
+     * The principals of the profile `single`, whose built-in tenant is [ALPHA]: no host principals and no second tenant. The
+     * people of a single deployment have tokens without `tenant_id` (hub ADR 0017), the one exception being
+     * `EOLENT_TOKEN_OTHER_TENANT_CLAIM`, a token of tenant A's user that names [BETA].
+     */
+    val SINGLE_PRINCIPALS =
+        linkedMapOf(
+            "EOLENT_TOKEN_TENANT_A" to TENANT_A,
+            "EOLENT_TOKEN_TENANT_A_LIMITED" to TENANT_A_LIMITED,
+            "EOLENT_TOKEN_NO_TENANT_CLAIM" to TENANT_A,
+        )
 
     /** The environment variables of the fixtures file and the principal each names. */
     val PRINCIPALS =
@@ -167,6 +181,20 @@ open class ConformanceHost {
         @Value("\${eolent.jwt.secret:}") secret: String,
     ): ProviderTokens? = secret.takeIf { it.isNotBlank() }?.let(::ProviderTokens)
 
+    /**
+     * The modules on the classpath, less the tenants module under the profile `single`: the sample's jar carries it for the
+     * multi deployment, and a single deployment refuses it (WithoutTenantsModule leaves its
+     * auto-configuration out).
+     */
+    @Bean
+    fun modules(
+        @Value("\${eolent.tenancy.mode:multi}") mode: String,
+    ): DiscoveredModules {
+        val found = ModuleDiscovery.discover()
+        if (mode != "single") return found
+        return DiscoveredModules(found.manifests.filter { it.name != "tenants" }, found.messages)
+    }
+
     /** The group token endpoint, only when EOLENT_GROUP_TOKENS_PORT names a port. */
     @Bean
     fun groupTokenEndpoint(
@@ -190,6 +218,7 @@ open class ConformanceHost {
     fun tokensFile(
         tokens: ObjectProvider<OwnTokenIssuer>,
         provider: ObjectProvider<ProviderTokens>,
+        @Value("\${eolent.tenancy.mode:multi}") mode: String,
         @Value("\${EOLENT_SAMPLE_TOKENS_FILE:}") file: String,
     ): ApplicationRunner =
         ApplicationRunner {
@@ -197,6 +226,17 @@ open class ConformanceHost {
                 // Asked for tokens without a key to sign them: an error, not an empty file the suite would fail on later.
                 val issuer =
                     checkNotNull(tokens.ifAvailable) { "EOLENT_SAMPLE_TOKENS_FILE is set, but the host has no key (eolent.jwt.secret)." }
+                if (mode == "single") {
+                    // No tenant_id in a person's token; the suite's token naming another tenant is the one exception.
+                    val others = Seed.TENANT_A.copy(tenantId = Seed.BETA.id)
+                    Files.writeString(
+                        Path.of(file),
+                        Seed.SINGLE_PRINCIPALS.entries.joinToString("\n", postfix = "\n") { (name, caller) ->
+                            "$name=${issuer.issue(caller, tenantClaim = false)}"
+                        } + "EOLENT_TOKEN_OTHER_TENANT_CLAIM=${issuer.issue(others)}\n",
+                    )
+                    return@ApplicationRunner
+                }
                 // The external grants run's person, whose grants come from the permission service: an hour, no groups.
                 val external =
                     checkNotNull(
