@@ -169,6 +169,9 @@ public interface HostGroupRoleStore {
     /** The host roles [operatorId] holds from groups. */
     public fun rolesOf(operatorId: UUID): Set<UUID>
 
+    /** How many operators hold [roleId] from groups. */
+    public fun countHolders(roleId: UUID): Int
+
     /**
      * What the groups of the last token reconciled called for, as [claim] recorded it; null before the first. Read with a
      * row lock held to the end of the transaction, so a parallel reconcile of the same principal waits and then reads

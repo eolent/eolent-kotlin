@@ -7,6 +7,10 @@ import com.eolentislabs.eolent.identity.application.ExternalCheck
 import com.eolentislabs.eolent.identity.application.ExternalGrantRow
 import com.eolentislabs.eolent.identity.application.ExternalRoleGrants
 import com.eolentislabs.eolent.identity.application.ExternalScope
+import com.eolentislabs.eolent.identity.application.GroupMappingCounts
+import com.eolentislabs.eolent.identity.application.GroupMappingRecorder
+import com.eolentislabs.eolent.identity.application.GroupMappingReports
+import com.eolentislabs.eolent.identity.application.GroupSightingStore
 import com.eolentislabs.eolent.identity.application.HostOperatorEntry
 import com.eolentislabs.eolent.identity.application.HostStores
 import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
@@ -22,7 +26,9 @@ import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.identity.application.UserService
 import com.eolentislabs.eolent.identity.application.isInvitableAddress
 import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
+import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupMappingCounts
 import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupRoleStore
+import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupSightingStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcPrincipalStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleAssignmentStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleGrantStore
@@ -34,6 +40,7 @@ import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
@@ -75,6 +82,7 @@ import javax.sql.DataSource
     ExternalGrantsConfiguration::class,
     HostOperatorsController::class,
     HostRolesController::class,
+    GroupMappingController::class,
 )
 @EnableConfigurationProperties(IdentityProperties::class)
 public class IdentityAutoConfiguration {
@@ -110,6 +118,7 @@ public class IdentityAutoConfiguration {
         dataSource: DataSource,
         schema: EolentSchema,
         clock: ObjectProvider<Clock>,
+        recorder: GroupMappingRecorder,
     ): RoleGrants {
         val identity = IdentityRoleGrants(stores.assignments, host.assignments)
         val external = properties.externalGrants
@@ -121,6 +130,7 @@ public class IdentityAutoConfiguration {
             external.rows(),
             clock.getIfAvailable { Clock.systemUTC() },
             external.cacheDuration,
+            recorder,
         )
     }
 
@@ -150,6 +160,51 @@ public class IdentityAutoConfiguration {
         dataSource: DataSource,
         schema: EolentSchema,
     ): TenantAdministratorReport = JdbcTenantAdministratorReport(JdbcClient.create(dataSource), schema.vendor)
+
+    /** The sightings of the report of the mapping: host-level, no tenant. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentGroupSightingStore(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): GroupSightingStore = JdbcGroupSightingStore(JdbcClient.create(dataSource), schema.vendor)
+
+    /** Counts what tokens carried and what the permission service answered, in the background (hub `spec/permissions.md` section 2). */
+    @Bean
+    @ConditionalOnMissingBean(GroupMappingRecorder::class)
+    public fun eolentGroupMappingRecorder(
+        store: GroupSightingStore,
+        clock: ObjectProvider<Clock>,
+    ): GroupMappingRecorderService = GroupMappingRecorderService(store, clock.getIfAvailable { Clock.systemUTC() })
+
+    /** The counts of the report across tenants. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentGroupMappingCounts(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): GroupMappingCounts = JdbcGroupMappingCounts(JdbcClient.create(dataSource), schema.vendor)
+
+    /** The report of the mapping, `GET /api/v1/group-mapping`. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentGroupMappingReports(
+        sightings: GroupSightingStore,
+        counts: GroupMappingCounts,
+        properties: IdentityProperties,
+        tenants: ObjectProvider<ActiveTenantList>,
+        clock: ObjectProvider<Clock>,
+    ): GroupMappingReports =
+        GroupMappingReports(
+            sightings,
+            counts,
+            properties.signIn.groupRoles.tenantRoles,
+            properties.signIn.groupRoles.hostRoles,
+            properties.signIn.claims.groups,
+            properties.externalGrants.takeIf { it.enabled }?.rows(),
+            tenants.ifAvailable,
+            clock.getIfAvailable { Clock.systemUTC() },
+        )
 
     @Bean
     public fun eolentIdentityTenantCreated(

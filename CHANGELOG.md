@@ -5,6 +5,14 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: the report of the mapping**, `GET /api/v1/group-mapping` (`identityGroupMappingGet`, host permission `Identity.GroupMapping.Read`;
+  hub `spec/permissions.md` section 2, Checking the mapping). It shows what tokens carried over the last 90 days: when each mapped group
+  was last seen with how many users and operators hold its role from the mapping (and how many tenants have no role of that name), the
+  groups that tokens carried and no row maps (at most 200), the tokens without the groups claim, and, where grants come from an external
+  source, when the permission service last allowed each row of the mapping. A background thread records the sightings (a bounded queue, at
+  most one write per name per five minutes per instance, so a count is a lower bound; a group name and a count, never a person, tenant or
+  token). **Upgrading:** the migration `V7__group_sightings` adds the table `eolent_identity_group_sighting`; the identity module runs it with
+  its other migrations.
 - **Added: lookups through MCP.** `add_module` and `add_entity` of `eolent mcp` take `lookup` and `rows` (`{ code, name? }`
   in their order), as `--lookup` and `--row Code=Name` on the command line; before, the Kotlin server refused them. `rows`
   without `lookup: true`, and a lookup with `fields`, are refused before anything is written.

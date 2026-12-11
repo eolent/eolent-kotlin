@@ -587,7 +587,9 @@ jobs:
         env:
           EOLENT_API_URL: http://localhost:18080
           EOLENT_SAMPLE_TOKENS_FILE: ${{ runner.temp }}/tokens.env
-        run: pnpm e2e
+        # Not gadgets.spec.ts: those tests drive the gadgets of the .NET sample's test bench (EOLENT_SAMPLE_BENCH), which this
+        # sample host does not have.
+        run: pnpm e2e sample.spec.ts integrations.spec.ts proxy.spec.ts
       - name: The host's log
         if: failure()
         run: cat "$RUNNER_TEMP/host.log"

@@ -92,6 +92,17 @@
       "parent": "Identity.HostRoles"
     },
     {
+      "name": "Identity.GroupMapping",
+      "displayName": "Mapping of groups to roles",
+      "scope": "host"
+    },
+    {
+      "name": "Identity.GroupMapping.Read",
+      "displayName": "Read the report of the mapping of groups to roles",
+      "scope": "host",
+      "parent": "Identity.GroupMapping"
+    },
+    {
       "name": "Identity.TenantAdministrators",
       "displayName": "Administrators of tenants",
       "scope": "host"
@@ -396,6 +407,14 @@
       "permission": "Identity.Roles.Grant",
       "tenancy": "tenantScoped",
       "entity": "Role"
+    },
+    {
+      "operationId": "identityGroupMappingGet",
+      "method": "GET",
+      "path": "/api/v1/group-mapping",
+      "description": "What the mapping of groups to roles (and of the external source's permissions) matched over the last 90 days: when each mapped group was last carried by a token, the groups that tokens carried and no row maps, the tokens without the groups claim. It shows what tokens carried, never what exists at the company.",
+      "permission": "Identity.GroupMapping.Read",
+      "tenancy": "none"
     },
     {
       "operationId": "identityTenantAdministratorsInvite",

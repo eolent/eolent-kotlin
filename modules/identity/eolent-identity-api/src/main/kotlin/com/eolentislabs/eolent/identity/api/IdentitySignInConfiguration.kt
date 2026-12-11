@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.identity.application.AutoProvisionLimiter
+import com.eolentislabs.eolent.identity.application.GroupMappingRecorder
 import com.eolentislabs.eolent.identity.application.GroupRoleSettings
 import com.eolentislabs.eolent.identity.application.GroupRoles
 import com.eolentislabs.eolent.identity.application.HostAccess
@@ -97,6 +98,7 @@ public class IdentitySignInConfiguration {
         host: HostAccess,
         groupRoles: GroupRoles,
         hostGroupRoles: HostGroupRoles,
+        recorder: GroupMappingRecorder,
     ): IdentitySignIn =
         IdentitySignIn(
             resolver,
@@ -108,6 +110,7 @@ public class IdentitySignInConfiguration {
             tenancy,
             groupRoles,
             hostGroupRoles,
+            recorder,
         )
 
     @Bean

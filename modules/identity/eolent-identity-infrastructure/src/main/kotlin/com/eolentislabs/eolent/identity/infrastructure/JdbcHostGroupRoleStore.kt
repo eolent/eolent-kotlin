@@ -42,6 +42,13 @@ public class JdbcHostGroupRoleStore(
             .list()
             .toSet()
 
+    override fun countHolders(roleId: UUID): Int =
+        jdbc
+            .sql("select count(*) from eolent_identity_host_role_assignment where role_id = ? and from_groups = ?")
+            .params(listOf(vendor.uuid(roleId), true))
+            .query(Int::class.java)
+            .single()
+
     override fun add(
         operatorId: UUID,
         roleId: UUID,

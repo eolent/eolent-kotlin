@@ -157,6 +157,9 @@ public interface GroupRoleStore {
     /** The roles [principalId] holds from groups. */
     public fun rolesOf(principalId: UUID): Set<UUID>
 
+    /** How many users of the current tenant hold [roleId] from groups. */
+    public fun countHolders(roleId: UUID): Int
+
     /**
      * Gives [roleId] to [principalId] from groups: a new assignment, or one given by hand that the groups now also call
      * for. True only for a new assignment; marking one held by hand changes nothing the principal holds.
