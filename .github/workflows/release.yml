@@ -97,7 +97,20 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: staged
+      # The signing goes through the public Sigstore service, which now and then answers 500 for a while: the step is tried a second time after a wait. A second failure fails the job.
       - name: Attest the origin of the artifacts (GitHub artifact attestation, signed without a key of ours)
+        id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            staging-deploy/**/*.jar
+            staging-deploy/**/*.pom
+      - name: Wait before the second attempt
+        if: ${{ steps.attest.outcome == 'failure' }}
+        run: sleep 90
+      - name: Attest the origin of the artifacts (second attempt)
+        if: ${{ steps.attest.outcome == 'failure' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
