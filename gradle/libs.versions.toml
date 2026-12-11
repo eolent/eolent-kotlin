@@ -6,12 +6,12 @@
 # first released in 0.2.0-alpha.5); CI packs @eolent/web from react-ref.txt instead (EOLENT_WEB_PACKAGE).
 eolent-react = "0.2.0-alpha.8"
 eolent-web = "0.2.0-alpha.8"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 spring-boot = "4.2.0"
 spring-dependency-management = "1.1.7"
 spotless = "8.12.0"
 detekt = "2.0.0-alpha.7"
-license-report = "3.1.5"
+license-report = "3.1.6"
 cyclonedx = "3.6.1"
 json-schema-validator = "3.0.9"
 # The MCP server of the command line (eolent mcp): the official Java SDK (hub ADR 0005/0014 rows).
