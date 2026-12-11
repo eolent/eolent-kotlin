@@ -45,8 +45,8 @@ A published version cannot be changed or removed from Maven Central. A mistake i
 3. Read the `stage` job: the staging check's line, the SBOM and the attestation.
 4. With `PUBLISH_ENABLED` on, approve the `release` environment. The artifacts appear on Maven Central after the Portal's validation (the job waits for it), and in search some time later.
 5. Once the artifacts are on Maven Central, move the pins that name the release. Until then, the website tells people to install the previous release.
-   1. Compare the command line's SHA-256 in the run's summary with the one Maven Central serves for the jar (`curl -fsS https://repo1.maven.org/maven2/com/eolentislabs/eolent/eolent-cli/<version>/eolent-cli-<version>.jar.sha256`). If they differ, stop and find out why.
-   2. In a pull request of the [Eolent plugin](https://github.com/eolent/eolent-claude-plugin): move its launcher pin.
+   1. Compare the command line's SHA-256 in the run's summary with the one Maven Central serves for the jar (`curl -fsS https://repo1.maven.org/maven2/com/eolentislabs/eolent/eolent-cli/<version>/eolent-cli-<version>.jar.sha256`). If they differ, stop and find out why; if they match, that is the SHA-256 both pins below take.
+   2. In a pull request of the [Eolent plugin](https://github.com/eolent/eolent-claude-plugin): set `VERSION` to the release and `SHA256` to the SHA-256 of sub-step 1 in its launcher, `plugins/eolent/launcher/Eolent.java`.
    3. In a pull request of [Eolentis-Labs/web](https://github.com/Eolentis-Labs/web): the short path on Java on the front page of eolentislabs.com, `site/src/pages/index.astro`, sets `kotlinVersion`, `kotlinCommit` (the commit the tag points at, not the tag) and `kotlinCliSha256` (the SHA-256 of sub-step 1).
 
 ## Known gaps
