@@ -84,6 +84,24 @@ bash restore-drill.sh               # restores the newest dump into a scratch da
 
   `restore.sh` checks the checksum and the file first, **then** stops the host, drops and recreates the database, restores it, runs the migrations (a current dump needs none; an older one is brought forward) and starts the stack. Practise it once on a spare machine before you need it.
 
+{{#Single}}
+## From one organisation to many tenants (single to multi)
+
+A `single` application can become `multi` (hub ADR 0017) when it must serve more than one organisation. Its data needs no migration: every tenant-scoped row already carries the built-in tenant's id, and that tenant becomes an ordinary tenant with the same id. Going back from `multi` to `single` is not supported.
+
+1. **Identity provider first.** In `multi`, a token without a `tenant_id` claim is a host token, not a user of the organisation, so after the switch your people could not sign in. Before anything else, make the provider add `tenant_id` to the tokens of the people who use the application today, with the value of `eolent.tenancy.built-in-tenant-id` (in `src/main/resources/application.properties`). A `single` host accepts a token that carries that claim, so this step can be taken, and checked, while the application still runs as it does today.
+2. **Take a backup** (`bash backup.sh`, step 5) and note the built-in tenant's id and name.
+3. **One change of code and configuration**, built and tagged as a release (step 4):
+   - in `build.gradle.kts`, add `implementation(libs.eolent.tenants)` next to `libs.eolent.identity`;
+   - in `application.properties`, replace `eolent.tenancy.mode=single` by `eolent.tenancy.mode=multi` (or delete it: `multi` is the default), and delete `eolent.tenancy.built-in-tenant-id` and `eolent.tenancy.built-in-tenant-name` (a `multi` host refuses both; the same lines in `application-dev.properties` and `application-local-idp.properties` too, if you use those profiles);
+   - in `deploy/.env`, delete `EOLENT_IDENTITY_BOOTSTRAP_TENANT_ADMINISTRATORS_*` (a `multi` host refuses it) and add the built-in tenant as the first tenant, **with its id**: `EOLENT_TENANTS_SEED_0_ID` the built-in tenant's id, `EOLENT_TENANTS_SEED_0_SLUG` a slug you choose, `EOLENT_TENANTS_SEED_0_NAME` its name. Leave `EOLENT_TENANTS_SEED_0_ADMINISTRATOR_EMAIL` out: its administrators exist already, and an address given there would be invited again;
+   - in `eolent.json`, set `"tenancy": "multi"`.
+4. **Migrate and restart**: set `APP_VERSION` and run `docker compose up -d --build`. `migrate` adds the tenants module's tables, and the host inserts the built-in tenant with the id you gave it. Its creation event makes the identity module ensure the administrator role (which exists, so nothing changes) and invites nobody; users, roles and pending invitations stay as they are. A start that keeps one of the refused settings stops with a message before it serves anything; a `SEED_0_ID` that is not the built-in tenant's id does not stop: it creates an empty second tenant and your data stays in the first, so check the id.
+5. **Register a host operator** to create further tenants: `EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_ISSUER`, `_SUBJECT` and `_DISPLAY_NAME`, the `iss` and `sub` of that person's token (it takes effect while the deployment has no operator). A token with no `tenant_id` now belongs to a host operator, never to a user of the first tenant.
+
+Eolent's integration test for this move (`SingleToMultiTest` in the identity module) writes roles and users in `single`, restarts the same database as `multi` with this configuration and reads them back, on PostgreSQL and MySQL. It does not cover your own modules' tables, which follow the rule above, or your identity provider's configuration: check both on a copy of your data before you do this in production.
+
+{{/Single}}
 ## What this does not cover
 
 Point-in-time recovery (between two nightly dumps), telemetry, and more than one instance of the host behind a load balancer are not part of this kit.
