@@ -32,8 +32,8 @@ A `single` deployment refuses to start with `fixed-tenant-id`, `base-domain`, `r
 (404, left out of the OpenAPI description). The identity module runs without the tenants module. In `single` it has no host operators: it refuses
 `eolent.identity.bootstrap.host-operators`, `eolent.identity.host-seed` and `eolent.identity.sign-in.group-roles.host-roles`,
 a token with no tenant claim is a user of the built-in tenant, and the first administrators are the addresses of
-`eolent.identity.bootstrap.tenant-administrators`. `eolent new` makes `multi` applications until step K-S3 of the
-[plan](plans/single-mode-tenancy.md).
+`eolent.identity.bootstrap.tenant-administrators`. `eolent new` makes a `single` application unless it is given
+`--tenancy multi`.
 
 ## Permissions: `eolent.access.*`
 

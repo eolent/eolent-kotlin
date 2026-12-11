@@ -16,6 +16,7 @@ staging=$(cd "$2" && pwd)
 idp="$3"
 mode="${4:-deployment}"
 [[ "$mode" == deployment || "$mode" == local-idp ]] || { echo "the fourth argument is local-idp or nothing" >&2; exit 2; }
+TENANCY="$(jq -r '.tenancy // "multi"' "$app/eolent.json")"
 [[ "$(jq -r .database "$app/eolent.json")" == postgresql ]] || { echo "the check runs an application made with --database postgresql" >&2; exit 2; }
 (cd "$app" && ./gradlew --no-daemon -q bootJar -Peolent.repository="$staging")
 
@@ -38,19 +39,27 @@ env_file() {
 
 start_host() {
   [[ "$mode" == deployment ]] || start_local_host
-  local env line
+  local env line first_lines
+  if [[ "$TENANCY" == single ]]; then
+    # One tenant, no host operator: the first administrator is invited by the address, as deploy/.env.example says.
+    first_lines=("EOLENT_IDENTITY_BOOTSTRAP_TENANT_ADMINISTRATORS_0=$FIRST_ADMINISTRATOR_EMAIL")
+  else
+    first_lines=(
+      "EOLENT_TENANTS_SEED_0_ID=$FIRST_TENANT_ID"
+      "EOLENT_TENANTS_SEED_0_SLUG=$FIRST_TENANT_SLUG"
+      "EOLENT_TENANTS_SEED_0_NAME=$FIRST_TENANT_NAME"
+      "EOLENT_TENANTS_SEED_0_ADMINISTRATOR_EMAIL=$FIRST_ADMINISTRATOR_EMAIL"
+      "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_ISSUER=$IDP_ISSUER"
+      "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_SUBJECT=$HOST_OPERATOR_SUBJECT"
+      "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_DISPLAY_NAME=Host operator"
+    )
+  fi
   env="$(env_file \
     "DATABASE_PASSWORD=$DB_PASSWORD" \
     "EOLENT_CURSOR_KEY=$CURSOR_KEY" \
     "EOLENT_JWT_ISSUER_URI=$IDP_ISSUER" \
     "EOLENT_JWT_AUDIENCE=$IDP_AUDIENCE" \
-    "EOLENT_TENANTS_SEED_0_ID=$FIRST_TENANT_ID" \
-    "EOLENT_TENANTS_SEED_0_SLUG=$FIRST_TENANT_SLUG" \
-    "EOLENT_TENANTS_SEED_0_NAME=$FIRST_TENANT_NAME" \
-    "EOLENT_TENANTS_SEED_0_ADMINISTRATOR_EMAIL=$FIRST_ADMINISTRATOR_EMAIL" \
-    "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_ISSUER=$IDP_ISSUER" \
-    "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_SUBJECT=$HOST_OPERATOR_SUBJECT" \
-    "EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_DISPLAY_NAME=Host operator")"
+    "${first_lines[@]}")"
   echo "--- the .env of the check"
   grep -vE '^(#|$)' "$env" | sed -E 's/^(DATABASE_PASSWORD|EOLENT_CURSOR_KEY)=.*/\1=(set)/'
   # As compose reads an env_file: KEY=VALUE lines, the rest of the line is the value (no quotes, no expansion).
@@ -58,6 +67,10 @@ start_host() {
     if [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then export "${line?}"; fi
   done < "$env"
   rm -f "$env"
+  # The reference provider puts a tenant_id (Acme's) into every token. A single host has no tenant claim to read: it
+  # is told another name for the claim, so the tokens are, to it, tokens with no tenant claim, as a provider that adds
+  # none gives (a tenant_id that names another tenant is refused, which is the right answer for a provider that adds one).
+  [[ "$TENANCY" != single ]] || export EOLENT_IDENTITY_SIGN_IN_CLAIMS_TENANT=no_tenant_claim
   export SPRING_PROFILES_ACTIVE=production SERVER_PORT="$HOST_PORT" \
     SPRING_DATASOURCE_URL="$DB_URL" SPRING_DATASOURCE_USERNAME="$DB_USER" SPRING_DATASOURCE_PASSWORD="$DATABASE_PASSWORD"
   cd "$app"

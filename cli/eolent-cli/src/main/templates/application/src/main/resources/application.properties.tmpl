@@ -14,5 +14,12 @@ spring.datasource.password=${DB_PASSWORD:}
 # The application's own tables, one folder per database (V1__..., V2__...); Eolent's tables have their own histories.
 spring.flyway.locations=classpath:db/migration/{vendor}
 spring.jpa.open-in-view=false
+{{#Single}}
+# One tenant (hub ADR 0017): every request runs in it, so no token needs a tenant claim, and there are no host operators.
+# Its id is part of the data in the database: never change it. To serve several tenants later, see DEPLOYMENT.md.
+eolent.tenancy.mode=single
+eolent.tenancy.built-in-tenant-id={{BuiltInTenantId}}
+eolent.tenancy.built-in-tenant-name={{Name}}
+{{/Single}}
 # The key of list cursors (32 random bytes, base64): set EOLENT_CURSOR_KEY outside development.
 eolent.list.cursor-key=${EOLENT_CURSOR_KEY}

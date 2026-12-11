@@ -59,6 +59,10 @@ With Claude Code, the [Eolent plugin](https://github.com/eolent/eolent-claude-pl
 
 `eolent new` writes a Gradle application with the platform modules, development settings, a test on a real database, the deployment kit, `AGENTS.md` and `.mcp.json`, and its own pinned copy of the launcher, `eolent/Eolent.java`; from then on, use that one:
 
+### The deployment mode
+
+`eolent new` makes a **`single`** application by default (`--tenancy single`): one organisation, one built-in tenant, no tenants module and no host operators. Every request runs in that tenant, so tokens need no `tenant_id` claim, and the first administrators are the addresses of `eolent.identity.bootstrap.tenant-administrators` (`deploy/.env`), invited at the first start. Entities are tenant-scoped all the same, as the specification's [ADR 0017](https://github.com/eolent/eolent/blob/main/docs/adr/0017-single-and-multi-tenant-deployments.md) promises that such an application can later become `multi`. A platform that serves many customers, each a tenant, with host operators who create them, is `eolent new <Name> --tenancy multi`; `eolent.json` records the mode, and the generated `AGENTS.md`, `README.md` and `DEPLOYMENT.md` describe the one you chose. The rest of this guide shows `multi`, which the sample host and section 2b are: where it matters, a `single` application leaves out the tenants module, the tenant seeds and the host operators.
+
 ```bash
 java eolent/Eolent.java web add --auth own   # the web project, signing in with the host's own tokens (Node.js 22.18 or newer)
 java eolent/Eolent.java module add Tracking --entity Ticket --field title:string:required --ui

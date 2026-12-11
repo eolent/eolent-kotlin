@@ -54,7 +54,8 @@ internal class WriteTools(
         val words =
             when (name) {
                 "new_application" -> {
-                    listOf("new", text("name")!!) + Inputs.flag(arguments, "here")
+                    // The mode is always passed, so what a call without tenancy makes never depends on a default here.
+                    listOf("new", text("name")!!, "--tenancy", text("tenancy") ?: "single") + Inputs.flag(arguments, "here")
                 }
 
                 "add_module" -> {
@@ -250,9 +251,8 @@ internal object Inputs {
                 "auth is none or key"
             }
 
-            name == "new_application" && tenancy != null && tenancy != "multi" -> {
-                "tenancy: a Kotlin application of this version is multi (the tenants module and host operators); " +
-                    "single is not supported yet"
+            name == "new_application" && tenancy != null && tenancy !in tenancies -> {
+                "tenancy is single or multi"
             }
 
             name == "add_module" || name == "add_entity" -> {
@@ -300,6 +300,7 @@ internal object Inputs {
     }
 
     private val webAuths = setOf("oidc", "own", "proxy")
+    private val tenancies = setOf("single", "multi")
     private val clientAuths = setOf("none", "key")
 
     private fun requiredOf(name: String): List<String> =

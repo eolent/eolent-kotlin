@@ -171,7 +171,7 @@ jobs:
           fi
 
   generated-application:
-    name: generated application (${{ matrix.database }})
+    name: generated application (${{ matrix.database }}, ${{ matrix.tenancy }})
     # `eolent new` as a user runs it: the launcher, pinned to the command line built here, takes the jar from the staging
     # repository and writes an application, which then builds and runs its tests (Testcontainers) on the Eolent
     # artifacts of this commit, from the same staging repository.
@@ -180,6 +180,7 @@ jobs:
       fail-fast: false
       matrix:
         database: [postgresql, mysql]
+        tenancy: [single, multi]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -199,13 +200,13 @@ jobs:
         working-directory: ${{ runner.temp }}
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
-        run: java launcher/Eolent.java new Tickets --database ${{ matrix.database }}
+        run: java launcher/Eolent.java new Tickets --database ${{ matrix.database }} --tenancy ${{ matrix.tenancy }}
       - name: A repeated run changes nothing
         working-directory: ${{ runner.temp }}/Tickets
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
-          java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --json > "$RUNNER_TEMP/repeat.json"
+          java eolent/Eolent.java new Tickets --here --database ${{ matrix.database }} --tenancy ${{ matrix.tenancy }} --json > "$RUNNER_TEMP/repeat.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
       - name: eolent module add and entity add, with a field of every type, a field of values, secrets, a lookup and references (their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
@@ -347,7 +348,7 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
-          java launcher/Eolent.java new Tickets
+          java launcher/Eolent.java new Tickets --tenancy multi
           cd Tickets
           java eolent/Eolent.java web add --auth ${{ matrix.auth }}
           java eolent/Eolent.java module add TimeTracking --entity Project --ui
@@ -427,7 +428,7 @@ jobs:
         run: cat "$RUNNER_TEMP/deployment-kit.log" || true
 
   deployment-kit:
-    name: deployment kit (${{ matrix.database }})
+    name: deployment kit (${{ matrix.database }}, ${{ matrix.tenancy }})
     # The deployment kit of a generated application (deploy/, Dockerfile): the image builds with this commit's Eolent
     # artifacts, the stack comes up in order (database, migrate exits 0, host healthy), Caddy passes /openapi and not
     # /health, only Caddy is published, the first tenant of .env is created, and a second start changes nothing
@@ -437,6 +438,7 @@ jobs:
       fail-fast: false
       matrix:
         database: [postgresql, mysql]
+        tenancy: [single, multi]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -452,7 +454,7 @@ jobs:
           sha=$(sha256sum "$jar" | cut -d' ' -f1)
           mkdir -p "$RUNNER_TEMP/launcher"
           sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
-          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Tickets --database ${{ matrix.database }}
+          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Tickets --database ${{ matrix.database }} --tenancy ${{ matrix.tenancy }}
       - run: tools/cli/check-deployment-kit.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
       - name: The stack's log
         if: failure()
@@ -485,7 +487,7 @@ jobs:
           sha=$(sha256sum "$jar" | cut -d' ' -f1)
           mkdir -p "$RUNNER_TEMP/launcher"
           sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
-          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Shop --database ${{ matrix.database }}
+          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Shop --database ${{ matrix.database }} --tenancy multi
       - run: tools/cli/check-conformance.sh "$RUNNER_TEMP/Shop" build/staging-deploy "$(tr -d '[:space:]' < hub-ref.txt)"
 
   hub-copy:
@@ -631,12 +633,16 @@ jobs:
         run: "$IDP/up.sh reset"
 
   reference-idp-generated:
-    name: reference identity provider (generated application)
+    name: reference identity provider (generated application, ${{ matrix.tenancy }})
     # The same checks as the job above (tools/reference-idp/check.sh) against an application made by `eolent new`
     # (tools/cli/check-reference-idp.sh): its jar under the production profile, migrated first as the kit's migrate
     # service does, with only the lines of its deploy/.env.example filled in for the provider: no seed, no own key.
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tenancy: [single, multi]
     steps:
       - uses: actions/checkout@v7
       - name: eolent-dotnet at dotnet-ref.txt (the reference identity provider lives there)
@@ -662,7 +668,7 @@ jobs:
           sha=$(sha256sum "$jar" | cut -d' ' -f1)
           mkdir -p "$RUNNER_TEMP/launcher"
           sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
-          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Tickets --database postgresql
+          cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Tickets --database postgresql --tenancy ${{ matrix.tenancy }}
       - run: tools/cli/check-reference-idp.sh "$RUNNER_TEMP/Tickets" build/staging-deploy "$IDP"
       - name: The same application run locally (the local-idp profile and host-env.sh, as its AGENTS.md says)
         run: tools/cli/check-reference-idp.sh "$RUNNER_TEMP/Tickets" build/staging-deploy "$IDP" local-idp

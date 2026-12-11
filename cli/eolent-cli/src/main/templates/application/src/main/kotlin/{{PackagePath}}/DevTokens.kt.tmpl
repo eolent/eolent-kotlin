@@ -22,18 +22,31 @@ class DevTokens {
         ApplicationRunner {
             val issuer = tokens.ifAvailable ?: return@ApplicationRunner
             val admin = Caller(PrincipalKind.USER, UUID.fromString(ADMINISTRATOR), UUID.fromString(TENANT))
+{{#Single}}
+            // A person of a single deployment needs no tenant claim.
+            println("DEV TOKEN admin@{{name}}.example: ${issuer.issue(admin, tenantClaim = false)}")
+{{/Single}}
+{{#Multi}}
             println("DEV TOKEN admin@{{name}}.example: ${issuer.issue(admin)}")
+{{/Multi}}
         }
 
     companion object {
+{{#Single}}
+        /** The built-in tenant (application.properties) and the administrator seeded in application-dev.properties. */
+{{/Single}}
+{{#Multi}}
         /** The development tenant and its administrator, as seeded in application-dev.properties. */
+{{/Multi}}
         const val TENANT = "{{DevTenantId}}"
         const val ADMINISTRATOR = "{{DevAdministratorId}}"
 
+{{#Multi}}
         /** A second tenant and its administrator, for the tests of tenant isolation. */
         const val SECOND_TENANT = "{{DevSecondTenantId}}"
         const val SECOND_ADMINISTRATOR = "{{DevSecondAdministratorId}}"
 
+{{/Multi}}
         /** A user of the first tenant with no role, for the tests of a missing permission. */
         const val NO_ROLE_USER = "{{DevNoRoleUserId}}"
     }

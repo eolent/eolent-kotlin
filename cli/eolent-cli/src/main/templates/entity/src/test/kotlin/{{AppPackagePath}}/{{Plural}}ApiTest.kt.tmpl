@@ -402,12 +402,14 @@ class {{Plural}}ApiTest
             assertEquals("{{TestIsolated}}", assertNotNull(own.responseBody)["{{display}}"])
         }
 
+{{/Isolation}}
+{{#NoRole}}
         @Test
         fun `a user without the permission is refused`() {
             val none = tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.NO_ROLE_USER), UUID.fromString(DevTokens.TENANT)))
             client.get().uri("/api/v1/{{path}}").header("Authorization", "Bearer $none").exchange().expectStatus().isForbidden
-{{/Isolation}}
-{{#IsolationCreate}}
+{{/NoRole}}
+{{#NoRoleCreate}}
             client
                 .post()
                 .uri("/api/v1/{{path}}")
@@ -417,11 +419,11 @@ class {{Plural}}ApiTest
                 .exchange()
                 .expectStatus()
                 .isForbidden
-{{/IsolationCreate}}
-{{#Isolation}}
+{{/NoRoleCreate}}
+{{#NoRole}}
         }
 
-{{/Isolation}}
+{{/NoRole}}
 {{#Lookup}}
         // The codes of the starting rows in the list sorted by sortOrder. The rows are made when the tenant's event is
         // delivered, a moment after the start, so the list is read until they are there or the wait is over.

@@ -184,7 +184,7 @@ class McpServerTest {
                         "module" to "Tracker",
                         "fields" to listOf(mapOf("name" to "a", "type" to "string", "values" to listOf("Open"), "default" to "Shut")),
                     ),
-                "new_application" to mapOf("name" to "Other", "tenancy" to "single"),
+                "new_application" to mapOf("name" to "Other", "tenancy" to "several"),
                 "add_client" to module + mapOf("service" to "Cnb", "auth" to "oidc"),
                 "add_client" to module + mapOf("service" to "Cnb", "prefix" to "Acme"),
                 "add_job" to module + mapOf("name" to "Load", "runPermission" to "no"),

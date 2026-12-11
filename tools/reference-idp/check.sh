@@ -24,9 +24,13 @@
 #                                             the first tenant to seed: always the provider's Acme (its id is the one
 #                                             the provider's tokens name), whose users the checks sign in with
 #   WORK                                      a folder of this run, deleted when it ends (for the host's files)
+#   TENANCY                                   the host's deployment mode, single or multi (the caller may set it; multi when
+#                                             not): a single host has no host operators, so the checks of the second tenant
+#                                             and of the host operator become the checks that the host side is not there
 #   HOST_OPERATOR_SUBJECT                     the subject of the first host operator (its issuer is IDP_ISSUER)
 # Needs Docker (a PostgreSQL), curl, jq, openssl and python3.
 set -euo pipefail
+TENANCY="${TENANCY:-multi}"
 
 [ -n "${idp:-}" ] && declare -F start_host >/dev/null || { echo "set idp and define start_host before sourcing check.sh" >&2; exit 2; }
 idp="$(cd "$idp" && pwd)"
@@ -113,7 +117,13 @@ echo "-- the first administrator (the invitation of the tenants seed, auto-provi
 code=000
 for _ in $(seq 1 30); do code="$(call "$acme_admin" GET /api/v1/me/access)" || code=000; [ "$code" = 200 ] && break; sleep 1; done
 expect "$code" 200 "admin@acme.test signs in and reads /api/v1/me/access"
-[ "$(jq -r '.tenantName // empty' "$work/body")" = "Acme" ] && ok "the access response names the tenant" || bad "no tenantName Acme in: $(cat "$work/body")"
+if [ "$TENANCY" = single ]; then
+  # The built-in tenant has the application's own name.
+  [ -n "$(jq -r '.tenantName // empty' "$work/body")" ] && ok "the access response names the built-in tenant" || bad "no tenantName in: $(cat "$work/body")"
+  [ "$(jq -r '.tenancy // empty' "$work/body")" = single ] && ok "the access response says single" || bad "tenancy is not single in: $(cat "$work/body")"
+else
+  [ "$(jq -r '.tenantName // empty' "$work/body")" = "Acme" ] && ok "the access response names the tenant" || bad "no tenantName Acme in: $(cat "$work/body")"
+fi
 holds Identity.Users.Invite && ok "the administrator holds Identity.Users.Invite" || bad "the administrator lacks Identity.Users.Invite: $(cat "$work/body")"
 
 echo "-- a person without an invitation"
@@ -126,6 +136,14 @@ expect "$(call "$acme_admin" POST /api/v1/users '{"email":"user@acme.test","disp
 expect "$(call "$acme_user" GET /api/v1/me/access)" 200 "user@acme.test signs in after the invitation"
 holds Identity.Users.Invite && bad "the invited user holds Identity.Users.Invite without a role" || ok "the invited user holds no administrator permission"
 expect "$(call "$acme_user" GET /api/v1/users)" 403 "the user without a role cannot list users"
+
+if [ "$TENANCY" = single ]; then
+  echo "-- single: there is no host side"
+  operator="$("$idp/login.sh" zitadel-admin@eolent-host.localhost)"
+  expect "$(call "$operator" GET /api/v1/me/access)" 401 "the provider's host user is nobody here: no host operator, no invitation"
+  expect "$(call "$acme_admin" GET /api/v1/tenants)" 404 "the host operations are not served"
+  exit "$failed"
+fi
 
 echo "-- the host operator creates a second tenant; add-tenant.sh gives it an organisation with that tenant's id"
 suffix="$(openssl rand -hex 4)"

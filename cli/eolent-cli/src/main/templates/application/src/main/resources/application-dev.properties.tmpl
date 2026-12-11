@@ -12,6 +12,16 @@ eolent.secrets.current-key=dev
 # The application signs its own tokens (OwnTokenIssuer); their subject is the principal id.
 eolent.jwt.secret={{DevJwtSecret}}
 eolent.identity.sign-in.principal-id-issuers=urn:eolent:own-token-issuer
+{{#Single}}
+# The administrator of the one tenant, and a user with no role: the generated API tests check that a user without the
+# permission is refused.
+eolent.identity.seed[0].principal-id={{DevAdministratorId}}
+eolent.identity.seed[0].email=admin@{{name}}.example
+eolent.identity.seed[0].administrator=true
+eolent.identity.seed[1].principal-id={{DevNoRoleUserId}}
+eolent.identity.seed[1].email=no-role@{{name}}.example
+{{/Single}}
+{{#Multi}}
 # A first tenant and its administrator.
 eolent.tenants.seed[0].id={{DevTenantId}}
 eolent.tenants.seed[0].slug=main
@@ -32,3 +42,4 @@ eolent.identity.seed[1].administrator=true
 eolent.identity.seed[2].tenant-id={{DevTenantId}}
 eolent.identity.seed[2].principal-id={{DevNoRoleUserId}}
 eolent.identity.seed[2].email=no-role@{{name}}.example
+{{/Multi}}
