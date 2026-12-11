@@ -1,0 +1,41 @@
+{
+  "fixturesVersion": "0.1",
+  "tenants": {
+    "a": {
+      "id": "6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10",
+      "slug": "alpha"
+    }
+  },
+  "principals": {
+    "tenantA": {
+      "tokenEnv": "EOLENT_TOKEN_TENANT_A"
+    },
+    "tenantALimited": {
+      "tokenEnv": "EOLENT_TOKEN_TENANT_A_LIMITED"
+    },
+    "noTenantClaim": {
+      "tokenEnv": "EOLENT_TOKEN_NO_TENANT_CLAIM"
+    },
+    "otherTenantClaim": {
+      "tokenEnv": "EOLENT_TOKEN_OTHER_TENANT_CLAIM"
+    }
+  },
+  "resource": {
+    "collectionPath": "/api/v1/widgets",
+    "createBody": {
+      "name": "conformance widget"
+    },
+    "updateBody": {
+      "name": "conformance widget, changed"
+    },
+    "permission": "Widgets.Widgets.Create",
+    "sortProperty": "name"
+  },
+  "userInvitation": { "path": "/api/v1/users", "body": { "email": "{unique}@alpha.example" } },
+  "deployment": {
+    "tenancy": "single",
+    "hostOnlyPaths": ["/api/v1/tenants"],
+    "capabilities": ["audit", "concurrency", "idempotency", "localization"],
+    "culture": "cs"
+  }
+}

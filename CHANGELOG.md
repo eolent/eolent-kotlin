@@ -3,6 +3,10 @@
 What changed in each release of the `com.eolentislabs.eolent` artifacts, and what an upgrade asks of you. While the
 version is `0.x`, a release may break things; every break is listed here ([stability](docs/stability.md)).
 
+## Unreleased
+
+- **Added: the conformance sample and generated applications run in `single` mode** (step K-S4 of `docs/plans/single-mode-tenancy.md`). The sample host (`samples/conformance-host`, not published) has a profile `single`: the hub's tenant "a" as the built-in tenant, no tenants module, no host principals, tokens without `tenant_id` and the tokens of the single-mode category (`EOLENT_TOKEN_NO_TENANT_CLAIM`, `EOLENT_TOKEN_OTHER_TENANT_CLAIM`), with `conformance-fixtures-single.json`. CI runs the hub's suite on it (PostgreSQL 18 and MySQL 9.7), and the conformance job of a generated application runs on a `single` application on both databases and on a `multi` one on PostgreSQL. Nothing in the published artifacts changes.
+
 ## 0.2.0-alpha.8
 
 Secrets of records, the `single` tenancy mode, lookups through MCP and the fixes below. This release is being cut on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.8` (one version for all of Eolent, hub ADR 0024); the line's release is made for a security advisory in the .NET stack's `Microsoft.Bcl.Cryptography` dependency, which the Kotlin artifacts do not use, so nothing in this list fixes a vulnerability (the per-row protection of webhook signing secrets is a hardening, not a fix for a known exposure). The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.8`.
