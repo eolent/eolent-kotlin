@@ -201,14 +201,18 @@ class McpServerTest {
         val fields = listOf(mapOf("name" to "a", "type" to "string"))
         val refused =
             listOf(
-                priority + ("rows" to listOf(mapOf("code" to "High"))),
-                priority + ("lookup" to true) + ("fields" to fields),
-                priority + ("lookup" to true) + ("rows" to listOf(mapOf("name" to "High"))),
-                priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "A=B"))),
-                priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "High", "name" to " "))),
-                priority + ("lookup" to true) + ("rows" to "High"),
+                priority + ("rows" to listOf(mapOf("code" to "High"))) to "rows",
+                priority + ("lookup" to true) + ("fields" to fields) to "fields",
+                priority + ("lookup" to true) + ("rows" to listOf(mapOf("name" to "High"))) to "needs a code",
+                priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "A=B"))) to "cannot contain '='",
+                priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "High", "name" to " "))) to "1 or more characters",
+                priority + ("lookup" to true) + ("rows" to "High") to "rows is a list",
             )
-        for (arguments in refused) assertTrue(server().call("add_entity", arguments).isError, "$arguments")
+        for ((arguments, named) in refused) {
+            val result = server().call("add_entity", arguments)
+            val text = (result.content().single() as McpSchema.TextContent).text()
+            assertTrue(result.isError && text.contains(named), "$arguments: $text")
+        }
         assertTrue(runs.isEmpty())
         assertFalse(app.resolve("modules").exists())
     }
