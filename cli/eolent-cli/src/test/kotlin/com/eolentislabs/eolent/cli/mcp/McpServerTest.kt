@@ -207,6 +207,9 @@ class McpServerTest {
                 priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "A=B"))) to "cannot contain '='",
                 priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "High", "name" to " "))) to "1 or more characters",
                 priority + ("lookup" to true) + ("rows" to "High") to "rows is a list",
+                // the command line's own checks, which the server meets before anything is written
+                priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "high"))) to "PascalCase",
+                priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "High"), mapOf("code" to "High"))) to "given twice",
             )
         for ((arguments, named) in refused) {
             val result = server().call("add_entity", arguments)
