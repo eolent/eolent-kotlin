@@ -2,22 +2,24 @@ package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.identity.application.GroupMappingReport
 import com.eolentislabs.eolent.identity.application.GroupMappingReports
-import com.eolentislabs.eolent.web.openapi.ApiNotNull
 import com.eolentislabs.eolent.web.security.EolentOperation
 import com.fasterxml.jackson.annotation.JsonInclude
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
 
-/** One mapping row in the report of the mapping. */
+/**
+ * One mapping row in the report of the mapping. A value that is not there is left out of the answer (`@JsonInclude`), and the
+ * description shows it required and nullable, as the one the web kit is generated from does.
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public data class GroupMappingRowResponse(
     val group: String,
     val role: String,
     val scope: String,
     val holders: Int,
-    @ApiNotNull val tenantsWithoutRole: Int? = null,
-    @ApiNotNull val lastSeenAt: Instant? = null,
+    val tenantsWithoutRole: Int?,
+    val lastSeenAt: Instant?,
 )
 
 /** A group that tokens carried and no row maps. */
@@ -32,7 +34,7 @@ public data class UnmappedGroupResponse(
 public data class TokensWithoutGroupsResponse(
     val claim: String,
     val count: Long,
-    @ApiNotNull val lastSeenAt: Instant? = null,
+    val lastSeenAt: Instant?,
 )
 
 /** One row of the external source's mapping in the report. */
@@ -43,7 +45,7 @@ public data class ExternalGrantRowResponse(
     val scope: String,
     val grants: List<String>,
     val answers: Long,
-    @ApiNotNull val lastAllowedAt: Instant? = null,
+    val lastAllowedAt: Instant?,
 )
 
 /** The report of the mapping: what tokens carried over the last 90 days. It never says what exists at the company. */
@@ -55,7 +57,7 @@ public data class GroupMappingResponse(
     val unmappedGroups: List<UnmappedGroupResponse>,
     val unmappedTruncated: Boolean,
     val tokensWithoutGroups: TokensWithoutGroupsResponse,
-    @ApiNotNull val externalGrants: List<ExternalGrantRowResponse>? = null,
+    val externalGrants: List<ExternalGrantRowResponse>?,
 )
 
 /** The host operation that reports what the mapping of groups, and of the external source's permissions, matched. */
