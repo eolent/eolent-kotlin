@@ -532,13 +532,27 @@ private fun testNames(length: Int): Map<String, String> {
     return names + ("TestSearch" to if (short) TEST_NAMES.getValue("first").uppercase(Locale.ROOT) else "IRS")
 }
 
+/** A decimal that fits precision [precision] and scale [scale]: 12.50 when that does, else the nearest that does. */
+internal fun decimalSample(
+    precision: Int,
+    scale: Int,
+): String {
+    val integerDigits = precision - scale
+    return when {
+        scale == 0 -> "12".take(precision)
+        integerDigits == 0 -> "0.5"
+        integerDigits == 1 -> "1.50"
+        else -> "12.50"
+    }
+}
+
 /** A value of [field] that the generated test sends. */
 internal fun testSample(field: EntityField): String =
     when (field.type) {
         FieldType.STRING -> "\"${field.default ?: field.values.firstOrNull() ?: testText(field)}\""
         FieldType.SECRET -> "\"sample-secret-1\""
         FieldType.INT, FieldType.LONG -> "1"
-        FieldType.DECIMAL -> "\"12.50\""
+        FieldType.DECIMAL -> "\"${decimalSample(field.precision, field.scale)}\""
         FieldType.BOOL -> "true"
         FieldType.DATE -> "\"2026-01-15\""
         FieldType.DATETIME -> "\"2026-01-15T10:00:00Z\""

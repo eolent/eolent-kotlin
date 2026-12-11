@@ -108,4 +108,17 @@ class EntityFieldTest {
             assertEquals(""""title" to "$title", "code" to "cod"""", tests.values().getValue("TestCreateBody"))
         }
     }
+
+    @Test
+    fun `the generated test sends a decimal that fits the precision and scale`() {
+        val expected = mapOf("10,2" to "12.50", "3,2" to "1.50", "3,3" to "0.5", "10,0" to "12", "1,0" to "1", "2,1" to "1.50")
+        for ((precision, sample) in expected) {
+            val (fields, problem) = EntityField.parseAll(listOf("title:string:required", "rate:decimal:required:precision=$precision"))
+            assertNull(problem)
+            assertEquals(""""$sample"""", testSample(fields[1]), precision)
+            val (p, s) = precision.split(',').map(String::toInt)
+            val number = java.math.BigDecimal(sample).stripTrailingZeros()
+            assertTrue(number.scale() <= s && number.precision() - number.scale() <= p - s, precision)
+        }
+    }
 }

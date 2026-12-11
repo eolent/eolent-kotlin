@@ -9,6 +9,7 @@
 # the profile `web`: Caddy serves the web project's built files at / (and a record's address, a single page application)
 # and still passes /api and /openapi to the host.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/retry.sh"
 app=$(cd "$1" && pwd)
 staging=$(cd "$2" && pwd)
 port=18088
@@ -57,7 +58,9 @@ wait_healthy() {
   fail "the host did not become healthy"
 }
 
-compose up -d --build
+# Built apart from the start: only the build downloads, so only it is retried (retry.sh).
+retry compose build || fail "the images did not build"
+compose up -d
 wait_healthy
 [[ "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -a -q migrate)")" == 0 ]] || fail "migrate did not exit with 0"
 echo "ok    the stack is up in order: database, migrate (exit 0), host (healthy)"
