@@ -3,6 +3,10 @@
 What changed in each release of the `com.eolentislabs.eolent` artifacts, and what an upgrade asks of you. While the
 version is `0.x`, a release may break things; every break is listed here ([stability](docs/stability.md)).
 
+## Unreleased
+
+- **Added: the procedure from `single` to `multi`** (step K-S5 of `docs/plans/single-mode-tenancy.md`). The generated `DEPLOYMENT.md` of a `single` application has the section "From one organisation to many tenants (single to multi)": the tenant claim at the identity provider first, then one change of code and configuration (the tenants module, `eolent.tenancy.mode=multi`, no built-in tenant settings, `eolent.tenants.seed` with the built-in tenant's id, slug and name and no administrator address), migration, restart. Going back to `single` is not supported. `SingleToMultiTest` runs the move on one database, on PostgreSQL and MySQL, for what the identity module keeps. Nothing in the artifacts changes: `eolent.tenants.seed[n].id` already existed.
+
 ## 0.2.0-alpha.8
 
 Secrets of records, the `single` tenancy mode, lookups through MCP and the fixes below. This release is being cut on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.8` (one version for all of Eolent, hub ADR 0024); the line's release is made for a security advisory in the .NET stack's `Microsoft.Bcl.Cryptography` dependency, which the Kotlin artifacts do not use, so nothing in this list fixes a vulnerability (the per-row protection of webhook signing secrets is a hardening, not a fix for a known exposure). The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.8`.
