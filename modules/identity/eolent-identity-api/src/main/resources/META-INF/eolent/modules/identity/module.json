@@ -6,7 +6,8 @@
   "description": "The users of a tenant (invited, active, disabled), its roles, the permissions of its roles and who holds them. It supplies the grants the permission checker reads and tells a caller what it may do.",
   "dependencies": [
     {
-      "name": "tenants"
+      "name": "tenants",
+      "optional": true
     }
   ],
   "permissions": [

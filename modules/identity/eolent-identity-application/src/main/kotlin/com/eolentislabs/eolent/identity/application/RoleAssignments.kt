@@ -82,6 +82,18 @@ public class RoleAssignments(
     }
 
     /**
+     * The first administrator a `single` deployment is configured with: [email] is invited to the administrator role of
+     * the current tenant, once. An address that already has an invitation or a user is left as it is, so a start never
+     * gives the role back to someone it was taken from.
+     */
+    public fun inviteFirstAdministrator(
+        email: String,
+        outbox: Outbox,
+    ) {
+        if (stores.principals.findByEmail(Principal.normalizeEmail(email)) == null) stageAdministrator(email, outbox)
+    }
+
+    /**
      * The first administrator of the current tenant, in the caller's unit of work: a user with the address who holds
      * the administrator role; a user the tenant knows by the address gets the role, and is enabled again when it was
      * disabled. Idempotent, as the event that leads

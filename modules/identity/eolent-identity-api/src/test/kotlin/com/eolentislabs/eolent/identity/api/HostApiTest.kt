@@ -186,6 +186,50 @@ class HostApiTest
             assertEquals(401, call("GET", "$ROLES", token = operatorToken("nobody-${UUID.randomUUID()}")).status)
         }
 
+        private fun tenant(): UUID {
+            val slug = "report-${UUID.randomUUID().toString().take(8)}"
+            val id = call("POST", "/api/v1/tenants", mapOf("slug" to slug, "name" to slug)).body!!.get("id").stringValue()
+            dispatcher.dispatchDue()
+            return UUID.fromString(id)
+        }
+
+        private fun administratorOf(tenantId: UUID): String =
+            call("GET", "/api/v1/tenants/$tenantId").body!!.get("administrator").stringValue()
+
+        private fun setStatus(
+            tenantId: UUID,
+            status: String,
+        ) {
+            val sql = "update eolent_identity_principal set status = ? where tenant_id = ?"
+            assertEquals(1, jdbc.update(sql, status, SqlVendor.of(dataSource).uuid(tenantId)))
+        }
+
+        @Test
+        fun `the tenants say whether they have an administrator, and only their own`() {
+            val omega = tenant()
+            val sigma = tenant()
+            assertEquals("none", administratorOf(omega))
+
+            // An invitation of one tenant is not the other's.
+            val invite = call("POST", "/api/v1/tenants/$omega/administrators", mapOf("email" to "boss@omega.example"))
+            assertEquals(204, invite.status)
+            assertEquals("invited", administratorOf(omega))
+            assertEquals("none", administratorOf(sigma))
+
+            // The administrator can act once active, and cannot once disabled. The list says what the read of one says.
+            setStatus(omega, "active")
+            assertEquals("active", administratorOf(omega))
+            val listed =
+                call("GET", "/api/v1/tenants?limit=200").body!!.get("items").all().associate {
+                    UUID.fromString(it.get("id").stringValue()) to it.get("administrator").stringValue()
+                }
+            assertEquals("active", listed[omega])
+            assertEquals("none", listed[sigma])
+
+            setStatus(omega, "disabled")
+            assertEquals("none", administratorOf(omega))
+        }
+
         @Test
         fun `a disabled operator is refused at once and holds nothing`() {
             val managers = role("Readers", "Identity.HostRoles.Manage")

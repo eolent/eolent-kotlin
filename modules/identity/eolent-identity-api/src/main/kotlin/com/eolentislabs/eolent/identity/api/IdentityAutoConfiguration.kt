@@ -20,22 +20,27 @@ import com.eolentislabs.eolent.identity.application.TenantCreatedSubscriber
 import com.eolentislabs.eolent.identity.application.UserQueries
 import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.identity.application.UserService
+import com.eolentislabs.eolent.identity.application.isInvitableAddress
 import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
 import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupRoleStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcPrincipalStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleAssignmentStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleGrantStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleStore
+import com.eolentislabs.eolent.identity.infrastructure.JdbcTenantAdministratorReport
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorHandover
+import com.eolentislabs.eolent.tenants.contracts.TenantAdministratorReport
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+import org.springframework.beans.factory.InitializingBean
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.autoconfigure.AutoConfiguration
@@ -138,13 +143,21 @@ public class IdentityAutoConfiguration {
         modules: ModuleSet,
     ): RoleQueries = RoleQueries(stores, modules.permissions)
 
+    /** What the tenants module's host reads say about a tenant's administrator. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantAdministratorReport(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): TenantAdministratorReport = JdbcTenantAdministratorReport(JdbcClient.create(dataSource), schema.vendor)
+
     @Bean
     public fun eolentIdentityTenantCreated(
         roles: RoleService,
         assignments: RoleAssignments,
-        handover: TenantAdministratorHandover,
+        handover: ObjectProvider<TenantAdministratorHandover>,
         unitOfWork: UnitOfWork,
-    ): TenantCreatedSubscriber = TenantCreatedSubscriber(roles, assignments, handover, unitOfWork)
+    ): TenantCreatedSubscriber = TenantCreatedSubscriber(roles, assignments, handover.ifAvailable, unitOfWork)
 }
 
 /** The users of the identity module: invitations, role assignments, the first administrators and the seed. */
@@ -188,48 +201,133 @@ public class IdentityUsersConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public fun eolentTenantAdministratorInvitations(
-        tenants: TenantLookup,
+        tenants: ObjectProvider<TenantLookup>,
         assignments: RoleAssignments,
         unitOfWork: UnitOfWork,
         audit: ObjectProvider<AuditTrail>,
-    ): TenantAdministratorInvitations = TenantAdministratorInvitations(tenants, assignments, unitOfWork, audit.ifAvailable)
+    ): TenantAdministratorInvitations = TenantAdministratorInvitations(tenants.ifAvailable, assignments, unitOfWork, audit.ifAvailable)
+
+    /** Checks the settings against the tenancy mode before anything is written (hub ADR 0017). */
+    @Bean
+    public fun eolentIdentityTenancyCheck(
+        properties: IdentityProperties,
+        tenancy: TenancyOptions,
+        environment: Environment,
+    ): InitializingBean =
+        InitializingBean {
+            val problems = tenancyProblems(properties, tenancy, environment.acceptsProfiles(Profiles.of("production", "prod")))
+            check(problems.isEmpty()) { problems.joinToString(" ") }
+        }
 
     /**
-     * The users of `eolent.identity.seed`, registered at startup: for development, tests and samples only. A host whose
-     * active profiles include `production` or `prod` refuses to start with a seed.
+     * At startup: in a `single` deployment the built-in tenant's administrator role, which no `tenants.tenant.created`
+     * event brings; then the users of `eolent.identity.seed` (development, tests and samples only); then, in `single`,
+     * the first administrators of `eolent.identity.bootstrap.tenant-administrators`.
      */
     @Bean
     public fun eolentIdentitySeed(
         properties: IdentityProperties,
         assignments: RoleAssignments,
-        environment: Environment,
+        roles: RoleService,
+        unitOfWork: UnitOfWork,
+        tenancy: TenancyOptions,
     ): ApplicationRunner =
         ApplicationRunner {
-            if (properties.seed.isEmpty()) return@ApplicationRunner
-            check(!environment.acceptsProfiles(Profiles.of("production", "prod"))) {
-                "eolent.identity.seed is for development and tests: a production host does not start with it."
+            val builtIn = tenancy.builtInTenantId
+            if (builtIn != null) {
+                TenantContext.inTenant(builtIn) {
+                    repeatingLostRaces { unitOfWork.run { roles.ensureAdministratorRole(it) } }
+                }
             }
             properties.seed.forEach { seed ->
-                // The required values are checked when the settings are bound (Seed's init): these never fail.
-                TenantContext.inTenant(checkNotNull(seed.tenantId)) {
+                // The required values are checked when the settings are bound and by the tenancy check.
+                TenantContext.inTenant(checkNotNull(seed.tenantId ?: builtIn)) {
                     // The handler of a new tenant may create the tenant's administrator role at the same moment: the
                     // seed that loses the race on a unique constraint is repeated and finds what the other made.
-                    repeat(SEED_ATTEMPTS - 1) {
-                        try {
-                            return@inTenant assignments.seed(
-                                checkNotNull(seed.principalId),
-                                checkNotNull(seed.email),
-                                seed.administrator,
-                                seed.permissions,
-                            )
-                        } catch (_: UniqueViolationException) {
-                            // Lost the race: the next attempt reads afresh.
-                        }
+                    repeatingLostRaces {
+                        assignments.seed(
+                            checkNotNull(seed.principalId),
+                            checkNotNull(seed.email),
+                            seed.administrator,
+                            seed.permissions,
+                        )
                     }
-                    assignments.seed(checkNotNull(seed.principalId), checkNotNull(seed.email), seed.administrator, seed.permissions)
+                }
+            }
+            if (builtIn != null) {
+                TenantContext.inTenant(builtIn) {
+                    properties.bootstrap.configuredAdministrators().forEach { email ->
+                        repeatingLostRaces { unitOfWork.run { assignments.inviteFirstAdministrator(email, it) } }
+                    }
                 }
             }
         }
+
+    // Instances that start together race on unique constraints: the loser repeats and finds what the other made.
+    private fun <T> repeatingLostRaces(work: () -> T): T {
+        repeat(SEED_ATTEMPTS - 1) {
+            try {
+                return work()
+            } catch (_: UniqueViolationException) {
+                // Lost the race: the next attempt reads afresh.
+            }
+        }
+        return work()
+    }
+
+    internal companion object {
+        fun tenancyProblems(
+            properties: IdentityProperties,
+            tenancy: TenancyOptions,
+            production: Boolean,
+        ): List<String> {
+            val administrators = properties.bootstrap.configuredAdministrators()
+            val builtIn = tenancy.builtInTenantId
+            val common =
+                "eolent.identity.seed is for development and tests: a production host does not start with it."
+                    .takeIf { production && properties.seed.isNotEmpty() }
+            return listOfNotNull(common) +
+                if (builtIn == null) {
+                    multiProblems(properties, administrators)
+                } else {
+                    singleProblems(properties, administrators, builtIn)
+                }
+        }
+
+        private fun multiProblems(
+            properties: IdentityProperties,
+            administrators: List<String>,
+        ): List<String> =
+            listOfNotNull(
+                (
+                    "eolent.identity.bootstrap.tenant-administrators belongs to eolent.tenancy.mode=single; " +
+                        "in multi use eolent.tenants.seed[].administrator-email."
+                ).takeIf { administrators.isNotEmpty() },
+                "eolent.identity.seed: every entry needs tenant-id."
+                    .takeIf { properties.seed.any { it.tenantId == null } },
+            )
+
+        private fun singleProblems(
+            properties: IdentityProperties,
+            administrators: List<String>,
+            builtIn: UUID,
+        ): List<String> =
+            listOfNotNull(
+                "eolent.tenancy.mode=single has no host operators: remove eolent.identity.bootstrap.host-operators."
+                    .takeIf { properties.bootstrap.configuredOperators().isNotEmpty() },
+                "eolent.tenancy.mode=single has no host operators: remove eolent.identity.host-seed."
+                    .takeIf { properties.hostSeed.isNotEmpty() },
+                "eolent.tenancy.mode=single has no host operators: remove eolent.identity.sign-in.group-roles.host-roles."
+                    .takeIf {
+                        properties.signIn.groupRoles.hostRoles
+                            .isNotEmpty()
+                    },
+                "eolent.identity.seed: in a single deployment tenant-id is the built-in tenant's or left out."
+                    .takeIf { properties.seed.any { it.tenantId != null && it.tenantId != builtIn } },
+                "eolent.identity.bootstrap.tenant-administrators: every entry is an e-mail address."
+                    .takeIf { administrators.any { !isInvitableAddress(it) } },
+            )
+    }
 }
 
 private const val DEFAULT_CACHE_SECONDS = 30L
@@ -257,7 +355,12 @@ public data class IdentityProperties(
      */
     public data class Bootstrap(
         val hostOperators: List<BootstrapOperator> = emptyList(),
+        /** The addresses invited as the first administrators of the built-in tenant (`single` only). */
+        val tenantAdministrators: List<String> = emptyList(),
     ) {
+        /** The addresses really configured: empty entries, as unset environment variables leave them, are left out. */
+        public fun configuredAdministrators(): List<String> = tenantAdministrators.filter { it.isNotBlank() }
+
         /**
          * The operators really configured: an entry that is empty throughout is left out, as configuration from
          * environment variables that always names the entry, empty until it is set up, means none.
@@ -384,7 +487,7 @@ public data class IdentityProperties(
 
     /** A seeded user: an active user of [tenantId] with the id [principalId], an administrator or holding [permissions]. */
     public data class Seed(
-        /** Required: the tenant of the user. */
+        /** The tenant of the user; required in `multi`, the built-in tenant when left out in `single`. */
         val tenantId: UUID? = null,
         /** Required: the user's id, the `sub` of the tokens the host accepts for it. */
         val principalId: UUID? = null,
@@ -397,14 +500,11 @@ public data class IdentityProperties(
             // A missing value is named here: the binding reports it with the entry's index.
             val missing =
                 listOfNotNull(
-                    "tenant-id".takeIf {
-                        tenantId == null
-                    },
                     "principal-id".takeIf { principalId == null },
                     "email".takeIf { email.isNullOrBlank() },
                 )
             require(missing.isEmpty()) {
-                "eolent.identity.seed: every entry needs tenant-id, principal-id and email; missing: ${missing.joinToString()}."
+                "eolent.identity.seed: every entry needs principal-id and email; missing: ${missing.joinToString()}."
             }
         }
     }

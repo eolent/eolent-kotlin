@@ -213,6 +213,9 @@ class JobsContractTest
             val barrier = CyclicBarrier(2)
             listOf(a, b).map { s -> Thread.ofVirtual().start { barrier.await().let { s.round() } } }.forEach(Thread::join)
             awaitUntil { attempts.size == 2 }
+            // Tenant B's end has to be recorded before the clock moves: a run still in progress would look stalled to the
+            // other instance and be run a second time.
+            awaitUntil { TENANT_B.id.toString() to "succeeded" in runs() }
             // Tenant A's attempt hangs; whichever instance runs it is now "stopped": it supervises nothing any more.
             val stalled =
                 jdbc.queryForObject(
