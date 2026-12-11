@@ -165,12 +165,14 @@ class CliApp internal constructor(
 
               help       This text.
               version    The version of the command line, and the launcher's pin when started by it.
-              new <Name> [--here] [--database postgresql|mysql] [--package <package>]
+              new <Name> [--here] [--database postgresql|mysql] [--tenancy single|multi] [--package <package>]
                          Creates an application: a Gradle build on this Eolent version with the platform modules, a host,
-                         development settings (own key, a seeded tenant and administrator), a test on a real database,
+                         development settings (own key, a seeded administrator), a test on a real database,
                          the development database (compose.yaml), AGENTS.md, eolent.json and the launcher pinned to
                          this version. In a new folder <Name>, or with --here in the current folder (empty apart from
                          hidden files). Never overwrites a file: one that is already the same is skipped.
+                         --tenancy single (the default) makes the application of one organisation: one built-in
+                         tenant, no tenants module and no host operators; multi makes a platform for many tenants.
 
               module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,

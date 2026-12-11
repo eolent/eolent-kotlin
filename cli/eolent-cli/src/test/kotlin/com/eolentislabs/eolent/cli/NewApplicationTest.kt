@@ -97,6 +97,50 @@ class NewApplicationTest {
     }
 
     @Test
+    fun `an application is single unless --tenancy multi says otherwise`() {
+        assertEquals(0, eolent(work, "new", "Solo").first)
+        val solo = work.resolve("Solo")
+        assertEquals("single", mapper.readTree(solo.resolve("eolent.json").readText())["tenancy"].asString())
+        val properties = solo.resolve("src/main/resources/application.properties").readText()
+        assertTrue(properties.contains("eolent.tenancy.mode=single"))
+        val id = Regex("eolent.tenancy.built-in-tenant-id=([0-9a-f-]{36})").find(properties)!!.groupValues[1]
+        assertTrue(id != "00000000-0000-0000-0000-000000000000")
+        assertTrue(properties.contains("eolent.tenancy.built-in-tenant-name=Solo"))
+        // The development tenant is the built-in one, the one administrator has no tenant of his own, and nothing is multi.
+        assertTrue(solo.resolve("src/main/kotlin/com/example/solo/DevTokens.kt").readText().contains("const val TENANT = \"$id\""))
+        val dev = solo.resolve("src/main/resources/application-dev.properties").readText()
+        assertFalse(dev.contains("eolent.tenants."))
+        assertFalse(dev.contains("tenant-id"))
+        assertFalse(solo.resolve("build.gradle.kts").readText().contains("eolent.tenants"))
+        assertTrue(solo.resolve("deploy/.env.example").readText().contains("EOLENT_IDENTITY_BOOTSTRAP_TENANT_ADMINISTRATORS_0"))
+        assertFalse(solo.resolve("deploy/.env.example").readText().contains("HOST_OPERATORS"))
+        assertTrue(solo.resolve("deploy/restore-drill.sh").readText().contains("eolent_identity_role"))
+        assertFalse(solo.resolve("deploy/restore-drill.sh").readText().contains("eolent_tenant\""))
+
+        assertEquals(0, eolent(work, "new", "Saas", "--tenancy", "multi").first)
+        val saas = work.resolve("Saas")
+        assertEquals("multi", mapper.readTree(saas.resolve("eolent.json").readText())["tenancy"].asString())
+        assertFalse(saas.resolve("src/main/resources/application.properties").readText().contains("eolent.tenancy"))
+        assertTrue(saas.resolve("src/main/resources/application-dev.properties").readText().contains("eolent.tenants.seed[1].id="))
+        assertTrue(saas.resolve("build.gradle.kts").readText().contains("libs.eolent.tenants"))
+        assertTrue(saas.resolve("deploy/.env.example").readText().contains("HOST_OPERATORS"))
+        for (app in listOf(solo, saas)) {
+            Files.walk(app).use { files ->
+                files.filter { Files.isRegularFile(it) && it.fileName.toString().endsWith(".tmpl") }.forEach { error("unrendered $it") }
+            }
+        }
+    }
+
+    @Test
+    fun `a repeated run of a single application writes the same built-in tenant`() {
+        val app = work.resolve("Solo").createDirectories()
+        eolent(app, "new", "Solo", "--here")
+        val (code, report) = eolent(app, "new", "Solo", "--here")
+        assertEquals(0, code, report.toString())
+        assertEquals(setOf("skipped"), statuses(report))
+    }
+
+    @Test
     fun `a repeated run skips every file and keeps the development keys`() {
         val app = work.resolve("Tickets").createDirectories()
         eolent(app, "new", "Tickets", "--here")
@@ -201,6 +245,7 @@ class NewApplicationTest {
         assertEquals(1, inProcess("new"))
         assertEquals(1, inProcess("new", "tickets"))
         assertEquals(1, inProcess("new", "Tickets", "--database", "oracle"))
+        assertEquals(1, inProcess("new", "Tickets", "--tenancy", "several"))
         assertEquals(1, inProcess("new", "Tickets", "--package", "Com.Example"))
         assertEquals(2, inProcess("new", "Tickets", "--database"))
         assertEquals(2, inProcess("new", "Tickets", "--database", "--json"))

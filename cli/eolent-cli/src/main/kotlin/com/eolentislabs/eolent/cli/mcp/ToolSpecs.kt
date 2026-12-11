@@ -216,8 +216,9 @@ internal object ToolSpecs {
                             ),
                         "tenancy" to
                             optionalText(
-                                "The deployment mode: multi (a platform for many tenants: the tenants module and host " +
-                                    "operators), what Kotlin applications are in this version; single is not supported yet.",
+                                "The deployment mode: single (one organization runs the application, the default: one " +
+                                    "built-in tenant, no tenants module, no host operators) or multi (a platform for many " +
+                                    "tenants: the tenants module and host operators).",
                             ),
                         "here" to
                             flag(

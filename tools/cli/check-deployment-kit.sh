@@ -4,7 +4,8 @@
 # The image builds from the application's Dockerfile with this commit's Eolent artifacts (copied in as
 # .eolent-repository); the stack comes up in order (database healthy, migrate exits 0, host healthy); Caddy passes
 # /openapi to the host and nothing else (not /health); neither the database nor the host is published; the first
-# tenant of .env is in the database; a second `up` (a repeated migration, a restarted host) changes nothing. When the
+# tenant of .env (a multi application) or the first administrator of .env (a single one, which has no tenants table: its
+# invitation and the administrator role are there) is in the database; a second `up` (a repeated migration, a restarted host) changes nothing. When the
 # application has a web project (web/, `eolent web add`, installed so that it has its lock file), the public service is
 # the profile `web`: Caddy serves the web project's built files at / (and a record's address, a single page application)
 # and still passes /api and /openapi to the host.
@@ -16,7 +17,9 @@ port=18088
 cd "$app"
 rm -rf .eolent-repository && cp -R "$staging" .eolent-repository
 database=$(jq -r .database eolent.json)
+tenancy=$(jq -r '.tenancy // "multi"' eolent.json)
 tenant=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10
+administrator=first-admin@kit-check.example
 profile=api
 [[ ! -f web/package.json ]] || profile=web
 # A web project that signs in at a provider is built with the issuer and its client there (the image refuses to build
@@ -39,9 +42,13 @@ grep -vE '^(COMPOSE_PROFILES|SITE_ADDRESS|HTTP_PORT|HTTPS_PORT|DATABASE_PASSWORD
   echo "DATABASE_PASSWORD=$(openssl rand -hex 24)"
   echo "DATABASE_ROOT_PASSWORD=$(openssl rand -hex 24)"
   echo "EOLENT_CURSOR_KEY=$(openssl rand -base64 32)"
-  echo "EOLENT_TENANTS_SEED_0_ID=$tenant"
-  echo "EOLENT_TENANTS_SEED_0_SLUG=main"
-  echo "EOLENT_TENANTS_SEED_0_NAME=Main"
+  if [[ "$tenancy" == single ]]; then
+    echo "EOLENT_IDENTITY_BOOTSTRAP_TENANT_ADMINISTRATORS_0=$administrator"
+  else
+    echo "EOLENT_TENANTS_SEED_0_ID=$tenant"
+    echo "EOLENT_TENANTS_SEED_0_SLUG=main"
+    echo "EOLENT_TENANTS_SEED_0_NAME=Main"
+  fi
 } >> .env
 # The group the host reads the key ring through; new-key.sh writes it too, and the stack starts before the first key.
 sed -i.bak "s/^EOLENT_KEYS_GID=.*/EOLENT_KEYS_GID=$(id -g)/" .env && rm -f .env.bak
@@ -109,9 +116,17 @@ sql() {
     ( export MYSQL_PWD="$(grep '^DATABASE_PASSWORD=' .env | cut -d= -f2-)"; compose exec -T -e MYSQL_PWD database mysql -N -u app app -e "$1" )
   fi
 }
-tenants=$(sql "select count(*) from eolent_tenant where slug = 'main'")
-[[ "$tenants" == 1 ]] || fail "the first tenant is not in the database ($tenants)"
-echo "ok    the first tenant of .env is in the database"
+# What the first start made from .env: the tenant, or the invited first administrator of the one built-in tenant.
+first_start_made() {
+  if [[ "$tenancy" == single ]]; then
+    sql "select count(*) from eolent_identity_principal where email = '$administrator' and status = 'invited'"
+  else
+    sql "select count(*) from eolent_tenant where slug = 'main'"
+  fi
+}
+made=$(first_start_made)
+[[ "$made" == 1 ]] || fail "what .env asks the first start to make ($tenancy) is not in the database ($made)"
+echo "ok    the first start made what .env asks for ($tenancy): the first tenant, or the first administrator's invitation"
 
 compose up -d --force-recreate migrate host
 wait_healthy
@@ -183,6 +198,6 @@ done
 bash restore.sh "$dump" --yes --keys-from "$key_backups" > /dev/null || fail "restore.sh failed after the database volume and the keys were deleted"
 [[ "$(cat keys/kit-check.key)" == "$original_key" ]] || fail "restore.sh did not put the key ring back"
 wait_healthy
-tenants=$(sql "select count(*) from eolent_tenant where slug = 'main'")
-[[ "$tenants" == 1 ]] || fail "after the recovery the first tenant is not there ($tenants)"
+made=$(first_start_made)
+[[ "$made" == 1 ]] || fail "after the recovery what the first start made is not there ($made)"
 echo "ok    the recovery after the database volume and the keys were deleted: restored, keys back, migrated, host healthy, tenant back"

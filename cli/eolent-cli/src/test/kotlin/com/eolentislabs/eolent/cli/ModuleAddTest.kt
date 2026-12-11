@@ -39,7 +39,8 @@ class ModuleAddTest {
             .createDirectories()
             .resolve("Eolent.java")
             .writeText(launcher)
-        check(eolent(work, "new", "Tickets").first == 0) { "eolent new failed" }
+        // The tests of this class are of a multi application (the default is single): its second tenant is what they use.
+        check(eolent(work, "new", "Tickets", "--tenancy", "multi").first == 0) { "eolent new failed" }
     }
 
     @AfterTest
@@ -290,12 +291,17 @@ class ModuleAddTest {
         val seeded = properties.readText()
         properties.writeText(seeded.lines().filterNot { it.startsWith("eolent.identity.seed[2].") }.joinToString("\n"))
         assertEquals(0, eolent(app, "entity", "add", "Remark", "--module", "Tracker").first)
-        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/RemarksApiTest.kt").readText().contains("another tenant"))
+        // Each half is checked on its own: the isolation test stays, the one of a missing permission goes.
+        val remarks = app.resolve("src/test/kotlin/com/example/tickets/RemarksApiTest.kt").readText()
+        assertTrue(remarks.contains("another tenant"))
+        assertFalse(remarks.contains("NO_ROLE_USER"))
         properties.writeText(seeded)
         // A principal seeded into the wrong tenant: no isolation checks either.
         properties.writeText(seeded.replace("eolent.identity.seed[2].tenant-id=", "eolent.identity.seed[2].tenant-id=x-"))
         assertEquals(0, eolent(app, "entity", "add", "Note3", "--module", "Tracker").first)
-        assertFalse(app.resolve("src/test/kotlin/com/example/tickets/Note3sApiTest.kt").readText().contains("another tenant"))
+        val note3 = app.resolve("src/test/kotlin/com/example/tickets/Note3sApiTest.kt").readText()
+        assertTrue(note3.contains("another tenant"))
+        assertFalse(note3.contains("NO_ROLE_USER"))
         properties.writeText(seeded)
         // The second administrator is no administrator: it could not read, so the other tenant's 404 would be a 403.
         properties.writeText(seeded.replace("eolent.identity.seed[1].administrator=true", "eolent.identity.seed[1].administrator=false"))
@@ -318,6 +324,27 @@ class ModuleAddTest {
         assertEquals(0, eolent(app, "entity", "add", "Note", "--module", "Tracker", "--no-update").first)
         val notes = app.resolve("src/test/kotlin/com/example/tickets/NotesApiTest.kt").readText()
         assertEquals(1, Regex("assertNotNull\\(etag\\)").findAll(notes).count(), notes)
+    }
+
+    @Test
+    fun `a single application's API test checks a missing permission and no other tenant`() {
+        val solo = work.resolve("Solo")
+        assertEquals(0, eolent(work, "new", "Solo").first)
+        assertEquals("single", mapper.readTree(solo.resolve("eolent.json").readText())["tenancy"].asString())
+        val (code, report) = eolent(solo, "module", "add", "Tracker", "--entity", "Project")
+        assertEquals(0, code, report.toString())
+        val test = solo.resolve("src/test/kotlin/com/example/solo/ProjectsApiTest.kt").readText()
+        assertTrue(test.contains("a user without the permission is refused"))
+        assertTrue(test.contains("DevTokens.NO_ROLE_USER"))
+        assertFalse(test.contains("another tenant"))
+        assertFalse(test.contains("SECOND_TENANT"))
+        assertFalse(report["next"].any { it.asString().contains("neither tenant isolation") })
+        val tokens = solo.resolve("src/main/kotlin/com/example/solo/DevTokens.kt")
+        tokens.writeText(tokens.readText().replace("NO_ROLE_USER", "NOBODY"))
+        val (again, noRole) = eolent(solo, "entity", "add", "Memo", "--module", "Tracker")
+        assertEquals(0, again, noRole.toString())
+        assertFalse(solo.resolve("src/test/kotlin/com/example/solo/MemosApiTest.kt").readText().contains("a user without the permission"))
+        assertTrue(noRole["next"].any { it.asString().contains("does not check a missing permission") })
     }
 
     @Test

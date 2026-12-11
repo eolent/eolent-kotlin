@@ -4,7 +4,16 @@ Guidance for coding agents (and people) working on {{Name}}.
 
 ## What this is
 
-An application on Eolent {{EolentVersion}} (Kotlin, Spring Boot 4, Spring MVC on virtual threads) on {{DatabaseTitle}}. Eolent brings the platform modules (tenants, identity, audit, localization) and checks every module's manifest at startup. `eolent.json` names the stack and the Eolent version; the Eolent command line of that version runs with `java eolent/Eolent.java <command>` (any `java` from JDK 11 on starts it; it runs the command line on a JDK 25 installed on this machine, which does not have to be the default Java, and `java eolent/Eolent.java java-home` prints which one; `EOLENT_JAVA_HOME` chooses another).
+An application on Eolent {{EolentVersion}} (Kotlin, Spring Boot 4, Spring MVC on virtual threads) on {{DatabaseTitle}}. Eolent brings the platform modules ({{#Multi}}tenants, {{/Multi}}identity, audit, localization) and checks every module's manifest at startup. `eolent.json` names the stack and the Eolent version; the Eolent command line of that version runs with `java eolent/Eolent.java <command>` (any `java` from JDK 11 on starts it; it runs the command line on a JDK 25 installed on this machine, which does not have to be the default Java, and `java eolent/Eolent.java java-home` prints which one; `EOLENT_JAVA_HOME` chooses another).
+
+## The deployment mode
+
+{{#Single}}
+This application is **`single`** (`eolent.tenancy.mode=single`, `eolent.json`'s `tenancy`): one organisation, one built-in tenant (`eolent.tenancy.built-in-tenant-id` in `application.properties`; the id is part of the data, never change it). Every request runs in that tenant, so tokens need no `tenant_id` claim, and there are no host operators, no tenants module and no tenant-management API. Entities are tenant-scoped all the same, which is what lets the application become `multi` later (hub ADR 0017; the procedure and its test are step K-S5 of Eolent's plan, not yet released). The first administrators are `eolent.identity.bootstrap.tenant-administrators` (`deploy/.env`): they are invited at startup, once each. A SaaS product that serves many customers is a `multi` application: `eolent new <Name> --tenancy multi`.
+{{/Single}}
+{{#Multi}}
+This application is **`multi`** (`eolent.tenancy.mode` is not set; `eolent.json`'s `tenancy`): many tenants, each customer a tenant, with the tenants module and host operators who create them. A single organisation does not need that: `eolent new <Name>` makes a `single` application, which has one built-in tenant and no host side.
+{{/Multi}}
 
 ## Layout
 
@@ -52,7 +61,7 @@ JAVA_HOME="$(java eolent/Eolent.java java-home)" && export JAVA_HOME && ./gradle
 When `java-home` fails it says what to install; do not run `./gradlew` with another Java then. With the development profile's own tokens (no identity provider), as README.md shows:
 `docker compose up -d`, then `./gradlew bootRun --args='--spring.profiles.active=dev'`; the host prints a development token.
 
-With the **reference identity provider** (a local ZITADEL that gives every token the `tenant_id` claim; local use only),
+With the **reference identity provider** (a local ZITADEL that gives every token the `tenant_id` claim{{#Single}}, which the `single` host accepts when it names the built-in tenant{{/Single}}; local use only),
 as people sign in for real:
 
 ```bash
@@ -93,12 +102,25 @@ once; the checks below say what to ask them for.
   `WEB_SCOPE=openid profile email urn:zitadel:iam:org:project:id:<project id>:aud offline_access`. Allow the refresh
   token grant for the client (without it the session ends when the access token expires).
 - **The claims of the access token** (their names are settings, `eolent.identity.sign-in.claims.*`, if your provider
-  uses others): `tenant_id`, the tenant's UUID, for every person of a tenant (a host operator's token has none);
+  uses others):
+{{#Multi}}
+  `tenant_id`, the tenant's UUID, for every person of a tenant (a host operator's token has none);
+{{/Multi}}
+{{#Single}}
+  none for the tenant: a person's token needs no `tenant_id` (if it has one, it must be the built-in tenant's, else the host refuses it);
+{{/Single}}
   `email` and `email_verified`, because the first sign-in binds the invitation by the verified address.
+{{#Multi}}
 - **The first tenant** is created at the first start from `EOLENT_TENANTS_SEED_0_*` in `deploy/.env`. Use the
   tenant id the provider puts into its people's `tenant_id`: the id in the seed and in the claim must be the same.
   The first host operator is `EOLENT_IDENTITY_BOOTSTRAP_HOST_OPERATORS_0_*`, the `iss` and `sub` of that person's
   token.
+{{/Multi}}
+{{#Single}}
+- **The first administrators** are the addresses of `EOLENT_IDENTITY_BOOTSTRAP_TENANT_ADMINISTRATORS_0` (and `_1`, ...)
+  in `deploy/.env`: they are invited at the first start, and the first sign-in with that verified address binds the
+  invitation. There is no host operator.
+{{/Single}}
 - Check it before the browser: get an access token for the administrator from the provider and call
   `curl -H "Authorization: Bearer $TOKEN" https://<domain>/api/v1/me/access`. It names the tenant when the token is
   right; a 401 is one of the gotchas below. Never paste a token or a password into a conversation: read them from a
@@ -112,10 +134,12 @@ Items marked (ZITADEL) or (reference setup) are specific to them; the others hol
   created with the JWT token type; the host cannot verify an opaque one and answers 401.
 - **The audience has to be asked for (ZITADEL).** At ZITADEL the project id appears in `aud` only when the client
   requests the scope `urn:zitadel:iam:org:project:id:<project id>:aud`. A token without it is refused (401).
+{{#Multi}}
 - **`tenant_id` is a claim that the provider must add.** Any provider needs a claim action or a token enrichment for
   it; (ZITADEL) its own organisation claim is a number, not a tenant id. The reference setup adds `tenant_id` from
   organisation metadata with an action; an organisation without that metadata gets tokens without it, and the host
   takes such a token for a host principal's, which no host operator matches (401).
+{{/Multi}}
 - **`email` and `email_verified` must be in the access token.** ZITADEL puts them in the id token and userinfo only;
   the reference setup's action adds them. An unverified address never binds an invitation.
 - **`sub` is the provider's id, not a UUID.** The identity module maps `(iss, sub)` to the person; do not use the

@@ -7,6 +7,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.HexFormat
 import java.util.Locale
+import java.util.UUID
 
 /**
  * `eolent new <Name>`: writes an application from the template in this jar. It never overwrites a file: one that is
@@ -52,6 +53,7 @@ internal class NewApplication(
 
     private fun problem(name: String?): String? {
         val database = args.option("database") ?: POSTGRESQL
+        val tenancy = args.option("tenancy") ?: SINGLE
         val pkg = args.option("package")
         return when {
             name == null -> {
@@ -64,6 +66,10 @@ internal class NewApplication(
 
             database !in DATABASES -> {
                 "--database is postgresql or mysql, not '$database'"
+            }
+
+            tenancy !in TENANCIES -> {
+                "--tenancy is single or multi, not '$tenancy'"
             }
 
             pkg != null && !pkg.matches(PACKAGE) -> {
@@ -134,7 +140,12 @@ internal class NewApplication(
     ): List<Pair<String, ByteArray>> {
         val values = values(name, pin)
         val database = values.getValue("database")
-        val engine = TemplateEngine(values, setOf(if (database == POSTGRESQL) "PostgreSql" else "MySql"))
+        val tenancy = values.getValue("tenancy")
+        val engine =
+            TemplateEngine(
+                values,
+                setOf(if (database == POSTGRESQL) "PostgreSql" else "MySql", if (tenancy == SINGLE) "Single" else "Multi"),
+            )
         val files =
             templateIndex().map { path ->
                 val bytes = resource("$TEMPLATES/$path")
@@ -152,7 +163,12 @@ internal class NewApplication(
         val lower = name.lowercase(Locale.ROOT)
         val pkg = args.option("package") ?: "com.example.$lower"
         val database = args.option("database") ?: POSTGRESQL
+        val tenancy = args.option("tenancy") ?: SINGLE
         val versions = CliApp.buildVersions
+        // The tenant of a `single` application is made for it (hub ADR 0017): derived from its package and name, so that
+        // a repeated command writes the same id and two applications do not share one. A `multi` application's
+        // development tenants are the hub's fixtures' ids.
+        val builtIn = UUID.nameUUIDFromBytes("eolent-built-in-tenant:$pkg:$name".toByteArray()).toString()
         return mapOf(
             "Name" to name,
             "name" to lower,
@@ -163,7 +179,13 @@ internal class NewApplication(
             "SpringBootVersion" to versions.getValue("springBoot"),
             "database" to database,
             "DatabaseTitle" to if (database == POSTGRESQL) "PostgreSQL" else "MySQL",
-            "DevTenantId" to DEV_TENANT,
+            "tenancy" to tenancy,
+            // What the restore drill looks for in a restored database: a tenant, or in a single deployment (which has no
+            // tenants table) the built-in tenant's administrator role, which the host makes at its first start.
+            "ProofTable" to if (tenancy == SINGLE) "eolent_identity_role" else "eolent_tenant",
+            "ProofWhat" to if (tenancy == SINGLE) "administrator role" else "tenant",
+            "BuiltInTenantId" to builtIn,
+            "DevTenantId" to if (tenancy == SINGLE) builtIn else DEV_TENANT,
             "DevAdministratorId" to DEV_ADMINISTRATOR,
             "DevSecondTenantId" to DEV_SECOND_TENANT,
             "DevSecondAdministratorId" to DEV_SECOND_ADMINISTRATOR,
@@ -236,6 +258,7 @@ internal class NewApplication(
         const val COMMAND = "new"
         const val FAILED = "failed"
         const val POSTGRESQL = "postgresql"
+        const val SINGLE = "single"
         const val TEMPLATES = "META-INF/eolent/templates/application"
         const val LAUNCHER = "META-INF/eolent/launcher/Eolent.java"
         const val CURSOR_KEY_BYTES = 32
@@ -254,6 +277,7 @@ internal class NewApplication(
                 "(java Eolent.java new ...); this jar was started another way, or does not match the launcher's pin"
 
         val DATABASES = setOf(POSTGRESQL, "mysql")
+        val TENANCIES = setOf(SINGLE, "multi")
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
 
         // Kotlin's hard keywords (and `java`, which the JVM refuses as a package's first part): not allowed as a part.

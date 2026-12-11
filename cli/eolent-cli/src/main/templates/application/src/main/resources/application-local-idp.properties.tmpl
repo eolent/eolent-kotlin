@@ -3,7 +3,7 @@
 #   ( export $(<deploy/reference-idp>/host-env.sh); ./gradlew bootRun --args='--spring.profiles.active=local-idp' )
 # host-env.sh prints the provider's settings under the names the .NET host reads; this file maps them to Eolent's.
 # Nothing is seeded but the tenant Acme and the invitation of its administrator (admin@acme.test), whose first sign-in
-# binds it; a production profile never reads this file.
+# binds it{{#Multi}}, and the provider's host user as the first host operator{{/Multi}}; a production profile never reads this file.
 spring.datasource.password=${DB_PASSWORD:{{name}}}
 {{#MySql}}
 # The compose database has no TLS certificate: only here, plain connections and the server's public key.
@@ -16,6 +16,7 @@ eolent.jwt.issuer-uri=${Authentication__Authority}
 eolent.jwt.audience=${Authentication__Audience}
 # Only invited people sign in.
 eolent.identity.sign-in.auto-provision=${Identity__AutoProvision:false}
+{{#Multi}}
 # The provider's host user is the first host operator: it creates further tenants through the API.
 eolent.identity.bootstrap.host-operators[0].issuer=${Identity__Bootstrap__HostOperators__0__Issuer}
 eolent.identity.bootstrap.host-operators[0].subject=${Identity__Bootstrap__HostOperators__0__Subject}
@@ -25,3 +26,11 @@ eolent.tenants.seed[0].id=${Tenants__Bootstrap__Id}
 eolent.tenants.seed[0].slug=${Tenants__Bootstrap__Slug}
 eolent.tenants.seed[0].name=${Tenants__Bootstrap__Name}
 eolent.tenants.seed[0].administrator-email=${Tenants__Bootstrap__AdministratorEmail}
+{{/Multi}}
+{{#Single}}
+# The provider's users are the tenant's people: its id here is the one the provider puts into their tokens (a `single`
+# host also accepts tokens with no tenant claim), and the first administrator is invited by the address.
+eolent.tenancy.built-in-tenant-id=${Tenants__Bootstrap__Id}
+eolent.tenancy.built-in-tenant-name=${Tenants__Bootstrap__Name}
+eolent.identity.bootstrap.tenant-administrators[0]=${Tenants__Bootstrap__AdministratorEmail}
+{{/Single}}

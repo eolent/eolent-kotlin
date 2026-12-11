@@ -32,8 +32,15 @@ public class OwnTokenIssuer(
         require(key.size >= MIN_SECRET_BYTES) { "An HS256 key has at least $MIN_SECRET_BYTES bytes." }
     }
 
-    /** A token for [caller]: its id, and its tenant and the user it acts for where it has them. */
-    public fun issue(caller: Caller): String {
+    /**
+     * A token for [caller]: its id, and its tenant and the user it acts for where it has them. With [tenantClaim] off the
+     * token has no `tenant_id`, as the token of a person of a `single` deployment (hub ADR 0017) has none.
+     */
+    @JvmOverloads
+    public fun issue(
+        caller: Caller,
+        tenantClaim: Boolean = true,
+    ): String {
         val now = clock.instant()
         val claims =
             JWTClaimsSet
@@ -44,7 +51,7 @@ public class OwnTokenIssuer(
                 .expirationTime(Date.from(now + lifetime))
                 .jwtID(UUID.randomUUID().toString())
                 .apply {
-                    caller.tenantId?.let { claim(EolentClaims.TENANT, it.toString()) }
+                    caller.tenantId?.takeIf { tenantClaim }?.let { claim(EolentClaims.TENANT, it.toString()) }
                     if (caller.kind == PrincipalKind.AGENT) {
                         claim(EolentClaims.PRINCIPAL_TYPE, "agent")
                         claim(EolentClaims.ON_BEHALF_OF, caller.onBehalfOf.toString())

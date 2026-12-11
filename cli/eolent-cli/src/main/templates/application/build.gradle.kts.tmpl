@@ -41,7 +41,9 @@ dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(libs.eolent.kernel.web)
     implementation(libs.eolent.kernel.data.vendor)
+{{#Multi}}
     implementation(libs.eolent.tenants)
+{{/Multi}}
     implementation(libs.eolent.identity)
     implementation(libs.eolent.audit)
     implementation(libs.eolent.localization)

@@ -27,7 +27,7 @@ docker compose up -d
 
 `src/main/resources/application-dev.properties` holds keys `eolent new` made at random for this application. They are for development only (the `dev` profile, never a production one, which refuses the seeds and the own tokens), so committing them is safe as long as no production setting comes from that file; give production its keys through the environment.
 
-The host listens on port 8081, creates its tables, seeds the tenant {{Name}} and its administrator, and prints a development token (`DEV TOKEN admin@{{name}}.example: ...`). With it:
+The host listens on port 8081, creates its tables, seeds {{#Multi}}the tenant {{Name}} and {{/Multi}}{{#Single}}the built-in tenant's {{/Single}}its administrator, and prints a development token (`DEV TOKEN admin@{{name}}.example: ...`). With it:
 
 ```bash
 curl -s http://localhost:8081/health/ready
