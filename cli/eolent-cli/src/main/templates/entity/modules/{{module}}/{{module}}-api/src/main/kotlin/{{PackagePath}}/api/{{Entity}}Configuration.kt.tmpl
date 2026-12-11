@@ -3,6 +3,13 @@ package {{Package}}.api
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+{{#Secrets}}
+import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
+import com.eolentislabs.eolent.kernel.secrets.SecretColumn
+{{/Secrets}}
+{{#Secrets}}
+import {{Package}}.application.{{Entity}}Secrets
+{{/Secrets}}
 import {{Package}}.application.{{Entity}}Store
 import {{Package}}.application.{{Plural}}
 {{#Lookup}}
@@ -27,7 +34,17 @@ class {{Entity}}Configuration {
         audit: AuditTrail,
         ids: IdGenerator,
         clock: Clock,
+{{#Secrets}}
+        secrets: RecordSecrets,
+{{/Secrets}}
+{{^Secrets}}
     ): {{Plural}} = {{Plural}}(store, unitOfWork, audit, ids, clock)
+{{/Secrets}}
+{{#Secrets}}
+    ): {{Plural}} = {{Plural}}(store, unitOfWork, audit, ids, clock, secrets)
+
+{{SecretBeans}}
+{{/Secrets}}
 {{#Lookup}}
 
     @Bean

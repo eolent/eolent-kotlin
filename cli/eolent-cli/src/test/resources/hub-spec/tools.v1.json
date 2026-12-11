@@ -75,7 +75,7 @@
           "type": "string"
         },
         "fields": {
-          "description": "The fields. The first text field names a row in lookups; omit for one required text field called name.",
+          "description": "The fields. The first string field names a row in lookups (a secret never does); omit for one required text field called name.",
           "type": [
             "array",
             "null"
@@ -94,7 +94,7 @@
                 ]
               },
               "type": {
-                "description": "One of string, int, long, decimal, bool, date, datetime, guid.",
+                "description": "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
                 "type": [
                   "string",
                   "null"
@@ -394,7 +394,7 @@
           "default": null
         },
         "fields": {
-          "description": "The fields of the first entity, as for add_entity. The first text field names a row in lookups; omit for one required text field called name.",
+          "description": "The fields of the first entity, as for add_entity. The first string field names a row in lookups (a secret never does); omit for one required text field called name.",
           "type": [
             "array",
             "null"
@@ -413,7 +413,7 @@
                 ]
               },
               "type": {
-                "description": "One of string, int, long, decimal, bool, date, datetime, guid.",
+                "description": "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
                 "type": [
                   "string",
                   "null"

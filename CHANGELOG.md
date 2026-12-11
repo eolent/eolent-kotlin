@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: `--field <name>:secret[:required]`** on `eolent entity add` and `module add` (and the type `secret` in the MCP
+  tools): a secret of the record, protected in its column, written and never read back (`<name>IsSet`), redacted in the
+  audit log, with a generated test. `--ui` is refused for such an entity until the web screens have a write-only input.
 - **Added: the `single` tenancy mode in the kernel** (hub ADR 0017, step K-S1 of `docs/plans/single-mode-tenancy.md`). `eolent.tenancy.mode=single` with `built-in-tenant-id` runs every request in one built-in tenant, without host principals or host-only operations; the default stays `multi`. `TenancyOptions` has new properties, and `EolentClaims.callerOf` and `JwtBearerAuthenticator` now require the deployment's `TenancyOptions` (`callerOf(claims, tenancy)`, `JwtBearerAuthenticator(decoder, tenancy, mapping)`), so no caller is read in the wrong mode.
 - **Added: the identity module in `single` mode** (step K-S2). The `tenants` dependency of the identity module is optional (hub ADR 0023). In `single`, a token with no tenant claim signs in to the built-in tenant, `eolent.identity.bootstrap.tenant-administrators` invites the first administrators once, and the host operator settings are refused.
 - **Added: secrets of records** (hub ADR 0026, `spec/settings.md` section 2a, [docs/secrets.md](docs/secrets.md)): `SecretPurposes.record`, `SecretColumn` and `RecordSecrets` for a secret per row of a module's data. The re-encryption jobs of the settings module now also rewrite declared columns.
