@@ -205,6 +205,8 @@ class McpServerTest {
                 priority + ("lookup" to true) + ("fields" to fields),
                 priority + ("lookup" to true) + ("rows" to listOf(mapOf("name" to "High"))),
                 priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "A=B"))),
+                priority + ("lookup" to true) + ("rows" to listOf(mapOf("code" to "High", "name" to " "))),
+                priority + ("lookup" to true) + ("rows" to "High"),
             )
         for (arguments in refused) assertTrue(server().call("add_entity", arguments).isError, "$arguments")
         assertTrue(runs.isEmpty())

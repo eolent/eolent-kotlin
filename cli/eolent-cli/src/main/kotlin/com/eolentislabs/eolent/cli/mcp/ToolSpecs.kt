@@ -115,7 +115,8 @@ internal object ToolSpecs {
     private val rows =
         mapOf(
             "description" to
-                "With lookup: the starting rows, in their order (sortOrder 10, 20, ...). Without lookup true, a call with rows is " +
+                "With lookup: the starting rows, in their order (sortOrder 10, 20, ...): each a PascalCase code and a name " +
+                "(the code's words when omitted); the --row Code=Name form. Without lookup true, a call with rows is " +
                 "refused and nothing is written.",
             "type" to listOf("array", "null"),
             "items" to

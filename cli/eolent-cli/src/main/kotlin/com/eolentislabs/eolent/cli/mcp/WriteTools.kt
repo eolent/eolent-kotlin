@@ -427,10 +427,7 @@ internal object LookupInputs {
 
     private const val LOOKUP_FIELDS = "a lookup's fields are name, code and sortOrder: leave out fields"
 
-    private fun rowText(row: Map<*, *>): String {
-        val name = (row["name"] as? String)?.takeIf { it.isNotBlank() }
-        return listOfNotNull(row["code"] as String, name).joinToString("=")
-    }
+    private fun rowText(row: Map<*, *>): String = listOfNotNull(row["code"] as String, row["name"] as? String).joinToString("=")
 
     // A row becomes the command line's Code=Name: the code may not hold the separator; the command line checks the rest.
     private fun rowProblem(row: Any?): String? {
@@ -440,7 +437,7 @@ internal object LookupInputs {
         return when {
             code.isNullOrEmpty() -> "every row needs a code"
             code.contains('=') -> "the row \"$code\" has a '=' in its code; the name is the property name"
-            name != null && name !is String -> "the name of the row \"$code\" is a text"
+            name != null && (name !is String || name.isBlank()) -> "the name of the row \"$code\" is a text of 1 or more characters"
             else -> null
         }
     }
