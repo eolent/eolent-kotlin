@@ -800,11 +800,19 @@ jobs:
       - name: Run the hub conformance suite on the single profile
         run: |
           pkill -f conformance-host.jar || true
-          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:8080/ || break; sleep 1; done
+          # The multi host must be gone, or the readiness check below could be answered by it.
+          gone=0
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:8080/ || { gone=1; break; }; sleep 1; done
+          [ "$gone" = 1 ] || { echo "the previous host still answers on port 8080"; exit 1; }
           SPRING_PROFILES_ACTIVE=single EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens-single.env" \
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host-single.log" 2>&1 &
+          pid=$!
           ready=0
-          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && ready=1 && break; sleep 2; done
+          for i in $(seq 1 60); do
+            kill -0 "$pid" 2> /dev/null || break
+            curl -sf http://localhost:8080/openapi/v1.json > /dev/null && ready=1 && break
+            sleep 2
+          done
           [ "$ready" = 1 ] || { cat "$RUNNER_TEMP/host-single.log"; exit 1; }
           set -a; . "$RUNNER_TEMP/tokens-single.env"; set +a
           (cd hub &&
