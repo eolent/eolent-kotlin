@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: lookups through MCP.** `add_module` and `add_entity` of `eolent mcp` take `lookup` and `rows` (`{ code, name? }`
+  in their order), as `--lookup` and `--row Code=Name` on the command line; before, the Kotlin server refused them. `rows`
+  without `lookup: true`, and a lookup with `fields`, are refused before anything is written.
 - **Added: `--field <name>:secret[:required]`** on `eolent entity add` and `module add` (and the type `secret` in the MCP
   tools): a secret of the record, protected in its column, written and never read back (`<name>IsSet`), redacted in the
   audit log, with a generated test. `--ui` is refused for such an entity until the web screens have a write-only input.
