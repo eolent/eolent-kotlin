@@ -25,7 +25,7 @@ The artifacts follow [Semantic Versioning](https://semver.org) and share one ver
 
 ## 4. Known limitations of the first alphas
 
-As of 2026-12-10, `0.2.0-alpha.7`.
+As of 2026-12-11, `0.2.0-alpha.8`.
 
 - The javadoc jar points at the KDoc in the sources jar; there is no generated API documentation yet, and no documentation site.
 - PostgreSQL 17 and 18 and MySQL 8.4 and 9.7 are tested; other databases are not supported.

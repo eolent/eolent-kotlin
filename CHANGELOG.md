@@ -3,7 +3,9 @@
 What changed in each release of the `com.eolentislabs.eolent` artifacts, and what an upgrade asks of you. While the
 version is `0.x`, a release may break things; every break is listed here ([stability](docs/stability.md)).
 
-## Unreleased
+## 0.2.0-alpha.8
+
+Secrets of records, the `single` tenancy mode, lookups through MCP and the fixes below. This release is being cut on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.8` (one version for all of Eolent, hub ADR 0024); the line's release is made for a security advisory in the .NET stack's `Microsoft.Bcl.Cryptography` dependency, which the Kotlin artifacts do not use, so nothing in this list fixes a vulnerability (the per-row protection of webhook signing secrets is a hardening, not a fix for a known exposure). The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.8`.
 
 - **Added: the report of the mapping**, `GET /api/v1/group-mapping` (`identityGroupMappingGet`, host permission `Identity.GroupMapping.Read`;
   hub `spec/permissions.md` section 2, Checking the mapping). It shows what tokens carried over the last 90 days: when each mapped group
@@ -38,6 +40,12 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 - **Changed: a body value of the wrong type is `Eolent.Validation.Invalid` with a pointer**, not
   `Eolent.Validation.Malformed` without one. `Malformed` stays for a body that cannot be parsed.
 - **Changed: an unknown role id in an invitation** is reported at its place (`/roleIds/<index>`), not at `/roleIds`.
+
+**Upgrade from `0.2.0-alpha.7`:**
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.8` and the SHA-256 of the published `eolent-cli` jar; the release run's `stage` job prints that hash, and a follow-up PR after the release puts it in the getting-started page and in the Eolent plugin's launcher).
+- Upgrade every instance of an application that uses the webhooks module together (see the signing secrets entry above). The webhooks classes changed as listed there.
+- `OutgoingAddressProperties` and the constructor of `OutgoingAddressPolicy` gained a parameter: code that passed `dns` by position names it now. `EolentClaims.callerOf` and `JwtBearerAuthenticator` take the deployment's `TenancyOptions`.
+- A web project: raise the `@eolent/*` versions in `web/package.json` to `0.2.0-alpha.8`, then `npm install`.
 
 ## 0.2.0-alpha.7
 
