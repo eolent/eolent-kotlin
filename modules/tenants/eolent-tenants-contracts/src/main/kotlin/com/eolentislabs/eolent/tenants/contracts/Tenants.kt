@@ -34,6 +34,33 @@ public interface TenantAdministratorHandover {
     public fun complete(tenantId: UUID)
 }
 
+/** Whether somebody holds a tenant's administrator role (hub spec/permissions.md, section 2). */
+public enum class TenantAdministratorState(
+    public val apiName: String,
+) {
+    /** At least one active user holds it. */
+    ACTIVE("active"),
+
+    /** No active user holds it, and an invited one does. */
+    INVITED("invited"),
+
+    /** Nobody who is active or invited holds it: a host operator has to invite one. */
+    NONE("none"),
+}
+
+/**
+ * What the host operations that read tenants report about their administrators, answered by the module that holds the
+ * roles. It reads across tenants, so only a host operation may ask it, and it returns no principal. A host without such a
+ * module has none, and the tenants then say nothing about it.
+ */
+public fun interface TenantAdministratorReport {
+    /**
+     * The state of each of these tenants (at most [TenantLookup.MAX_ITEMS]) at the time of the call; every id asked
+     * about is in the answer.
+     */
+    public fun statesOf(tenantIds: Collection<UUID>): Map<UUID, TenantAdministratorState>
+}
+
 /** The events the tenants module publishes. */
 public object TenantEvents {
     public const val CREATED: String = "tenants.tenant.created"

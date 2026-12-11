@@ -33,7 +33,7 @@ public data class PermissionListResponse(
 public class AccessController(
     private val access: AccessEvaluator,
     private val modules: ModuleSet,
-    private val tenants: TenantDirectory,
+    private val tenants: ObjectProvider<TenantDirectory>,
     private val tenancy: TenancyOptions,
     private val tenantFeatures: ObjectProvider<TenantFeatures>,
 ) {
@@ -47,7 +47,7 @@ public class AccessController(
             // The deployment's tenancy mode (hub spec/permissions.md section 4, ADR 0017).
             "tenancy" to tenancy.mode.name.lowercase(),
             "tenantId" to tenantId.toString(),
-            "tenantName" to tenants.findById(tenantId)?.name,
+            "tenantName" to tenants.ifAvailable?.findById(tenantId)?.name,
             // What the request checks apply in this tenant: a switched host principal's too, and the tenant's overrides.
             "permissions" to access.effectivePermissions(caller, tenantId).map { it.toString() }.sorted(),
             "features" to

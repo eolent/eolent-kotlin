@@ -52,7 +52,7 @@ class SignInSettingsTest {
             }
         assertTrue(
             generateSequence<Throwable>(user) { it.cause }.any {
-                "missing: tenant-id, principal-id" in
+                "missing: principal-id" in
                     it.message.orEmpty()
             },
             user.toString(),

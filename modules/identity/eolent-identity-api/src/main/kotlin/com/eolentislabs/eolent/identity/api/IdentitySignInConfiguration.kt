@@ -14,7 +14,11 @@ import com.eolentislabs.eolent.identity.application.SignInSettings
 import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
+import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
+import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import com.eolentislabs.eolent.tenants.contracts.TenantLookup
+import com.eolentislabs.eolent.tenants.contracts.TenantSummary
 import com.eolentislabs.eolent.web.security.TokenClaimsMapping
 import org.springframework.beans.factory.InitializingBean
 import org.springframework.beans.factory.ObjectProvider
@@ -25,6 +29,7 @@ import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
 import java.time.Clock
 import java.time.Duration
+import java.util.UUID
 
 /**
  * Sign-in: the identity provider's person becomes a user of a tenant ([IdentitySignIn]), unless the host declares its own
@@ -85,12 +90,25 @@ public class IdentitySignInConfiguration {
     public fun eolentIdentitySignIn(
         resolver: SignInResolver,
         cache: PrincipalCache,
-        tenants: TenantLookup,
+        tenants: ObjectProvider<TenantLookup>,
+        directory: ObjectProvider<TenantDirectory>,
+        tenancy: TenancyOptions,
         properties: IdentityProperties,
         host: HostAccess,
         groupRoles: GroupRoles,
         hostGroupRoles: HostGroupRoles,
-    ): IdentitySignIn = IdentitySignIn(resolver, cache, tenants, properties.signIn, host, groupRoles, hostGroupRoles)
+    ): IdentitySignIn =
+        IdentitySignIn(
+            resolver,
+            cache,
+            // Without the tenants module, a host's own directory says which tenants exist.
+            tenants.ifAvailable ?: directory.ifAvailable?.let(::DirectoryTenants),
+            properties.signIn,
+            host,
+            tenancy,
+            groupRoles,
+            hostGroupRoles,
+        )
 
     @Bean
     @ConditionalOnMissingBean
@@ -152,4 +170,13 @@ public class IdentitySignInConfiguration {
                     .takeIf { signIn.groupRoles.hostRoles.any { (group, role) -> group.isBlank() || role.isBlank() } },
             )
     }
+}
+
+private class DirectoryTenants(
+    private val directory: TenantDirectory,
+) : TenantLookup {
+    override fun get(id: UUID): TenantSummary? =
+        directory.findById(id)?.let { TenantSummary(it.id, it.slug, it.name ?: it.slug, it.status == TenantStatus.SUSPENDED) }
+
+    override fun getMany(ids: Collection<UUID>): List<TenantSummary> = ids.mapNotNull(::get)
 }
