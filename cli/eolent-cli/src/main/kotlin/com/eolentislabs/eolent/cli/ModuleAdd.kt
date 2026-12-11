@@ -324,7 +324,7 @@ internal class EntityAdd(
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
-        Manifests.addEntity(manifest, module, entity, plural, operations)
+        Manifests.addEntity(manifest, module, entity, plural, operations, code.secrets.map { it.name })
         ValueMessages.add(plan, manifest, module, plural, code.valueFields)
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
@@ -361,6 +361,8 @@ internal class EntityAdd(
         val references = code.references.isNotEmpty()
         return setOfNotNull(
             "Lookup".takeIf { lookup },
+            "Secrets".takeIf { code.secrets.isNotEmpty() },
+            "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
             "References".takeIf { references },
             "CreateReferences".takeIf { references && operations.create },
             "CreateValues".takeIf { code.valueFields.isNotEmpty() && operations.create },
@@ -386,6 +388,10 @@ internal class EntityAdd(
         code.references.firstOrNull { it != entity && !Manifests.hasEntity(manifest, it) }?.let {
             return null to
                 "a field refers to $it, which the module ${module.pascal} does not have (add it first, or refer to $entity itself)"
+        }
+        if (args.flag("ui") && code.secrets.isNotEmpty()) {
+            return null to
+                "the web screens have no write-only input yet, so --ui cannot write the screens of an entity with a secret field; leave out --ui"
         }
         uiProblem(module.app)?.let { return null to it }
         return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
@@ -560,6 +566,7 @@ internal object Manifests {
         entity: String,
         plural: String,
         operations: EntityOperations = EntityOperations(),
+        sensitive: List<String> = emptyList(),
     ) {
         val group = "${module.pascal}.$plural"
         val permissions = manifest.withArray("permissions")
@@ -567,7 +574,9 @@ internal object Manifests {
         for (action in operations.permissions()) {
             addOnce(permissions, "name", nodes.objectNode().put("name", "$group.$action").put("parent", group))
         }
-        addOnce(manifest.withArray("entities"), "name", nodes.objectNode().put("name", entity))
+        val declared = nodes.objectNode().put("name", entity)
+        if (sensitive.isNotEmpty()) sensitive.forEach(declared.putArray("sensitiveProperties")::add)
+        addOnce(manifest.withArray("entities"), "name", declared)
         val prefix = EntityNames.camel(module.kebab) + plural
         val path = "/api/v1/${EntityNames.words(plural).joinToString("-")}"
         val item = "$path/{${entity.replaceFirstChar { it.lowercase(Locale.ROOT) }}Id}"

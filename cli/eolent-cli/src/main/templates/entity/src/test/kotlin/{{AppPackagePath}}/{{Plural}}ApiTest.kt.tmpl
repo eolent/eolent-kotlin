@@ -2,6 +2,11 @@ package {{AppPackage}}
 
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
+{{#SecretsTest}}
+import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext as SecretTenant
+import {{Package}}.application.{{Entity}}Secrets
+{{/SecretsTest}}
 {{#UseCases}}
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 {{/UseCases}}
@@ -20,6 +25,10 @@ import org.springframework.test.web.servlet.client.RestTestClient
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+{{#SecretsTest}}
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+{{/SecretsTest}}
 import kotlin.test.assertNotNull
 {{#ValuesTest}}
 import kotlin.test.assertTrue
@@ -34,6 +43,10 @@ class {{Plural}}ApiTest
     constructor(
         private val client: RestTestClient,
         private val tokens: OwnTokenIssuer,
+{{#SecretsTest}}
+        private val secretRows: {{Package}}.application.{{Plural}},
+        private val secrets: RecordSecrets,
+{{/SecretsTest}}
 {{#UseCases}}
 {{TestInjections}}
 {{/UseCases}}
@@ -192,6 +205,33 @@ class {{Plural}}ApiTest
         }
 
 {{/Delete}}
+{{#SecretsTest}}
+        @Test
+        fun `a secret of a {{entityWords}} is stored protected and never returned`() {
+            val (id, _) = create("{{TestSecret}}", mapOf({{SecretTestBody}}))
+            val read = client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(String::class.java)
+            val created = assertNotNull(read.responseBody)
+            val found = client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java)
+            val shown = assertNotNull(found.responseBody)
+            val stored = SecretTenant.inTenant(UUID.fromString(DevTokens.TENANT)) { secretRows.get(id) }
+            // The audit entry is written from the outbox, a moment after the change: of a secret it says only "redacted".
+            val logged =
+                generateSequence {
+                    Thread.sleep(200)
+                    client
+                        .get()
+                        .uri("/api/v1/audit-logs?filter[resource.id]=$id")
+                        .header("Authorization", "Bearer $token")
+                        .exchange()
+                        .returnResult(String::class.java)
+                        .responseBody
+                        .orEmpty()
+                }.take(150).first { id in it }
+            assertEquals(true, "redacted" in logged)
+{{SecretTestChecks}}
+        }
+
+{{/SecretsTest}}
 {{#CreateValues}}
         @Test
         fun `{{valuesField}} takes only its values`() {

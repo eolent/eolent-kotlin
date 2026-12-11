@@ -10,6 +10,8 @@ The contract is `spec/settings.md` sections 2 and 2a of the hub (ADRs 0020 and 0
 
 ## A secret per record
 
+For a new entity the generator writes all of the steps below: `eolent entity add Source --module Billing --field name:string:required --field password:secret:required`.
+
 The webhooks module is the working example (`WebhookSecrets`, `WebhookService`, `WebhookDispatcher`).
 
 ### 1. The column

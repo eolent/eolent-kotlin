@@ -11,6 +11,9 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.Version
+{{#Secrets}}
+import org.hibernate.annotations.DynamicUpdate
+{{/Secrets}}
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -19,6 +22,10 @@ import java.util.UUID
 /** A {{entityWords}} as it is stored: tenant-scoped (Hibernate adds the tenant to every statement), with a lock version. */
 @Entity
 @Table(name = "{{table}}")
+{{#Secrets}}
+// An update writes only what changed: the re-encryption job rewrites a secret without changing the version.
+@DynamicUpdate
+{{/Secrets}}
 open class {{Entity}}Row(
     @field:Id open var id: UUID = UUID(0, 0),
 {{RowColumns}}
