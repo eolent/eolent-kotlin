@@ -5,7 +5,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## 0.2.0-alpha.8
 
-Secrets of records, the `single` tenancy mode, lookups through MCP and the fixes below. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.8` (one version for all of Eolent, hub ADR 0024); that release is made for a security advisory in the .NET stack's `Microsoft.Bcl.Cryptography` dependency, which the Kotlin artifacts do not use, so nothing in this list is a security fix. The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.8`.
+Secrets of records, the `single` tenancy mode, lookups through MCP and the fixes below. This release is being cut on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.8` (one version for all of Eolent, hub ADR 0024); the line's release is made for a security advisory in the .NET stack's `Microsoft.Bcl.Cryptography` dependency, which the Kotlin artifacts do not use, so nothing in this list fixes a vulnerability (the per-row protection of webhook signing secrets is a hardening, not a fix for a known exposure). The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.8`.
 
 - **Added: lookups through MCP.** `add_module` and `add_entity` of `eolent mcp` take `lookup` and `rows` (`{ code, name? }`
   in their order), as `--lookup` and `--row Code=Name` on the command line; before, the Kotlin server refused them. `rows`
