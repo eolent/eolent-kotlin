@@ -19,7 +19,7 @@ The version is the `version=` line of `gradle.properties`, and every module mani
 | Attestation | job `attest` | GitHub attests where every jar and POM was built (a signature without a key of ours) |
 | Publication | job `publish` | below |
 
-The staged files, the SBOM and the attestation are the artifacts of the run. To rehearse, run the workflow by hand from the Actions tab with `publish` off: nothing leaves GitHub.
+The staged files, the SBOM and the attestation are the artifacts of the run. To rehearse, run the workflow by hand from the Actions tab with `publish` off: nothing leaves GitHub. The signing of the attestation goes through the public Sigstore service, which sometimes answers 500 for a while: the attest step is tried a second time after a wait, whatever its first failure was (it cannot tell a Sigstore error from another one), and a second failure fails the job (rerun the failed jobs later).
 
 ## The two switches that guard publication
 
