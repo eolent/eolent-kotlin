@@ -228,11 +228,13 @@ class WebhooksTest
             return if (tenant != null) TenantContext.inTenant(tenant, publish) else publish()
         }
 
-        private fun awaitUntil(condition: () -> Boolean) {
-            // Generous: the first test of a run starts on a cold JVM, on a shared runner; a wait that is met returns at once.
-            val until = System.nanoTime() + 60_000_000_000L
+        private fun awaitUntil(
+            seconds: Long = 10,
+            condition: () -> Boolean,
+        ) {
+            val until = System.nanoTime() + seconds * 1_000_000_000L
             while (!condition()) {
-                check(System.nanoTime() < until) { "The condition did not become true within 60 seconds." }
+                check(System.nanoTime() < until) { "The condition did not become true within $seconds seconds." }
                 Thread.sleep(20)
             }
         }
@@ -517,30 +519,20 @@ class WebhooksTest
                 )
             val subscription = subscribe("/down/x").body!!.get("id").stringValue()
             publish(TENANT_A.id)
-            awaitUntil { (jdbc.queryForObject("select count(*) from eolent_webhook_delivery", Int::class.java) ?: 0) == 1 }
-            awaitUntil { (jdbc.queryForObject("select max(attempts) from eolent_webhook_delivery", Int::class.java) ?: 0) >= 1 }
+            // The first test of a run starts on a cold JVM, on a shared runner: a longer wait, which a met wait ignores.
+            awaitUntil(60) { (jdbc.queryForObject("select count(*) from eolent_webhook_delivery", Int::class.java) ?: 0) == 1 }
+            awaitUntil(60) { (jdbc.queryForObject("select max(attempts) from eolent_webhook_delivery", Int::class.java) ?: 0) >= 1 }
+
             // From here on the controlled clock: retries come later and later until a day has passed.
+            fun active() = call("GET", "/api/v1/webhook-subscriptions/$subscription").body!!.get("active").booleanValue()
             var rounds = 0
-            while (call("GET", "/api/v1/webhook-subscriptions/$subscription").body!!.get("active").booleanValue() && rounds < 200) {
-                // An attempt of the application's own dispatcher or of the previous round may still be in flight; a round
-                // that finds one starts nothing, so each round begins when none is (an attempt ends by recording its result).
-                awaitUntil {
-                    (
-                        jdbc.queryForObject("select count(*) from eolent_webhook_delivery where status = 'delivering'", Int::class.java)
-                            ?: 0
-                    ) ==
-                        0
-                }
+            while (active() && rounds < 200) {
                 now.addAndGet(3600)
-                dispatcher.round()
+                // A round starts nothing while a slot is held: by an attempt of the application's own dispatcher, or by the
+                // previous round's, which holds it a little after its result is recorded. So the round is repeated at the
+                // same time until it starts an attempt, or the subscription has been paused.
+                awaitUntil(60) { dispatcher.round() > 0 || !active() }
                 rounds++
-            }
-            awaitUntil {
-                (
-                    jdbc.queryForObject("select count(*) from eolent_webhook_delivery where status = 'delivering'", Int::class.java)
-                        ?: 0
-                ) ==
-                    0
             }
             assertFalse(
                 call("GET", "/api/v1/webhook-subscriptions/$subscription").body!!.get("active").booleanValue(),
