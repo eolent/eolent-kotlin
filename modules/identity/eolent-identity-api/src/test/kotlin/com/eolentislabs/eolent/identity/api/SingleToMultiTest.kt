@@ -137,6 +137,9 @@ class SingleToMultiTest {
             val access = get(single, "/api/v1/me/access", token)
             assertEquals(200, access.first, access.second.toString())
             assertEquals("single", access.second.get("tenancy").stringValue())
+            // Step 1 of the procedure: a single host accepts the tenant claim of the built-in tenant ahead of the switch.
+            val claimed = providerToken(ADMINISTRATOR_SUBJECT, ADMINISTRATOR, verified = true, tenant = BUILT_IN_TENANT)
+            assertEquals(200, get(single, "/api/v1/me/access", claimed).first)
             val role = post(single, "/api/v1/roles", mapOf("name" to ROLE_NAME), token)
             assertEquals(201, role.first, role.second.toString())
             val invited =

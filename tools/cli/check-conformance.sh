@@ -3,9 +3,13 @@
 # (CI job "conformance (generated application, <database>)"):
 #   tools/cli/check-conformance.sh <application folder> <staging repository> <hub commit>
 # The application gets a module Widgets (entity Widget), the shape of the hub's fixtures; it runs with its development
-# profile (its own key) and the fixtures' tenants and principals as seeds, given whole on the command line (Spring binds
-# an indexed list from one source only, so they replace the development seeds rather than add to them),
-# on a database in Docker; the principals' tokens are signed with the application's development key.
+# profile (its own key) and the fixtures' principals as seeds, given whole on the command line (Spring binds an indexed
+# list from one source only, so they replace the development seeds rather than add to them), on a database in Docker;
+# the principals' tokens are signed with the application's development key. The mode is the application's (`tenancy` of
+# its eolent.json): a multi application gets the fixtures' two tenants, host principals and tokens with tenant_id; a
+# single application (the default of `eolent new`) gets the hub's tenant "a" as its built-in tenant, the people of the
+# single fixtures and tokens without tenant_id (hub conformance/fixtures/example-single.json), and claims the categories
+# that need no second tenant and no host principal.
 # For the integrations categories (jobs, secretSettings, webhooks, incomingWebhooks) tools/cli/conformance/patch-widgets.py
 # changes the generated application; its docstring lists each deviation from what `eolent` writes. The suite's webhook
 # receiver runs on the loopback, which the host exempts from its address check (a test deployment only).
@@ -18,6 +22,8 @@ receiver_port=18096
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(cd "$(mktemp -d)" && pwd -P)
 database=$(jq -r .database "$app/eolent.json")
+tenancy=$(jq -r '.tenancy // "multi"' "$app/eolent.json")
+[[ "$tenancy" == single || "$tenancy" == multi ]] || { echo "eolent.json: tenancy is $tenancy" >&2; exit 1; }
 container=eolent-conformance-db-$$
 
 cleanup() {
@@ -60,26 +66,35 @@ widgets=Widgets.Widgets,Widgets.Widgets.Read,Widgets.Widgets.Create,Widgets.Widg
 # What the fixtures give tenant principals for the integrations categories; not Widgets.Jobs.Admin (the restricted job's).
 integrations=Jobs.Runs.Read,Jobs.Calendars.Manage,Jobs.Schedules.Manage,Widgets.Jobs,Widgets.Jobs.Run,Settings.Settings.Read,Settings.Settings.Manage,Webhooks.Subscriptions.Manage
 host_integrations=Jobs.HostRuns.Read,Widgets.HostJobs.Run,Settings.HostSettings.Read,Settings.HostSettings.Manage,Webhooks.HostSubscriptions.Manage
-java -jar build/libs/app.jar --spring.profiles.active=dev --server.port=$port \
-  --spring.datasource.url="$url" --spring.datasource.username=app --spring.datasource.password=app \
-  --eolent.events.schema-base-uri=https://raw.githubusercontent.com/eolent/eolent/main/spec/examples/ \
-  --eolent.access.host-principals-may-hold-tenant-permissions=true \
-  --eolent.jobs.poll-interval=PT1S \
-  --eolent.outgoing-addresses.exempt=127.0.0.1:$receiver_port --eolent.outgoing-addresses.require-https=false \
-  --eolent.tenants.seed[0].id=$a --eolent.tenants.seed[0].slug=main --eolent.tenants.seed[0].name=Main \
-  --eolent.tenants.seed[1].id=$b --eolent.tenants.seed[1].slug=beta --eolent.tenants.seed[1].name=Beta \
-  --eolent.identity.seed[0].tenant-id=$a --eolent.identity.seed[0].principal-id=0192f000-0000-7000-8000-00000000000a \
-  --eolent.identity.seed[0].email=admin@main.example \
-  --eolent.identity.seed[0].permissions=$widgets,Audit.AuditLogs.Read,$integrations \
-  --eolent.identity.seed[1].tenant-id=$b --eolent.identity.seed[1].principal-id=0192f000-0000-7000-8000-00000000000b \
-  --eolent.identity.seed[1].email=user@beta.example --eolent.identity.seed[1].permissions=$widgets,Audit.AuditLogs.Read,$integrations \
-  --eolent.identity.seed[2].tenant-id=$a --eolent.identity.seed[2].principal-id=0192f000-0000-7000-8000-0000000000a1 \
-  --eolent.identity.seed[2].email=limited@main.example \
-  --eolent.identity.host-seed[0].principal-id=0192f000-0000-7000-8000-0000000000f0 \
-  --eolent.identity.host-seed[0].permissions=$host_integrations \
-  --eolent.identity.host-seed[1].principal-id=0192f000-0000-7000-8000-0000000000f1 \
-  --eolent.identity.host-seed[1].permissions=Tenants.Tenants.Switch,Widgets.Widgets.Read \
-  > "$work/host.log" 2>&1 &
+common=(--spring.profiles.active=dev --server.port=$port
+  --spring.datasource.url="$url" --spring.datasource.username=app --spring.datasource.password=app
+  --eolent.events.schema-base-uri=https://raw.githubusercontent.com/eolent/eolent/main/spec/examples/
+  --eolent.jobs.poll-interval=PT1S
+  --eolent.outgoing-addresses.exempt=127.0.0.1:$receiver_port --eolent.outgoing-addresses.require-https=false)
+if [[ "$tenancy" == single ]]; then
+  # The built-in tenant is the hub's tenant "a"; no tenant-id on a seed means the built-in tenant. No tenants module, no host
+  # principals, so no host seed and no switching.
+  mode=(--eolent.tenancy.built-in-tenant-id=$a
+    --eolent.identity.seed[0].principal-id=0192f000-0000-7000-8000-00000000000a --eolent.identity.seed[0].email=admin@main.example
+    --eolent.identity.seed[0].permissions=$widgets,Audit.AuditLogs.Read,$integrations
+    --eolent.identity.seed[1].principal-id=0192f000-0000-7000-8000-0000000000a1 --eolent.identity.seed[1].email=limited@main.example)
+else
+  mode=(--eolent.access.host-principals-may-hold-tenant-permissions=true
+    --eolent.tenants.seed[0].id=$a --eolent.tenants.seed[0].slug=main --eolent.tenants.seed[0].name=Main
+    --eolent.tenants.seed[1].id=$b --eolent.tenants.seed[1].slug=beta --eolent.tenants.seed[1].name=Beta
+    --eolent.identity.seed[0].tenant-id=$a --eolent.identity.seed[0].principal-id=0192f000-0000-7000-8000-00000000000a
+    --eolent.identity.seed[0].email=admin@main.example
+    --eolent.identity.seed[0].permissions=$widgets,Audit.AuditLogs.Read,$integrations
+    --eolent.identity.seed[1].tenant-id=$b --eolent.identity.seed[1].principal-id=0192f000-0000-7000-8000-00000000000b
+    --eolent.identity.seed[1].email=user@beta.example --eolent.identity.seed[1].permissions=$widgets,Audit.AuditLogs.Read,$integrations
+    --eolent.identity.seed[2].tenant-id=$a --eolent.identity.seed[2].principal-id=0192f000-0000-7000-8000-0000000000a1
+    --eolent.identity.seed[2].email=limited@main.example
+    --eolent.identity.host-seed[0].principal-id=0192f000-0000-7000-8000-0000000000f0
+    --eolent.identity.host-seed[0].permissions=$host_integrations
+    --eolent.identity.host-seed[1].principal-id=0192f000-0000-7000-8000-0000000000f1
+    --eolent.identity.host-seed[1].permissions=Tenants.Tenants.Switch,Widgets.Widgets.Read)
+fi
+java -jar build/libs/app.jar "${common[@]}" "${mode[@]}" > "$work/host.log" 2>&1 &
 host_pid=$!
 for _ in $(seq 1 90); do
   curl -sf "http://localhost:$port/health/ready" > /dev/null 2>&1 && break
@@ -90,7 +105,7 @@ curl -sf "http://localhost:$port/health/ready" > /dev/null || { tail -n 80 "$wor
 
 # Tokens as OwnTokenIssuer makes them: HS256 with the development key's bytes, its issuer, the principal id as subject.
 secret=$(sed -n 's/^eolent.jwt.secret=//p' src/main/resources/application-dev.properties)
-SECRET="$secret" node > "$work/tokens.env" <<'NODE'
+SECRET="$secret" TENANCY="$tenancy" node > "$work/tokens.env" <<'NODE'
 const crypto = require("crypto");
 const b64 = (v) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 const token = (sub, tenant) => {
@@ -101,13 +116,49 @@ const token = (sub, tenant) => {
   return `${body}.${crypto.createHmac("sha256", process.env.SECRET).update(body).digest("base64url")}`;
 };
 const a = "6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10", b = "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f";
-console.log(`EOLENT_TOKEN_TENANT_A=${token("0192f000-0000-7000-8000-00000000000a", a)}`);
-console.log(`EOLENT_TOKEN_TENANT_B=${token("0192f000-0000-7000-8000-00000000000b", b)}`);
-console.log(`EOLENT_TOKEN_TENANT_A_LIMITED=${token("0192f000-0000-7000-8000-0000000000a1", a)}`);
-console.log(`EOLENT_TOKEN_HOST=${token("0192f000-0000-7000-8000-0000000000f0")}`);
-console.log(`EOLENT_TOKEN_HOST_SWITCH=${token("0192f000-0000-7000-8000-0000000000f1")}`);
+const admin = "0192f000-0000-7000-8000-00000000000a", limited = "0192f000-0000-7000-8000-0000000000a1";
+if (process.env.TENANCY === "single") {
+  // The people of a single deployment have no tenant_id; the one token that names a tenant names another one.
+  console.log(`EOLENT_TOKEN_TENANT_A=${token(admin)}`);
+  console.log(`EOLENT_TOKEN_TENANT_A_LIMITED=${token(limited)}`);
+  console.log(`EOLENT_TOKEN_NO_TENANT_CLAIM=${token(admin)}`);
+  console.log(`EOLENT_TOKEN_OTHER_TENANT_CLAIM=${token(admin, b)}`);
+} else {
+  console.log(`EOLENT_TOKEN_TENANT_A=${token(admin, a)}`);
+  console.log(`EOLENT_TOKEN_TENANT_B=${token("0192f000-0000-7000-8000-00000000000b", b)}`);
+  console.log(`EOLENT_TOKEN_TENANT_A_LIMITED=${token(limited, a)}`);
+  console.log(`EOLENT_TOKEN_HOST=${token("0192f000-0000-7000-8000-0000000000f0")}`);
+  console.log(`EOLENT_TOKEN_HOST_SWITCH=${token("0192f000-0000-7000-8000-0000000000f1")}`);
+}
 NODE
 
+if [[ "$tenancy" == single ]]; then
+cat > "$work/fixtures.json" <<JSON
+{
+  "fixturesVersion": "0.1",
+  "tenants": { "a": { "id": "$a", "slug": "main" } },
+  "principals": {
+    "tenantA": { "tokenEnv": "EOLENT_TOKEN_TENANT_A" },
+    "tenantALimited": { "tokenEnv": "EOLENT_TOKEN_TENANT_A_LIMITED" },
+    "noTenantClaim": { "tokenEnv": "EOLENT_TOKEN_NO_TENANT_CLAIM" },
+    "otherTenantClaim": { "tokenEnv": "EOLENT_TOKEN_OTHER_TENANT_CLAIM" }
+  },
+  "resource": {
+    "collectionPath": "/api/v1/widgets",
+    "createBody": { "name": "conformance widget" },
+    "updateBody": { "name": "conformance widget, changed" },
+    "permission": "Widgets.Widgets.Create",
+    "sortProperty": "name"
+  },
+  "deployment": {
+    "tenancy": "single",
+    "hostOnlyPaths": ["/api/v1/tenants"],
+    "capabilities": ["audit", "concurrency", "idempotency", "localization"],
+    "culture": "cs"
+  }
+}
+JSON
+else
 cat > "$work/fixtures.json" <<JSON
 {
   "fixturesVersion": "0.1",
@@ -148,6 +199,7 @@ cat > "$work/fixtures.json" <<JSON
   }
 }
 JSON
+fi
 
 set -a; . "$work/tokens.env"; set +a
 cd "$work/hub"
