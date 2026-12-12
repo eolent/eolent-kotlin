@@ -61,7 +61,7 @@ application's `src/test/kotlin/`.
   (Create, Save, Cancel, ...) but not your domain's: the names of an entity and its fields in the screens' catalogs
   (`web/src/modules/<module>/<entity>.messages.ts`, the first entries of the `cs` block, marked by a comment) and the
   value labels in `i18n/cs.json` are left in English. Translate them once, after `entity add`; no test depends on the
-  wording. A repeated `entity add` keeps a label already there.
+  wording. A repeated `entity add` keeps a value label already in `cs.json`.
 - A lookup (`--lookup --row Low --row High`) is a list a tenant manages: name, code and sortOrder. Its starting rows
   are `<Plural>StartingRows`, a tenant seed of the kernel: every tenant gets them, at the start and when it is created,
   while it has none of the rows. So a tenant that deletes every row (a lookup made with `--delete`) gets the starting
