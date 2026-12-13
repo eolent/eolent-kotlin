@@ -398,6 +398,17 @@ jobs:
         if: matrix.auth == 'own'
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
+      # The Docker build of the application downloads its dependencies from Maven Central, which now and then answers 429.
+      # Its Gradle cache mount is empty on a fresh runner, so the cache is kept between runs (tools/cli/docker-gradle-cache.sh).
+      - name: Gradle cache of the Docker build
+        id: docker-gradle-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/docker-gradle-cache
+          key: docker-gradle-web-${{ matrix.auth }}-${{ matrix.tenancy }}-${{ hashFiles('cli/eolent-cli/src/main/templates/application/**') }}
+          restore-keys: |
+            docker-gradle-web-${{ matrix.auth }}-${{ matrix.tenancy }}-
+      - run: tools/cli/docker-gradle-cache.sh restore "$RUNNER_TEMP/docker-gradle-cache"
       # The kit's web service for a web project that signs in at a provider: the image builds with the issuer and the
       # client of deploy/.env (Vite puts the issuer into the files) and refuses to build without the client id.
       - name: The deployment kit's web image with the identity provider's settings
@@ -422,6 +433,9 @@ jobs:
         run: tools/cli/check-web-browser.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
       - name: The deployment kit with the web project behind Caddy
         run: tools/cli/check-deployment-kit.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
+      - name: Save the Gradle cache of the Docker build
+        if: success() && steps.docker-gradle-cache.outputs.cache-hit != 'true'
+        run: tools/cli/docker-gradle-cache.sh save "$RUNNER_TEMP/docker-gradle-cache"
       - name: The browser check's logs and traces
         if: failure() && matrix.auth == 'own'
         uses: actions/upload-artifact@v7
@@ -461,7 +475,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/launcher"
           sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" cli/launcher/Eolent.java > "$RUNNER_TEMP/launcher/Eolent.java"
           cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Tickets --database ${{ matrix.database }} --tenancy ${{ matrix.tenancy }}
+      # The Docker build of the application downloads its dependencies from Maven Central, which now and then answers 429.
+      # Its Gradle cache mount is empty on a fresh runner, so the cache is kept between runs (tools/cli/docker-gradle-cache.sh).
+      - name: Gradle cache of the Docker build
+        id: docker-gradle-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/docker-gradle-cache
+          key: docker-gradle-kit-${{ matrix.database }}-${{ matrix.tenancy }}-${{ hashFiles('cli/eolent-cli/src/main/templates/application/**') }}
+          restore-keys: |
+            docker-gradle-kit-${{ matrix.database }}-${{ matrix.tenancy }}-
+      - run: tools/cli/docker-gradle-cache.sh restore "$RUNNER_TEMP/docker-gradle-cache"
       - run: tools/cli/check-deployment-kit.sh "$RUNNER_TEMP/Tickets" build/staging-deploy
+      - name: Save the Gradle cache of the Docker build
+        if: success() && steps.docker-gradle-cache.outputs.cache-hit != 'true'
+        run: tools/cli/docker-gradle-cache.sh save "$RUNNER_TEMP/docker-gradle-cache"
       - name: The stack's log
         if: failure()
         run: cat "$RUNNER_TEMP/deployment-kit.log"
