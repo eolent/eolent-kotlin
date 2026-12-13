@@ -37,7 +37,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.core.Ordered
+import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
 import java.util.Locale
@@ -186,7 +188,16 @@ private val log = LoggerFactory.getLogger(TenantsAutoConfiguration::class.java)
  * creates an empty second tenant and leaves the data where nobody can reach it: say so, but do not stop.
  */
 private fun warnOfUnknownTenants(check: TenantDataCheck) {
-    val unknown = check.unknownTenantIds()
+    val unknown =
+        try {
+            check.unknownTenantIds()
+        } catch (failure: DataAccessException) {
+            log.warn("Could not check the tenant ids of the data; the start continues: {}", failure.message)
+            return
+        } catch (failure: SQLException) {
+            log.warn("Could not check the tenant ids of the data; the start continues: {}", failure.message)
+            return
+        }
     if (unknown.isNotEmpty()) {
         log.warn(
             "The database holds data under tenant id {} that is not a tenant of the tenants module. If the deployment was " +

@@ -74,6 +74,9 @@ class SingleToMultiSeedWarningTest {
         runSingle(MatchingSeedDatabase)
         runMulti(MatchingSeedDatabase, FORMER_BUILT_IN_TENANT)
         assertFalse("moved from single to multi" in output.all, output.all)
+        assertFalse("Could not check the tenant ids" in output.all, output.all)
+        // The host started and seeded the tenant; the warning test below shows the same check does warn.
+        assertTrue("Started " in output.all, output.all)
     }
 
     @Test
