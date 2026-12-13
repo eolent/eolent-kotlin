@@ -163,6 +163,49 @@ class ModuleAddTest {
         assertTrue(service.contains("Fields.decimal(body, \"cost\", 18, 4)"), service)
     }
 
+    @Test
+    fun `the test of an entity that refers makes the referred row with that entity's own precision and scale`() {
+        val (module, moduleReport) =
+            eolent(
+                app,
+                "module",
+                "add",
+                "Tracker",
+                "--entity",
+                "Project",
+                "--field",
+                "name:string:required",
+                "--field",
+                "share:decimal:required:precision=3,3",
+            )
+        assertEquals(0, module, moduleReport.toString())
+        val (code, report) =
+            eolent(
+                app,
+                "entity",
+                "add",
+                "Ticket",
+                "--module",
+                "Tracker",
+                "--field",
+                "title:string:required",
+                "--field",
+                "cost:decimal:required:precision=10,0",
+                "--field",
+                "projectId:guid:required:ref=Project",
+            )
+        assertEquals(0, code, report.toString())
+        val test =
+            app
+                .resolve("src/test/kotlin")
+                .toFile()
+                .walk()
+                .filter { it.isFile && it.name == "TicketsApiTest.kt" }
+                .joinToString("\n") { it.readText() }
+        assertTrue(test.contains(""""share" to "0.5""""), test)
+        assertTrue(test.contains(""""cost" to "12""""), test)
+    }
+
     private val ticketFields =
         arrayOf(
             "--field",

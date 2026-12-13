@@ -115,18 +115,43 @@ internal object DefinitionReader {
                     EntityDefinitions.pluralOf(manifest, entity),
                     listOf(EntityField("name", FieldType.STRING, required = true)),
                 )
+        val store = storeSource(module, entity)
         val fields =
             definition["fields"].toList().map { field ->
-                EntityField(
-                    name = field["name"].asString(),
-                    type = FieldType.valueOf(field["type"].asString().uppercase(Locale.ROOT)),
-                    required = field["required"].asBoolean(),
-                    length = field["length"]?.asInt() ?: EntityField.DEFAULT_LENGTH,
-                    reference = field["reference"]?.asString(),
-                    values = field["values"]?.toList()?.map { it.asString() }.orEmpty(),
-                    default = field["default"]?.asString(),
-                )
+                val read =
+                    EntityField(
+                        name = field["name"].asString(),
+                        type = FieldType.valueOf(field["type"].asString().uppercase(Locale.ROOT)),
+                        required = field["required"].asBoolean(),
+                        length = field["length"]?.asInt() ?: EntityField.DEFAULT_LENGTH,
+                        reference = field["reference"]?.asString(),
+                        values = field["values"]?.toList()?.map { it.asString() }.orEmpty(),
+                        default = field["default"]?.asString(),
+                    )
+                withPrecision(read, store)
             }
         return ReferredEntity(entity, definition["plural"].asString(), fields)
+    }
+
+    // The definition (definition.schema.json of @eolent/web) has no precision and scale, so a decimal's are read from its
+    // column in the entity's store (`@field:Column(name = "rate", nullable = false, precision = 10, scale = 2)`); the
+    // default stays where the store is missing or the column is not written that way.
+    private fun withPrecision(
+        field: EntityField,
+        store: String?,
+    ): EntityField {
+        if (field.type != FieldType.DECIMAL || store == null) return field
+        val pattern = Regex("""name = "${Regex.escape(field.column)}",[^)\n]*?precision = (\d+), scale = (\d+)""")
+        val column = pattern.find(store) ?: return field
+        return field.copy(precision = column.groupValues[1].toInt(), scale = column.groupValues[2].toInt())
+    }
+
+    private fun storeSource(
+        module: ModuleNames,
+        entity: String,
+    ): String? {
+        val folder = module.app.root.resolve("modules/${module.kebab}/${module.kebab}-infrastructure/src/main/kotlin")
+        val file = folder.resolve(module.pkg.replace('.', '/')).resolve("infrastructure/Jpa${entity}Store.kt")
+        return runCatching { Files.readString(file) }.getOrNull()
     }
 }
