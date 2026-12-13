@@ -1,0 +1,28 @@
+{
+  "$schema": "../module.schema.json",
+  "manifestVersion": "0.2",
+  "name": "mail",
+  "version": "0.1.0",
+  "displayName": "Mail",
+  "description": "Sends e-mail that other modules queue in their units of work (spec/mail.md).",
+  "settings": [
+    { "name": "Mail.Smtp.Host", "displayName": "SMTP host", "description": "The operator's relay. Empty means mail is off. Never settable per tenant.", "valueType": "string", "default": "", "scope": "global" },
+    { "name": "Mail.Smtp.Port", "displayName": "SMTP port", "valueType": "integer", "default": 587, "scope": "global" },
+    { "name": "Mail.Smtp.Security", "displayName": "SMTP security", "description": "starttls (the default) or none; none is refused outside development.", "valueType": "string", "default": "starttls", "scope": "global" },
+    { "name": "Mail.Smtp.User", "displayName": "SMTP user", "valueType": "string", "default": "", "scope": "global" },
+    { "name": "Mail.Smtp.Password", "displayName": "SMTP password", "valueType": "secret", "scope": "global" },
+    { "name": "Mail.Sender.Address", "displayName": "Sender address", "description": "The From address. A tenant value applies only when its domain is in Mail.Sender.TenantDomains.", "valueType": "string", "default": "", "scope": "tenant" },
+    { "name": "Mail.Sender.Name", "displayName": "Sender name", "valueType": "string", "default": "", "scope": "tenant" },
+    { "name": "Mail.Sender.TenantDomains", "displayName": "Domains a tenant may send from", "description": "Comma-separated. Empty means no tenant may set its own sender address.", "valueType": "string", "default": "", "scope": "global" }
+  ],
+  "entities": [
+    { "name": "MailMessage", "tenancy": "tenantScoped", "auditing": false },
+    { "name": "HostMailMessage", "tenancy": "none", "auditing": false }
+  ],
+  "events": [
+    { "name": "mail.message.sent", "direction": "publishes", "entity": "MailMessage", "description": "The relay accepted a message queued in a tenant. The data holds the message id, the key and the number of recipients, never an address." },
+    { "name": "mail.message.failed", "direction": "publishes", "entity": "MailMessage", "description": "A message queued in a tenant ended as failed. The data adds a reason code, never an address." },
+    { "name": "mail.host-message.sent", "direction": "publishes", "entity": "HostMailMessage", "description": "The relay accepted a message queued with no tenant." },
+    { "name": "mail.host-message.failed", "direction": "publishes", "entity": "HostMailMessage", "description": "A message queued with no tenant ended as failed." }
+  ]
+}
