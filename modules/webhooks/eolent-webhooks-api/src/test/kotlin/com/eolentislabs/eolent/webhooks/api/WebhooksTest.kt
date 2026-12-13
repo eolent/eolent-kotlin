@@ -527,10 +527,21 @@ class WebhooksTest
             fun active() = call("GET", "/api/v1/webhook-subscriptions/$subscription").body!!.get("active").booleanValue()
             var rounds = 0
             while (active() && rounds < 200) {
+                // The clock never moves under an attempt: an attempt reads it again after its request, and one that read a later
+                // time than its round started with schedules its retry a step later than the next round, which then finds
+                // nothing due (the retry wait is capped at the step, one hour) and, with the clock still, waits for nothing.
+                // So the previous attempt has recorded its result before the clock moves.
+                awaitUntil(60) {
+                    (
+                        jdbc.queryForObject("select count(*) from eolent_webhook_delivery where status = 'delivering'", Int::class.java)
+                            ?: 0
+                    ) ==
+                        0
+                }
                 now.addAndGet(3600)
                 // A round starts nothing while a slot is held: by an attempt of the application's own dispatcher, or by the
-                // previous round's, which holds it a little after its result is recorded. So the round is repeated at the
-                // same time until it starts an attempt, or the subscription has been paused.
+                // previous round's, which holds it a little after its result is recorded (no row shows that). So the round is
+                // repeated at the same time until it starts an attempt, or the subscription has been paused.
                 awaitUntil(60) { dispatcher.round() > 0 || !active() }
                 rounds++
             }
