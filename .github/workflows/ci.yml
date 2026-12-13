@@ -286,7 +286,7 @@ jobs:
           jq -e '(.paths | length) > 0 and (has("servers") | not)' build/openapi/v1.json
 
   web-project:
-    name: web project (generated application, ${{ matrix.auth }} sign-in)
+    name: web project (generated application, ${{ matrix.auth }} sign-in, ${{ matrix.tenancy }})
     # The web project of a generated application as a user builds it: eolent web add, module add and entity add with
     # --ui (a module of two words, so the operation ids are Kotlin's own, a field of every type and a reference, so a picker), npm install, eolent web sync, then the web project's
     # type check and tests. The whole kit comes from eolent-react at react-ref.txt (pnpm check:packages): @eolent/web runs
@@ -301,6 +301,12 @@ jobs:
       fail-fast: false
       matrix:
         auth: [oidc, own]
+        tenancy: [multi]
+        include:
+          # `single` (the default of `eolent new`) with the application's own sign-in only: the browser check and the
+          # deployment kit are what differ, the type check and tests of the web project do not depend on the sign-in.
+          - auth: own
+            tenancy: single
     steps:
       - uses: actions/checkout@v7
       - name: eolent-react at react-ref.txt
@@ -348,7 +354,7 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
-          java launcher/Eolent.java new Tickets --tenancy multi
+          java launcher/Eolent.java new Tickets --tenancy ${{ matrix.tenancy }}
           cd Tickets
           java eolent/Eolent.java web add --auth ${{ matrix.auth }}
           java eolent/Eolent.java module add TimeTracking --entity Project --ui
