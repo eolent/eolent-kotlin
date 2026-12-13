@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.webhooks.application.DeliveryPosition
 import com.eolentislabs.eolent.webhooks.application.DeliveryStatus
 import com.eolentislabs.eolent.webhooks.application.Subscription
 import com.eolentislabs.eolent.webhooks.application.WebhookStore
+import org.springframework.dao.ConcurrencyFailureException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import tools.jackson.databind.json.JsonMapper
@@ -276,6 +277,20 @@ public class JdbcWebhookStore(
         return taken
     }
 
+    // A deadlock or serialization failure rolls the statement back; these statements are conditional, so a repeat is safe.
+    private fun <T> retryingDeadlocks(action: () -> T): T {
+        var attempt = 1
+        while (true) {
+            try {
+                return action()
+            } catch (failure: ConcurrencyFailureException) {
+                if (attempt >= DEADLOCK_ATTEMPTS) throw failure
+                Thread.sleep(DEADLOCK_PAUSE_MILLIS * attempt)
+                attempt++
+            }
+        }
+    }
+
     private fun unmark(delivery: Delivery) {
         jdbc
             .sql(
@@ -299,42 +314,72 @@ public class JdbcWebhookStore(
                 nextAttemptAt != null -> DeliveryStatus.PENDING
                 else -> DeliveryStatus.FAILED
             }
+        // A deadlock victim's statement is rolled back whole, and the conditions make a repeat safe (the attempt counter
+        // is part of them), so it is repeated: an end that is lost leaves the delivery "delivering" and the subscription
+        // marked until the stale release, a minute later.
         val ended =
-            jdbc
-                .sql(
-                    "update eolent_webhook_delivery set status = ?, attempts = attempts + 1, last_status = ?, last_error = ?, " +
-                        "next_attempt_at = ? " +
-                        "where id = ? and status = ? and attempts = ?",
-                ).args(
-                    next.wireName,
-                    status,
-                    error?.take(MAX_ERROR),
-                    at(nextAttemptAt),
-                    vendor.uuid(delivery.id),
-                    DeliveryStatus.DELIVERING.wireName,
-                    delivery.attempts,
-                ).update() == 1
+            retryingDeadlocks {
+                jdbc
+                    .sql(
+                        "update eolent_webhook_delivery set status = ?, attempts = attempts + 1, last_status = ?, last_error = ?, " +
+                            "next_attempt_at = ? " +
+                            "where id = ? and status = ? and attempts = ?",
+                    ).args(
+                        next.wireName,
+                        status,
+                        error?.take(MAX_ERROR),
+                        at(nextAttemptAt),
+                        vendor.uuid(delivery.id),
+                        DeliveryStatus.DELIVERING.wireName,
+                        delivery.attempts,
+                    ).update() == 1
+            }
         // The mark goes with the attempt. A late end of a released attempt changes nothing: the delivery may be in flight
         // again under the same id, and that attempt holds the mark now.
-        if (ended) unmark(delivery)
+        if (ended) retryingDeadlocks { unmark(delivery) }
         return ended
     }
 
     override fun release(before: Instant): Int {
-        val released =
+        // The stale rows are found by a read that takes no locks and released one by one by their keys. One statement that
+        // scanned the status index would lock index entries before rows, the order opposite to an attempt's end (the row
+        // by its key, then the entries of the columns it changes), and a round runs this statement every few milliseconds:
+        // the two deadlocked, and the end of an attempt was lost.
+        val stale =
             jdbc
-                .sql("update eolent_webhook_delivery set status = ? where status = ? and last_attempt_at < ?")
-                .args(DeliveryStatus.PENDING.wireName, DeliveryStatus.DELIVERING.wireName, at(before))
-                .update()
+                .sql("select id from eolent_webhook_delivery where status = ? and last_attempt_at < ?")
+                .args(DeliveryStatus.DELIVERING.wireName, at(before))
+                .query { rs, _ -> checkNotNull(vendor.uuid(rs, "id")) }
+                .list()
+        var released = 0
+        for (id in stale) {
+            released +=
+                retryingDeadlocks {
+                    jdbc
+                        .sql("update eolent_webhook_delivery set status = ? where id = ? and status = ? and last_attempt_at < ?")
+                        .args(DeliveryStatus.PENDING.wireName, vendor.uuid(id), DeliveryStatus.DELIVERING.wireName, at(before))
+                        .update()
+                }
+        }
         // Marks older than [before] whose delivery is not in flight: of released attempts, or of an instance that stopped
         // between the mark and the take.
-        jdbc
-            .sql(
-                "update eolent_webhook_subscription set in_flight_delivery_id = null, in_flight_since = null " +
-                    "where in_flight_since < ? and not exists (select 1 from eolent_webhook_delivery d " +
-                    "where d.id = eolent_webhook_subscription.in_flight_delivery_id and d.status = ?)",
-            ).args(at(before), DeliveryStatus.DELIVERING.wireName)
-            .update()
+        val marked =
+            jdbc
+                .sql("select id from eolent_webhook_subscription where in_flight_since < ?")
+                .args(at(before))
+                .query { rs, _ -> checkNotNull(vendor.uuid(rs, "id")) }
+                .list()
+        for (id in marked) {
+            retryingDeadlocks {
+                jdbc
+                    .sql(
+                        "update eolent_webhook_subscription set in_flight_delivery_id = null, in_flight_since = null " +
+                            "where id = ? and in_flight_since < ? and not exists (select 1 from eolent_webhook_delivery d " +
+                            "where d.id = eolent_webhook_subscription.in_flight_delivery_id and d.status = ?)",
+                    ).args(vendor.uuid(id), at(before), DeliveryStatus.DELIVERING.wireName)
+                    .update()
+            }
+        }
         return released
     }
 
@@ -430,6 +475,8 @@ public class JdbcWebhookStore(
 
     private companion object {
         const val MAX_ERROR = 500
+        const val DEADLOCK_ATTEMPTS = 4
+        const val DEADLOCK_PAUSE_MILLIS = 20L
         const val SUBSCRIPTION =
             "select id, tenant_key, url, event_types, active, secret_protected, secret_set_at, previous_secret_protected, " +
                 "previous_secret_until, failing_since, created_at, updated_at, version from eolent_webhook_subscription"
