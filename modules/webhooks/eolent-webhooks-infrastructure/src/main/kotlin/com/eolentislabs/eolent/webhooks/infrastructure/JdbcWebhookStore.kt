@@ -252,28 +252,38 @@ public class JdbcWebhookStore(
     ): Boolean {
         // The subscription's mark first: of two instances that both found no delivery in flight, one gets it.
         val marked =
-            jdbc
-                .sql(
-                    "update eolent_webhook_subscription set in_flight_delivery_id = ?, in_flight_since = ? " +
-                        "where id = ? and in_flight_delivery_id is null",
-                ).args(vendor.uuid(delivery.id), at(now), vendor.uuid(delivery.subscriptionId))
-                .update() == 1
+            retryingDeadlocks {
+                jdbc
+                    .sql(
+                        "update eolent_webhook_subscription set in_flight_delivery_id = ?, in_flight_since = ? " +
+                            "where id = ? and in_flight_delivery_id is null",
+                    ).args(vendor.uuid(delivery.id), at(now), vendor.uuid(delivery.subscriptionId))
+                    .update() == 1
+            }
         if (!marked) return false
-        val taken =
-            jdbc
-                .sql(
-                    "update eolent_webhook_delivery set status = ?, last_attempt_at = ?, " +
-                        "first_attempt_at = coalesce(first_attempt_at, ?) " +
-                        "where id = ? and status = ? and attempts = ?",
-                ).args(
-                    DeliveryStatus.DELIVERING.wireName,
-                    at(now),
-                    at(now),
-                    vendor.uuid(delivery.id),
-                    DeliveryStatus.PENDING.wireName,
-                    delivery.attempts,
-                ).update() == 1
-        if (!taken) unmark(delivery)
+        // Neither a failure nor a lost race may leave the mark: the next attempt of the subscription would wait for the
+        // stale release.
+        var taken = false
+        try {
+            taken =
+                retryingDeadlocks {
+                    jdbc
+                        .sql(
+                            "update eolent_webhook_delivery set status = ?, last_attempt_at = ?, " +
+                                "first_attempt_at = coalesce(first_attempt_at, ?) " +
+                                "where id = ? and status = ? and attempts = ?",
+                        ).args(
+                            DeliveryStatus.DELIVERING.wireName,
+                            at(now),
+                            at(now),
+                            vendor.uuid(delivery.id),
+                            DeliveryStatus.PENDING.wireName,
+                            delivery.attempts,
+                        ).update() == 1
+                }
+        } finally {
+            if (!taken) runCatching { retryingDeadlocks { unmark(delivery) } }
+        }
         return taken
     }
 
@@ -334,21 +344,24 @@ public class JdbcWebhookStore(
                         delivery.attempts,
                     ).update() == 1
             }
-        // The mark goes with the attempt. A late end of a released attempt changes nothing: the delivery may be in flight
-        // again under the same id, and that attempt holds the mark now.
+        // The mark goes with the attempt. The end is conditional on the status and the attempt count, so the end of an attempt
+        // that was released and then ended by someone else changes nothing. Known gap: when the released delivery was taken
+        // again before the late end, both carry the same count and the late end closes the new attempt (follow-up: bind the
+        // end to the start of its attempt).
         if (ended) retryingDeadlocks { unmark(delivery) }
         return ended
     }
 
     override fun release(before: Instant): Int {
-        // The stale rows are found by a read that takes no locks and released one by one by their keys. One statement that
+        // The stale rows (at most a batch a round, the rest the next round: a long outage cannot hold the loop) are found by
+        // a read that takes no locks and released one by one by their keys. One statement that
         // scanned the status index would lock index entries before rows, the order opposite to an attempt's end (the row
         // by its key, then the entries of the columns it changes), and a round runs this statement every few milliseconds:
         // the two deadlocked, and the end of an attempt was lost.
         val stale =
             jdbc
-                .sql("select id from eolent_webhook_delivery where status = ? and last_attempt_at < ?")
-                .args(DeliveryStatus.DELIVERING.wireName, at(before))
+                .sql("select id from eolent_webhook_delivery where status = ? and last_attempt_at < ? limit ?")
+                .args(DeliveryStatus.DELIVERING.wireName, at(before), RELEASE_BATCH)
                 .query { rs, _ -> checkNotNull(vendor.uuid(rs, "id")) }
                 .list()
         var released = 0
@@ -365,8 +378,8 @@ public class JdbcWebhookStore(
         // between the mark and the take.
         val marked =
             jdbc
-                .sql("select id from eolent_webhook_subscription where in_flight_since < ?")
-                .args(at(before))
+                .sql("select id from eolent_webhook_subscription where in_flight_since < ? limit ?")
+                .args(at(before), RELEASE_BATCH)
                 .query { rs, _ -> checkNotNull(vendor.uuid(rs, "id")) }
                 .list()
         for (id in marked) {
@@ -476,6 +489,7 @@ public class JdbcWebhookStore(
     private companion object {
         const val MAX_ERROR = 500
         const val DEADLOCK_ATTEMPTS = 4
+        const val RELEASE_BATCH = 100
         const val DEADLOCK_PAUSE_MILLIS = 20L
         const val SUBSCRIPTION =
             "select id, tenant_key, url, event_types, active, secret_protected, secret_set_at, previous_secret_protected, " +
