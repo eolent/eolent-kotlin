@@ -46,12 +46,12 @@ The React kit's sample application runs against this host too: in a checkout of 
 
 ## 2. A new application with the command line
 
-The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.7`, `2b10bdceb8605fa9c58b2c049d7554c109728fff410a060036d89bbdf26a855d`, the hash in the summary of its release run):
+The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.8`, `1e76db00ede0c85e7b9bbe2c436db2d9235c46b9945244b4d289feea50d35793`, the hash in the summary of its release run):
 
 ```bash
 mkdir tickets && cd tickets
-curl -fsSL https://raw.githubusercontent.com/eolent/eolent-kotlin/v0.2.0-alpha.7/cli/launcher/Eolent.java \
-  | sed -e 's/{{Version}}/0.2.0-alpha.7/' -e 's/{{Sha256}}/2b10bdceb8605fa9c58b2c049d7554c109728fff410a060036d89bbdf26a855d/' > /tmp/Eolent.java
+curl -fsSL https://raw.githubusercontent.com/eolent/eolent-kotlin/v0.2.0-alpha.8/cli/launcher/Eolent.java \
+  | sed -e 's/{{Version}}/0.2.0-alpha.8/' -e 's/{{Sha256}}/1e76db00ede0c85e7b9bbe2c436db2d9235c46b9945244b4d289feea50d35793/' > /tmp/Eolent.java
 java /tmp/Eolent.java new Tickets --here            # PostgreSQL; --database mysql for MySQL
 ```
 
