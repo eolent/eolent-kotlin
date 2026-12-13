@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.web.openapi
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.core.converter.AnnotatedType
 import io.swagger.v3.core.converter.ModelConverter
 import io.swagger.v3.core.converter.ModelConverterContext
@@ -31,7 +32,8 @@ public annotation class ApiNotNull
 
 /**
  * Gives the schema of a Kotlin class the required properties a client sees: every constructor parameter without a default
- * value is required (it is always written, `null` included), one with a default is optional, as in the description of
+ * value is required (it is always written, `null` included), one with a default is optional, and so is a nullable one that is left
+ * out when it is null (`@JsonInclude(NON_NULL)`), as in the description of
  * the C# implementation that the frontend kit is generated from. [ApiRequired] makes a nullable parameter required and
  * not null, [ApiNotNull] only not null.
  */
@@ -56,13 +58,29 @@ public class KotlinRequiredProperties : ModelConverter {
         val parameters = parametersOf(raw)?.filter { it.name in properties } ?: return schema
         val apiRequired = parameters.filter { it.findAnnotation<ApiRequired>() != null }.mapNotNull { it.name }.toSet()
         val apiNotNull = parameters.filter { it.findAnnotation<ApiNotNull>() != null }.mapNotNull { it.name }.toSet()
-        val required = parameters.filter { !it.isOptional }.mapNotNull { it.name }.toSet() + apiRequired
+        val omitted = parameters.filter { it.name != null && omittedWhenNull(raw, it) }.mapNotNull { it.name }.toSet()
+        val required = parameters.filter { !it.isOptional }.mapNotNull { it.name }.toSet() - omitted + apiRequired
         target.required = required.sorted().ifEmpty { null }
         // A reference names the component; a schema resolved in place (a response declared by an annotation) is named
         // after its class, as springdoc names the component.
         val name = schema?.`$ref`?.substringAfterLast('/') ?: target.name ?: raw.simpleName
         if ((apiRequired + apiNotNull).isNotEmpty()) notNull[name] = apiRequired + apiNotNull
         return schema
+    }
+
+    /**
+     * A nullable property that is left out of the answer when it is null (`@JsonInclude(NON_NULL)` on the property or on its
+     * class, or `NON_EMPTY`) is not always written, so it is not required (hub `spec/api-conventions.md` section 4). Its type
+     * keeps null: another implementation may write it as null.
+     */
+    private fun omittedWhenNull(
+        raw: Class<*>,
+        parameter: KParameter,
+    ): Boolean {
+        if (!parameter.type.isMarkedNullable) return false
+        val own = runCatching { raw.getDeclaredField(parameter.name).getAnnotation(JsonInclude::class.java) }.getOrNull()
+        val inclusion = (own ?: raw.getAnnotation(JsonInclude::class.java))?.value
+        return inclusion == JsonInclude.Include.NON_NULL || inclusion == JsonInclude.Include.NON_EMPTY
     }
 
     private fun parametersOf(raw: Class<*>): List<KParameter>? =

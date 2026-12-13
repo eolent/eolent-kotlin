@@ -193,6 +193,15 @@ class SettingsApiTest
         }
 
         @Test
+        fun `the description does not list value and updatedAt as required, because a setting without them leaves them out`() {
+            val schema = call("GET", "/openapi/v1.json").body!!.at("/components/schemas/SettingResponse")
+            val required = schema.get("required").elements().map { it.stringValue() }
+            assertEquals(listOf("isSet", "name", "scope", "valueType"), required.sorted())
+            assertNotNull(schema.at("/properties/value"))
+            assertNotNull(schema.at("/properties/updatedAt"))
+        }
+
+        @Test
         fun `clearing makes isSet false, an empty secret is 400, and another tenant has no value`() {
             assertEquals(200, call("PUT", "/api/v1/settings/Widgets.Register.ApiKey", body = mapOf("value" to secret)).status)
             assertEquals(400, call("PUT", "/api/v1/settings/Widgets.Register.ApiKey", body = mapOf("value" to "")).status)

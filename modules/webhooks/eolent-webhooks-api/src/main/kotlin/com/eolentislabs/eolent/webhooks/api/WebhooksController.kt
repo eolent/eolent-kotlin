@@ -98,10 +98,10 @@ public data class WebhookDeliveryResponse(
     val status: String,
     val attempts: Int,
     val createdAt: Instant,
-    val lastAttemptAt: Instant?,
-    val nextAttemptAt: Instant?,
-    val lastStatus: Int?,
-    val lastError: String?,
+    val lastAttemptAt: Instant? = null,
+    val nextAttemptAt: Instant? = null,
+    val lastStatus: Int? = null,
+    val lastError: String? = null,
 )
 
 /** The operations of the webhooks module (hub `spec/events.md` section 9, the example manifest `webhooks.module.json`). */
