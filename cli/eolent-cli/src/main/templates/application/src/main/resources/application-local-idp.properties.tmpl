@@ -7,7 +7,7 @@
 spring.datasource.password=${DB_PASSWORD:{{name}}}
 {{#MySql}}
 # The compose database has no TLS certificate: only here, plain connections and the server's public key.
-spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
+spring.datasource.url=${DB_URL:jdbc:mysql://localhost:${DB_PORT:3306}/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
 {{/MySql}}
 # Without EOLENT_CURSOR_KEY every start makes a new key of list cursors (the host warns): enough on one machine.
 eolent.list.cursor-key=${EOLENT_CURSOR_KEY:}

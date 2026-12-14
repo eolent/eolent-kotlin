@@ -4,10 +4,10 @@ spring.application.name={{name}}
 server.port=${PORT:8081}
 spring.threads.virtual.enabled=true
 {{#PostgreSql}}
-spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/{{name}}}
+spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:${DB_PORT:5432}/{{name}}}
 {{/PostgreSql}}
 {{#MySql}}
-spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/{{name}}}
+spring.datasource.url=${DB_URL:jdbc:mysql://localhost:${DB_PORT:3306}/{{name}}}
 {{/MySql}}
 spring.datasource.username=${DB_USER:{{name}}}
 spring.datasource.password=${DB_PASSWORD:}

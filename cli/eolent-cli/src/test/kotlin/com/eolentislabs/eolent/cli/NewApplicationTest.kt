@@ -90,6 +90,15 @@ class NewApplicationTest {
         assertTrue(app.resolve("gradle/libs.versions.toml").readText().contains("eolent-kernel-data-postgresql"))
         assertFalse(app.resolve("build.gradle.kts").readText().contains("mysql-connector-j"))
         assertFalse(app.resolve("build.gradle.kts").readText().contains("{{"), "every placeholder is filled")
+        // The development database's port comes from DB_PORT, on loopback only, so a second application on the machine can take
+        // another port instead of using the database that already answers on 5432.
+        assertTrue(app.resolve("compose.yaml").readText().contains("ports: [\"127.0.0.1:\${DB_PORT:-5432}:5432\"]"))
+        assertTrue(
+            app
+                .resolve("src/main/resources/application.properties")
+                .readText()
+                .contains("jdbc:postgresql://localhost:\${DB_PORT:5432}/tickets"),
+        )
         val server = mapper.readTree(app.resolve(".mcp.json").readText())["mcpServers"]["eolent"]
         assertEquals("stdio", server["type"].asString(), "the type that Cursor requires and the other clients accept")
         // Codex reads at most 32 KiB of AGENTS.md files together (the root's and the folder's own); the root stays within 22 KiB.
@@ -228,6 +237,10 @@ class NewApplicationTest {
         assertTrue(app.resolve("gradle/libs.versions.toml").readText().contains("eolent-kernel-data-mysql"))
         assertTrue(app.resolve("src/main/kotlin/eu/example/shop/ShopApplication.kt").exists())
         assertTrue(app.resolve("compose.yaml").readText().contains("mysql:9.7"))
+        assertTrue(app.resolve("compose.yaml").readText().contains("ports: [\"127.0.0.1:\${DB_PORT:-3306}:3306\"]"))
+        for (profile in listOf("application.properties", "application-dev.properties", "application-local-idp.properties")) {
+            assertTrue(app.resolve("src/main/resources/$profile").readText().contains("localhost:\${DB_PORT:3306}/shop"), profile)
+        }
     }
 
     @Test

@@ -3,7 +3,7 @@
 spring.datasource.password=${DB_PASSWORD:{{name}}}
 {{#MySql}}
 # The compose database has no TLS certificate: only here, plain connections and the server's public key.
-spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
+spring.datasource.url=${DB_URL:jdbc:mysql://localhost:${DB_PORT:3306}/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
 {{/MySql}}
 eolent.list.cursor-key={{DevCursorKey}}
 # The key ring of secret settings, one key; a deployment keeps its keys in deploy/keys (deploy/new-key.sh).
