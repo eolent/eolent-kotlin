@@ -17,7 +17,7 @@ Single-mode conformance and the move from `single` to `multi`, with fixes to the
 - **Fixed: `entity add`** uses a referenced entity's own decimal precision and scale in the generated test.
 - **Fixed: the development database's port** comes from `DB_PORT` and listens on loopback only.
 
-**Upgrade from `0.2.0-alpha.8`:**
+**Upgrade from `0.2.0-alpha.8`** (once `0.2.0-alpha.9` is on Maven Central; until then keep `0.2.0-alpha.8`):
 - Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.9` and the SHA-256 of the published `eolent-cli` jar, which the release run's `stage` job prints).
 - A web project: raise the `@eolent/*` versions in `web/package.json` to `0.2.0-alpha.9`, then `npm install`.
 
