@@ -9,6 +9,7 @@ import com.eolentislabs.eolent.webhooks.application.DeliveryStatus
 import com.eolentislabs.eolent.webhooks.application.Subscription
 import com.eolentislabs.eolent.webhooks.application.WebhookStore
 import org.springframework.dao.ConcurrencyFailureException
+import org.springframework.dao.DataAccessException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import tools.jackson.databind.json.JsonMapper
@@ -349,7 +350,21 @@ public class JdbcWebhookStore(
         // The mark goes with the attempt. The end is conditional on the status, the attempt count and the start of the
         // attempt (last_attempt_at, set by take), so the end of an attempt that was released changes nothing, also when the
         // delivery was taken again before the late end: the new attempt has the same count but another start.
-        if (ended) retryingDeadlocks { unmark(delivery) }
+        // The end is committed by now: a mark that cannot be cleared is not a lost end. It is left for the stale release (a
+        // mark older than the release period whose delivery is not in flight), the same recovery as for an instance that
+        // stopped, and the caller records the outcome as usual.
+        if (ended) {
+            try {
+                retryingDeadlocks { unmark(delivery) }
+            } catch (failure: DataAccessException) {
+                logger.log(
+                    System.Logger.Level.WARNING,
+                    "The mark of subscription ${delivery.subscriptionId} was not cleared after delivery ${delivery.id} ended; " +
+                        "the stale release will clear it",
+                    failure,
+                )
+            }
+        }
         return ended
     }
 
@@ -489,6 +504,7 @@ public class JdbcWebhookStore(
 
     private companion object {
         const val MAX_ERROR = 500
+        private val logger = System.getLogger(JdbcWebhookStore::class.java.name)
         const val DEADLOCK_ATTEMPTS = 4
         const val RELEASE_BATCH = 100
         const val DEADLOCK_PAUSE_MILLIS = 20L
