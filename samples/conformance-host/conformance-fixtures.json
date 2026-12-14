@@ -74,7 +74,8 @@
       "jobs",
       "secretSettings",
       "webhooks",
-      "incomingWebhooks"
+      "incomingWebhooks",
+      "describedResponses"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -91,6 +92,14 @@
   },
   "secretSettings": {
     "name": "Widgets.Register.ApiKey"
+  },
+  "describedResponses": {
+    "reads": [
+      { "path": "/api/v1/settings", "principal": "tenantA" },
+      { "path": "/api/v1/settings/Widgets.Register.ApiKey", "principal": "tenantA" },
+      { "path": "/api/v1/jobs", "principal": "tenantA" },
+      { "path": "/api/v1/job-runs", "principal": "tenantA" }
+    ]
   },
   "webhooks": {
     "eventType": "widgets.widget.created",
