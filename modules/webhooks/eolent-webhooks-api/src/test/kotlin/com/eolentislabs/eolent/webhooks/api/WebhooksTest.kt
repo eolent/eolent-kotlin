@@ -490,8 +490,36 @@ class WebhooksTest
             assertTrue(store.take(first, now), "the first delivery is taken")
             // Another instance that also found nothing in flight: the subscription's mark refuses it.
             assertFalse(store.take(second, now), "a second delivery of the same subscription was taken while one is in flight")
-            assertTrue(store.finish(first.copy(status = DeliveryStatus.DELIVERING), false, 503, "answered 503", later, now))
+            assertTrue(store.finish(first.copy(status = DeliveryStatus.DELIVERING), now, false, 503, "answered 503", later, now))
             assertTrue(store.take(second, now), "the mark went with the first attempt's end")
+        }
+
+        @Test
+        fun `the late end of a released attempt does not close the attempt that took the delivery again`() {
+            val subscription = UUID.fromString(subscribe("/slow/late").body!!.get("id").stringValue())
+            val later = Instant.now().plusSeconds(86_400).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+            val delivery =
+                Delivery(
+                    id = UUID.randomUUID(),
+                    subscriptionId = subscription,
+                    tenantId = TENANT_A.id,
+                    eventId = UUID.randomUUID(),
+                    eventType = "widgets.widget.created",
+                    eventJson = "{}",
+                    status = DeliveryStatus.PENDING,
+                    attempts = 0,
+                    createdAt = later,
+                    nextAttemptAt = later,
+                ).also(store::insertDelivery)
+            val firstStart = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+            assertTrue(store.take(delivery, firstStart))
+            // The instance looked stopped: the attempt is released, and the delivery is taken again with the same count.
+            assertEquals(1, store.release(firstStart.plusSeconds(1)))
+            val secondStart = firstStart.plusSeconds(2)
+            assertTrue(store.take(delivery, secondStart))
+            val taken = delivery.copy(status = DeliveryStatus.DELIVERING)
+            assertFalse(store.finish(taken, firstStart, true, 200, null, null, secondStart), "the late end closed the new attempt")
+            assertTrue(store.finish(taken, secondStart, true, 200, null, null, secondStart), "the new attempt's own end is recorded")
         }
 
         @Test
