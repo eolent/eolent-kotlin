@@ -380,7 +380,7 @@ This repository's CI does the same against its sample ([`check-reference-idp.sh`
 
 ## 5. What the host exposes
 
-- `GET /health/live` and `GET /health/ready`: no token, no tenant. `ready` answers 503 while the application's database does not answer (a valid connection within the check's time limit).
+- `GET /health/live` and `GET /health/ready`: no token, no tenant. `ready` answers 503 while the application's database does not answer (a valid connection within the check's time limit) and until the host has finished starting (the seeds and other start-up work have run), and again when it starts to shut down.
 - `GET /openapi/v1.json`: every operation of the installed modules. SpringDoc logs at startup that the endpoint is on; it is meant to be: the React kit and the conformance suite read it.
 - The operations of the platform modules: tenants (`/api/v1/tenants`), users, roles and access (`/api/v1/users`, `/api/v1/roles`, `/api/v1/me/access`), the host's operators and roles (`/api/v1/host/...`), the audit log (`/api/v1/audit-logs`) and the public interface messages (`/api/v1/localization/resources/{culture}`).
 

@@ -2,6 +2,8 @@ package com.eolentislabs.eolent.web.platform
 
 import io.swagger.v3.oas.annotations.Hidden
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.boot.availability.ApplicationAvailability
+import org.springframework.boot.availability.ReadinessState
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
@@ -152,4 +154,21 @@ public class DatabaseReadiness(
     private companion object {
         const val VALID_SECONDS = 2
     }
+}
+
+/**
+ * The host has finished starting: Spring Boot calls every `ApplicationRunner` and `CommandLineRunner` (the seeds of the
+ * identity and tenants modules, the first administrators, the jobs' start) only after the web server already listens, and
+ * flips its readiness state to `ACCEPTING_TRAFFIC` once they have all returned. Until then a request can meet a host
+ * whose principals do not exist yet (a `403` for a user the seed is about to create), so `/health/ready` must not say
+ * ready. The same state turns to `REFUSING_TRAFFIC` when the host starts to shut down. A host with no availability bean
+ * is not held back. Registered by the platform auto-configuration.
+ */
+public class StartupReadiness(
+    private val availability: () -> ApplicationAvailability?,
+) : ReadinessCheck {
+    override fun check(): String? =
+        ReadinessReasons.NOT_READY.takeIf {
+            availability()?.getReadinessState() == ReadinessState.REFUSING_TRAFFIC
+        }
 }
