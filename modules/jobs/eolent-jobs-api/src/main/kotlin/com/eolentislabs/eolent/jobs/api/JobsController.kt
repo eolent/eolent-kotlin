@@ -47,37 +47,37 @@ public data class JobStartedByResponse(
 public data class JobRunResponse(
     val id: UUID,
     val job: String,
-    val tenantId: UUID?,
+    val tenantId: UUID? = null,
     val scheduledAt: Instant,
     /** `schedule`, `manual` or `code`. */
     val trigger: String,
-    val startedBy: JobStartedByResponse?,
+    val startedBy: JobStartedByResponse? = null,
     /** `queued`, `running`, `retryWaiting`, `succeeded`, `failed` or `skipped`. */
     val status: String,
     val attempt: Int,
-    val startedAt: Instant?,
-    val finishedAt: Instant?,
-    val nextAttemptAt: Instant?,
-    val error: String?,
-    val traceparent: String?,
+    val startedAt: Instant? = null,
+    val finishedAt: Instant? = null,
+    val nextAttemptAt: Instant? = null,
+    val error: String? = null,
+    val traceparent: String? = null,
 )
 
 /** A job's schedule. */
 public data class JobScheduleResponse(
     val cron: String,
     val timeZone: String,
-    val calendar: String?,
+    val calendar: String? = null,
 )
 
 /** A job (hub `spec/jobs.md` section 5). */
 public data class JobResponse(
     val name: String,
-    val displayName: String?,
-    val description: String?,
+    val displayName: String? = null,
+    val description: String? = null,
     /** `host`, `perTenant` or `boundTenant`. */
     val tenancy: String,
-    val schedule: JobScheduleResponse?,
-    val nextOccurrenceAt: Instant?,
+    val schedule: JobScheduleResponse? = null,
+    val nextOccurrenceAt: Instant? = null,
     val paused: Boolean,
     val canBeStarted: Boolean,
 )

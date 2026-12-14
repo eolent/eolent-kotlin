@@ -135,6 +135,25 @@ class JobsApiTest
         }
 
         @Test
+        fun `the description lists as required only the properties of a run that are always written`() {
+            val description = call("GET", "/openapi/v1.json").body!!
+            val run =
+                description
+                    .at("/components/schemas/JobRunResponse")
+                    .get("required")
+                    .elements()
+                    .map { it.stringValue() }
+            assertEquals(listOf("attempt", "id", "job", "scheduledAt", "status", "trigger"), run.sorted())
+            val job =
+                description
+                    .at("/components/schemas/JobResponse")
+                    .get("required")
+                    .elements()
+                    .map { it.stringValue() }
+            assertEquals(listOf("canBeStarted", "name", "paused", "tenancy"), job.sorted())
+        }
+
+        @Test
         fun `a start without an Idempotency-Key is 400, and one without the run permission 403`() {
             assertEquals(400, call("POST", "/api/v1/jobs/Widgets.Jobs.Touch/actions/run", key = null).status)
             val restricted = start("Widgets.Jobs.Restricted")
