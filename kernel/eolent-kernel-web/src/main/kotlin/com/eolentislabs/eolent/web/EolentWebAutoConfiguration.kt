@@ -17,12 +17,14 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
+import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration
 import org.springframework.boot.webmvc.autoconfigure.error.ErrorMvcAutoConfiguration
 import org.springframework.boot.webmvc.error.ErrorController
 import org.springframework.context.annotation.Bean
 import org.springframework.core.Ordered
+import org.springframework.core.env.Environment
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.servlet.HandlerExceptionResolver
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
@@ -36,6 +38,16 @@ import java.time.Clock
  */
 @AutoConfiguration
 public class EolentKernelAutoConfiguration {
+    /**
+     * Stops the start while the environment still sets the removed fixed tenant. It is made for every application that
+     * uses the kernel, web or not, and a host's own `TenancyOptions` does not bypass it.
+     */
+    @Bean
+    public fun eolentRemovedSettingsCheck(environment: Environment): RemovedSettingsCheck {
+        refuseRemovedFixedTenant(environment)
+        return RemovedSettingsCheck()
+    }
+
     @Bean
     @ConditionalOnMissingBean
     public fun eolentDiscoveredModules(): DiscoveredModules = ModuleDiscovery.discover()
@@ -140,5 +152,22 @@ public class ProblemErrorController(
         const val CLIENT_ERROR = 400
         const val INTERNAL = 500
         const val LAST_ERROR = 599
+    }
+}
+
+/** Marks that the removed settings were looked for at start-up. */
+public class RemovedSettingsCheck
+
+/** The key of the removed fixed tenant. Spring Boot ignores unknown keys when binding, so it is looked up by name. */
+internal const val REMOVED_FIXED_TENANT_KEY: String = "eolent.tenancy.fixed-tenant-id"
+
+/**
+ * Stops the start when the environment still sets the removed fixed tenant (in any form Spring Boot reads the key:
+ * properties, YAML, `EOLENT_TENANCY_FIXED_TENANT_ID`, command line). Dropped one release after its removal.
+ */
+internal fun refuseRemovedFixedTenant(environment: Environment) {
+    check(!Binder.get(environment).bind(REMOVED_FIXED_TENANT_KEY, String::class.java).isBound) {
+        "$REMOVED_FIXED_TENANT_KEY was removed. A deployment with one tenant sets eolent.tenancy.mode=single " +
+            "and eolent.tenancy.built-in-tenant-id; a deployment with several tenants sets mode=multi and no fixed tenant."
     }
 }

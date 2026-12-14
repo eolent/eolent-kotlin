@@ -33,13 +33,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
-import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Lazy
 import org.springframework.core.Ordered
 import org.springframework.core.convert.converter.Converter
-import org.springframework.core.env.Environment
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.OAuth2TokenValidator
@@ -81,11 +79,7 @@ public class EolentSecurityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public fun eolentTenancyOptions(
-        properties: EolentProperties,
-        environment: Environment,
-    ): TenancyOptions {
-        refuseRemovedFixedTenant(environment)
+    public fun eolentTenancyOptions(properties: EolentProperties): TenancyOptions {
         val tenancy = properties.tenancy
         return TenancyOptions(
             tenancy.baseDomain,
@@ -350,19 +344,5 @@ public class EolentSecurityAutoConfiguration {
             require(key.size >= MIN_SECRET_BYTES) { "eolent.jwt.secret must have at least $MIN_SECRET_BYTES bytes for HS256." }
             return NimbusJwtDecoder.withSecretKey(SecretKeySpec(key, "HmacSHA256")).macAlgorithm(MacAlgorithm.HS256).build()
         }
-    }
-}
-
-/** The key of the removed fixed tenant. Spring Boot ignores unknown keys when binding, so it is looked up by name. */
-internal const val REMOVED_FIXED_TENANT_KEY: String = "eolent.tenancy.fixed-tenant-id"
-
-/**
- * Stops the start when the environment still sets the removed fixed tenant (in any form Spring Boot reads the key:
- * properties, YAML, `EOLENT_TENANCY_FIXED_TENANT_ID`, command line). Dropped one release after its removal.
- */
-internal fun refuseRemovedFixedTenant(environment: Environment) {
-    check(!Binder.get(environment).bind(REMOVED_FIXED_TENANT_KEY, String::class.java).isBound) {
-        "$REMOVED_FIXED_TENANT_KEY was removed. A deployment with one tenant sets eolent.tenancy.mode=single " +
-            "and eolent.tenancy.built-in-tenant-id; a deployment with several tenants sets mode=multi and no fixed tenant."
     }
 }

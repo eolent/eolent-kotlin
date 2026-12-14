@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.tenancy.TenancyMode
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.web.DiscoveredModules
+import com.eolentislabs.eolent.web.EolentKernelAutoConfiguration
 import com.eolentislabs.eolent.web.EolentProperties
 import com.eolentislabs.eolent.web.ModuleDiscovery
 import com.nimbusds.jose.JWSAlgorithm
@@ -156,14 +157,14 @@ class SingleModeWebTest {
                 }
             val refusal =
                 assertFailsWith<IllegalStateException> {
-                    EolentSecurityAutoConfiguration().eolentTenancyOptions(EolentProperties(), environment)
+                    EolentKernelAutoConfiguration().eolentRemovedSettingsCheck(environment)
                 }
             val message = refusal.message.orEmpty()
             assertTrue("eolent.tenancy.fixed-tenant-id" in message, message)
             assertTrue("eolent.tenancy.mode=single" in message && "eolent.tenancy.built-in-tenant-id" in message, message)
         }
         val clean = StandardEnvironment()
-        EolentSecurityAutoConfiguration().eolentTenancyOptions(EolentProperties(), clean)
+        EolentKernelAutoConfiguration().eolentRemovedSettingsCheck(clean)
     }
 
     @Test
