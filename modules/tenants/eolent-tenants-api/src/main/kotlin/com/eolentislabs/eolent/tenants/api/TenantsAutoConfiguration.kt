@@ -25,6 +25,8 @@ import com.eolentislabs.eolent.tenants.infrastructure.CachedTenantDirectory
 import com.eolentislabs.eolent.tenants.infrastructure.JdbcPendingAdministratorStore
 import com.eolentislabs.eolent.tenants.infrastructure.JdbcReleasedSlugStore
 import com.eolentislabs.eolent.tenants.infrastructure.JdbcTenantStore
+import com.eolentislabs.eolent.tenants.infrastructure.TenantDataCheck
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
@@ -35,7 +37,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.core.Ordered
+import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
 import java.util.Locale
@@ -153,17 +157,53 @@ public class TenantsAutoConfiguration {
     @Bean
     public fun eolentTenantSeedsOfNewTenants(seeds: TenantSeeds): TenantSeedsOfNewTenants = TenantSeedsOfNewTenants(seeds)
 
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentTenantDataCheck(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): TenantDataCheck = TenantDataCheck(dataSource, schema.vendor)
+
     // Before the kernel's run of the tenant seeds at the start (an Ordered runner), which then finds these tenants.
     @Bean
     public fun eolentTenantsSeed(
         provisioner: TenantProvisioner,
         properties: TenantsProperties,
+        check: TenantDataCheck,
     ): ApplicationRunner =
         object : ApplicationRunner, Ordered {
             override fun run(args: ApplicationArguments) {
                 properties.seed.forEach { provisioner.ensure(TenantSeed(it.id, it.slug, it.name, it.administratorEmail)) }
+                warnOfUnknownTenants(check)
             }
 
             override fun getOrder(): Int = EolentTenantSeedsAutoConfiguration.START_ORDER - 1
         }
+}
+
+private val log = LoggerFactory.getLogger(TenantsAutoConfiguration::class.java)
+
+/**
+ * A database moved from `single` to `multi` keeps its rows under the former built-in tenant's id. A seed with another id
+ * creates an empty second tenant and leaves the data where nobody can reach it: say so, but do not stop.
+ */
+private fun warnOfUnknownTenants(check: TenantDataCheck) {
+    val unknown =
+        try {
+            check.unknownTenantIds()
+        } catch (failure: DataAccessException) {
+            log.warn("Could not check the tenant ids of the data; the start continues: {}", failure.message)
+            return
+        } catch (failure: SQLException) {
+            log.warn("Could not check the tenant ids of the data; the start continues: {}", failure.message)
+            return
+        }
+    if (unknown.isNotEmpty()) {
+        log.warn(
+            "The database holds data under tenant id {} that is not a tenant of the tenants module. If the deployment was " +
+                "moved from single to multi, eolent.tenants.seed[n].id (SEED_0_ID in a generated deploy/.env) must be " +
+                "that id; a seed with another id creates an empty second tenant and the data stays unreachable.",
+            unknown.joinToString(", "),
+        )
+    }
 }

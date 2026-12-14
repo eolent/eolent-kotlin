@@ -246,10 +246,15 @@ public interface WebhookStore {
         now: Instant,
     ): Boolean
 
-    /** Ends the attempt: delivered, pending again at [nextAttemptAt], or failed when it is null and [delivered] is false. */
+    /**
+     * Ends the attempt that [take] started at [startedAt]: delivered, pending again at [nextAttemptAt], or failed when it is
+     * null and [delivered] is false. False when that attempt is no longer the delivery's (it was released, and perhaps taken
+     * again by another attempt, which this end must not close).
+     */
     @Suppress("LongParameterList")
     public fun finish(
         delivery: Delivery,
+        startedAt: Instant,
         delivered: Boolean,
         status: Int?,
         error: String?,
