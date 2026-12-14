@@ -6,6 +6,7 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
+import org.springframework.boot.availability.ApplicationAvailability
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Condition
 import org.springframework.context.annotation.ConditionContext
@@ -28,6 +29,11 @@ public class EolentPlatformAutoConfiguration {
     @Bean
     public fun eolentDatabaseReadiness(dataSource: ObjectProvider<javax.sql.DataSource>): ReadinessCheck =
         DatabaseReadiness { dataSource.orderedStream().toList() }
+
+    /** `/health/ready` is not ready until the start-up runners (seeds, bootstrap) have returned and the host takes traffic. */
+    @Bean
+    public fun eolentStartupReadiness(availability: ObjectProvider<ApplicationAvailability>): ReadinessCheck =
+        StartupReadiness { availability.ifAvailable }
 
     @Bean
     @ConditionalOnMissingBean

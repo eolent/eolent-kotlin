@@ -5,6 +5,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Fixed: `/health/ready` no longer answers ready before the host has finished starting.** Spring Boot runs the start-up runners (the identity seed and the first administrators, the tenants seed, the start of the jobs) after the web server already listens, so a host could answer `200` on `/health/ready` while the users of its seed did not exist yet. A request in that window got a `403` for a principal that was about to be created, and an orchestrator could send traffic to a host that was not done. The platform now registers a readiness check on Spring's readiness state: `503` with the reason `not_ready` until every runner has returned, and again once the host starts to shut down. Nothing to do in an application; a check that polls `/health/ready` simply waits a little longer.
 - **Fixed: the deployment kit's `Caddyfile` no longer compresses `/api/*`.** Caddy changes the ETag of a response it compresses (`"…-gzip"`), and the host refused that tag when a client sent it back in `If-Match` (412), so no record could be changed through the proxy. Applications generated earlier: in `deploy/Caddyfile`, replace `encode zstd gzip` with `@compress not path /api/*` and `encode @compress zstd gzip`; a web project's `web/Caddyfile` gets the same fix from `@eolent/web`.
 
 ## 0.2.0-alpha.9
