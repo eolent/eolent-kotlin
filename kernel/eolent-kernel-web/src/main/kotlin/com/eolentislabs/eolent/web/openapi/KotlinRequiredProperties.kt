@@ -78,7 +78,9 @@ public class KotlinRequiredProperties : ModelConverter {
         parameter: KParameter,
     ): Boolean {
         if (!parameter.type.isMarkedNullable) return false
-        val own = runCatching { raw.getDeclaredField(parameter.name).getAnnotation(JsonInclude::class.java) }.getOrNull()
+        val own =
+            parameter.findAnnotation<JsonInclude>()
+                ?: runCatching { raw.getDeclaredField(parameter.name).getAnnotation(JsonInclude::class.java) }.getOrNull()
         val inclusion = (own ?: raw.getAnnotation(JsonInclude::class.java))?.value
         return inclusion == JsonInclude.Include.NON_NULL || inclusion == JsonInclude.Include.NON_EMPTY
     }
