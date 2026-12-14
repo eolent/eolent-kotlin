@@ -61,7 +61,6 @@ class SingleModeTest {
                 "built-in-tenant-id" to { TenancyOptions(mode = TenancyMode.SINGLE, builtInTenantId = UUID(0, 0)) },
                 "base-domain" to { options.copy(baseDomain = "example.test") },
                 "reserved-labels" to { options.copy(reservedLabels = setOf("api")) },
-                "fixed-tenant-id" to { options.copy(fixedTenantId = builtIn) },
                 "built-in-tenant-id" to { TenancyOptions(builtInTenantId = builtIn) },
                 "built-in-tenant-name" to { TenancyOptions(builtInTenantName = "Acme") },
             )
@@ -73,8 +72,7 @@ class SingleModeTest {
 
     @Test
     fun `code without a request runs in the built-in tenant`() {
-        assertEquals(builtIn, options.onlyTenantId)
-        assertNull(TenancyOptions().onlyTenantId)
+        assertEquals(builtIn, options.builtInTenantId)
         assertNull(TenancyOptions().builtInTenant)
     }
 }

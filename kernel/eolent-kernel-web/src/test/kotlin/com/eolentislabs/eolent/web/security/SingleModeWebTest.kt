@@ -17,12 +17,12 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
-import org.springframework.boot.context.properties.bind.Binder
-import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.core.env.MapPropertySource
+import org.springframework.core.env.StandardEnvironment
 import org.springframework.test.web.servlet.client.RestTestClient
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
@@ -143,19 +143,27 @@ class SingleModeWebTest {
     }
 
     @Test
-    fun `the deprecated fixed tenant, bound from its property, is refused in a single deployment`() {
-        val bound =
-            Binder(
-                MapConfigurationPropertySource(
-                    mapOf(
-                        "eolent.tenancy.mode" to "single",
-                        "eolent.tenancy.built-in-tenant-id" to BUILT_IN,
-                        "eolent.tenancy.fixed-tenant-id" to BUILT_IN,
-                    ),
-                ),
-            ).bind("eolent", EolentProperties::class.java).get()
-        val refusal = assertFailsWith<IllegalArgumentException> { EolentSecurityAutoConfiguration().eolentTenancyOptions(bound) }
-        assertTrue("fixed-tenant-id" in refusal.message.orEmpty(), refusal.message)
+    fun `the removed fixed tenant key stops the start, in any mode, with the way forward`() {
+        for (mode in listOf("single", "multi")) {
+            val environment =
+                StandardEnvironment().apply {
+                    propertySources.addFirst(
+                        MapPropertySource(
+                            "test",
+                            mapOf("eolent.tenancy.mode" to mode, "eolent.tenancy.fixed-tenant-id" to BUILT_IN),
+                        ),
+                    )
+                }
+            val refusal =
+                assertFailsWith<IllegalStateException> {
+                    EolentSecurityAutoConfiguration().eolentTenancyOptions(EolentProperties(), environment)
+                }
+            val message = refusal.message.orEmpty()
+            assertTrue("eolent.tenancy.fixed-tenant-id" in message, message)
+            assertTrue("eolent.tenancy.mode=single" in message && "eolent.tenancy.built-in-tenant-id" in message, message)
+        }
+        val clean = StandardEnvironment()
+        EolentSecurityAutoConfiguration().eolentTenancyOptions(EolentProperties(), clean)
     }
 
     @Test

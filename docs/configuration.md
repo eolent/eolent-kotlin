@@ -21,12 +21,11 @@ The host verifies bearer tokens with one key source. With none set, every token 
 |---|---|---|
 | `eolent.tenancy.base-domain` | none | `<slug>.<base-domain>` selects a tenant by the request's host name; unset turns this off |
 | `eolent.tenancy.reserved-labels` | empty | labels of the host name that never select a tenant, for example `api,www` |
-| `eolent.tenancy.fixed-tenant-id` | none | deprecated: the one tenant of a `multi` deployment that serves one tenant; use `mode=single` instead |
 | `eolent.tenancy.mode` | `multi` | `single` (one built-in tenant, no tenant resolution, no host principals) or `multi` ([hub ADR 0017](https://github.com/eolent/eolent/blob/main/docs/adr/0017-single-and-multi-tenant-deployments.md)) |
 | `eolent.tenancy.built-in-tenant-id` | none | `single` only, required: the built-in tenant's id, not the nil UUID |
 | `eolent.tenancy.built-in-tenant-name` | none | `single` only: the built-in tenant's display name |
 
-A `single` deployment refuses to start with `fixed-tenant-id`, `base-domain`, `reserved-labels`, the tenants module or
+A `single` deployment refuses to start with `base-domain`, `reserved-labels`, the tenants module or
 `eolent.access.host-principals-may-hold-tenant-permissions`. It ignores `X-Eolent-Tenant`, treats a token without
 `tenant_id` as the built-in tenant's, refuses a token naming another tenant, and does not offer host-only operations
 (404, left out of the OpenAPI description). The identity module runs without the tenants module. In `single` it has no host operators: it refuses
@@ -34,6 +33,10 @@ A `single` deployment refuses to start with `fixed-tenant-id`, `base-domain`, `r
 a token with no tenant claim is a user of the built-in tenant, and the first administrators are the addresses of
 `eolent.identity.bootstrap.tenant-administrators`. `eolent new` makes a `single` application unless it is given
 `--tenancy multi`.
+
+`eolent.tenancy.fixed-tenant-id` was removed: a deployment that still sets it stops at start-up with an error. A deployment with
+one tenant sets `eolent.tenancy.mode=single` and `eolent.tenancy.built-in-tenant-id`; one with several tenants sets `multi` and
+no fixed tenant.
 
 ## Permissions: `eolent.access.*`
 

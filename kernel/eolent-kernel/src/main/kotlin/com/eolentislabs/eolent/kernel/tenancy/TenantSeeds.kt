@@ -27,7 +27,7 @@ public class TenantSeeds(
     }
 
     /**
-     * Runs the seeds in every tenant of the deployment: the fixed tenant of a single-tenant deployment, else every tenant
+     * Runs the seeds in every tenant of the deployment: the built-in tenant of a `single` deployment, else every tenant
      * [active] names (none without the tenants module). A tenant whose seeds fail does not stop the others: its failure
      * is answered, by tenant, and its seeds run again at the next start (or from its event). A failure to list the
      * tenants is not caught: the database is not there, and the start fails as it would anyway.
@@ -36,11 +36,11 @@ public class TenantSeeds(
      * created while the list is read may be missed by this pass; its creation event runs its seeds.
      */
     public fun ensureAll(
-        fixedTenantId: UUID?,
+        builtInTenantId: UUID?,
         active: ActiveTenantList?,
     ): Map<UUID, RuntimeException> {
         if (seeds.isEmpty()) return emptyMap()
-        val tenants = fixedTenantId?.let(::listOf) ?: active?.listActive().orEmpty()
+        val tenants = builtInTenantId?.let(::listOf) ?: active?.listActive().orEmpty()
         val failures = linkedMapOf<UUID, RuntimeException>()
         for (tenant in tenants) {
             try {
