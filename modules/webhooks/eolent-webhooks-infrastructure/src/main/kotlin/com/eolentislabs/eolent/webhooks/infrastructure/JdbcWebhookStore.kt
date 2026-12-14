@@ -312,6 +312,7 @@ public class JdbcWebhookStore(
 
     override fun finish(
         delivery: Delivery,
+        startedAt: Instant,
         delivered: Boolean,
         status: Int?,
         error: String?,
@@ -333,7 +334,7 @@ public class JdbcWebhookStore(
                     .sql(
                         "update eolent_webhook_delivery set status = ?, attempts = attempts + 1, last_status = ?, last_error = ?, " +
                             "next_attempt_at = ? " +
-                            "where id = ? and status = ? and attempts = ?",
+                            "where id = ? and status = ? and attempts = ? and last_attempt_at = ?",
                     ).args(
                         next.wireName,
                         status,
@@ -342,12 +343,12 @@ public class JdbcWebhookStore(
                         vendor.uuid(delivery.id),
                         DeliveryStatus.DELIVERING.wireName,
                         delivery.attempts,
+                        at(startedAt),
                     ).update() == 1
             }
-        // The mark goes with the attempt. The end is conditional on the status and the attempt count, so the end of an attempt
-        // that was released and then ended by someone else changes nothing. Known gap: when the released delivery was taken
-        // again before the late end, both carry the same count and the late end closes the new attempt (follow-up: bind the
-        // end to the start of its attempt).
+        // The mark goes with the attempt. The end is conditional on the status, the attempt count and the start of the
+        // attempt (last_attempt_at, set by take), so the end of an attempt that was released changes nothing, also when the
+        // delivery was taken again before the late end: the new attempt has the same count but another start.
         if (ended) retryingDeadlocks { unmark(delivery) }
         return ended
     }

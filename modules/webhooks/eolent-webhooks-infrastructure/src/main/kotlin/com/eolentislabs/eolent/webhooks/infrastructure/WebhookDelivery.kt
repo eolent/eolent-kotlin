@@ -142,7 +142,7 @@ public class WebhookDispatcher(
             }
         try {
             // An attempt released meanwhile (this instance looked stopped) is not recorded, and counts for nothing.
-            if (store.finish(delivery, delivered, status, error ?: status?.let { "answered $it" }, next, now)) {
+            if (store.finish(delivery, startedAt, delivered, status, error ?: status?.let { "answered $it" }, next, now)) {
                 if (delivered) store.setFailing(subscription.id, null) else failed(subscription, startedAt, now)
             }
         } catch (exception: RuntimeException) {
