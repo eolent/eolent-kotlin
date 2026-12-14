@@ -91,6 +91,8 @@ Tenant-scoped data needs no migration: it already carries the built-in tenant's 
 
 ### 8. The fixed tenant
 
+> Superseded: the fixed tenant was removed (hub plan `remove-fixed-tenant`, step F2); a set `eolent.tenancy.fixed-tenant-id` now stops the start. The text below is the history.
+
 `eolent.tenancy.fixed-tenant-id` and `TenancyOptions.fixedTenantId` are `@Deprecated` with a pointer to `eolent.tenancy.mode=single`, the kernel logs a warning at start-up when it is set, and `docs/configuration.md` and `docs/stability.md` say so. It keeps working in `multi` until the hub removes it from the contract.
 
 ## Conformance

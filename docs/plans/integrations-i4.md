@@ -2,6 +2,8 @@
 
 Status: proposed 2026-12-08. Step I4 of the integrations plan: the Kotlin implementation, on PostgreSQL and MySQL, of what eolent-dotnet built in I2 (background jobs, its `docs/plans/background-jobs.md`) and I3 (secret settings, outgoing calls, webhooks, its `docs/plans/integrations-i3.md`). The contracts are the hub's: ADR 0019 and `spec/jobs.md`; ADR 0020 and `spec/settings.md`; ADR 0021 and `spec/events.md` sections 9 and 10; ADR 0022 and `spec/api-conventions.md` section 6a. The conformance categories are `jobs`, `secretSettings`, `webhooks` and `incomingWebhooks`. eolent-dotnet is read for how a problem was solved and for its tests; the shapes here are this stack's.
 
+> Note: the fixed tenant, named below as a fallback, was removed (hub plan `remove-fixed-tenant`, F2); `perTenant` and `boundTenant` jobs of a `single` deployment run in the built-in tenant.
+
 ## Why
 
 Applications need work that no request starts, credentials an operator sets at run time, calls to outside services that do not hang or retry what must not be repeated, and events that leave the application as signed webhooks while calls that come in are verified, bound to a tenant and de-duplicated. The hub specifies all of it and tests it; the .NET stack has it. Nothing of it exists here: the kernel has no job interface and its manifest model no `jobs`; there is no settings module (the kernel has `Settings` and the `eolent_setting` store, no operations); there is no convention for outgoing calls, no webhooks module and no helper for incoming webhooks.

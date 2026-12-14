@@ -26,7 +26,7 @@ class TenantSeedsTest {
     }
 
     @Test
-    fun `at the start, the seeds run in every active tenant, or only in the fixed one of a single-tenant deployment`() {
+    fun `at the start, the seeds run in every active tenant, or only in the built-in tenant of a single deployment`() {
         val seeds = TenantSeeds(listOf(seed("lookup")))
         seeds.ensureAll(null, active)
         assertEquals(listOf("lookup" to a, "lookup" to b), ran)

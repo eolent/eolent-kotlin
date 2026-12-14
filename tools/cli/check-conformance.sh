@@ -178,7 +178,6 @@ cat > "$work/fixtures.json" <<JSON
     "sortProperty": "name"
   },
   "deployment": {
-    "fixedTenant": false,
     "capabilities": ["audit", "concurrency", "idempotency", "localization", "jobs", "secretSettings", "webhooks", "incomingWebhooks"],
     "culture": "cs",
     "tenancy": "multi"

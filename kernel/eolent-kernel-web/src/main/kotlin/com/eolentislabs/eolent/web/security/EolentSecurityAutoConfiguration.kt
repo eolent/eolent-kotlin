@@ -81,19 +81,9 @@ public class EolentSecurityAutoConfiguration {
     @ConditionalOnMissingBean
     public fun eolentTenancyOptions(properties: EolentProperties): TenancyOptions {
         val tenancy = properties.tenancy
-
-        @Suppress("DEPRECATION")
-        val fixed = tenancy.fixedTenantId
-        if (fixed != null) {
-            System.getLogger(EolentSecurityAutoConfiguration::class.java.name).log(
-                System.Logger.Level.WARNING,
-                "eolent.tenancy.fixed-tenant-id is deprecated and will be removed; use eolent.tenancy.mode=single.",
-            )
-        }
         return TenancyOptions(
             tenancy.baseDomain,
             tenancy.reservedLabels,
-            fixed,
             tenancy.mode,
             tenancy.builtInTenantId,
             tenancy.builtInTenantName,

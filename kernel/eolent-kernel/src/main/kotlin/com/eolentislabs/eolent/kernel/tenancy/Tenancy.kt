@@ -48,9 +48,6 @@ public data class TenancyOptions(
     val baseDomain: String? = null,
     /** Labels that never take part in resolution, for example `api` or `www`. Compared without regard to case. */
     val reservedLabels: Set<String> = emptySet(),
-    /** The fixed tenant of a `multi` deployment that serves one tenant. */
-    @Deprecated("Use mode = TenancyMode.SINGLE (eolent.tenancy.mode=single). The hub removes the fixed tenant.")
-    val fixedTenantId: UUID? = null,
     val mode: TenancyMode = TenancyMode.MULTI,
     /** The one tenant of a `single` deployment; never the nil UUID. */
     val builtInTenantId: UUID? = null,
@@ -62,11 +59,8 @@ public data class TenancyOptions(
             require(builtInTenantId != null && builtInTenantId != UUID(0, 0)) {
                 "eolent.tenancy.mode=single needs eolent.tenancy.built-in-tenant-id, a UUID other than the nil UUID."
             }
-            @Suppress("DEPRECATION")
-            val fixed = fixedTenantId
             val refused =
                 listOfNotNull(
-                    "eolent.tenancy.fixed-tenant-id".takeIf { fixed != null },
                     "eolent.tenancy.base-domain".takeIf { !baseDomain.isNullOrEmpty() },
                     "eolent.tenancy.reserved-labels".takeIf { reservedLabels.isNotEmpty() },
                 )
@@ -82,13 +76,6 @@ public data class TenancyOptions(
 
     /** True in a `single` deployment. */
     public val isSingle: Boolean get() = mode == TenancyMode.SINGLE
-
-    /**
-     * The one tenant that code without a request (seeds, jobs) runs in when nothing lists tenants: the built-in tenant
-     * of a `single` deployment, else the fixed tenant, else null.
-     */
-    @Suppress("DEPRECATION")
-    public val onlyTenantId: UUID? get() = builtInTenantId ?: fixedTenantId
 
     /** The built-in tenant of a `single` deployment, which is always active; null in `multi`. */
     public val builtInTenant: TenantInfo?

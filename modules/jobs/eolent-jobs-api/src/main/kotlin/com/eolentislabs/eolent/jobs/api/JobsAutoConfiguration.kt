@@ -133,7 +133,7 @@ public class JobsAutoConfiguration {
             registrations.orderedStream().toList(),
             store,
             calendars,
-            JobTargets(activeTenants.ifAvailable, boundTenants.ifAvailable, directory.ifAvailable, tenancy.ifAvailable?.onlyTenantId),
+            JobTargets(activeTenants.ifAvailable, boundTenants.ifAvailable, directory.ifAvailable, tenancy.ifAvailable?.builtInTenantId),
             clock.getIfAvailable { Clock.systemUTC() },
             JobSchedulerOptions(
                 pollInterval = properties.pollInterval,
