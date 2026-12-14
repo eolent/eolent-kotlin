@@ -85,6 +85,11 @@ which no token carries the tenant).
 Like the dev profile, local-idp is for the compose database only: its default password is the application's name and,
 on MySQL, it connects without TLS. Never point DB_URL at a shared database with it.
 
+The compose database listens on `127.0.0.1:DB_PORT` ({{#PostgreSql}}5432{{/PostgreSql}}{{#MySql}}3306{{/MySql}} when unset). If `docker compose up -d` says the port is
+already allocated, another database holds it: set the same `DB_PORT` (a free port, such as {{#PostgreSql}}5433{{/PostgreSql}}{{#MySql}}3307{{/MySql}}) in the shell that runs
+`docker compose`, the migrations and the host. This application uses only the database its own compose project
+started: never another one that happens to answer on the port, and never change rows by hand (SQL) to make a step work.
+
 ## Sign in in production
 
 `DEPLOYMENT.md` deploys the application; this is what the identity provider must do for it. The reference provider is
