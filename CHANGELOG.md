@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Fixed: the deployment kit's `Caddyfile` no longer compresses `/api/*`.** Caddy changes the ETag of a response it compresses (`"…-gzip"`), and the host refused that tag when a client sent it back in `If-Match` (412), so no record could be changed through the proxy. Applications generated earlier: in `deploy/Caddyfile`, replace `encode zstd gzip` with `@compress not path /api/*` and `encode @compress zstd gzip`; a web project's `web/Caddyfile` gets the same fix from `@eolent/web`.
+
 ## 0.2.0-alpha.9
 
 Single-mode conformance and the move from `single` to `multi`, with fixes to the webhooks store and to what the generators write. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.9` (one version for all of Eolent, hub ADR 0024). The mail module of that release is a .NET module; there is no mail module in the Kotlin artifacts yet. The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.9`.
