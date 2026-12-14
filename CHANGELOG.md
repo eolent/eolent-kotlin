@@ -5,9 +5,21 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.9
+
+Single-mode conformance and the move from `single` to `multi`, with fixes to the webhooks store and to what the generators write. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.9` (one version for all of Eolent, hub ADR 0024). The mail module of that release is a .NET module; there is no mail module in the Kotlin artifacts yet. The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.9`.
+
 - **Added: a start-up warning when the tenants seed does not match the data** (follow-up of K-S5). A `multi` host whose database holds rows under a tenant id that no tenant of the tenants module has (after a move from `single`, the former built-in tenant, when `eolent.tenants.seed[n].id` is not that id and an empty second tenant was created) logs a WARN naming the id the data uses; it does not stop. `TenantDataCheck` (tenants infrastructure) looks at every table with a `tenant_id` column, ignoring the nil UUID of host rows. The generated `DEPLOYMENT.md` of a `single` application points to the warning.
 - **Added: the conformance sample and generated applications run in `single` mode** (step K-S4 of `docs/plans/single-mode-tenancy.md`). The sample host (`samples/conformance-host`, not published) has a profile `single`: the hub's tenant "a" as the built-in tenant, no tenants module, no host principals, tokens without `tenant_id` and the tokens of the single-mode category (`EOLENT_TOKEN_NO_TENANT_CLAIM`, `EOLENT_TOKEN_OTHER_TENANT_CLAIM`), with `conformance-fixtures-single.json`. CI runs the hub's suite on it (PostgreSQL 18 and MySQL 9.7), and the conformance job of a generated application runs on a `single` application on both databases and on a `multi` one on PostgreSQL. Nothing in the published artifacts changes.
 - **Added: the procedure from `single` to `multi`** (step K-S5 of `docs/plans/single-mode-tenancy.md`). The generated `DEPLOYMENT.md` of a `single` application has the section "From one organisation to many tenants (single to multi)": the tenant claim at the identity provider first, then one change of code and configuration (the tenants module, `eolent.tenancy.mode=multi`, no built-in tenant settings, `eolent.tenants.seed` with the built-in tenant's id, slug and name and no administrator address), migration, restart. Going back to `single` is not supported. `SingleToMultiTest` runs the move on one database, on PostgreSQL and MySQL, for what the identity module keeps. The templates of `eolent new` change (the section and the link, for new `single` applications); the platform artifacts do not: `eolent.tenants.seed[n].id` already existed.
+- **Fixed: the webhooks store loses no end of an attempt** to a deadlock (release by key, a deadlock victim is repeated), to a late end (the end is bound to the attempt's start) or to a mark that cannot be cleared after a committed end.
+- **Fixed: the OpenAPI document** no longer lists a nullable property that is left out when null, or has a default, as required; the Kotlin type `NON_NULL` is also read from the constructor parameter.
+- **Fixed: `entity add`** uses a referenced entity's own decimal precision and scale in the generated test.
+- **Fixed: the development database's port** comes from `DB_PORT` and listens on loopback only.
+
+**Upgrade from `0.2.0-alpha.8`:**
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.9` and the SHA-256 of the published `eolent-cli` jar, which the release run's `stage` job prints).
+- A web project: raise the `@eolent/*` versions in `web/package.json` to `0.2.0-alpha.9`, then `npm install`.
 
 ## 0.2.0-alpha.8
 
