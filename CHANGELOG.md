@@ -17,7 +17,7 @@ The fixed tenant is removed, a host is ready only when it has finished starting,
 - A deployment that still sets `eolent.tenancy.fixed-tenant-id` stops at start-up: replace it first (see "Removed" above).
 - Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.10` and the SHA-256 of the published `eolent-cli` jar, which the release run's `stage` job prints).
 - `deploy/Caddyfile`: stop compressing `/api/*` (see "Fixed" above).
-- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.10 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.10`, with `--name`, `--auth` and `--api-url` for a project made before this release, then `npm install` and its tests. It moves the `@eolent/*` versions and the template's files, and lists the files that you edited. Your own screens, the generated ones too, stay as they are and keep working.
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.10 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.10`, with `--name`, `--auth` and `--api-url` for a project made before this release, then `npm install` and its tests. It moves the `@eolent/*` versions and the template's files, and lists the files that you edited. Your own screens, the generated ones too, stay as they are and keep working. A variable typed `ToastTone` that is passed to `notify` of `useToast` is typed `NoticeTone` now.
 
 ## 0.2.0-alpha.9
 
