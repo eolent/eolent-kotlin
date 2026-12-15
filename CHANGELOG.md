@@ -5,9 +5,19 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.10
+
+The fixed tenant is removed, a host is ready only when it has finished starting, and the web projects get the standard list and record screens. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.10`. The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.10`: the screens of the platform modules and the ones `entity add --ui` writes have one layout, a list page and an open record that is text until _Edit_.
+
 - **Fixed: `/health/ready` no longer answers ready before the host has finished starting.** Spring Boot runs the start-up runners (the identity seed and the first administrators, the tenants seed, the start of the jobs) after the web server already listens, so a host could answer `200` on `/health/ready` while the users of its seed did not exist yet. A request in that window got a `403` for a principal that was about to be created, and an orchestrator could send traffic to a host that was not done. The platform now registers a readiness check on Spring's readiness state: `503` with the reason `not_ready` until every runner has returned, and again once the host starts to shut down. Nothing to do in an application; a check that polls `/health/ready` simply waits a little longer.
 - **Fixed: the deployment kit's `Caddyfile` no longer compresses `/api/*`.** Caddy changes the ETag of a response it compresses (`"…-gzip"`), and the host refused that tag when a client sent it back in `If-Match` (412), so no record could be changed through the proxy. Applications generated earlier: in `deploy/Caddyfile`, replace `encode zstd gzip` with `@compress not path /api/*` and `encode @compress zstd gzip`; a web project's `web/Caddyfile` gets the same fix from `@eolent/web`.
 - **Removed: the fixed tenant** (hub plan `remove-fixed-tenant`, step F2). `eolent.tenancy.fixed-tenant-id`, `TenancyOptions.fixedTenantId`, `TenancyOptions.onlyTenantId`, the `fixedTenantId` of `JobTargets` (now `builtInTenantId`) and of `TenantSeeds.ensureAll` (now `builtInTenantId`) are gone, and a deployment that still sets the property stops at start-up with an error. Migration: replace `eolent.tenancy.fixed-tenant-id` with `eolent.tenancy.mode=single` plus `eolent.tenancy.built-in-tenant-id`, or with `multi` and no fixed tenant if the deployment really has several tenants. The start-up error is dropped one release later.
+
+**Upgrade from `0.2.0-alpha.9`** (once `0.2.0-alpha.10` is on Maven Central; until then keep `0.2.0-alpha.9`):
+- A deployment that still sets `eolent.tenancy.fixed-tenant-id` stops at start-up: replace it first (see "Removed" above).
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.10` and the SHA-256 of the published `eolent-cli` jar, which the release run's `stage` job prints).
+- `deploy/Caddyfile`: stop compressing `/api/*` (see "Fixed" above).
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.10 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.10`, with `--name`, `--auth` and `--api-url` for a project made before this release, then `npm install` and its tests. It moves the `@eolent/*` versions and the template's files, and lists the files that you edited. Your own screens, the generated ones too, stay as they are and keep working.
 
 ## 0.2.0-alpha.9
 
