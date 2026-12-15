@@ -109,10 +109,16 @@ test("the administrator creates a ticket by choosing its project in the picker",
   expect(sent.estimate).toBe(4);
   // The status is a select of its values, starting at the default.
   expect(sent.status).toBe("Open");
-  // The detail reads the project by its id and names it.
+  // The detail reads the project by its id and names it: in the picker of its form (an earlier kit), or as a link to the
+  // project (a later kit, where the open record is text until Edit).
   await page.reload();
-  await expect(page.getByRole("heading", { name: "First ticket" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: /^Project/ })).toHaveValue("First project");
+  const open = page.getByRole("region", { name: "First ticket", exact: true });
+  await expect(open).toBeVisible();
+  const chosen = open.getByRole("combobox", { name: /^Project/ });
+  await expect(chosen.or(open.getByRole("link", { name: "First project", exact: true }))).toBeVisible();
+  if (await chosen.isVisible()) {
+    await expect(chosen).toHaveValue("First project");
+  }
   // The ticket's comments are a section of its page: a comment added there belongs to this ticket.
   await page.locator("#ticket-new-comment-body").fill("A first comment");
   await page.getByRole("button", { name: "New comment" }).click();
