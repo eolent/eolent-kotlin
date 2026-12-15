@@ -3,6 +3,9 @@ import com.github.jk1.license.filter.LicenseBundleNormalizer
 plugins {
     alias(libs.plugins.license.report)
     alias(libs.plugins.cyclonedx)
+    // Every project's plugins come from build-logic. Loading them once here, without applying them, gives all projects one
+    // Kotlin Gradle plugin; Kotlin 2.5 fails a build that loads it more than once.
+    id("eolent.kotlin-base") apply false
     alias(libs.plugins.spotless)
 }
 

@@ -207,7 +207,7 @@ class DevTokens {
 Then the wrapper, the database and the first start:
 
 ```bash
-gradle wrapper --gradle-version 9.9.3
+gradle wrapper --gradle-version 9.9.4
 docker run -d --name tickets-db -e POSTGRES_USER=tickets -e POSTGRES_PASSWORD=tickets -e POSTGRES_DB=tickets -p 5432:5432 postgres:18
 EOLENT_CURSOR_KEY=$(openssl rand -base64 32) EOLENT_JWT_SECRET="$(openssl rand -base64 48)" ./gradlew bootRun --args='--spring.profiles.active=dev'
 ```

@@ -168,13 +168,14 @@ class EolentHttpClientsTest {
                 circuitOpenFor = Duration.ofMinutes(1)
             }
         repeat(4) {
-            runCatching {
-                client
-                    .get()
-                    .uri("/down")
-                    .retrieve()
-                    .toBodilessEntity()
-            }
+            val _ =
+                runCatching {
+                    client
+                        .get()
+                        .uri("/down")
+                        .retrieve()
+                        .toBodilessEntity()
+                }
         }
         assertThat(calls.get()).isEqualTo(4)
         val refused =

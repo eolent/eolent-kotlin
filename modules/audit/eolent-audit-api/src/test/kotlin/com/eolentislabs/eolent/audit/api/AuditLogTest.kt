@@ -230,7 +230,7 @@ class AuditLogTest
                     listOf(tenantEntry, hostEntry).map { envelope ->
                         Thread.ofVirtual().start {
                             start.await()
-                            runCatching { deliver(envelope) }
+                            val _ = runCatching { deliver(envelope) }
                         }
                     }
                 start.countDown()

@@ -72,7 +72,7 @@ public class OutboxDispatchLoop(
     private fun housekeeping() {
         for (step in listOf(dispatcher::pruneDelivered, alsoPrune)) {
             try {
-                step()
+                val _ = step()
             } catch (
                 @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
             ) {
