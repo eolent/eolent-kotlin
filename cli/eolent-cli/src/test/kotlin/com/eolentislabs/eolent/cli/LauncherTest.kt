@@ -302,11 +302,12 @@ class LauncherTest {
         init {
             // Every connection is read and closed: the HTTP client retries a tunnel that was refused.
             Thread.ofVirtual().start {
-                runCatching {
-                    while (!socket.isClosed) {
-                        socket.accept().use { line.complete(it.getInputStream().bufferedReader().readLine()) }
+                val _ =
+                    runCatching {
+                        while (!socket.isClosed) {
+                            socket.accept().use { line.complete(it.getInputStream().bufferedReader().readLine()) }
+                        }
                     }
-                }
                 line.complete(null)
             }
         }

@@ -283,7 +283,9 @@ public class JdbcWebhookStore(
                         ).update() == 1
                 }
         } finally {
-            if (!taken) runCatching { retryingDeadlocks { unmark(delivery) } }
+            if (!taken) {
+                val _ = runCatching { retryingDeadlocks { unmark(delivery) } }
+            }
         }
         return taken
     }
