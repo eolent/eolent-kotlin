@@ -111,7 +111,7 @@ public object TenantResolver {
         canSwitchTenants: () -> Boolean,
     ): TenantResolution {
         var canActInSuspended = false
-        val namesTenant = headerId != null || label != null || options.onlyTenantId != null
+        val namesTenant = headerId != null || label != null
         if (namesTenant && signals.isHostPrincipal) {
             // Checked before any lookup, so the answer never depends on whether the tenant exists.
             if (!canSwitchTenants()) return fail(TenantError.FORBIDDEN)
@@ -121,7 +121,6 @@ public object TenantResolver {
         if (named.error != null) return named
         val tenant =
             named.tenant
-                ?: options.onlyTenantId?.let { directory.findById(it) ?: return fail(TenantError.NOT_FOUND) }
                 ?: return if (operation == Tenancy.TENANT_SCOPED) fail(TenantError.REQUIRED) else TenantResolution()
         return finish(tenant, operation, canActInSuspended)
     }

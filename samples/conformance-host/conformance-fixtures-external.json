@@ -70,7 +70,6 @@
     "reportPrincipal": "host"
   },
   "deployment": {
-    "fixedTenant": false,
     "capabilities": [
       "externalGrants"
     ],

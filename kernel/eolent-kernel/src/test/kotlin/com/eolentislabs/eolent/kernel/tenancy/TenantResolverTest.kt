@@ -123,16 +123,6 @@ class TenantResolverTest {
     }
 
     @Test
-    fun `a fixed tenant serves anonymous callers and host principals with the permission, and is never compared`() {
-        val fixed = options.copy(fixedTenantId = a.id)
-        assertEquals(a, resolve(anonymous, opts = fixed).tenant)
-        assertEquals(a, resolve(host, opts = fixed, canSwitch = true).tenant)
-        assertEquals(TenantError.FORBIDDEN, resolve(host, opts = fixed).error)
-        assertEquals(b, resolve(anonymous.copy(header = b.id.toString()), opts = fixed).tenant)
-        assertEquals(TenantError.MISMATCH, resolve(tenantUser(a.id).copy(header = b.id.toString()), opts = fixed).error)
-    }
-
-    @Test
     fun `host labels need the base domain, one label, and no reserved label`() {
         assertEquals("alpha", TenantResolver.hostLabel("Alpha.Example.Test", options))
         assertEquals("alpha", TenantResolver.hostLabel("alpha.example.test.", options))

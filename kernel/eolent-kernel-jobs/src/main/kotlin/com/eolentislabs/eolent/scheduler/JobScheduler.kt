@@ -50,8 +50,8 @@ public class JobTargets(
     public val boundTenants: BoundTenantProvider? = null,
     /** Checked for a bound tenant's status: a suspended tenant gets no scheduled run. */
     public val directory: TenantDirectory? = null,
-    /** The tenant of a deployment with one fixed tenant: every tenant job runs there. */
-    public val fixedTenantId: UUID? = null,
+    /** The built-in tenant of a `single` deployment: every tenant job runs there. */
+    public val builtInTenantId: UUID? = null,
 )
 
 /**
@@ -129,10 +129,10 @@ public class JobScheduler(
                 problems +=
                     "job \"${job.name}\" has a timeout of ${job.timeout}; at least $MIN_TIMEOUT, so its heartbeats keep a healthy attempt"
             }
-            if (job.tenancy == ManifestJob.Tenancy.PER_TENANT && targets.activeTenants == null && targets.fixedTenantId == null) {
+            if (job.tenancy == ManifestJob.Tenancy.PER_TENANT && targets.activeTenants == null && targets.builtInTenantId == null) {
                 problems += "job \"${job.name}\" is perTenant, but nothing lists the active tenants (install the tenants module)"
             }
-            if (job.tenancy == ManifestJob.Tenancy.BOUND_TENANT && targets.boundTenants == null && targets.fixedTenantId == null) {
+            if (job.tenancy == ManifestJob.Tenancy.BOUND_TENANT && targets.boundTenants == null && targets.builtInTenantId == null) {
                 problems += "job \"${job.name}\" of module \"$module\" is boundTenant, but the deployment binds no tenant"
             }
         }
@@ -158,7 +158,7 @@ public class JobScheduler(
     /** The tenant a `boundTenant` job runs in, or null when the deployment binds none (or the job is not one). */
     public fun boundTenantOf(job: String): UUID? {
         val definition = definitions[job]?.takeIf { it.manifest.tenancy == ManifestJob.Tenancy.BOUND_TENANT } ?: return null
-        return targets.boundTenants?.boundTenant(definition.module) ?: targets.fixedTenantId
+        return targets.boundTenants?.boundTenant(definition.module) ?: targets.builtInTenantId
     }
 
     /** How many attempts this instance is running. */
@@ -254,11 +254,11 @@ public class JobScheduler(
             }
 
             ManifestJob.Tenancy.PER_TENANT -> {
-                targets.activeTenants?.listActive() ?: listOfNotNull(targets.fixedTenantId)
+                targets.activeTenants?.listActive() ?: listOfNotNull(targets.builtInTenantId)
             }
 
             ManifestJob.Tenancy.BOUND_TENANT -> {
-                val bound = targets.boundTenants?.boundTenant(definition.module) ?: targets.fixedTenantId
+                val bound = targets.boundTenants?.boundTenant(definition.module) ?: targets.builtInTenantId
                 listOfNotNull(bound?.takeIf { isActive(it) })
             }
         }

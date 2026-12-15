@@ -46,12 +46,12 @@ The React kit's sample application runs against this host too: in a checkout of 
 
 ## 2. A new application with the command line
 
-The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.8`, `1e76db00ede0c85e7b9bbe2c436db2d9235c46b9945244b4d289feea50d35793`, the hash in the summary of its release run):
+The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.9`, `0129cacec08b2c4ce469df7c7e52b0ad17ea39f473b934838f8ca2fa1a6aaccf`, the hash in the summary of its release run):
 
 ```bash
 mkdir tickets && cd tickets
-curl -fsSL https://raw.githubusercontent.com/eolent/eolent-kotlin/v0.2.0-alpha.8/cli/launcher/Eolent.java \
-  | sed -e 's/{{Version}}/0.2.0-alpha.8/' -e 's/{{Sha256}}/1e76db00ede0c85e7b9bbe2c436db2d9235c46b9945244b4d289feea50d35793/' > /tmp/Eolent.java
+curl -fsSL https://raw.githubusercontent.com/eolent/eolent-kotlin/v0.2.0-alpha.9/cli/launcher/Eolent.java \
+  | sed -e 's/{{Version}}/0.2.0-alpha.9/' -e 's/{{Sha256}}/0129cacec08b2c4ce469df7c7e52b0ad17ea39f473b934838f8ca2fa1a6aaccf/' > /tmp/Eolent.java
 java /tmp/Eolent.java new Tickets --here            # PostgreSQL; --database mysql for MySQL
 ```
 
@@ -380,7 +380,7 @@ This repository's CI does the same against its sample ([`check-reference-idp.sh`
 
 ## 5. What the host exposes
 
-- `GET /health/live` and `GET /health/ready`: no token, no tenant. `ready` answers 503 while the application's database does not answer (a valid connection within the check's time limit).
+- `GET /health/live` and `GET /health/ready`: no token, no tenant. `ready` answers 503 while the application's database does not answer (a valid connection within the check's time limit) and until the host has finished starting (the seeds and other start-up work have run), and again when it starts to shut down.
 - `GET /openapi/v1.json`: every operation of the installed modules. SpringDoc logs at startup that the endpoint is on; it is meant to be: the React kit and the conformance suite read it.
 - The operations of the platform modules: tenants (`/api/v1/tenants`), users, roles and access (`/api/v1/users`, `/api/v1/roles`, `/api/v1/me/access`), the host's operators and roles (`/api/v1/host/...`), the audit log (`/api/v1/audit-logs`) and the public interface messages (`/api/v1/localization/resources/{culture}`).
 
