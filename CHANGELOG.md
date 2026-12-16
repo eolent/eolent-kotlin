@@ -7,7 +7,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## 0.2.0-alpha.11
 
-The kernel authenticates an application's outgoing calls (API key header, bearer token, basic), with the credential read per request from the tenant's settings and sent only to the client's own base address; a web project tells an open page that a new version was deployed. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.11`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.11`.
+The kernel authenticates an application's outgoing calls (API key header, bearer token, basic), with the credential read per request from the tenant's settings and sent only to the client's own base address; a web project tells an open page that a new version was deployed. On the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.11`; in preparation until its tag is published; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.11`.
 
 **Upgrade from `0.2.0-alpha.10`** (once `0.2.0-alpha.11` is on Maven Central; until then keep `0.2.0-alpha.10`):
 - Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.11` and the SHA-256 of the published `eolent-cli` jar, which the release run's `stage` job prints).
