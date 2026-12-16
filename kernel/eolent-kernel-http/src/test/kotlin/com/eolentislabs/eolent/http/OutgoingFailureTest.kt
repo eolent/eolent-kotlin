@@ -9,6 +9,7 @@ import com.eolentislabs.eolent.kernel.settings.SettingContext
 import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.Settings
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
@@ -250,7 +251,7 @@ class OutgoingFailureTest {
         val failure = failure { client.products() }
 
         assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.CircuitOpen)
-        assertThat(failure.cause).isInstanceOf(io.github.resilience4j.circuitbreaker.CallNotPermittedException::class.java)
+        assertThat(failure.cause).isInstanceOf(CallNotPermittedException::class.java)
         assertThat(server.requests).hasSize(before)
     }
 
@@ -311,7 +312,7 @@ class OutgoingFailureTest {
         val failure = failure { client.products() }
 
         assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.CircuitOpen)
-        assertThat(failure.cause).isInstanceOf(io.github.resilience4j.circuitbreaker.CallNotPermittedException::class.java)
+        assertThat(failure.cause).isInstanceOf(CallNotPermittedException::class.java)
         assertThat(server.requests).hasSize(before)
     }
 
