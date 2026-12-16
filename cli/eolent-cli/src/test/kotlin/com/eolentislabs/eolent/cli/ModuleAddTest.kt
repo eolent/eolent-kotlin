@@ -167,14 +167,23 @@ class ModuleAddTest {
     }
 
     @Test
-    fun `a mirror line that would push the generated block past its budget is left to the developer`() {
+    fun `a mirror line is written up to the generated block's budget and left to the developer past it`() {
         eolent(app, "module", "add", "Supply", "--entity", "Supplier", "--field", "code:string:required:40", "--key", "code")
         val guide = app.resolve("modules/supply/AGENTS.md")
-        val text = guide.readText()
-        val room = EntityKeys.GUIDE_BUDGET - text.substringBefore(EntityKeys.GUIDE_END).toByteArray().size - 20
-        guide.writeText(text.replace(EntityKeys.GUIDE_END, "<!-- ${"x".repeat(room)} -->\n${EntityKeys.GUIDE_END}"))
+        val original = guide.readText()
+        val line =
+            "- `Warehouse` is a mirror of the other side (key `code`): a sync writes it through `WarehouseStore` " +
+                "(`findByKey`, `add`, `update`, `remove`) in one unit of work; it has no create or update operation."
+        val end = EntityKeys.GUIDE_END
 
-        val (code, report) =
+        // Pads the block so that, with the mirror line, it is exactly the budget plus [over] bytes, end marker included.
+        fun padTo(over: Int) {
+            val before = original.substringBefore(end).toByteArray().size
+            val x = EntityKeys.GUIDE_BUDGET + over - before - "<!--  -->\n".length - line.length - 1 - end.length
+            guide.writeText(original.replace(end, "<!-- ${"x".repeat(x)} -->\n$end"))
+        }
+
+        fun addMirror() =
             eolent(
                 app,
                 "entity",
@@ -190,9 +199,18 @@ class ModuleAddTest {
                 "--no-update",
             )
 
-        assertEquals(0, code, report.toString())
-        assertFalse(guide.readText().contains("`Warehouse` is a mirror"), "the generated block stays within its budget")
-        assertTrue(report.toString().contains("would pass ${EntityKeys.GUIDE_BUDGET} bytes"), report.toString())
+        padTo(over = 1)
+        val (skipped, skippedReport) = addMirror()
+        assertEquals(0, skipped, skippedReport.toString())
+        assertFalse(guide.readText().contains(line), "one byte past the budget, the line is not written")
+        assertTrue(skippedReport.toString().contains("would pass ${EntityKeys.GUIDE_BUDGET} bytes"), skippedReport.toString())
+
+        padTo(over = 0)
+        val (written, writtenReport) = addMirror()
+        assertEquals(0, written, writtenReport.toString())
+        val text = guide.readText()
+        assertTrue(text.contains(line), "at the budget exactly, the line is written")
+        assertEquals(EntityKeys.GUIDE_BUDGET, (text.substringBefore(end) + end).toByteArray().size)
     }
 
     @Test
