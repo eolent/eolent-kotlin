@@ -266,8 +266,8 @@ internal object Inputs {
     }
 
     /**
-     * The command line words of an entity's options: plural, fields and ui, and with [operations] (add_entity's schema
-     * declares them, add_module's does not) delete and the operations.
+     * The command line words of an entity's options: plural, fields, ui and the native operations left out (noCreate,
+     * noUpdate), and with [operations] (add_entity's schema declares them, add_module's does not) delete.
      */
     fun entityWords(
         arguments: Map<String, Any?>,
@@ -278,8 +278,9 @@ internal object Inputs {
         fields(arguments["fields"]).forEach { words += listOf("--field", it) }
         words += flag(arguments, "ui")
         words += LookupInputs.words(arguments)
+        for (name in listOf("noCreate", "noUpdate")) words += flag(arguments, name)
         if (!operations) return words
-        for (name in listOf("delete", "noCreate", "noUpdate")) words += flag(arguments, name)
+        words += flag(arguments, "delete")
         Arguments.text(arguments, "deletePermission")?.let { words += listOf("--delete-permission", it) }
         return words
     }
