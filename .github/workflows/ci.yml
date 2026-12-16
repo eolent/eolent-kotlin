@@ -262,6 +262,25 @@ jobs:
           java eolent/Eolent.java client add Octo --module Tracker --auth bearer --base-address https://api.example.com/octo
           java eolent/Eolent.java client add Bank --module Tracker --auth basic --base-address https://bank.example.com
           java eolent/Eolent.java client add PublicRates --module Tracker --base-address https://rates.example.com
+      - name: A mirror of an outside service (key, key within a parent, server fields, no native create or update) and actions on a row (with a request, with a record of their own, on an entity with secrets; their tests run in the build below)
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java eolent/Eolent.java module add Supply --entity Supplier --field name:string:required:200 --field code:string:required:40 \
+            --field 'status:string:server:values=Pending|Confirmed:default=Pending' --field lastError:string:500 --server lastError \
+            --key code --no-create --no-update
+          java eolent/Eolent.java entity add SupplierItem --module Supply --field name:string:required \
+            --field supplierId:guid:required:ref=Supplier --field sku:string:required:60 --field price:decimal:server \
+            --key sku --key-within supplierId --no-create --no-update
+          java eolent/Eolent.java entity add Booking --module Supply --field reference:string:required:80 --field seats:int:required \
+            --field 'state:string:server:values=Draft|Confirmed|Cancelled:default=Draft' --field externalId:string:server:120
+          grep -q '`Supplier` is a mirror' modules/supply/AGENTS.md
+          java eolent/Eolent.java action add Supply Booking confirm --request note:string:200,force:bool:required
+          java eolent/Eolent.java action add Supply Supplier refresh-availability --response RefreshResult
+          java eolent/Eolent.java action add Vault Source rotate
+          java eolent/Eolent.java action add Supply Booking confirm --request note:string:200,force:bool:required --json > "$RUNNER_TEMP/action.json"
+          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/action.json"
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy

@@ -1,5 +1,120 @@
 [
   {
+    "name": "add_action",
+    "description": "Adds an action on one row of an entity (POST /api/v1/\u003Cplural\u003E/{id}/actions/\u003Cverb\u003E): its request and answer records, the permission \u003CModule\u003E.\u003CPlural\u003E.\u003CVerb\u003E after the entity\u0027s own in module.json, the manifest operation, the use case \u003CEntity\u003E\u003CVerb\u003EAction to fill in, its registration and mapping, and a test with and without the permission; then runs the module\u0027s tests so the manifest gets its operation. The answer is the entity after the action unless response names a record of its own.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module of the entity.",
+          "type": "string"
+        },
+        "entity": {
+          "description": "The entity the action runs on; it must exist (add_entity).",
+          "type": "string"
+        },
+        "verb": {
+          "description": "The verb: one word or words joined by hyphens (confirm, refresh-availability or RefreshAvailability); the route takes the hyphenated form, the permission and the classes the PascalCase one. Not Read, Create, Update or Delete.",
+          "type": "string"
+        },
+        "request": {
+          "description": "The fields of the request body (name, type, required, length, precision, scale); omit for an action without a body.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "description": "The field name: letters and digits, starting with a letter.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "description": "One of string, int, long, decimal, bool, date, datetime, guid: a value the client sends with the action. A credential the action needs is a setting of the module, never a field of the request.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required": {
+                "description": "True when the request must carry a value (default false).",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "length": {
+                "description": "The longest text, for a string field (default 100).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "precision": {
+                "description": "The number of digits of a decimal field (default 18).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "scale": {
+                "description": "The number of digits after the decimal point, for a decimal field (default 4).",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ]
+          },
+          "default": null
+        },
+        "response": {
+          "description": "entity (the default: the entity as it is after the action, with its ETag) or the name of a record of its own, PascalCase (for example RefreshResult), written beside the action with the entity\u0027s id to start from.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "prefix": {
+          "description": "The prefix of the module\u0027s projects, when two modules share a name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "module",
+        "entity",
+        "verb"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
     "name": "add_client",
     "description": "Adds a typed client of an outside service to a module (docs/integrations.md): its interface in the Application layer, its implementation in the Infrastructure layer, its registration with timeouts, safe retries and a circuit breaker, the setting of its base address, with auth the settings of its credential, which the kernel sends to the base address only (the client\u0027s code never touches it), and a test against recorded answers. The calls are then written in the client.",
     "inputSchema": {
@@ -151,6 +266,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "server": {
+                "description": "True for a field that only the module writes (a status it sets, a reference the other side gave, the last error): it is in the answer and in no create or update request, validator, generated sample body or web form; with values and default a new row starts at the default. Not for a secret, a reference (ref) or the field that names a row; the --field form server.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -236,6 +358,22 @@
           },
           "default": null
         },
+        "key": {
+          "description": "The natural key: the field the other side names a row by (a required string, int, long or guid field that is not server). The table gets a unique index on (tenant, key) instead of a plain one, and the store FindByKeyAsync and RemoveAsync. With noCreate and noUpdate the entity is a mirror that a sync writes through the store. Not for a lookup.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "keyWithin": {
+          "description": "With key: the field of the parent (a required guid field, usually with a reference) within which the key is unique; the unique index is on (tenant, parent, key) and FindByKeyAsync takes the parent\u0027s id first.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "dryRun": {
           "description": "List the steps without doing them.",
           "type": "boolean",
@@ -256,7 +394,7 @@
   },
   {
     "name": "add_job",
-    "description": "Adds a background job to a module (spec/jobs.md): its class in the Application layer, its registration and its manifest entry, with a run permission that lets a person start it. The job\u0027s work is then written in the class: through the module\u0027s services, safe to run again for the same occurrence.",
+    "description": "Adds a background job to a module (spec/jobs.md): its class in the Application layer (a loop over items that goes on past a failed item and fails the run at the end), a test that builds its JobContext, its registration and its manifest entry, with a run permission that lets a person start it; the first job also wires the jobs module into the host (package, module, scheduler, operations, licence list). The answer\u0027s next steps name the migration, the run endpoint with its Idempotency-Key header and the endpoint that reads a run. The job\u0027s work is then written in the class: through the module\u0027s services, safe to run again for the same occurrence.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -470,6 +608,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "server": {
+                "description": "True for a field that only the module writes (a status it sets, a reference the other side gave, the last error): it is in the answer and in no create or update request, validator, generated sample body or web form; with values and default a new row starts at the default. Not for a secret, a reference (ref) or the field that names a row; the --field form server.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -596,7 +741,7 @@
   },
   {
     "name": "get_module_guide",
-    "description": "The AGENTS.md and llms.txt of a module: its layout, how to add things, and the rules that are easy to break.",
+    "description": "The AGENTS.md and llms.txt of a module, and its reference (docs/agents/module-guide.md) when it has one: its layout, how to add things, and the rules that are easy to break.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -42,4 +42,9 @@ eolent.identity.seed[1].administrator=true
 eolent.identity.seed[2].tenant-id={{DevTenantId}}
 eolent.identity.seed[2].principal-id={{DevNoRoleUserId}}
 eolent.identity.seed[2].email=no-role@{{name}}.example
+# The development administrator of the deployment (a host operator, no tenant): manages the host settings, such as an
+# outside service's address and key (PUT /api/v1/host-settings/<Module>.<Name>), and the host jobs.
+eolent.identity.host-seed[0].principal-id={{DevHostAdministratorId}}
+eolent.identity.host-seed[0].display-name=Development administrator
+eolent.identity.host-seed[0].administrator=true
 {{/Multi}}

@@ -190,6 +190,7 @@ internal class NewApplication(
             "DevSecondTenantId" to DEV_SECOND_TENANT,
             "DevSecondAdministratorId" to DEV_SECOND_ADMINISTRATOR,
             "DevNoRoleUserId" to DEV_NO_ROLE_USER,
+            "DevHostAdministratorId" to DEV_HOST_ADMINISTRATOR,
             "DevCursorKey" to random(CURSOR_KEY_BYTES),
             "DevSecretKey" to random(CURSOR_KEY_BYTES),
             "DevJwtSecret" to random(JWT_SECRET_BYTES),
@@ -272,6 +273,7 @@ internal class NewApplication(
         const val DEV_SECOND_TENANT = "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f"
         const val DEV_SECOND_ADMINISTRATOR = "0192f000-0000-7000-8000-00000000000b"
         const val DEV_NO_ROLE_USER = "0192f000-0000-7000-8000-0000000000a1"
+        const val DEV_HOST_ADMINISTRATOR = "0192f000-0000-7000-8000-0000000000f0"
         const val PIN_MISSING =
             "eolent new writes the launcher pinned to the jar that runs it, so it must be started by the Eolent launcher " +
                 "(java Eolent.java new ...); this jar was started another way, or does not match the launcher's pin"

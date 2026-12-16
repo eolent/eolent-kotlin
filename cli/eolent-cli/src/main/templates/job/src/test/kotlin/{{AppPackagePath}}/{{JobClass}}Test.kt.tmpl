@@ -1,5 +1,6 @@
 package {{AppPackage}}
 
+import com.eolentislabs.eolent.kernel.jobs.JobCancelledException
 import com.eolentislabs.eolent.kernel.jobs.JobContext
 import com.eolentislabs.eolent.kernel.jobs.JobTrigger
 {{#Scheduled}}
@@ -9,21 +10,42 @@ import {{Package}}.application.{{JobClass}}
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 {{#Scheduled}}
 import kotlin.test.assertNotNull
 {{/Scheduled}}
 
-/** The job {{JobName}}: one attempt with a controlled clock, the way the scheduler runs it. */
+/** The job {{JobName}} run directly, the way the scheduler runs one attempt: the test builds the [JobContext] itself. */
 class {{JobClass}}Test {
     private val occurrence = Instant.parse("2026-01-05T08:00:00Z")
 
+    // What the scheduler passes: the job's name, the run, the tenant ({{#Tenant}}the run's: wrap the call in TenantContext.inTenant
+    // when the work reads tenant data{{/Tenant}}{{#Host}}none for a host job{{/Host}}), the occurrence, how it was started, the attempt, the
+    // deadline of the attempt's timeout, and whether the attempt was cancelled.
+    private fun context(
+        attempt: Int,
+        cancelled: Boolean = false,
+    ) =
+        JobContext(
+            {{JobClass}}.NAME,
+            UUID.randomUUID(),
+            {{#Tenant}}UUID.randomUUID(){{/Tenant}}{{#Host}}null{{/Host}},
+            occurrence,
+            JobTrigger.SCHEDULE,
+            attempt,
+            occurrence.plusSeconds(600),
+        ) { cancelled }
+
     @Test
     fun `one attempt runs, and a second one for the same occurrence too`() {
-        val tenant = {{#Tenant}}UUID.randomUUID(){{/Tenant}}{{#Host}}null{{/Host}}
-        val run = UUID.randomUUID()
         for (attempt in 1..2) {
-            {{JobClass}}().run(JobContext("{{JobName}}", run, tenant, occurrence, JobTrigger.SCHEDULE, attempt, occurrence.plusSeconds(600)) { false })
+            {{JobClass}}().run(context(attempt))
         }
+    }
+
+    @Test
+    fun `a cancelled attempt stops before any work`() {
+        assertFailsWith<JobCancelledException> { {{JobClass}}().run(context(1, cancelled = true)) }
     }
 {{#Scheduled}}
 

@@ -59,12 +59,12 @@ class Jpa{{Entity}}Store(
         row.updatedAt = {{entity}}.updatedAt
     }
 
-{{#Delete}}
+{{#Remove}}
     override fun remove(id: UUID) {
         em.remove(em.find({{Entity}}Row::class.java, id) ?: throw ConcurrencyConflictException())
     }
 
-{{/Delete}}
+{{/Remove}}
     override fun list(query: {{Entity}}Query): List<{{Entity}}> {
         val (where, parameters) = where(query, withPosition = true)
         val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
@@ -79,7 +79,7 @@ class Jpa{{Entity}}Store(
         parameters.forEach { (name, value) -> count.setParameter(name, value) }
         return count.singleResult
     }
-
+{{KeyStore}}
     // The filter, and the keyset condition that starts the page after the position: for sort keys k1..kn and the id,
     // (k1 after) or (k1 equal and k2 after) or ... or (all equal and id after).
     private fun where(

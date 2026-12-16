@@ -49,13 +49,42 @@ class {{Name}}ApplicationTest
             client.get().uri("/api/v1/me/access").exchange().expectStatus().isUnauthorized
         }
 
+        @Test
+        fun `the development administrator manages the settings{{#Multi}} and the host settings{{/Multi}}`() {
+            client
+                .get()
+                .uri("/api/v1/settings")
+                .header("Authorization", "Bearer ${tokens.issue(administrator)}")
+                .exchange()
+                .expectStatus()
+                .isOk
+{{#Multi}}
+            val host = Caller(PrincipalKind.HOST, UUID.fromString(DevTokens.HOST_ADMINISTRATOR))
+            client
+                .get()
+                .uri("/api/v1/host-settings")
+                .header("Authorization", "Bearer ${tokens.issue(host, tenantClaim = false)}")
+                .exchange()
+                .expectStatus()
+                .isOk
+{{/Multi}}
+        }
+
         companion object {
+            // Every test class has a Spring context of its own (its own @DynamicPropertySource), and each keeps its pool of
+            // connections open while the run lasts: the default limit of the database (100 on PostgreSQL) is reached at
+            // about ten classes. One database serves them all, so it takes more connections.
 {{#PostgreSql}}
-            private val database = PostgreSQLContainer("postgres:18").also { it.start() }
+            private val database =
+                PostgreSQLContainer("postgres:18")
+                    .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=$MAX_CONNECTIONS")
+                    .also { it.start() }
 {{/PostgreSql}}
 {{#MySql}}
-            private val database = MySQLContainer("mysql:9.7").also { it.start() }
+            private val database = MySQLContainer("mysql:9.7").withCommand("--max-connections=$MAX_CONNECTIONS").also { it.start() }
 {{/MySql}}
+            private const val MAX_CONNECTIONS = 1000
+            private const val POOL_SIZE = 5
 
             @JvmStatic
             @DynamicPropertySource
@@ -63,6 +92,8 @@ class {{Name}}ApplicationTest
                 registry.add("spring.datasource.url") { database.jdbcUrl }
                 registry.add("spring.datasource.username") { database.username }
                 registry.add("spring.datasource.password") { database.password }
+                // A small pool per context: a test makes one call at a time.
+                registry.add("spring.datasource.hikari.maximum-pool-size") { POOL_SIZE }
             }
         }
     }

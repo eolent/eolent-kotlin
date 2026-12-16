@@ -77,7 +77,9 @@ internal object EntityDefinitions {
                 .put("idParam", idParam(entity))
                 .put("operationPrefix", EntityNames.camel(module.kebab) + plural)
         val array = definition.putArray("fields")
-        for (field in fields) {
+        // A server field is left out: the definition (version 2) has no read-only field yet, and the screens would put it
+        // into the create and edit forms. The API still answers it.
+        for (field in fields.filter { !it.server }) {
             val node =
                 array
                     .addObject()

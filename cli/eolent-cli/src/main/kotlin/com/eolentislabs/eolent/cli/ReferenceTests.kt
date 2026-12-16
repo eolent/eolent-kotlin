@@ -10,6 +10,8 @@ internal data class ReferredEntity(
     val entity: String,
     val plural: String,
     val fields: List<EntityField>,
+    /** The natural key (`--key`): a new value in every row the test makes, so the unique index never refuses one. */
+    val key: String? = null,
 )
 
 /**
@@ -46,16 +48,25 @@ internal class ReferenceTests(
             .associateBy { it.replaceFirstChar { c -> c.lowercase(Locale.ROOT) } }
 
     /** The fields a create sends: each required one, a required reference as a new row of its entity. */
-    fun body(fields: List<EntityField>): String =
-        fields.filter { it.required }.joinToString(", ") {
-            "\"${it.name}\" to " + if (it.reference != null) "new${it.reference}()" else testSample(it)
+    fun body(
+        fields: List<EntityField>,
+        key: String? = null,
+    ): String =
+        // A server field is written by the module only: never in a request.
+        fields.filter { it.required && !it.server }.joinToString(", ") {
+            "\"${it.name}\" to " +
+                when {
+                    it.reference != null -> "new${it.reference}()"
+                    it.name == key -> uniqueSample(it)
+                    else -> testSample(it)
+                }
         }
 
     fun values(): Map<String, String> {
         val reference = own.fields.firstOrNull { it.reference != null }
         val required = own.fields.firstOrNull { it.reference != null && it.required }
         return mapOf(
-            "TestCreateBody" to body(own.fields),
+            "TestCreateBody" to body(own.fields, own.key),
             "TestImports" to useCases.values.sorted().joinToString("\n") { "import $pkg.application.$it" },
             "TestInjections" to useCases.entries.joinToString("\n") { (variable, type) -> "        private val $variable: $type," },
             "TestHelpers" to helpers.values.joinToString("\n\n") { helper(it) },
@@ -78,7 +89,7 @@ internal class ReferenceTests(
             target.entity,
         ).joinToString(" ")} of the development tenant, made by its use case, for a reference to point at.
             |        private fun new${target.entity}(): String {
-            |            val body = mapOf<String, Any?>(${body(target.fields)})
+            |            val body = mapOf<String, Any?>(${body(target.fields, target.key)})
             |            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { $variable.create(body) }.id.toString()
             |        }
             """.trimMargin()
@@ -130,7 +141,9 @@ internal object DefinitionReader {
                     )
                 withPrecision(read, store)
             }
-        return ReferredEntity(entity, definition["plural"].asString(), fields)
+        // The key is not in the definition (@eolent/web has no such property): the store's findByKey names it last.
+        val key = store?.let { Regex("""fun findByKey\([^)]*?(\w+): \w+\)""").find(it)?.groupValues?.get(1) }
+        return ReferredEntity(entity, definition["plural"].asString(), fields, key)
     }
 
     // The definition (definition.schema.json of @eolent/web) has no precision and scale, so a decimal's are read from its
@@ -155,3 +168,14 @@ internal object DefinitionReader {
         return runCatching { Files.readString(file) }.getOrNull()
     }
 }
+
+/** A value of the key field [field] that is new in every row the generated test makes. */
+internal fun uniqueSample(field: EntityField): String =
+    when (field.type) {
+        FieldType.INT -> "(1..Int.MAX_VALUE).random()"
+        FieldType.LONG -> "(1..Long.MAX_VALUE).random()"
+        FieldType.GUID -> "UUID.randomUUID().toString()"
+        else -> "UUID.randomUUID().toString().take(${minOf(field.length, UUID_TEXT)})"
+    }
+
+private const val UUID_TEXT = 36

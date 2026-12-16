@@ -50,6 +50,11 @@ class {{Plural}}ApiTest
 {{#UseCases}}
 {{TestInjections}}
 {{/UseCases}}
+{{#Key}}
+        private val keyStore: {{Package}}.application.{{Entity}}Store,
+        private val keyRows: {{Package}}.application.{{Plural}},
+        private val keyUnitOfWork: com.eolentislabs.eolent.kernel.persistence.UnitOfWork,
+{{/Key}}
     ) {
         private val token =
             tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
@@ -360,6 +365,26 @@ class {{Plural}}ApiTest
         }
 
 {{/References}}
+{{#Key}}
+        @Test
+        fun `a {{entityWords}} is found by its key, a second row with its key is refused, and remove deletes it`() {
+            val (id, _) = create("{{TestKeyed}}")
+            val shown =
+                assertNotNull(
+                    client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java).responseBody,
+                )
+            val tenant = UUID.fromString(DevTokens.TENANT)
+            val inTenant = { work: () -> Any? -> com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(tenant) { keyUnitOfWork.run { work() } } }
+            assertEquals(id, (inTenant { keyStore.findByKey({{KeyTestArgs}}) } as {{Package}}.domain.{{Entity}}?)?.id?.toString())
+            val twin = mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "{{TestTwin}}") + mapOf({{KeyTestCopy}})
+            kotlin.test.assertFailsWith<com.eolentislabs.eolent.kernel.persistence.UniqueViolationException> {
+                com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(tenant) { keyRows.create(twin) }
+            }
+            com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(tenant) { keyUnitOfWork.run { keyStore.remove(UUID.fromString(id)) } }
+            assertEquals(null, inTenant { keyStore.findByKey({{KeyTestArgs}}) })
+        }
+
+{{/Key}}
 {{#Isolation}}
         @Test
         fun `another tenant neither reads nor changes a {{entityWords}}`() {

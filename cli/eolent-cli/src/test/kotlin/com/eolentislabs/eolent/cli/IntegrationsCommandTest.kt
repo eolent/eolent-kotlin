@@ -89,9 +89,12 @@ class IntegrationsCommandTest {
                 "workingDays:CZ",
             )
         assertEquals(0, code, report.toString())
-        assertTrue(
-            app.resolve("modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application/CnbLoadJob.kt").exists(),
-        )
+        val next = report["next"].joinToString("\n") { it.asString() }
+        assertTrue("POST /api/v1/jobs/Rates.Cnb.Load/actions/run with an Idempotency-Key" in next, next)
+        assertTrue("GET /api/v1/job-runs/{jobRunId}" in next, next)
+        val work =
+            app.resolve("modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application/CnbLoadJob.kt").readText()
+        assertTrue("context.checkNotCancelled()" in work && "failures" in work, "the job is a loop that goes on past a failed item")
         val configuration =
             app
                 .resolve(
@@ -260,6 +263,68 @@ class IntegrationsCommandTest {
         )) {
             assertEquals(1, eolent(app, *args.toTypedArray()).first, args.toString())
         }
+    }
+
+    @Test
+    fun `action add writes the use case, the controller, the permission after the entity's, the operation and a test`() {
+        val (code, report) =
+            eolent(app, "action", "add", "Rates", "Rate", "refresh-availability", "--request", "note:string:200,force:bool:required")
+        assertEquals(0, code, report.toString())
+        val application = "modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application"
+        val action = app.resolve("$application/RateRefreshAvailabilityAction.kt").readText()
+        assertTrue("data class RateRefreshAvailabilityRequest(" in action && "val force: Boolean," in action, action)
+        assertTrue("Fields.required(Fields.bool(body, \"force\"), \"force\")" in action, action)
+        val controller =
+            app
+                .resolve(
+                    "modules/rates/rates-api/src/main/kotlin/com/example/tickets/rates/api/RateRefreshAvailabilityActionController.kt",
+                ).readText()
+        assertTrue("@PostMapping(\"/api/v1/rates/{rateId}/actions/refresh-availability\")" in controller, controller)
+        assertTrue("@EolentOperation(\"ratesRatesRefreshAvailability\")" in controller, controller)
+        val names = manifest()["permissions"].toList().map { it["name"].asString() }
+        assertEquals(names.indexOf("Rates.Rates.Update") + 1, names.indexOf("Rates.Rates.RefreshAvailability"), names.toString())
+        val operation = manifest()["operations"].first { it["operationId"].asString() == "ratesRatesRefreshAvailability" }
+        assertEquals("/api/v1/rates/{rateId}/actions/refresh-availability", operation["path"].asString())
+        assertEquals("POST", operation["method"].asString())
+        val test = app.resolve("src/test/kotlin/com/example/tickets/RateRefreshAvailabilityActionTest.kt").readText()
+        assertTrue("isForbidden" in test && "\"force\" to true" in test && "{{" !in test, test)
+        assertEquals(
+            setOf("skipped"),
+            statuses(
+                eolent(
+                    app,
+                    "action",
+                    "add",
+                    "Rates",
+                    "Rate",
+                    "refresh-availability",
+                    "--request",
+                    "note:string:200,force:bool:required",
+                ).second,
+            ),
+        )
+        val (record, recorded) = eolent(app, "action", "add", "Rates", "Rate", "Confirm", "--response", "ConfirmResult")
+        assertEquals(0, record, recorded.toString())
+        assertTrue("data class ConfirmResult(" in app.resolve("$application/RateConfirmAction.kt").readText())
+    }
+
+    @Test
+    fun `action add checks its input before writing anything`() {
+        for (args in listOf(
+            listOf("action", "add", "Rates", "Rate"),
+            listOf("action", "add", "Rates", "Rate", "delete"),
+            listOf("action", "add", "Rates", "Rate", "-confirm"),
+            listOf("action", "add", "Rates", "Nope", "confirm"),
+            listOf("action", "add", "Nope", "Rate", "confirm"),
+            listOf("action", "add", "Rates", "Rate", "confirm", "--request", "apiKey:secret"),
+            listOf("action", "add", "Rates", "Rate", "confirm", "--request", "rateId:guid:ref=Rate"),
+            listOf("action", "add", "Rates", "Rate", "confirm", "--request", "state:string:values=A|B"),
+            listOf("action", "add", "Rates", "Rate", "confirm", "--response", "result"),
+        )) {
+            val (code, report) = eolent(app, *args.toTypedArray())
+            assertEquals(1, code, "$args: $report")
+        }
+        assertFalse(manifest()["operations"].any { it["path"].asString().contains("/actions/") })
     }
 
     private companion object {

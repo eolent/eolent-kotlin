@@ -1,0 +1,58 @@
+package {{Package}}.application
+
+import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import {{Package}}.domain.{{Entity}}
+{{RequestImports}}import java.util.UUID
+{{#Request}}
+
+/** What a client sends to {{route}} a {{entityWords}}. */
+data class {{RequestName}}(
+{{RequestProperties}}
+) {
+    companion object {
+        /** Reads the request from a JSON body: a value of the wrong type, too long, or missing when required is 400 at its pointer. */
+        fun of(body: Map<String, Any?>): {{RequestName}} =
+            {{RequestName}}(
+{{RequestReads}}
+            )
+    }
+}
+{{/Request}}
+{{#Record}}
+
+/** What the action {{route}} answers. Add the properties it answers with. */
+data class {{Record}}(
+    /** The {{entityWords}} the action ran on. */
+    val id: UUID,
+)
+{{/Record}}
+
+/**
+ * The action {{route}} of a {{entityWords}} (`POST /api/v1/{{path}}/{id}/actions/{{route}}`, permission `{{Permission}}`).
+ * Write what it does in [run]: change the {{entityWords}} (and call another module or an outside service through its
+ * interface), save it through the store and record its audit entry in the same unit of work, so the change and its entry
+ * commit together. A refusal is an exception with a code of the module's manifest (`errors`).
+ */
+class {{ActionClass}}(
+    private val store: {{Entity}}Store,
+    private val unitOfWork: UnitOfWork,
+) {
+    /** Runs the action on the {{entityWords}} [id] of the current tenant; an id of another tenant is not found (404). */
+    fun run(
+        id: String,
+{{#Request}}
+        request: {{RequestName}},
+{{/Request}}
+    ): {{Answer}} =
+        unitOfWork.run {
+            val {{entity}}: {{Entity}} = runCatching { UUID.fromString(id) }.getOrNull()?.let(store::find) ?: throw NotFoundException()
+{{#Request}}
+            // The work of the action goes here, with the request ($request). It changes nothing yet.
+{{/Request}}
+{{^Request}}
+            // The work of the action goes here. It changes nothing yet.
+{{/Request}}
+            {{AnswerExpression}}
+        }
+}
