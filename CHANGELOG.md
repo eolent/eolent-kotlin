@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: the tool `add_module` takes `noCreate` and `noUpdate`** (hub tools contract, eolent/eolent#167), as `module add --no-create --no-update` already did on the command line: a module's first entity without the native create or update, such as a mirror that a sync writes. Found by the OCTO client's agent spike.
+
 ## 0.2.0-alpha.11
 
 The kernel authenticates an application's outgoing calls (API key header, bearer token, basic), with the credential read per request from the tenant's settings and sent only to the client's own base address; a web project tells an open page that a new version was deployed. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.11`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.11`.

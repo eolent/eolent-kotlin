@@ -221,6 +221,18 @@ class McpServerTest {
     }
 
     @Test
+    fun `add_module makes a first entity without the native create and update`() {
+        val mirror = mapOf("name" to "Octo", "entity" to "Product", "noCreate" to true, "noUpdate" to true)
+        val (error, report) = call("add_module", mirror)
+        assertFalse(error, report.toString())
+        val (_, operations) = call("list_operations", mapOf("entity" to "Product"))
+        assertEquals(
+            listOf("octoProductsList", "octoProductsGet"),
+            operations!!["operations"].toList().map { it["operationId"].asString() },
+        )
+    }
+
+    @Test
     fun `add_module and add_entity make lookups with their starting rows`() {
         val rows = listOf(mapOf("code" to "Low"), mapOf("code" to "High", "name" to "Very high"))
         assertFalse(

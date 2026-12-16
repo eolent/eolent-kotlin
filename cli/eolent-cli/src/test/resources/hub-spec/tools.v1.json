@@ -1,7 +1,7 @@
 [
   {
     "name": "add_client",
-    "description": "Adds a typed client of an outside service to a module (docs/integrations.md): its interface in the Application layer, its implementation in the Infrastructure layer, its registration with timeouts, safe retries and a circuit breaker, the setting of its base address (and with auth key a secret setting for its API key) and a test against recorded answers. The calls are then written in the client.",
+    "description": "Adds a typed client of an outside service to a module (docs/integrations.md): its interface in the Application layer, its implementation in the Infrastructure layer, its registration with timeouts, safe retries and a circuit breaker, the setting of its base address, with auth the settings of its credential, which the kernel sends to the base address only (the client\u0027s code never touches it), and a test against recorded answers. The calls are then written in the client.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -22,7 +22,7 @@
           "default": null
         },
         "auth": {
-          "description": "none, or key: an API key in the secret setting \u003CModule\u003E.\u003CService\u003E.ApiKey, sent in a header.",
+          "description": "none; key: an API key in the secret setting \u003CModule\u003E.\u003CService\u003E.ApiKey, sent as it is in a header; bearer: the same key sent as Authorization: Bearer; basic: the user in the setting \u003CModule\u003E.\u003CService\u003E.User and the password in the secret setting \u003CModule\u003E.\u003CService\u003E.Password, sent as Authorization: Basic.",
           "type": "string",
           "default": "none"
         },
@@ -481,6 +481,16 @@
         },
         "ui": {
           "description": "Also write the screens of the first entity into the web project with @eolent/web (needs web/ and Node.js 22.18 or later).",
+          "type": "boolean",
+          "default": false
+        },
+        "noCreate": {
+          "description": "Leave out the native create (POST) of the first entity: no endpoint, no Create permission, and with ui no create form. The service keeps CreateAsync for the application\u0027s own code (a sync that mirrors rows from elsewhere).",
+          "type": "boolean",
+          "default": false
+        },
+        "noUpdate": {
+          "description": "Leave out the native update (PATCH) of the first entity: no endpoint, no Update permission, and with ui a read-only detail. The service keeps UpdateAsync.",
           "type": "boolean",
           "default": false
         },
