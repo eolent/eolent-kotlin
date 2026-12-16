@@ -181,6 +181,7 @@ class OutgoingCredentialsTest {
                     authentication = OutgoingAuthentication.Bearer("Booking.Supplier.ApiKey")
                     headers["Octo-Env"] = "test"
                     headerSettings["X-Secret-Echo"] = "Booking.Supplier.ApiKey"
+                    headerSettings["Octo-Capabilities"] = "Booking.Supplier.Capabilities"
                 }
             client.call(uri = "http://127.0.0.1:${server.address.port}/octo/products")
             client.call(uri = "http://127.0.0.1:${server.address.port}/octo/products")
@@ -188,7 +189,7 @@ class OutgoingCredentialsTest {
             logger.removeHandler(handler)
         }
 
-        assertThat(last).doesNotContainKey("authorization").doesNotContainKey("x-secret-echo")
+        assertThat(last).doesNotContainKey("authorization").doesNotContainKey("x-secret-echo").doesNotContainKey("octo-capabilities")
         assertThat(last["octo-env"]).isEqualTo("test")
         assertThat(lines.filter { it.contains("outside its base address") }).hasSize(1)
         assertThat(lines).noneMatch { it.contains(KEY) }

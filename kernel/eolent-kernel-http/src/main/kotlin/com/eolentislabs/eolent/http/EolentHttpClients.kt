@@ -93,8 +93,8 @@ public class OutgoingCallOptions {
 
     /**
      * Headers every request gets, each with the value of a setting read for the request (header name to setting name). A
-     * secret setting is sent only where the credential is; a header the request already carries wins; a setting without a
-     * value stops the call with `503 Eolent.Unavailable`.
+     * header setting is sent only where the credential is (the origin of the base address), whatever its type; a header
+     * the request already carries wins; a setting without a value stops the call with `503 Eolent.Unavailable`.
      */
     public val headerSettings: MutableMap<String, String> = java.util.TreeMap(String.CASE_INSENSITIVE_ORDER)
 

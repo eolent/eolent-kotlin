@@ -130,13 +130,14 @@ internal class OutgoingCredentials(
     ): Boolean {
         val ownOrigin = sameOrigin(baseAddress(settings), request.uri)
         val secrets = settings.secretNames.toSet()
-        if (!ownOrigin && (authHeader != null || settingHeaders.values.any { it in secrets })) warnOtherOrigin()
+        if (!ownOrigin && (authHeader != null || settingHeaders.isNotEmpty())) warnOtherOrigin()
         // A tenant that set the base address gets only its own credential there, never the deployment's (hub ADR 0022 decision 5).
         val tenantAddress = ownOrigin && options.baseAddressSetting?.let { setByTenant(settings, it) } == true
         var carriesCredential = false
         for ((header, setting) in settingHeaders) {
+            // A header setting may hold a token whatever its declared type: it goes only where the credential goes.
             val secret = setting in secrets
-            if (secret && !ownOrigin) continue
+            if (!ownOrigin) continue
             request.headers.set(header, valueOf(settings, setting, secret, tenantAddress))
             carriesCredential = carriesCredential || secret
         }
