@@ -5,7 +5,8 @@ import com.eolentislabs.eolent.data.SecretKeyRing
 import com.eolentislabs.eolent.http.EolentHttpClients
 import com.eolentislabs.eolent.http.ExemptAddress
 import com.eolentislabs.eolent.http.OutgoingAddressPolicy
-import com.eolentislabs.eolent.kernel.errors.PlatformException
+import com.eolentislabs.eolent.http.OutgoingCallFailure
+import com.eolentislabs.eolent.http.OutgoingCallFailureKind
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
@@ -71,9 +72,11 @@ class {{Service}}ClientTest {
     }
 
     @Test
-    fun `a service that keeps failing is 503 Unavailable`() {
+    fun `a service that keeps failing is Refused, 503 Unavailable when not caught`() {
         answer.set(503)
-        assertFailsWith<PlatformException> { client.status() }
+        val failure = assertFailsWith<OutgoingCallFailure> { client.status() }
+        assertEquals(OutgoingCallFailureKind.Refused, failure.kind)
+        assertEquals(503, failure.status)
     }
 
     @Test

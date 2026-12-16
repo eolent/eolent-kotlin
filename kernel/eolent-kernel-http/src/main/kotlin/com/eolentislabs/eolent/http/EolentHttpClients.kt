@@ -1,8 +1,7 @@
 package com.eolentislabs.eolent.http
 
-import com.eolentislabs.eolent.kernel.errors.PlatformErrors
-import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.settings.Settings
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException
 import io.github.resilience4j.circuitbreaker.CircuitBreaker
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig
 import io.github.resilience4j.core.IntervalFunction
@@ -25,9 +24,14 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.util.DefaultUriBuilderFactory
 import org.springframework.web.util.UriBuilder
 import org.springframework.web.util.UriBuilderFactory
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.InterruptedIOException
 import java.net.URI
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /** How a client calls one outside service (the convention of `docs/integrations.md`). */
 public class OutgoingCallOptions {
@@ -94,9 +98,25 @@ public class OutgoingCallOptions {
     /**
      * Headers every request gets, each with the value of a setting read for the request (header name to setting name). A
      * header setting is sent only where the credential is (the origin of the base address), whatever its type; a header
-     * the request already carries wins; a setting without a value stops the call with `503 Eolent.Unavailable`.
+     * the request already carries wins; a setting without a value stops the call with [OutgoingCallFailure] of the kind
+     * [OutgoingCallFailureKind.NotConfigured] (`503 Eolent.Unavailable` when it is not caught). A header the service
+     * accepts empty is in [optionalHeaderSettings].
      */
     public val headerSettings: MutableMap<String, String> = java.util.TreeMap(String.CASE_INSENSITIVE_ORDER)
+
+    /**
+     * Like [headerSettings] (header name to setting name, read for every request, sent only to the origin of the base
+     * address), except that a setting without a value sends the header empty instead of stopping the call. On a base
+     * address the tenant set, only the tenant's own value is sent; without one the header is empty.
+     */
+    public val optionalHeaderSettings: MutableMap<String, String> = java.util.TreeMap(String.CASE_INSENSITIVE_ORDER)
+
+    /**
+     * Fixed headers that a `boolean` setting turns on: each is sent, with its fixed value, on a request for which its
+     * setting reads true (read for every request, in the tenant context of the call), for example `Octo-Env: test` while
+     * a test-mode setting is true. Like [headers], never a secret, and a header the request already carries wins.
+     */
+    public val conditionalHeaders: MutableList<ConditionalHeader> = mutableListOf()
 
     private companion object {
         const val DEFAULT_CONNECT_SECONDS = 5L
@@ -110,8 +130,21 @@ public class OutgoingCallOptions {
     }
 }
 
+/** A fixed header that is sent only while the `boolean` setting [whenSetting] is true ([OutgoingCallOptions.conditionalHeaders]). */
+public data class ConditionalHeader(
+    /** The header's name. */
+    val header: String,
+    /** Its fixed value; never a secret. */
+    val value: String,
+    /** The name of a declared `boolean` setting that turns the header on. */
+    val whenSetting: String,
+)
+
 /** Request attributes of the outgoing-call convention. */
 public object OutgoingCalls {
+    /** The name of the client, set on every request of a client of [EolentHttpClients] (read by [OutgoingResponses]). */
+    public const val CLIENT: String = "eolent.client"
+
     /**
      * Marks a request that may be repeated although its method is not safe, because it carries the outside service's
      * idempotency key: `client.post().attribute(OutgoingCalls.RETRYABLE, true)`. A plain `POST` is never repeated.
@@ -123,9 +156,14 @@ public object OutgoingCalls {
  * Makes the [RestClient] of one outside service with the convention's defaults (`docs/integrations.md`): timeouts per
  * attempt and in total, retries only for calls that are safe to repeat, a circuit breaker per client, a span and one log
  * line per call (client, method, path without the query, status, duration, attempt: never a body or a header), redirects
- * never followed, and for [OutgoingCallOptions.checkAddresses] the address check. A call that cannot be answered (a
- * timeout, a connection failure, a `5xx` after the retries, an open circuit) throws `503 Eolent.Unavailable`; the outside
- * service's body is never passed on.
+ * never followed, and for [OutgoingCallOptions.checkAddresses] the address check.
+ *
+ * A call that fails throws [OutgoingCallFailure] with its [OutgoingCallFailure.kind] (hub plan
+ * `client-of-an-outside-service`, decision 4): not configured, circuit open, no answer; an answer that is not a success
+ * (a `4xx`, or a `5xx` after the retries) is refused: `retrieve()` throws it with its status and the start of its body,
+ * unless the request's own `onStatus` takes it, and `exchange()` gets the answer ([OutgoingResponses.ensureSuccessOrThrow]).
+ * Uncaught, every kind is `503 Eolent.Unavailable`; the outside service's body is never passed on. The caller's own
+ * cancellation (the calling thread interrupted) is not a kind: it stays what the interruption raised.
  *
  * A client that has a list of private networks is named in one warning. Create a client when its bean is constructed: a
  * host does not start with a list for a name that no client was created for by then.
@@ -154,8 +192,11 @@ public class EolentHttpClients(
             options.baseUrl == null || options.baseAddressSetting == null,
         ) { "Give the client $name a base address or a setting, not both." }
         require(options.maxAttempts >= 1) { "A call has at least one attempt." }
-        val credentials = options.authentication.header != null || options.headerSettings.isNotEmpty()
-        require(!credentials || options.baseUrl != null || options.baseAddressSetting != null) {
+        checkHeaders(name, options)
+        val credentials =
+            options.authentication.header != null || options.headerSettings.isNotEmpty() || options.optionalHeaderSettings.isNotEmpty()
+        val hasBase = options.baseUrl != null || options.baseAddressSetting != null
+        require(!credentials || hasBase) {
             "The client $name sends a credential or header settings, so it needs a base address (fixed or from a " +
                 "setting): a credential goes only to that origin."
         }
@@ -177,7 +218,14 @@ public class EolentHttpClients(
                 .requestFactory(requestFactory(options, policy))
                 .observationRegistry(observations)
                 .observationConvention(WithoutQuery)
-        if (credentials || options.headers.isNotEmpty()) {
+                .defaultRequest { it.attribute(OutgoingCalls.CLIENT, name) }
+                // An answer that is not a success is Refused for retrieve(); a handler of the request's own (onStatus) wins,
+                // and exchange() gets the answer as it is (OutgoingResponses.ensureSuccessOrThrow).
+                .defaultStatusHandler({ !it.is2xxSuccessful }) { request, response ->
+                    throw OutgoingResponses.refused(response, request, name)
+                }
+        if (!hasBase) builder.requestInterceptor(RequireAbsolute(name))
+        if (credentials || options.headers.isNotEmpty() || options.conditionalHeaders.isNotEmpty()) {
             builder.requestInterceptor(
                 OutgoingCredentials(name, options, settings, addresses.requireHttps) { warnOfOtherOrigin(name) },
             )
@@ -186,7 +234,7 @@ public class EolentHttpClients(
         when {
             options.baseAddressSetting != null -> {
                 builder.uriBuilderFactory(
-                    SettingBase(checkNotNull(settings), checkNotNull(options.baseAddressSetting)),
+                    SettingBase(name, checkNotNull(settings), checkNotNull(options.baseAddressSetting)),
                 )
             }
 
@@ -195,6 +243,29 @@ public class EolentHttpClients(
             }
         }
         return builder.build()
+    }
+
+    // A header name only once across the header options, each with a name; a conditional header with its setting.
+    private fun checkHeaders(
+        name: String,
+        options: OutgoingCallOptions,
+    ) {
+        val seen = java.util.TreeSet(String.CASE_INSENSITIVE_ORDER)
+        val all =
+            options.headers.keys.toList() + options.headerSettings.keys + options.optionalHeaderSettings.keys +
+                options.conditionalHeaders.map { it.header }
+        for (header in all) {
+            require(header.isNotBlank() && seen.add(header)) {
+                "The client \"$name\" names the header \"$header\" twice, or one without a name, in headers, headerSettings, " +
+                    "optionalHeaderSettings and conditionalHeaders."
+            }
+        }
+        for (conditional in options.conditionalHeaders) {
+            require(conditional.whenSetting.isNotBlank()) {
+                "The conditional header \"${conditional.header}\" of the client \"$name\" needs the name of the boolean setting " +
+                    "that turns it on."
+            }
+        }
     }
 
     // A request outside the base address gets no credential; the operator is told once per client.
@@ -281,12 +352,45 @@ public class EolentHttpClients(
         return HttpComponentsClientHttpRequestFactory(client)
     }
 
-    // The base address from a setting, read for every request.
+    // A client without a base address sends only to an absolute address: a relative path has nowhere to go.
+    private class RequireAbsolute(
+        private val name: String,
+    ) : ClientHttpRequestInterceptor {
+        override fun intercept(
+            request: HttpRequest,
+            body: ByteArray,
+            execution: ClientHttpRequestExecution,
+        ): ClientHttpResponse {
+            if (!request.uri.isAbsolute || request.uri.host == null) {
+                throw OutgoingCallFailure(
+                    OutgoingCallFailureKind.NotConfigured,
+                    "The client \"$name\" has no base address, and the request names a relative path; the call was not sent.",
+                    client = name,
+                )
+            }
+            return execution.execute(request, body)
+        }
+    }
+
+    // The base address from a setting, read for every request; without an absolute address the call is not configured.
     private class SettingBase(
+        private val name: String,
         private val settings: Settings,
         private val setting: String,
     ) : UriBuilderFactory {
-        private fun current() = DefaultUriBuilderFactory(settings.string(setting))
+        private fun current(): DefaultUriBuilderFactory {
+            val value = settings.string(setting)
+            val absolute =
+                value.isNotBlank() && runCatching { URI(value.trim()) }.getOrNull()?.let { it.isAbsolute && it.host != null } == true
+            if (!absolute) {
+                throw OutgoingCallFailure(
+                    OutgoingCallFailureKind.NotConfigured,
+                    "The setting \"$setting\" does not hold an absolute address; the call of the client \"$name\" was not sent.",
+                    client = name,
+                )
+            }
+            return DefaultUriBuilderFactory(value.trim())
+        }
 
         override fun expand(
             uriTemplate: String,
@@ -329,54 +433,80 @@ public class EolentHttpClients(
             while (true) {
                 if (options.circuitBreaker && !breaker.tryAcquirePermission()) {
                     log(request, "circuit open", 0, attempt)
-                    refuse("The circuit of $name is open after repeated failures.")
+                    throw OutgoingCallFailure(
+                        OutgoingCallFailureKind.CircuitOpen,
+                        "The circuit of the client \"$name\" is open after repeated failures; the call was not sent.",
+                        CallNotPermittedException.createCallNotPermittedException(breaker),
+                        name,
+                    )
+                }
+                val wait = Duration.ofMillis(backoff.apply(attempt))
+                // Another attempt starts only when it can end within the total time.
+                val again = {
+                    attempt < attempts &&
+                        Duration.ofNanos(System.nanoTime() - started) + wait + options.attemptTimeout <= options.totalTimeout
                 }
                 val t0 = System.nanoTime()
-                val failure: String =
-                    try {
-                        val response = execution.execute(request, body)
-                        val status = response.statusCode.value()
-                        val took = System.nanoTime() - t0
-                        if (status < SERVER_ERROR) {
-                            if (options.circuitBreaker) breaker.onSuccess(took, java.util.concurrent.TimeUnit.NANOSECONDS)
-                            log(request, status.toString(), took, attempt)
-                            return response
-                        }
-                        response.close()
-                        if (options.circuitBreaker) breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, ServerError(status))
-                        log(request, status.toString(), took, attempt)
-                        "answered $status"
-                    } catch (
-                        @Suppress("TooGenericExceptionCaught") exception: Exception,
-                    ) {
-                        failed(request, exception, t0, attempt)
+                try {
+                    val response = execution.execute(request, body)
+                    val status = response.statusCode.value()
+                    val took = System.nanoTime() - t0
+                    log(request, status.toString(), took, attempt)
+                    if (status < SERVER_ERROR) {
+                        if (options.circuitBreaker) breaker.onSuccess(took, TimeUnit.NANOSECONDS)
+                        return Guarded(response, name)
                     }
-                val wait = Duration.ofMillis(backoff.apply(attempt))
-                val elapsed = Duration.ofNanos(System.nanoTime() - started)
-                if (attempt >= attempts || elapsed + wait + options.attemptTimeout > options.totalTimeout) refuse("$name $failure.")
-                Thread.sleep(wait)
+                    if (options.circuitBreaker) breaker.onError(took, TimeUnit.NANOSECONDS, ServerError(status))
+                    // The last answer is returned as it is: retrieve() makes it Refused with its status and body.
+                    if (!again()) return Guarded(response, name)
+                    response.close()
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") exception: Exception,
+                ) {
+                    failed(request, exception, t0, attempt, again())?.let { throw it }
+                }
+                pause(wait)
                 attempt++
             }
         }
 
-        // A failure of an attempt counts against the breaker and ends as 503 Eolent.Unavailable when no attempt is left.
+        // The wait before the next attempt; an interruption is the caller's cancellation and stays one.
+        private fun pause(wait: Duration) {
+            try {
+                Thread.sleep(wait)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            }
+        }
+
+        // A failure of an attempt counts against the breaker and ends as NoAnswer when no attempt is left: the exception
+        // to throw, or null when another attempt follows.
         private fun failed(
             request: HttpRequest,
             exception: Exception,
             t0: Long,
             attempt: Int,
-        ): String {
+            again: Boolean,
+        ): Exception? {
             val took = System.nanoTime() - t0
+            // The caller's own cancellation (the thread interrupted): not the service's failure, and not a kind.
+            if (Thread.currentThread().isInterrupted || exception is InterruptedException) {
+                if (options.circuitBreaker) breaker.releasePermission()
+                log(request, "cancelled", took, attempt)
+                if (exception is InterruptedException) Thread.currentThread().interrupt()
+                return exception
+            }
             // A host that resolves to an internal address at connection time (DNS rebinding): refused, not retried, and
             // not the service's failure, so the breaker's permit is given back.
             refusedIn(exception)?.let { refused ->
                 if (options.circuitBreaker) breaker.releasePermission()
                 log(request, "refused", took, attempt)
-                throw refusedAddress(request, refused)
+                return refusedAddress(request, refused)
             }
-            if (options.circuitBreaker) breaker.onError(took, java.util.concurrent.TimeUnit.NANOSECONDS, exception)
+            if (options.circuitBreaker) breaker.onError(took, TimeUnit.NANOSECONDS, exception)
             log(request, exception.javaClass.simpleName, took, attempt)
-            return "failed (${exception.javaClass.simpleName})"
+            return if (again) null else noAnswer(name, exception)
         }
 
         private fun refusedIn(exception: Throwable): RefusedAddressException? =
@@ -386,9 +516,14 @@ public class EolentHttpClients(
         private fun refusedAddress(
             request: HttpRequest,
             refused: RefusedAddressException,
-        ): PlatformException {
+        ): OutgoingCallFailure {
             logger.log(System.Logger.Level.WARNING, "outgoing client=$name host=${request.uri.host} refused: ${refused.message}")
-            return unavailable("The address of the service $name is refused.", refused)
+            return OutgoingCallFailure(
+                OutgoingCallFailureKind.NotConfigured,
+                "The address of the service of the client \"$name\" is refused; the call was not sent.",
+                refused,
+                name,
+            )
         }
 
         private fun checkAddress(request: HttpRequest) {
@@ -441,14 +576,54 @@ public class EolentHttpClients(
         }
     }
 
+    // An answer whose body is read after the call returned: a connection lost or a timeout while reading it is NoAnswer
+    // too, not the library's exception.
+    private class Guarded(
+        private val response: ClientHttpResponse,
+        private val name: String,
+    ) : ClientHttpResponse by response {
+        private val stream by lazy { GuardedStream(response.body, name) }
+
+        override fun getBody(): InputStream = stream
+    }
+
+    private class GuardedStream(
+        stream: InputStream,
+        private val name: String,
+    ) : FilterInputStream(stream) {
+        override fun read(): Int = guard { super.read() }
+
+        override fun read(
+            b: ByteArray,
+            off: Int,
+            len: Int,
+        ): Int = guard { super.read(b, off, len) }
+
+        override fun skip(n: Long): Long = guard { super.skip(n) }
+
+        private inline fun <T> guard(read: () -> T): T =
+            try {
+                read()
+            } catch (exception: IOException) {
+                if (Thread.currentThread().isInterrupted) throw exception
+                throw noAnswer(name, exception)
+            }
+    }
+
     private companion object {
         const val WINDOW = 20
 
-        fun unavailable(
-            detail: String,
-            cause: Throwable? = null,
-        ) = PlatformException(PlatformErrors.UNAVAILABLE, detail, cause)
-
-        fun refuse(detail: String): Nothing = throw unavailable(detail)
+        fun noAnswer(
+            name: String,
+            exception: Exception,
+        ): OutgoingCallFailure {
+            val what = if (exception is InterruptedIOException) "timed out" else "lost its connection or could not make one"
+            return OutgoingCallFailure(
+                OutgoingCallFailureKind.NoAnswer,
+                "The call of the client \"$name\" $what; the other side may have done the work.",
+                exception,
+                name,
+            )
+        }
     }
 }

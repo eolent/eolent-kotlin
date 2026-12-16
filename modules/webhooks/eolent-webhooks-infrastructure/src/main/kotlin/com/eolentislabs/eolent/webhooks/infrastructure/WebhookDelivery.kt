@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.webhooks.infrastructure
 
 import com.eolentislabs.eolent.http.EolentHttpClients
+import com.eolentislabs.eolent.http.OutgoingCallFailure
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
@@ -121,12 +122,7 @@ public class WebhookDispatcher(
     ) {
         val subscription = store.subscriptionById(delivery.subscriptionId) ?: return
         val firstAttempt = delivery.firstAttemptAt ?: startedAt
-        val (status, error) =
-            try {
-                send(subscription, delivery) to null
-            } catch (exception: Exception) {
-                null to exception.javaClass.simpleName + ": " + exception.message
-            }
+        val (status, error) = outcome(subscription, delivery)
         val delivered = status != null && status in SUCCESS
         val now = clock.instant()
         // The last retry is at the end of the retry period itself, so a receiver that is down keeps getting attempts until
@@ -149,6 +145,22 @@ public class WebhookDispatcher(
             logger.log(System.Logger.Level.ERROR, "The end of delivery ${delivery.id} could not be recorded", exception)
         }
     }
+
+    // The receiver's status, or why there is none.
+    @Suppress("TooGenericExceptionCaught")
+    private fun outcome(
+        subscription: Subscription,
+        delivery: Delivery,
+    ): Pair<Int?, String?> =
+        try {
+            send(subscription, delivery) to null
+        } catch (failure: OutgoingCallFailure) {
+            // Every failure of the kernel's client is one of its kinds (the library's exception is inside it); the
+            // receiver's answer, whatever its status, is returned by send.
+            null to failure.kind.name + ": " + failure.message
+        } catch (exception: Exception) {
+            null to exception.javaClass.simpleName + ": " + exception.message
+        }
 
     private fun send(
         subscription: Subscription,

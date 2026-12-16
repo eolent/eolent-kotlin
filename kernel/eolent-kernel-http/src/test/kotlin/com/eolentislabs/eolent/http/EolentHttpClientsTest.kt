@@ -1,7 +1,6 @@
 package com.eolentislabs.eolent.http
 
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
-import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
@@ -106,7 +105,12 @@ class EolentHttpClientsTest {
                     .retrieve()
                     .toBodilessEntity()
             }
-        plain.isInstanceOf(PlatformException::class.java)
+        // The last 5xx is the answer, refused with its status.
+        plain
+            .isInstanceOf(
+                OutgoingCallFailure::class.java,
+            ).extracting("kind", "status")
+            .containsExactly(OutgoingCallFailureKind.Refused, 502)
         assertThat(calls.get()).isEqualTo(1)
         calls.set(0)
         assertThatThrownBy {
@@ -117,12 +121,12 @@ class EolentHttpClientsTest {
                 .body("{}")
                 .retrieve()
                 .toBodilessEntity()
-        }.isInstanceOf(PlatformException::class.java)
+        }.isInstanceOf(OutgoingCallFailure::class.java)
         assertThat(calls.get()).isEqualTo(3)
     }
 
     @Test
-    fun `a service that cannot answer is 503 Unavailable, and its body is not passed on`() {
+    fun `a service that cannot answer is Refused, 503 Unavailable when not caught, and its body is not in the message`() {
         answer("/check") { exchange, _ -> exchange.reply(500, "stack trace of the outside service") }
         val failure =
             runCatching {
@@ -135,8 +139,11 @@ class EolentHttpClientsTest {
                     .retrieve()
                     .body(String::class.java)
             }.exceptionOrNull()
-        assertThat(failure).isInstanceOf(PlatformException::class.java)
-        assertThat((failure as PlatformException).type).isEqualTo(PlatformErrors.UNAVAILABLE)
+        assertThat(failure).isInstanceOf(OutgoingCallFailure::class.java)
+        assertThat((failure as OutgoingCallFailure).type).isEqualTo(PlatformErrors.UNAVAILABLE)
+        assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.Refused)
+        assertThat(failure.status).isEqualTo(500)
+        assertThat(failure.responseBody).isEqualTo("stack trace of the outside service")
         assertThat(failure.toString() + failure.message).doesNotContain("stack trace")
     }
 
@@ -186,7 +193,10 @@ class EolentHttpClientsTest {
                     .retrieve()
                     .toBodilessEntity()
             }.exceptionOrNull()
-        assertThat(refused).isInstanceOf(PlatformException::class.java).hasMessageContaining("circuit")
+        assertThat(refused).isInstanceOf(OutgoingCallFailure::class.java).hasMessageContaining("circuit")
+        assertThat((refused as OutgoingCallFailure).kind).isEqualTo(OutgoingCallFailureKind.CircuitOpen)
+        assertThat(refused.cause).isInstanceOf(io.github.resilience4j.circuitbreaker.CallNotPermittedException::class.java)
+        assertThat(refused.client).isEqualTo("bank")
         assertThat(calls.get()).isEqualTo(4)
     }
 
@@ -323,7 +333,7 @@ class EolentHttpClientsTest {
                 .uri("/hook")
                 .retrieve()
                 .toBodilessEntity()
-        }.isInstanceOf(PlatformException::class.java)
+        }.isInstanceOf(OutgoingCallFailure::class.java).extracting("kind").isEqualTo(OutgoingCallFailureKind.NotConfigured)
         assertThat(calls.get()).isEqualTo(0)
         clients()
             .client("hook") {
@@ -351,7 +361,7 @@ class EolentHttpClientsTest {
                 checkAddresses = true
             }
         // More calls than the circuit's minimum (10): were refusals failures of the service, the last ones would meet an
-        // open circuit ("The circuit of rebind is open") instead of the refusal. The answer names no internal address.
+        // open circuit (kind CircuitOpen) instead of the refusal. The answer names no internal address.
         repeat(REBIND_CALLS) {
             assertThatThrownBy {
                 client
@@ -359,8 +369,10 @@ class EolentHttpClientsTest {
                     .uri("/hook")
                     .retrieve()
                     .toBodilessEntity()
-            }.isInstanceOf(PlatformException::class.java)
-                .hasMessage("The address of the service rebind is refused.")
+            }.isInstanceOf(OutgoingCallFailure::class.java)
+                .hasMessage("The address of the service of the client \"rebind\" is refused; the call was not sent.")
+                .extracting("kind")
+                .isEqualTo(OutgoingCallFailureKind.NotConfigured)
         }
         assertThat(calls.get()).isEqualTo(0)
     }

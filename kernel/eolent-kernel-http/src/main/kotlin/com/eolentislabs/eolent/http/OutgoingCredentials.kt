@@ -1,7 +1,5 @@
 package com.eolentislabs.eolent.http
 
-import com.eolentislabs.eolent.kernel.errors.PlatformErrors
-import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.Settings
 import org.springframework.http.HttpRequest
@@ -92,7 +90,9 @@ public sealed class OutgoingAuthentication {
  * Adds the client's authentication, fixed headers and header settings to a request (hub plan
  * `docs/plans/outgoing-client-auth.md`): a header the request already carries wins; the credential and the header
  * settings go only to the origin (scheme, host and port) of the client's base address, and with `require-https` only over
- * `https`. A setting without a value stops the call with `503 Eolent.Unavailable` naming the setting, never a value.
+ * `https`. A setting without a value stops the call with [OutgoingCallFailure] of the kind
+ * [OutgoingCallFailureKind.NotConfigured] (`503 Eolent.Unavailable` when not caught), naming the setting, never a value;
+ * an optional header setting without one sends the header empty. A conditional header is sent while its setting is true.
  */
 internal class OutgoingCredentials(
     private val name: String,
@@ -110,23 +110,39 @@ internal class OutgoingCredentials(
             if (request.headers.getFirst(header) == null) request.headers.set(header, value)
         }
         val authHeader = options.authentication.header?.takeIf { request.headers.getFirst(it) == null }
-        val settingHeaders = options.headerSettings.filterKeys { request.headers.getFirst(it) == null }
-        if (authHeader != null || settingHeaders.isNotEmpty()) {
+        val settingHeaders =
+            options.headerSettings.map { (header, setting) -> SettingHeader(header, setting, optional = false) } +
+                options.optionalHeaderSettings.map { (header, setting) -> SettingHeader(header, setting, optional = true) }
+        val missing = settingHeaders.filter { request.headers.getFirst(it.header) == null }
+        val conditional = options.conditionalHeaders.filter { request.headers.getFirst(it.header) == null }
+        if (authHeader != null || missing.isNotEmpty() || conditional.isNotEmpty()) {
             val settings = checkNotNull(settings) { "The client $name reads settings, and the application has no Settings." }
-            val carriesCredential = addFromSettings(request, settings, authHeader, settingHeaders)
-            if (carriesCredential && requireHttps && !request.uri.scheme.equals("https", ignoreCase = true)) {
-                throw PlatformException(PlatformErrors.UNAVAILABLE, "The client $name sends a credential only over https.")
+            // A fixed value, like headers: sent to any target, while its setting reads true for this call.
+            for (turnedOn in conditional) {
+                if (turnedOnFor(settings, turnedOn)) request.headers.set(turnedOn.header, turnedOn.value)
+            }
+            if (authHeader != null || missing.isNotEmpty()) {
+                val carriesCredential = addFromSettings(request, settings, authHeader, missing)
+                if (carriesCredential && requireHttps && !request.uri.scheme.equals("https", ignoreCase = true)) {
+                    throw notConfigured("The client \"$name\" sends a credential only over https; the call was not sent.")
+                }
             }
         }
         return execution.execute(request, body)
     }
 
-    // Adds the header settings and the credential; true when one was added (both are credentials).
+    private data class SettingHeader(
+        val header: String,
+        val setting: String,
+        val optional: Boolean,
+    )
+
+    // Adds the header settings and the credential; true when one with a value was added (both are credentials).
     private fun addFromSettings(
         request: HttpRequest,
         settings: Settings,
         authHeader: String?,
-        settingHeaders: Map<String, String>,
+        settingHeaders: List<SettingHeader>,
     ): Boolean {
         val ownOrigin = sameOrigin(baseAddress(settings), request.uri)
         if (!ownOrigin) {
@@ -138,14 +154,23 @@ internal class OutgoingCredentials(
         val secrets = settings.secretNames.toSet()
         // A header setting may hold a token whatever its declared type, so it is a credential like every setting of the
         // authentication (Basic's user is a plain string). A value every call needs that is not a credential belongs in headers.
-        for ((header, setting) in settingHeaders) {
-            request.headers.set(header, valueOf(settings, setting, setting in secrets, tenantAddress))
+        // An optional one without a value (on a tenant's address: without the tenant's own value) is sent empty.
+        var carries = false
+        for ((header, setting, optional) in settingHeaders) {
+            val value =
+                when {
+                    !optional -> valueOf(settings, setting, setting in secrets, tenantAddress)
+                    tenantAddress && !setByTenant(settings, setting) -> ""
+                    else -> read(settings, setting, setting in secrets).orEmpty()
+                }
+            request.headers.set(header, value)
+            carries = carries || value.isNotEmpty()
         }
         if (authHeader != null) {
             val values = options.authentication.settings.map { valueOf(settings, it, it in secrets, tenantAddress) }
             request.headers.set(authHeader, options.authentication.value(values))
         }
-        return authHeader != null || settingHeaders.isNotEmpty()
+        return authHeader != null || carries
     }
 
     private fun baseAddress(settings: Settings): URI? =
@@ -177,10 +202,9 @@ internal class OutgoingCredentials(
         setting: String,
     ) {
         if (!setByTenant(settings, setting)) {
-            throw PlatformException(
-                PlatformErrors.UNAVAILABLE,
-                "The base address of the client $name is set by the tenant, so it gets only the tenant's own value of the setting " +
-                    "$setting, and the tenant has none; the call was not sent.",
+            throw notConfigured(
+                "The base address of the client \"$name\" is set by the tenant, so it gets only the tenant's own value of the " +
+                    "setting $setting, and the tenant has none; the call was not sent.",
             )
         }
     }
@@ -190,15 +214,37 @@ internal class OutgoingCredentials(
         setting: String,
         secret: Boolean,
     ): String {
-        val value = if (secret) settings.secret(setting) else settings.string(setting)
+        val value = read(settings, setting, secret)
         if (value.isNullOrBlank()) {
-            throw PlatformException(
-                PlatformErrors.UNAVAILABLE,
-                "The client $name needs the setting $setting, which has no value; the call was not sent.",
-            )
+            throw notConfigured("The client \"$name\" needs the setting $setting, which has no value; the call was not sent.")
         }
         return value
     }
+
+    private fun read(
+        settings: Settings,
+        setting: String,
+        secret: Boolean,
+    ): String? = if (secret) settings.secret(setting) else settings.string(setting)
+
+    private fun notConfigured(message: String) = OutgoingCallFailure(OutgoingCallFailureKind.NotConfigured, message, client = name)
+
+    // A setting that no installed module declares, or one that is not boolean, is the client's mistake: nothing is sent.
+    private fun turnedOnFor(
+        settings: Settings,
+        header: ConditionalHeader,
+    ): Boolean =
+        try {
+            settings.boolean(header.whenSetting)
+        } catch (e: IllegalArgumentException) {
+            throw OutgoingCallFailure(
+                OutgoingCallFailureKind.NotConfigured,
+                "The client \"$name\" sends the header ${header.header} while the setting ${header.whenSetting} is true, " +
+                    "and that is not a declared boolean setting; the call was not sent.",
+                e,
+                client = name,
+            )
+        }
 
     internal companion object {
         fun sameOrigin(
