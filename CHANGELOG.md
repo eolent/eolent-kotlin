@@ -5,7 +5,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
-- **Added: a generated list takes `filter[id]`** (`eolent module add`, `eolent entity add`): up to 100 ids, separated by commas, answer the rows of the tenant that have one of them. It is there so that a client can read the names of many linked records in one call; the export to Excel of the `@eolent/shell` of the same release does. An entity made earlier keeps working; to add it, put `ListFilter("id", ListFilterType.UUID)` into its `@EolentList`, `ids: List<UUID>` into its query and `r.id in :ids` into its store's `where`.
+- **Added: a generated list takes `filter[id]`** (`eolent module add`, `eolent entity add`): ids separated by commas answer the rows of the tenant that have one of them. It is there so that a client can read the names of many linked records in one call; the export to Excel of the `@eolent/shell` of the same release does. An entity made earlier keeps working; to add it, put `ListFilter("id", ListFilterType.UUID)` into its `@EolentList`, `ids: List<UUID>` into its query and `r.id in :ids` into its store's `where`.
 
 ## 0.2.0-alpha.11
 
