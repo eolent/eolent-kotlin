@@ -5,7 +5,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
-- **Added: a generated list takes `filter[id]`** (`eolent module add`, `eolent entity add`): ids separated by commas answer the rows of the tenant that have one of them. It lets a client read the names of many linked records in one call. An entity made earlier keeps working; to add it, put `ListFilter("id", ListFilterType.UUID)` into its `@EolentList`, `ids: List<UUID>` into its query and `r.id in :ids` into its store's `where`.
+- **Added: a generated list takes `filter[id]`** (`eolent module add`, `eolent entity add`): ids separated by commas answer the rows of the tenant that have one of them. It lets a client read the names of many linked records in one call. An entity made earlier keeps working; to add it, put `ListFilter("id", ListFilterType.UUID)` into its `@EolentList`, `ids: List<UUID> = emptyList()` into its query, `ids = request.equal["id"].orEmpty().map { it as UUID }` where its controller makes that query, and `r.id in :ids` into its store's `where` when `ids` is not empty.
 
 ## 0.2.0-alpha.11
 
