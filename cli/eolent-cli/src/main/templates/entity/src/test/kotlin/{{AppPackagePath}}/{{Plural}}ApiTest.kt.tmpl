@@ -322,6 +322,24 @@ class {{Plural}}ApiTest
         }
 
 {{/CreateRequiredReference}}
+        @Test
+        fun `the list filters by id`() {
+            val (first, _) = create("{{TestWanted}}")
+            val (second, _) = create("{{TestAlso}}")
+            create("{{TestUnlisted}}")
+            val found =
+                client
+                    .get()
+                    .uri("/api/v1/{{path}}?filter[id]=$first,$second")
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+            val items = assertNotNull(found.responseBody)["items"] as List<*>
+            assertEquals(setOf(first, second), items.map { (it as Map<*, *>)["id"] }.toSet())
+        }
+
 {{#References}}
         @Test
         fun `the list filters by {{firstReference}}`() {

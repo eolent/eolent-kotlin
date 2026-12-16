@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: a generated list takes `filter[id]`** (`eolent module add`, `eolent entity add`): up to 100 ids, separated by commas, answer the rows of the tenant that have one of them. The export to Excel of `@eolent/shell` reads the names of linked records this way, in batches instead of one by one. An entity made earlier keeps working; to add it, put `ListFilter("id", ListFilterType.UUID)` into its `@EolentList`, `ids: List<UUID>` into its query and `r.id in :ids` into its store's `where`.
+
 ## 0.2.0-alpha.11
 
 The kernel authenticates an application's outgoing calls (API key header, bearer token, basic), with the credential read per request from the tenant's settings and sent only to the client's own base address; a web project tells an open page that a new version was deployed. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.11`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.11`.

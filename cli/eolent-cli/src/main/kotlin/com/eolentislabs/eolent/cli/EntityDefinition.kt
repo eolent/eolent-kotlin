@@ -519,6 +519,9 @@ private val TEST_NAMES =
         "taken" to "t",
         "refused" to "u",
         "secret" to "k",
+        "wanted" to "w",
+        "also" to "a",
+        "unlisted" to "e",
     )
 
 // The texts the generated test gives the naming field. They are words, and one letter each where the field is too
