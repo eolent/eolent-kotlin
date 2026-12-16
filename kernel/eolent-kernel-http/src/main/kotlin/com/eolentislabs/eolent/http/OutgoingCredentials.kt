@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.http
 
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.PlatformException
+import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.Settings
 import org.springframework.http.HttpRequest
 import org.springframework.http.client.ClientHttpRequestExecution
@@ -130,15 +131,17 @@ internal class OutgoingCredentials(
         val ownOrigin = sameOrigin(baseAddress(settings), request.uri)
         val secrets = settings.secretNames.toSet()
         if (!ownOrigin && (authHeader != null || settingHeaders.values.any { it in secrets })) warnOtherOrigin()
+        // A tenant that set the base address gets only its own credential there, never the deployment's (hub ADR 0022 decision 5).
+        val tenantAddress = ownOrigin && options.baseAddressSetting?.let { setByTenant(settings, it) } == true
         var carriesCredential = false
         for ((header, setting) in settingHeaders) {
             val secret = setting in secrets
             if (secret && !ownOrigin) continue
-            request.headers.set(header, require(settings, setting, secret))
+            request.headers.set(header, valueOf(settings, setting, secret, tenantAddress))
             carriesCredential = carriesCredential || secret
         }
         if (authHeader != null && ownOrigin) {
-            val values = options.authentication.settings.map { require(settings, it, it in secrets) }
+            val values = options.authentication.settings.map { valueOf(settings, it, it in secrets, tenantAddress) }
             request.headers.set(authHeader, options.authentication.value(values))
             carriesCredential = true
         }
@@ -151,6 +154,36 @@ internal class OutgoingCredentials(
                 ?.let { settings.string(it) }
                 ?.takeIf { it.isNotBlank() }
                 ?.let { runCatching { URI.create(it) }.getOrNull() }
+
+    // The value to send; a secret for an address the tenant set must be the tenant's own.
+    private fun valueOf(
+        settings: Settings,
+        setting: String,
+        secret: Boolean,
+        tenantAddress: Boolean,
+    ): String {
+        if (secret && tenantAddress) requireTenantsOwn(settings, setting)
+        return require(settings, setting, secret)
+    }
+
+    // True when the tenant (or a user in it) set the setting, rather than the deployment.
+    private fun setByTenant(
+        settings: Settings,
+        setting: String,
+    ): Boolean = listOf(SettingLevel.USER, SettingLevel.TENANT).any { settings.state(setting, it).isSet }
+
+    private fun requireTenantsOwn(
+        settings: Settings,
+        setting: String,
+    ) {
+        if (!setByTenant(settings, setting)) {
+            throw PlatformException(
+                PlatformErrors.UNAVAILABLE,
+                "The base address of the client $name is set by the tenant, so it gets only the tenant's own value of the setting " +
+                    "$setting, and the tenant has none; the call was not sent.",
+            )
+        }
+    }
 
     private fun require(
         settings: Settings,

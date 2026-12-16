@@ -228,6 +228,29 @@ class OutgoingCredentialsTest {
     }
 
     @Test
+    fun `a tenant that sets the base address gets only its own credential, never the deployment's`() {
+        val settings = settings()
+        val a = UUID.randomUUID()
+        val b = UUID.randomUUID()
+        settings.put("Booking.Supplier.ApiKey", "deployment-key-0001")
+        // Tenant a points the client at its own address (the loopback server under another name).
+        settings.put("Booking.Supplier.BaseAddress", "http://localhost:${server.address.port}/octo", a)
+        val client = client(settings) { authentication = OutgoingAuthentication.Bearer("Booking.Supplier.ApiKey") }
+
+        val failure = runCatching { client.call(tenant = a) }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(PlatformException::class.java)
+        assertThat(failure!!.message).contains("set by the tenant").doesNotContain("deployment-key-0001")
+        assertThat(seen).isEmpty()
+
+        // The deployment's address still gets the deployment's key; the tenant's own key goes to the tenant's address.
+        client.call(tenant = b)
+        assertThat(last["authorization"]).isEqualTo("Bearer deployment-key-0001")
+        settings.put("Booking.Supplier.ApiKey", KEY, a)
+        client.call(tenant = a)
+        assertThat(last["authorization"]).isEqualTo("Bearer $KEY")
+    }
+
+    @Test
     fun `a credential without a base address is refused when the client is made`() {
         assertThatThrownBy {
             EolentHttpClients(settings(), addresses = local).client("bad") {
