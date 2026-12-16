@@ -1,0 +1,48 @@
+package {{AppPackage}}
+
+import {{Package}}.application.{{Entity}}Query
+import {{Package}}.application.{{Entity}}Store
+import {{Package}}.domain.{{Entity}}
+import java.util.UUID
+
+/**
+ * The store of {{pluralWords}} as a list in memory, for tests of the use cases without a database: one per entity, shared
+ * by every test that needs it. It is written with the entity; when the store gets a query of its own, add it here once,
+ * and no test file changes.
+ */
+class Memory{{Entity}}Store : {{Entity}}Store {
+    /** The rows, as the tests see them. */
+    val rows: MutableList<{{Entity}}> = mutableListOf()
+
+    override fun find(id: UUID): {{Entity}}? = rows.firstOrNull { it.id == id }
+
+    override fun add({{entity}}: {{Entity}}) {
+        rows += {{entity}}
+    }
+
+    override fun update({{entity}}: {{Entity}}) {
+        val at = rows.indexOfFirst { it.id == {{entity}}.id }
+        check(at >= 0) { "no {{entityWords}} ${{{entity}}.id}" }
+        rows[at] = {{entity}}
+    }
+{{#Remove}}
+
+    override fun remove(id: UUID) {
+        check(rows.removeIf { it.id == id }) { "no {{entityWords}} $id" }
+    }
+{{/Remove}}
+
+    override fun list(query: {{Entity}}Query): List<{{Entity}}> = matching(query).take(query.limit)
+
+    override fun count(query: {{Entity}}Query): Long = matching(query).size.toLong()
+{{MemoryKey}}{{MemoryReferences}}
+    // The filters by {{display}} and id and the search, oldest first; the sort and the position are left to a test on a real database.
+    private fun matching(query: {{Entity}}Query): List<{{Entity}}> {
+        val search = query.search?.takeIf { it.isNotBlank() }
+        return rows
+            .filter { query.{{display}}s.isEmpty() || it.{{display}} in query.{{display}}s }
+            .filter { query.ids.isEmpty() || it.id in query.ids }
+            .filter { search == null || it.{{display}}.contains(search, ignoreCase = true) }
+            .sortedBy { it.createdAt }
+    }
+}

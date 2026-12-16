@@ -10,4 +10,6 @@ create table {{table}} (
 );
 create index ix_{{table}}_tenant on {{table}} (tenant_id, created_at, id);
 {{#DisplayIndexed}}create index ix_{{table}}_{{displayColumn}} on {{table}} (tenant_id, {{displayColumn}});
-{{/DisplayIndexed}}
+{{/DisplayIndexed}}{{#Key}}-- The natural key: the other side names a row by it, so a tenant has at most one row of each.
+create unique index ux_{{table}}_{{keyColumn}} on {{table}} ({{keyColumns}});
+{{/Key}}

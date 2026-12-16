@@ -13,15 +13,18 @@ interface {{Entity}}Store {
     /** Saves a changed {{entityWords}}; a concurrent change since it was read is a ConcurrencyConflictException (412). */
     fun update({{entity}}: {{Entity}})
 
-{{#Delete}}
-    /** Deletes a {{entityWords}}; one deleted since it was read is a ConcurrencyConflictException (412). */
+{{#Remove}}
+    /**
+     * Deletes a {{entityWords}} (for a mirror, one the other side no longer has); one deleted since it was read is a
+     * ConcurrencyConflictException (412).
+     */
     fun remove(id: UUID)
 
-{{/Delete}}
+{{/Remove}}
     fun list(query: {{Entity}}Query): List<{{Entity}}>
 
     fun count(query: {{Entity}}Query): Long
-{{#References}}
+{{KeyStorePort}}{{#References}}
 
 {{StorePortReferences}}
 {{/References}}

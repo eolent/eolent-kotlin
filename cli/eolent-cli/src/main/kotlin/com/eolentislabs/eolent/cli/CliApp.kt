@@ -74,6 +74,10 @@ class CliApp internal constructor(
                 EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
             }
 
+            words == "action add" -> {
+                ActionAdd(args, workingDirectory).run()
+            }
+
             words == "job add" -> {
                 JobAdd(args, workingDirectory).run()
             }
@@ -180,7 +184,7 @@ class CliApp internal constructor(
               entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
-                         A field is name:type[:required|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
+                         A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
                          type one of string, int, long, decimal, bool, date, datetime, guid, secret (a value that is
                          written and never read back; its name ends in Password, Secret, Token, ApiKey or PrivateKey,
                          required is its only option and --ui is refused) (default:
@@ -202,13 +206,29 @@ class CliApp internal constructor(
                          application's own code. For the screens of an entity made before the web project, run the
                          same entity add again with --ui: a file that is already the same is skipped, and a file changed by
                          hand stops the command before it writes anything.
+                         server (or --server <field>, repeatable) marks a field only the module writes (a status, a
+                         supplier's reference, the last error): in the answer, in no request, sample body or form; a new
+                         row starts at its default. --key <field> is the natural key the other side names a row by (a
+                         required string, int, long or guid without values, not server), --key-within <field> the parent
+                         id it is unique within: a unique index on (tenant, [parent,] key) and the store's findByKey and
+                         remove. With --no-create --no-update the entity is a mirror that a sync writes through its store.
+
+              action add <Module> <Entity> <verb> [--request <field>,...] [--response entity|<Record>]
+                         An action on one row: POST /api/v1/<plural>/{id}/actions/<verb> (verb one word or words joined
+                         by hyphens; its PascalCase form is not Read, Create, Update or Delete), the permission
+                         <Module>.<Plural>.<Verb> after the entity's own, the manifest operation, the use case
+                         <Entity><Verb>Action to fill in, and a test with and without the permission. --request fields
+                         are as for entity add without secret, ref=, values=, default= and server; the answer is the entity
+                         (with its ETag) or a record of its own (--response RefreshResult).
 
               job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<5 fields>"]
                          [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission]
                          A background job (spec/jobs.md, docs/integrations.md): its class in the application layer, its
                          registration, its manifest entry (the module prefix is added to the name) with the run
                          permission <Module>.Jobs.Run (<Module>.HostJobs.Run for a host job), and a test. Without --cron
-                         it runs only when started. The job's work must be safe to run again for the same occurrence.
+                         it runs only when started. The job's work must be safe to run again for the same occurrence: it
+                         is a loop over items that goes on past a failed item and fails the run at the end. Started by
+                         POST /api/v1/jobs/{name}/actions/run (Idempotency-Key), its run read at GET /api/v1/job-runs/{id}.
               client add <Service> --module <Module> [--base-address <https address>] [--auth none|key|bearer|basic] [--header <name>]
                          A client of an outside service (docs/integrations.md): its interface, its implementation on
                          EolentHttpClients (timeouts, safe retries, a circuit breaker), the setting <Module>.<Service>.
@@ -293,6 +313,11 @@ internal data class Args(
                 "--calendar",
                 "--base-address",
                 "--header",
+                "--key",
+                "--key-within",
+                "--server",
+                "--request",
+                "--response",
             )
 
         fun parse(words: List<String>): Args {

@@ -11,7 +11,10 @@ import org.springframework.context.annotation.Profile
 import java.util.UUID
 
 /**
- * Development only (profile `dev`): prints a token of the seeded administrator. It prints nothing once the application
+ * Development only (profile `dev`): prints a token of the seeded administrator{{#Multi}} and one of the deployment's
+ * development administrator (a host operator){{/Multi}}. The tenant administrator holds every tenant permission, so the
+ * token sets the module's settings (`PUT /api/v1/settings/<Module>.<Name>`, an outside service's address and key) and
+ * runs its actions and jobs. It prints nothing once the application
  * signs people in at an identity provider, because then there is no own key and no [OwnTokenIssuer].
  */
 @Configuration
@@ -28,6 +31,8 @@ class DevTokens {
 {{/Single}}
 {{#Multi}}
             println("DEV TOKEN admin@{{name}}.example: ${issuer.issue(admin)}")
+            val host = Caller(PrincipalKind.HOST, UUID.fromString(HOST_ADMINISTRATOR))
+            println("DEV HOST TOKEN (the deployment's administrator): ${issuer.issue(host, tenantClaim = false)}")
 {{/Multi}}
         }
 
@@ -45,6 +50,9 @@ class DevTokens {
         /** A second tenant and its administrator, for the tests of tenant isolation. */
         const val SECOND_TENANT = "{{DevSecondTenantId}}"
         const val SECOND_ADMINISTRATOR = "{{DevSecondAdministratorId}}"
+
+        /** The deployment's development administrator (eolent.identity.host-seed[0]): the host settings and jobs. */
+        const val HOST_ADMINISTRATOR = "{{DevHostAdministratorId}}"
 
 {{/Multi}}
         /** A user of the first tenant with no role, for the tests of a missing permission. */

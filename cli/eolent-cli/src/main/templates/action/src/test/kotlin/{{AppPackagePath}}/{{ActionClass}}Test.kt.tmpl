@@ -1,0 +1,91 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+{{TestImports}}
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+{{#Request}}
+import org.springframework.http.MediaType
+{{/Request}}
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+/** The action {{route}} of a {{entityWords}} over HTTP: a person who holds {{Permission}} runs it{{#NoRole}}, a person without it is refused{{/NoRole}}{{#Isolation}}, and another tenant's row is not found{{/Isolation}}. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("dev")
+@AutoConfigureRestTestClient
+class {{ActionClass}}Test
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+{{TestInjections}}
+    ) {
+        private val token =
+            tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
+
+{{#Helpers}}
+{{TestHelpers}}
+
+{{/Helpers}}
+        // A {{entityWords}} of the development tenant, made by its use case.
+        private fun row(): String {
+            val body = mapOf<String, Any?>({{TestCreateBody}})
+            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{plural}}.create(body) }.id.toString()
+        }
+
+        private fun run(
+            id: String,
+            caller: String,
+        ) = client
+            .post()
+            .uri("/api/v1/{{path}}/$id/actions/{{route}}")
+            .header("Authorization", "Bearer $caller")
+{{#Request}}
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf<String, Any?>({{TestRequestBody}}))
+{{/Request}}
+            .exchange()
+
+        @Test
+        fun `a person with the permission runs the action on a {{entityWords}}`() {
+            val id = row()
+            val answer = run(id, token).expectStatus().isOk.returnResult(Map::class.java)
+            assertEquals(id, assertNotNull(answer.responseBody)["id"])
+        }
+{{#NoRole}}
+
+        @Test
+        fun `a person without the permission is refused`() {
+            val none = tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.NO_ROLE_USER), UUID.fromString(DevTokens.TENANT)))
+            run(row(), none).expectStatus().isForbidden
+        }
+{{/NoRole}}
+{{#Isolation}}
+
+        @Test
+        fun `another tenant does not find the {{entityWords}}`() {
+            val other =
+                tokens.issue(
+                    Caller(PrincipalKind.USER, UUID.fromString(DevTokens.SECOND_ADMINISTRATOR), UUID.fromString(DevTokens.SECOND_TENANT)),
+                )
+            run(row(), other).expectStatus().isNotFound
+        }
+{{/Isolation}}
+
+        companion object {
+            @JvmStatic
+            @DynamicPropertySource
+            fun database(registry: DynamicPropertyRegistry) = {{AppName}}ApplicationTest.database(registry)
+        }
+    }
