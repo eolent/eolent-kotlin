@@ -172,6 +172,40 @@ class UnitOfWorkContractTest
             assertEquals(1, count("contract_note", "title = 'theirs+mine'"))
         }
 
+        // The shape of a use case that calls an outside service between two commits (hub plan client-of-an-outside-service,
+        // decision 9): the application layer has only the UnitOfWork port, and runRetryingConflicts is its conflict helper.
+        // It commits "in flight", calls out with no transaction open, and commits the result: the second commit loses a
+        // race and is repeated without repeating the call.
+        @Test
+        fun `a use case repeats the commit after an outside call through the port, not the call`() {
+            val calls = AtomicInteger()
+            val attempts = AtomicInteger()
+
+            // The use case: commit "in flight", call out once with no transaction open, commit the answer. Were the call
+            // moved into the second commit's work, the rival's change would make it run twice and the count below fail.
+            fun bookThroughThePort(callOutside: () -> String) {
+                val id =
+                    inTenant {
+                        unitOfWork.runRetryingConflicts { note().also { it.title = "in flight" }.also(em::persist).id }
+                    }
+                val answer = callOutside()
+                inTenant {
+                    unitOfWork.runRetryingConflicts {
+                        val mine = em.find(ContractNote::class.java, id)
+                        // Another writer (a refresh job) changes the row after this attempt read it.
+                        if (attempts.incrementAndGet() == 1) changeElsewhere(id, "rival")
+                        mine.title = answer
+                    }
+                }
+            }
+
+            bookThroughThePort { "confirmed-" + calls.incrementAndGet() }
+
+            assertEquals(1, calls.get())
+            assertEquals(2, attempts.get())
+            assertEquals(1, count("contract_note", "title = 'confirmed-1'"))
+        }
+
         @Test
         fun `contention that never ends is 503 Unavailable`() {
             val id = create()

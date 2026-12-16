@@ -348,6 +348,39 @@ class McpServerTest {
     }
 
     @Test
+    fun `the manifest schema the jar packs is searched, one section per definition`() {
+        // The build packs the kernel's copy of the manifest schema under META-INF/eolent/docs/schema.
+        val index = DocIndex(null)
+        for ((query, definition) in listOf(
+            "manifest error arguments" to "error",
+            "manifest localization defaultCulture resources" to "localization",
+            "setting valueType" to "setting",
+        )) {
+            val results = index.search(query, 5)["results"]
+            val hit = results.firstOrNull { it["path"].asString() == "eolent-docs/schema/module.schema.md" }
+            assertTrue(hit != null, results.toString())
+            assertEquals("Eolent module manifest: $definition (module.schema.json \$defs/$definition)", hit["heading"].asString())
+            val section = index.read("eolent-docs/schema/module.schema.md", hit["heading"].asString()).orEmpty()
+            assertTrue(section.contains("```json"), section)
+        }
+        assertTrue(index.read("eolent-docs/schema/module.schema.md", null).orEmpty().contains("top-level properties"))
+    }
+
+    @Test
+    fun `the documents of an outside service's client are searched`() {
+        val index = DocIndex(null)
+        for ((query, path) in listOf(
+            "OutgoingCallFailure kind NoAnswer" to "eolent-docs/integrations.md",
+            "conditionalHeaders optionalHeaderSettings" to "eolent-docs/integrations.md",
+            "setting value types Kotlin type" to "eolent-docs/module-manifest.md",
+            "date-time offset supplier" to "eolent-docs/module-manifest.md",
+        )) {
+            val results = index.search(query, 3)["results"]
+            assertTrue(results.any { it["path"].asString() == path }, "$query: $results")
+        }
+    }
+
+    @Test
     fun `a line with # inside a code block is not a heading`() {
         val text =
             """

@@ -141,6 +141,15 @@ val applicationTemplate by tasks.registering(Sync::class) {
             include("*.md")
             exclude("releasing.md")
         }
+        // The manifest's JSON schema, the copy this version of the kernel checks module.json against: search_docs renders
+        // it as eolent-docs/schema/module.schema.md, one section per definition.
+        into("schema") {
+            from(
+                rootProject.layout.projectDirectory.file(
+                    "kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json",
+                ),
+            )
+        }
     }
     val base = layout.buildDirectory.dir("generated/templates/META-INF/eolent/templates")
     doLast {
@@ -151,10 +160,9 @@ val applicationTemplate by tasks.registering(Sync::class) {
                 .resolve("docs")
         docs.resolve("index.txt").writeText(
             docs
-                .listFiles()
-                .orEmpty()
+                .walkTopDown()
                 .filter { it.isFile && it.name != "index.txt" }
-                .map { it.name }
+                .map { it.relativeTo(docs).invariantSeparatorsPath }
                 .sorted()
                 .joinToString("\n", postfix = "\n"),
         )

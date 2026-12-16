@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.cli.mcp
 
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
@@ -40,7 +42,9 @@ internal class DocIndex(
             }
             kit(appRoot)
         }
-        packed.forEach { (path, text) -> addText("eolent-docs/$path", text) }
+        packed.forEach { (path, text) ->
+            if (path.endsWith(SCHEMA_SUFFIX)) addSchema(path, text) else addText("eolent-docs/$path", text)
+        }
         sections.forEach { section -> section.terms.keys.forEach { frequency.merge(it, 1, Int::plus) } }
         average = if (sections.isEmpty()) 1.0 else sections.map { it.length }.average()
     }
@@ -173,6 +177,101 @@ internal class DocIndex(
         flush()
     }
 
+    // A JSON schema as Markdown: its description, the top-level properties, then a section per definition with its
+    // properties and its JSON, so that search_docs finds "valueType" or "arguments" in the section of the definition and
+    // read_doc returns the exact rules. Indexed as eolent-docs/<folder>/<name>.md. A schema that cannot be read is left out.
+    private fun addSchema(
+        path: String,
+        text: String,
+    ) {
+        val schema = runCatching { JSON.readTree(text) }.getOrNull() as? ObjectNode ?: return
+        val name = path.substringAfterLast('/')
+        val title = schema.path("title").stringValue(null) ?: "JSON schema"
+        val out = StringBuilder()
+        out
+            .append("# ")
+            .append(title)
+            .append(" (")
+            .append(name)
+            .append(")\n\n")
+        schema.path("description").stringValue(null)?.let { out.append(it).append("\n\n") }
+        out.append(
+            "The JSON schema that this version checks the file against; each definition below has a section of its own with its JSON.\n\n",
+        )
+        out
+            .append("## ")
+            .append(title)
+            .append(": top-level properties (")
+            .append(name)
+            .append(")\n\n")
+        properties(out, schema)
+        val definitions = schema.path("\$defs") as? ObjectNode
+        for (definition in definitions?.propertyNames()?.sorted().orEmpty()) {
+            val body = definitions!!.get(definition) as? ObjectNode ?: continue
+            out
+                .append(
+                    "## ",
+                ).append(title)
+                .append(": ")
+                .append(definition)
+                .append(" (")
+                .append(name)
+                .append(" \$defs/")
+                .append(definition)
+                .append(")\n\n")
+            body.path("description").stringValue(null)?.let { out.append(it).append("\n\n") }
+            val holders =
+                (schema.path("properties") as? ObjectNode)
+                    ?.properties()
+                    ?.filter { (_, rule) ->
+                        (rule.path("\$ref").stringValue(null) ?: rule.path("items").path("\$ref").stringValue(null)) ==
+                            "#/\$defs/$definition"
+                    }?.map { "`${it.key}`" }
+                    .orEmpty()
+            if (holders.isNotEmpty()) out.append("The top-level property ").append(holders.joinToString()).append(" holds it.\n\n")
+            properties(out, body)
+            out.append("```json\n").append(JSON.writerWithDefaultPrettyPrinter().writeValueAsString(body)).append("\n```\n\n")
+        }
+        addText("eolent-docs/" + path.removeSuffix(".json") + ".md", out.toString())
+    }
+
+    private fun properties(
+        out: StringBuilder,
+        owner: ObjectNode,
+    ) {
+        val properties = owner.path("properties") as? ObjectNode ?: return
+        val required = owner.path("required").mapNotNull { it.stringValue(null) }.toSet()
+        for ((property, rule) in properties.properties()) {
+            if (rule !is ObjectNode) continue
+            out
+                .append("- `")
+                .append(property)
+                .append("` (")
+                .append(kind(rule))
+                .append(
+                    if (property in
+                        required
+                    ) {
+                        ", required"
+                    } else {
+                        ""
+                    },
+                ).append(')')
+            rule.path("description").stringValue(null)?.let { out.append(": ").append(it) }
+            out.append('\n')
+        }
+        out.append('\n')
+    }
+
+    private fun kind(rule: JsonNode): String {
+        val values = rule.path("enum")
+        if (values.isArray) return "one of " + values.joinToString { it.toString() }
+        rule.path("\$ref").stringValue(null)?.let { return "see " + it.substringAfterLast('/') }
+        val type = rule.path("type")
+        val text = if (type.isArray) type.joinToString(" or ") { it.asString() } else type.stringValue(null) ?: "any"
+        return if (text == "array" && rule.path("items").isObject) "array of " + kind(rule.path("items")) else text
+    }
+
     // A closing fence: only the opening's character, at least as many as it has.
     private fun closes(
         open: String,
@@ -186,6 +285,8 @@ internal class DocIndex(
         // as a client edits them between calls.
         private val packedOnce by lazy { packedDocuments() }
         private val FENCE = Regex("^(```+|~~~+)")
+        private val JSON = JsonMapper.builder().build()
+        private const val SCHEMA_SUFFIX = ".schema.json"
         private val WORD = Regex("""[\p{L}\p{Nd}]+""")
         private val LINK = Regex("""]\(([^)#\s]+)(?:#[^)]*)?\)""")
         private val GUIDES = setOf("agents.md", "llms.txt", "readme.md")

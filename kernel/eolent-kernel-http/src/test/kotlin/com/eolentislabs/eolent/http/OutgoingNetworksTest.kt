@@ -1,6 +1,5 @@
 package com.eolentislabs.eolent.http
 
-import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
@@ -283,7 +282,8 @@ class OutgoingNetworksTest {
                     .uri("/")
                     .retrieve()
                     .toBodilessEntity()
-            }.isInstanceOf(PlatformException::class.java).hasMessage("The address of the service partner is refused.")
+            }.isInstanceOf(OutgoingCallFailure::class.java)
+                .hasMessage("The address of the service of the client \"partner\" is refused; the call was not sent.")
             assertThat(calls.get()).isEqualTo(0)
         } finally {
             server.stop(0)

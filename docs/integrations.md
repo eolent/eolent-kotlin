@@ -23,9 +23,51 @@ What every client does, without code of its own:
 - **Retries only when they are safe.** `GET`, `HEAD` and `OPTIONS` are tried up to three times (`maxAttempts`) after a timeout, a connection failure or a `5xx`, with a jittered backoff from 200 ms that doubles. Any other method is sent once, unless the request carries the outside service's idempotency key and says so: `client.post().attribute(OutgoingCalls.RETRYABLE, true)`. A plain `POST` that could create something twice is never repeated.
 - **A circuit breaker per client.** When half of the recent calls (at least 10) failed, the circuit opens for 30 seconds and calls fail at once, so a service that is down does not hold every job run for its whole timeout.
 - **Telemetry.** Each call is a span under the current trace (a job run's trace when a job calls) and one log line per attempt: `outgoing client=cnb method=GET path=/daily.txt outcome=200 durationMs=84 attempt=1`. Never the query, a header or a body. Calls are not stored in the database: the run of a job links to its trace.
-- **Failures are 503.** A call that cannot be answered (a timeout, a connection failure, a `5xx` after the retries, an open circuit) throws `503 Eolent.Unavailable`, which an operation answers with `Retry-After`. A `4xx` is the caller's to map to the module's own error: the outside service's body is never passed to the caller as it is (ADR 0022 decision 7).
+- **A failure has one of four kinds** (below). Uncaught, every kind is `503 Eolent.Unavailable`, which an operation answers with `Retry-After`. A `4xx` is the caller's to map to the module's own error: the outside service's body is never passed to the caller as it is (ADR 0022 decision 7).
 - **No redirects** are followed.
 - **No HTTP proxy** is used, by any client: the application needs a direct route to the services it calls, webhook receivers included. When a proxy is configured for a target of a client that checks addresses (`http.proxyHost`, `https.proxyHost`, `HTTP_PROXY`, `HTTPS_PROXY`, unless the no-proxy list excludes the target), one warning names the client.
+
+### How a call fails: four kinds
+
+A call that fails throws `OutgoingCallFailure` with a `kind` (`OutgoingCallFailureKind`), whatever went wrong inside: the application switches on the kind and never names the exceptions of Apache HttpClient, Resilience4j or Spring's `RestClient` (the library's exception is its `cause`, for the log).
+
+| `kind` | What happened | What the other side did | What the caller usually does |
+| --- | --- | --- | --- |
+| `NotConfigured` | No base address (or a base-address setting without an absolute address), a credential or a required header setting without a value, a credential over `http` where `https` is required, or a target the client may not reach. | Nothing: the call was not sent. | Fail the operation (`503`) or tell the operator: a setting is missing or wrong. |
+| `CircuitOpen` | The circuit breaker rejected the call before it was sent, after repeated failures. | Nothing. | Try again after the break; a job fails its attempt and the scheduler retries it. |
+| `NoAnswer` | A timeout, or a connection that could not be made or was lost, also while the body was being read. | Maybe the work: the request may have arrived. | Read the other side's state before repeating, or repeat only a call that carries its idempotency key. |
+| `Refused` | The answer's status is not a success (`status`, and `responseBody`: the start of the body, at most 16 K characters, never in the message). | Answered and refused. | Map it to a problem of the module (a `404`, a `409` of your own); never pass the body to a browser. |
+
+- **`retrieve()` throws `Refused`** for an answer that is not a `2xx` (a `4xx`, a `5xx` after the retries of a safe call, a redirect, which is never followed). A handler of the request's own wins: `.onStatus({ it.value() == 404 }) { _, _ -> }` lets that answer through, as before. `exchange { request, response -> }` gets every answer as it is; `OutgoingResponses.ensureSuccessOrThrow(response, request)` makes it `Refused`.
+- **The caller's own cancellation stays a cancellation.** A call on a thread that is interrupted (a request whose client went away, a job that is stopping) ends with what the interruption raised and the thread's interrupt status set, never with a kind, so it is not reported as a failure of the other side and does not count against the circuit.
+- `OutgoingCallFailure` is an `EolentException` with the type `503 Eolent.Unavailable`, so an uncaught one is answered as every outgoing failure was before the kinds; `client` names the client.
+
+```kotlin
+fun confirm(reference: String): Booking =
+    try {
+        client.post().uri("/bookings/{ref}/confirm", reference).retrieve().body(Booking::class.java)!!
+    } catch (failure: OutgoingCallFailure) {
+        throw when {
+            failure.kind == OutgoingCallFailureKind.Refused && failure.status == 409 ->
+                ModuleException(BookingErrors.UNAVAILABLE, "The supplier refused the booking.", mapOf("reference" to reference))
+            failure.kind == OutgoingCallFailureKind.NoAnswer ->
+                PlatformException(PlatformErrors.UNAVAILABLE, "The supplier did not answer; the next refresh checks the booking.", failure)
+            else -> failure // 503 Eolent.Unavailable
+        }
+    }
+```
+
+### A call between two commits
+
+A use case that changes a row because of the call (confirm a booking at the supplier, then store its answer) never holds a transaction open across the call. It commits that the call is in flight, makes the call, then loads the row again and commits the result. Another writer can change the row in between (a refresh job, a second request), so each commit runs through `UnitOfWork.runRetryingConflicts`, the port the application layer already has (`eolent-kernel`; `eolent-kernel-data` implements it): a lost version race repeats that commit from a fresh read, not the call. The attempts and waits are `UnitOfWorkOptions` (a bean of the application replaces the default: 8 attempts, 20 ms doubling to 500 ms); when they are used up the call is `503 Eolent.Unavailable`.
+
+```kotlin
+unitOfWork.runRetryingConflicts { outbox -> /* load, mark in flight */ }
+val answer = supplier.confirm(reference)            // no transaction open; may throw OutgoingCallFailure
+unitOfWork.runRetryingConflicts { outbox -> /* load again, store the answer */ }
+```
+
+Never make the call inside the work: the work runs again after a lost race. `UnitOfWorkContractTest` of this repository shows the shape.
 
 ### Addresses and credentials
 
@@ -39,10 +81,14 @@ What every client does, without code of its own:
       authentication = OutgoingAuthentication.Bearer("Booking.Octo.ApiKey") // or ApiKeyHeader(setting, "X-Api-Key"), Basic(userSetting, passwordSetting)
       headers["Octo-Env"] = "test" // a fixed header every call gets (never a secret)
       headerSettings["Octo-Capabilities"] = "Booking.Octo.Capabilities" // a header whose value is a setting, read per call
+      optionalHeaderSettings["Octo-Reseller"] = "Booking.Octo.Reseller" // the same, sent empty when the setting has no value
+      conditionalHeaders += ConditionalHeader("Octo-Test", "true", "Booking.Octo.TestMode") // a fixed header while a boolean setting is true
   }
   ```
 
-  Header settings are credentials whatever their declared type (a token may be declared as a plain string); a value every call needs that is not a credential belongs in `headers`. The credential and every header setting go only to the origin (scheme, host and port) of the base address, and with `require-https` only over `https`; a request to another address gets no credential, and a warning says so once. A tenant that sets the base address gets only its own credential there (ADR 0022 decision 5): when the tenant (or a user) set the base address setting, every setting of `authentication` (a plain one too, such as Basic's user) and every header setting must be set by that tenant too, or the call stops. A setting without a value stops the call before it is sent with `503 Eolent.Unavailable`, which names the setting, never a value. A header the request already carries wins: the kernel adds nothing under that name and does not read its setting, so a client written before this option, which adds its own header, keeps working; to move it, set the option and delete the line that adds the header. `eolent client add <Service> --module <Module> --auth key|bearer|basic` (tool `add_client`) declares the settings and writes the option.
+  The setting of a conditional header must be a declared `boolean` setting. The name is checked on each call, not when the client is created: a name that no module declares, or a setting of another type, makes the call fail with the kind `NotConfigured` naming the setting, and nothing is sent.
+
+  Header settings are credentials whatever their declared type (a token may be declared as a plain string); a value every call needs that is not a credential belongs in `headers`. The credential and every header setting go only to the origin (scheme, host and port) of the base address, and with `require-https` only over `https`; a request to another address gets no credential, and a warning says so once. A tenant that sets the base address gets only its own credential there (ADR 0022 decision 5): when the tenant (or a user) set the base address setting, every setting of `authentication` (a plain one too, such as Basic's user) and every header setting must be set by that tenant too, or the call stops. A setting without a value stops the call before it is sent with `OutgoingCallFailure` of the kind `NotConfigured` (`503 Eolent.Unavailable` when not caught), which names the setting, never a value. An **optional header setting** (`optionalHeaderSettings`) is for a header the service accepts empty: a setting without a value sends the header empty instead of stopping the call; otherwise it is a header setting (only to the base address's origin, and on an address the tenant set only the tenant's own value, else empty). A **conditional header** (`conditionalHeaders`) is a fixed header, like `headers`, sent only while the `boolean` setting it names reads true for the call, for example a test-mode header while the tenant's test mode is on. Both are read for every request in the tenant context of the call. A header name may appear only once across `headers`, `headerSettings`, `optionalHeaderSettings` and `conditionalHeaders`: the client is refused when it is created. A header the request already carries wins: the kernel adds nothing under that name and does not read its setting, so a client written before this option, which adds its own header, keeps working; to move it, set the option and delete the line that adds the header. `eolent client add <Service> --module <Module> --auth key|bearer|basic` (tool `add_client`) declares the settings and writes the option.
 - **One operation per use.** An operation names what to look up, never where to call; it never forwards its caller's body or headers to an outside service (ADR 0022 decision 6).
 
 ### A system on a private network
@@ -68,7 +114,7 @@ A module that stores an operator's target for such a client checks it with `addr
 
 ### Testing a client
 
-Serve recorded answers from the JDK's `com.sun.net.httpserver.HttpServer` on loopback, point the base-address setting at it, and write one test per failure the caller must survive: a timeout, a `5xx`, a malformed body, an empty answer. `EolentHttpClientsTest` of this repository shows the pattern. For a checked client, exempt the test server's `127.0.0.1:<port>`.
+Serve recorded answers from the JDK's `com.sun.net.httpserver.HttpServer` on loopback, point the base-address setting at it, and write one test per failure the caller must survive: a timeout, a `5xx`, a malformed body, an empty answer. Assert on the kind (`OutgoingCallFailure` and its `kind`), not on the library's exception. `EolentHttpClientsTest` of this repository shows the pattern, and `OutgoingFailureTest` each kind against a stub server on loopback. For a checked client, exempt the test server's `127.0.0.1:<port>`.
 
 ### A mirror of the other side, and actions on a row
 
@@ -133,7 +179,7 @@ When a screen needs an address lookup, a register entry or a status from an outs
 
 - **One operation per use, with its own permission.** `GET /api/v1/vat-checks/{number}`, not "call this address". The request names what to look up and never where to call or what to forward; an operation that passes on a URL, a header or a body of its caller is an open relay with the application's credentials, and the platform has none (ADR 0022 decision 6).
 - **A screen waits only for a short call.** Give the client a total time of about 5 seconds, with an attempt time under it (`clients.client("vat") { attemptTimeout = Duration.ofSeconds(2); totalTimeout = Duration.ofSeconds(5) }`), so the form answers instead of hanging for the default 30 seconds. Work that takes longer is a background job: the operation starts it and answers `202`, and the screen reads the run, see the jobs of `spec/jobs.md`.
-- **Errors are the module's own.** A call that cannot be answered already throws `503 Eolent.Unavailable` (a timeout, a connection failure, a `5xx` after the retries, an open circuit); let it pass, and the operation answers with `Retry-After`. A `4xx` of the service is mapped to a problem of the module (not found, invalid input). The service's own error body is never passed to the browser (ADR 0022 decision 7), and the log line of the client has no body either.
+- **Errors are the module's own.** A call that fails throws `OutgoingCallFailure`, which is `503 Eolent.Unavailable` when it passes (kinds `NoAnswer`, `CircuitOpen`, `NotConfigured`, or `Refused` for a `5xx` after the retries); let it pass, and the operation answers with `Retry-After`. A `4xx` of the service (`Refused` with its `status`) is mapped to a problem of the module (not found, invalid input). The service's own error body is never passed to the browser (ADR 0022 decision 7), and the log line of the client has no body either.
 - **Whose credential.** *B1*, the application's own: a secret setting (`settings.secret(...)`, see above). A `global` credential goes only to an address that tenants cannot change; an address that a tenant sets is used only with that tenant's own `tenant` credential (ADR 0022 decision 5). If the service decides by person, B1 is wrong: do not send the key and a user id you choose. *B3*, a connection the user made once at a service that does not trust your identity provider: a row of the module per user and service, with the refresh token in an encrypted column (protected with the key ring, as the webhooks module does for its signing secrets), the scopes and the time of the last use, which the user can see and delete; the connect flow runs through the server, so the refresh token never reaches the browser; deleting the row also calls the provider's revocation endpoint when it has one. A secret setting is never user-scoped. *B2*, a token for the service issued on behalf of the user (RFC 8693 token exchange), is not built yet; until it is, use B1 or B3.
 - **Audit and idempotency as for any operation.** A stored result is an audited change; an operation with a side effect at the service takes an `Idempotency-Key` and passes one to the service when it accepts it (`OutgoingCalls.RETRYABLE` only then). An answer that does not depend on the person (a register entry for a VAT number) may be cached per tenant for a configured time, so a busy form does not reach the service's limit.
 - **Test it like any client** (see above), and add the test of the failure the screen sees: the operation answers `503` when the test server times out.
