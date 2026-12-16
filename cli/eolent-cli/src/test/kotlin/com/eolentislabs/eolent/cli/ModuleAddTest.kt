@@ -167,6 +167,35 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `a mirror line that would push the generated block past its budget is left to the developer`() {
+        eolent(app, "module", "add", "Supply", "--entity", "Supplier", "--field", "code:string:required:40", "--key", "code")
+        val guide = app.resolve("modules/supply/AGENTS.md")
+        val text = guide.readText()
+        val room = EntityKeys.GUIDE_BUDGET - text.substringBefore(EntityKeys.GUIDE_END).toByteArray().size - 20
+        guide.writeText(text.replace(EntityKeys.GUIDE_END, "<!-- ${"x".repeat(room)} -->\n${EntityKeys.GUIDE_END}"))
+
+        val (code, report) =
+            eolent(
+                app,
+                "entity",
+                "add",
+                "Warehouse",
+                "--module",
+                "Supply",
+                "--field",
+                "code:string:required:40",
+                "--key",
+                "code",
+                "--no-create",
+                "--no-update",
+            )
+
+        assertEquals(0, code, report.toString())
+        assertFalse(guide.readText().contains("`Warehouse` is a mirror"), "the generated block stays within its budget")
+        assertTrue(report.toString().contains("would pass ${EntityKeys.GUIDE_BUDGET} bytes"), report.toString())
+    }
+
+    @Test
     fun `a key within a parent is unique per parent`() {
         eolent(
             app,

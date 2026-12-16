@@ -157,12 +157,26 @@ internal object EntityKeys {
             plan.steps +=
                 ReportStep("edit", guide, "skipped", "the guide has no generated block ($GUIDE_END): add this line by hand: $line")
         } else if (line !in text) {
-            plan.edit(guide, text.replace(GUIDE_END, "$line\n$GUIDE_END").toByteArray(), "the mirror $entity in the module's guide")
+            val grown = text.substringBefore(GUIDE_END).toByteArray().size + line.toByteArray().size + 1
+            if (grown > GUIDE_BUDGET) {
+                plan.steps +=
+                    ReportStep(
+                        "edit",
+                        guide,
+                        "skipped",
+                        "the generated block would pass $GUIDE_BUDGET bytes: add this line to the module's own text: $line",
+                    )
+            } else {
+                plan.edit(guide, text.replace(GUIDE_END, "$line\n$GUIDE_END").toByteArray(), "the mirror $entity in the module's guide")
+            }
         }
     }
 
     /** The marker that ends the generated block of a module's AGENTS.md: what the command line adds goes before it. */
     const val GUIDE_END = "<!-- eolent:end -->"
+
+    /** The most bytes the generated block of a module's AGENTS.md may take (the module's own text has its own budget). */
+    const val GUIDE_BUDGET = 2048
 }
 
 /** The template values of an entity's natural key: the store's findByKey, its fake's, the unique index and the key test. */
