@@ -20,6 +20,8 @@ env:
   # retried. GRADLE_OPTS reaches every ./gradlew of a job: this build, the generated applications' builds and those
   # the tools/cli scripts and `eolent migrations apply` start. Not the Docker builds: those retry (tools/cli/retry.sh)
   # and keep their own cache (tools/cli/docker-gradle-cache.sh).
+  # Both are internal Gradle properties, checked against Gradle 9.9.4 (ErrorHandlingModuleComponentRepository): check them
+  # again when the wrapper moves, with ./gradlew --debug and its "Waiting ...ms before next retry" lines.
   GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7 -Dorg.gradle.internal.repository.initial.backoff=2000
 
 jobs:

@@ -63,7 +63,7 @@ Needs JDK 25 (the Gradle toolchain asks for it) and Docker for the database test
 ./gradlew checkLicense                            # ADR 0005 licence check of the published artifacts
 ```
 
-CI (.github/workflows/ci.yml) sets `GRADLE_OPTS` for every job so that Gradle retries a download that Maven Central answered with 429 Too Many Requests 7 times, 2 s doubling to 64 s apart, instead of its default 3 tries (system properties `org.gradle.internal.repository.max.tentatives` and `org.gradle.internal.repository.initial.backoff`); every `./gradlew` of a job, the generated applications' included, inherits it and shares the Gradle cache setup-gradle restores. The Docker builds of the deployment kit checks retry the whole build (tools/cli/retry.sh) and keep their own cache (tools/cli/docker-gradle-cache.sh).
+CI (.github/workflows/ci.yml) sets `GRADLE_OPTS` for every job so that Gradle retries a download that Maven Central answered with 429 Too Many Requests 7 times, 2 s doubling to 64 s apart, instead of its default 3 tries (system properties `org.gradle.internal.repository.max.tentatives` and `org.gradle.internal.repository.initial.backoff`); every `./gradlew` of a job, the generated applications' included, inherits it and shares the Gradle cache setup-gradle restores. The Docker builds of the deployment kit checks retry the whole build (tools/cli/retry.sh) and keep their own cache (tools/cli/docker-gradle-cache.sh). The two properties are internal to Gradle and were checked against Gradle 9.9.4: when the wrapper moves, check that a debug build (`./gradlew --debug`) still logs "Waiting ...ms before next retry" on a 429.
 
 ## The conformance gate
 
