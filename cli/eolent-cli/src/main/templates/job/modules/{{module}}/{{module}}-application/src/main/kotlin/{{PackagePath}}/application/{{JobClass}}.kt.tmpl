@@ -1,16 +1,53 @@
 package {{Package}}.application
 
 import com.eolentislabs.eolent.kernel.jobs.EolentJob
+import com.eolentislabs.eolent.kernel.jobs.JobCancelledException
 import com.eolentislabs.eolent.kernel.jobs.JobContext
 
 /**
  * The job {{JobName}} of the {{Module}} module ({{Tenancy}}, spec/jobs.md). The scheduler runs each attempt on its own
  * thread{{#Tenant}}, in the tenant of the run (context.tenantId){{/Tenant}}{{#Host}}, with no tenant{{/Host}}, with the system actor naming the job and the run.
+ *
+ * A run is a loop over items (the rows to refresh, the pages of the other side): one item that fails does not stop the
+ * others, and the run fails at the end, so the scheduler records it as failed (and tries it again while attempts are
+ * left) and the items that succeeded keep their work. The work must be safe to run again for the same occurrence
+ * (context.scheduledAt): an interrupted attempt is run again, so upsert by a natural key, or pass the outside service's
+ * idempotency key.
  */
 class {{JobClass}} : EolentJob {
     override fun run(context: JobContext) {
-        // The work of one occurrence (context.scheduledAt), through the module's use cases, so validation, events and audit
-        // apply. It must be safe to run again for the same occurrence: an interrupted attempt is run again, so upsert by a
-        // natural key, or pass the outside service's idempotency key. Call context.checkNotCancelled() between long steps.
+        val items = items()
+        val failures = mutableListOf<Exception>()
+        for (item in items) {
+            context.checkNotCancelled()
+            try {
+                runItem(item)
+            } catch (cancelled: JobCancelledException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // One item's failure, whatever it is, must not stop the others; it fails the run at the end.
+                failures += failure
+            }
+        }
+        if (failures.isNotEmpty()) {
+            // The run is recorded as failed with this message; the first failure is its cause, the others are suppressed.
+            val failed = IllegalStateException("${failures.size} of ${items.size} items of $NAME failed; the others were done.", failures.first())
+            failures.drop(1).forEach(failed::addSuppressed)
+            throw failed
+        }
+    }
+
+    // The items of one run: ask for the module's use cases in the constructor (and pass them in the job's configuration).
+    private fun items(): List<String> = emptyList()
+
+    // The work of one item, committed on its own through the module's use cases (their unit of work), so a later failure
+    // does not undo it. Call context.checkNotCancelled() between long steps.
+    private fun runItem(item: String) {
+        check(item.isNotEmpty()) { "an item of $NAME has no key" }
+    }
+
+    companion object {
+        /** The job's name, as the module's manifest declares it. */
+        const val NAME = "{{JobName}}"
     }
 }

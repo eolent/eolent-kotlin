@@ -36,6 +36,12 @@ internal data class EntityField(
     val reference: String? = null,
     val values: List<String> = emptyList(),
     val default: String? = null,
+    /**
+     * Whether only the module writes the field (`server`): it is left out of the create and change requests, their
+     * reading, the generated tests' sample bodies and the web definition, and it is in the answer (a booking's status, a
+     * supplier's reference, the last error). A new row starts at its default, or at the type's.
+     */
+    val server: Boolean = false,
 ) {
     /** The column (snake_case). */
     val column: String = EntityNames.words(name.replaceFirstChar { it.uppercase(Locale.ROOT) }).joinToString("_")
@@ -121,6 +127,10 @@ internal data class EntityField(
 
                 "default" -> {
                     field.copy(default = option.substringAfter('=')) to null
+                }
+
+                "server" -> {
+                    field.copy(server = true) to null
                 }
 
                 "precision" -> {
@@ -215,7 +225,7 @@ internal data class EntityField(
         }
 
         @Suppress("ReturnCount")
-        private fun parse(text: String): Pair<EntityField?, String?> {
+        fun parse(text: String): Pair<EntityField?, String?> {
             val parts = text.split(':')
             val name = parts[0].replaceFirstChar { it.lowercase(Locale.ROOT) }
             if (parts.size < 2) return null to "the field \"$text\" is not name:type[:option]... (name: letters and digits)"
@@ -230,7 +240,7 @@ internal data class EntityField(
             for (option in parts.drop(2)) {
                 val kind =
                     kindOf(option) ?: return null to
-                        "the option \"$option\" of \"$name\" is not required, a length, precision=P,S, ref=Entity, values=A|B or default=A"
+                        "the option \"$option\" of \"$name\" is not required, server, a length, precision=P,S, ref=Entity, values=A|B or default=A"
                 if (!seen.add(kind)) return null to "the option $kind of \"$name\" is given twice"
                 val (changed, problem) = apply(field, kind, option, parts[1])
                 if (problem != null) return null to problem
@@ -261,6 +271,7 @@ internal data class EntityField(
         private fun kindOf(option: String): String? =
             when {
                 option.equals("required", ignoreCase = true) -> "required"
+                option.equals("server", ignoreCase = true) -> "server"
                 option.all(Char::isDigit) && option.isNotEmpty() -> "length"
                 else -> listOf("precision", "ref", "values", "default").firstOrNull { option.startsWith("$it=", ignoreCase = true) }
             }
@@ -302,7 +313,14 @@ internal object EntityNames {
 internal class EntityCode(
     private val entity: String,
     val fields: List<EntityField>,
+    val key: EntityKey? = null,
 ) {
+    /** The fields a client writes: all but the server ones, in their order. */
+    val clientFields: List<EntityField> = fields.filter { !it.server }
+
+    /** The fields of fixed values that a client writes. */
+    val clientValueFields: List<EntityField> = clientFields.filter { it.values.isNotEmpty() }
+
     private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
 
     /**
@@ -318,7 +336,7 @@ internal class EntityCode(
      * Whether the naming field gets an index: a btree entry has a size limit (MySQL 3072 bytes, PostgreSQL about 2700) and
      * utf8mb4 takes up to 4 bytes a character, so a longer naming field is left without one (`--field name:string:required:<n>`).
      */
-    val displayIndexed: Boolean = display.length <= DISPLAY_INDEX_MAX
+    val displayIndexed: Boolean = display.length <= DISPLAY_INDEX_MAX && !(key?.field == display && key.within == null)
 
     /** The secrets of the record: protected, written and never read back. */
     val secrets: List<EntityField> = fields.filter { it.type == FieldType.SECRET }
@@ -327,16 +345,17 @@ internal class EntityCode(
     val references: List<String> = fields.mapNotNull { it.reference }.distinct()
 
     fun values(): Map<String, String> =
-        fieldValues() + referenceValues() + secretValues(entity, variable, fields) + testNames(display.length)
+        fieldValues() + referenceValues() + KeyCode(entity, key).values() + secretValues(entity, variable, fields) +
+            testNames(display.length)
 
     private fun fieldValues(): Map<String, String> =
         mapOf(
             "display" to display.name,
             "displayColumn" to display.column,
             "firstReference" to (fields.firstOrNull { it.reference != null }?.name ?: ""),
-            "valuesField" to (valueFields.firstOrNull()?.name ?: ""),
-            "defaultField" to (fields.firstOrNull { it.default != null }?.name ?: ""),
-            "defaultValue" to (fields.firstOrNull { it.default != null }?.default ?: ""),
+            "valuesField" to (clientValueFields.firstOrNull()?.name ?: ""),
+            "defaultField" to (clientFields.firstOrNull { it.default != null }?.name ?: ""),
+            "defaultValue" to (clientFields.firstOrNull { it.default != null }?.default ?: ""),
             "DISPLAY" to EntityNames.upperSnake(display.name),
             "DomainProperties" to fields.joinToString("\n") { "    val ${it.name}: ${it.kotlinType}," },
             "DomainConstants" to
@@ -351,9 +370,12 @@ internal class EntityCode(
             "RowArguments" to fields.joinToString(", ") { "$variable.${it.name}" },
             "RowFields" to fields.joinToString(", ") { it.name },
             "RowUpdates" to fields.joinToString("\n") { "        row.${it.name} = $variable.${it.name}" },
-            "CreateValues" to fields.joinToString("\n") { "                ${it.name} = ${read(it, "body", create = true)}," },
-            "PatchValues" to
+            "CreateValues" to
                 fields.joinToString(
+                    "\n",
+                ) { "                ${it.name} = ${if (it.server) KeyCode.serverStart(it) else read(it, "body", create = true)}," },
+            "PatchValues" to
+                clientFields.joinToString(
                     "\n",
                 ) {
                     "                    ${it.name} = if (\"${it.name}\" in patch) ${read(
@@ -483,6 +505,13 @@ internal class EntityCode(
                     val read = """request.equal["${it.name}"].orEmpty().map { it as UUID }"""
                     "                ${it.name}s = $read,"
                 },
+            "MemoryReferences" to
+                references.joinToString("") {
+                    val own = if (it == entity) " || rows.any { row -> row.id == id }" else ""
+                    "\n    /** The ids of the ${EntityNames.words(it).joinToString(" ")} rows a test makes exist. */\n" +
+                        "    val existing$it: MutableSet<UUID> = mutableSetOf()\n\n" +
+                        "    override fun exists$it(id: UUID): Boolean = id in existing$it$own\n"
+                },
             "QueryReferences" to referring.joinToString("\n") { "    val ${it.name}s: List<UUID> = emptyList()," },
             "ReferenceConditions" to
                 referring.joinToString("\n") {
@@ -521,6 +550,8 @@ private val TEST_NAMES =
         "secret" to "k",
         "wanted" to "w",
         "also" to "a",
+        "keyed" to "y",
+        "twin" to "b",
         "unlisted" to "e",
     )
 

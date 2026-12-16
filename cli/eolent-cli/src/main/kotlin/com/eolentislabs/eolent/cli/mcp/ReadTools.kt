@@ -78,6 +78,9 @@ internal class ReadTools(
         val found = module?.let(files::find) ?: return Results.failed("no module \"$module\"; list_modules names them")
         val answer = nodes.objectNode()
         for (name in listOf("AGENTS.md", "llms.txt")) answer.put(name, files.readText(found.folder.resolve(name)))
+        // The reference part of the guide, kept apart so the guide leaves its room to the module's own rules (a module made
+        // before it has none).
+        files.readText(found.folder.resolve(REFERENCE))?.let { answer.put(REFERENCE, it) }
         return Results.ok(answer)
     }
 
@@ -104,6 +107,7 @@ internal class ReadTools(
     private companion object {
         val nodes: JsonNodeFactory = JsonNodeFactory.instance
         const val DEFAULT_LIMIT = 5
+        const val REFERENCE = "docs/agents/module-guide.md"
         const val MAX_LIMIT = 20
     }
 }

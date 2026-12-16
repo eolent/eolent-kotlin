@@ -34,6 +34,19 @@ curl -s http://localhost:8081/health/ready
 curl -s -H "Authorization: Bearer <token>" http://localhost:8081/api/v1/me/access
 ```
 
+The administrator holds every permission of the tenant: the same token sets a module's settings (an outside service's
+address and key, `client add`), starts its jobs and runs its actions:
+
+```bash
+curl -s -X PUT -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+  -d '{"value": "https://api.example.com"}' http://localhost:8081/api/v1/settings/<Module>.<Service>.BaseAddress
+```
+{{#Multi}}
+
+It also prints `DEV HOST TOKEN`, the deployment's development administrator (`eolent.identity.host-seed[0]`, a host
+operator with no tenant): the host settings (`/api/v1/host-settings/<name>`) and the host jobs.
+{{/Multi}}
+
 With a real identity provider instead (the reference provider of eolent-dotnet, a local ZITADEL): `AGENTS.md`, "Run it locally".
 
 ## Test it

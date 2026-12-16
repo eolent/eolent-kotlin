@@ -67,6 +67,10 @@ internal class WriteTools(
                         Inputs.entityWords(arguments, true)
                 }
 
+                "add_action" -> {
+                    listOf("action", "add", text("module")!!, text("entity")!!, text("verb")!!) + Inputs.actionWords(arguments)
+                }
+
                 "add_job" -> {
                     listOf("job", "add", text("name")!!, "--module", text("module")!!) + Inputs.optionWords(name, arguments)
                 }
@@ -144,6 +148,7 @@ internal class WriteTools(
                 "eolent migrations apply" to "apply_migrations",
                 "eolent web add" to "add_web_project",
                 "eolent web sync" to "sync_web_client",
+                "eolent action add" to "add_action",
                 "eolent job add" to "add_job",
                 "eolent client add" to "add_client",
                 "eolent new" to "new_application",
@@ -230,7 +235,7 @@ internal object Inputs {
             }
 
             else -> {
-                toolProblem(name, arguments) ?: fieldProblem(arguments["fields"])
+                toolProblem(name, arguments) ?: fieldProblem(arguments["fields"]) ?: fieldProblem(arguments["request"], "request")
             }
         }
     }
@@ -280,8 +285,18 @@ internal object Inputs {
         words += LookupInputs.words(arguments)
         for (name in listOf("noCreate", "noUpdate")) words += flag(arguments, name)
         if (!operations) return words
+        Arguments.text(arguments, "key")?.let { words += listOf("--key", it) }
+        Arguments.text(arguments, "keyWithin")?.let { words += listOf("--key-within", it) }
         words += flag(arguments, "delete")
         Arguments.text(arguments, "deletePermission")?.let { words += listOf("--delete-permission", it) }
+        return words
+    }
+
+    /** The command line words of add_action's request (one --request of name:type[:options] items) and response. */
+    fun actionWords(arguments: Map<String, Any?>): List<String> {
+        val words = mutableListOf<String>()
+        fields(arguments["request"]).takeIf { it.isNotEmpty() }?.let { words += listOf("--request", it.joinToString(",")) }
+        Arguments.text(arguments, "response")?.let { words += listOf("--response", it) }
         return words
     }
 
@@ -310,15 +325,19 @@ internal object Inputs {
             "add_module" -> listOf("name", "entity")
             "add_entity" -> listOf("entity", "module")
             "add_job" -> listOf("module", "name")
+            "add_action" -> listOf("module", "entity", "verb")
             "add_client" -> listOf("module", "service")
             else -> emptyList()
         }
 
     // A field's name, type and reference become parts of the command line's name:type:option text, so none may hold the
     // separator: Project:12 would add an option the caller did not set as one. The command line checks everything else.
-    private fun fieldProblem(fields: Any?): String? {
+    private fun fieldProblem(
+        fields: Any?,
+        input: String = "fields",
+    ): String? {
         if (fields == null) return null
-        val list = fields as? List<*> ?: return "fields is a list of fields"
+        val list = fields as? List<*> ?: return "$input is a list of fields"
         for (field in list) {
             val map = field as? Map<*, *> ?: return "every field needs a name and a type"
             val name = map["name"] as? String
@@ -326,8 +345,8 @@ internal object Inputs {
             if (name.isNullOrEmpty() || type.isNullOrEmpty()) return "every field needs a name and a type"
             optionProblem(name, map)?.let { return it }
             valuesProblem(name, map)?.let { return it }
-            if (listOf(name, type, map["reference"] as? String).any { it?.contains(':') == true }) {
-                return "the field \"$name\" has a ':' in its name, type or reference; each is one " +
+            if (listOf(name, type, map["reference"] as? String).any { it?.contains(':') == true || it?.contains(',') == true }) {
+                return "the field \"$name\" has a ':' or ',' in its name, type or reference; each is one " +
                     "word (options are properties of the field)"
             }
         }
@@ -344,10 +363,21 @@ internal object Inputs {
                 field[option].let { it != null && (it !is Number || it.toDouble() % 1 != 0.0) }
             }
         return when {
-            field["required"].let { it != null && it !is Boolean } -> "the field \"$name\": required is true or false"
-            notWhole != null -> "the field \"$name\": $notWhole is a whole number"
-            field["reference"].let { it != null && it !is String } -> "the field \"$name\": reference is an entity name"
-            else -> null
+            listOf("required", "server").any { option -> field[option].let { it != null && it !is Boolean } } -> {
+                "the field \"$name\": required and server are true or false"
+            }
+
+            notWhole != null -> {
+                "the field \"$name\": $notWhole is a whole number"
+            }
+
+            field["reference"].let { it != null && it !is String } -> {
+                "the field \"$name\": reference is an entity name"
+            }
+
+            else -> {
+                null
+            }
         }
     }
 
@@ -388,6 +418,7 @@ internal object Inputs {
             buildString {
                 append(field["name"]).append(':').append(field["type"])
                 if (field["required"] == true) append(":required")
+                if (field["server"] == true) append(":server")
                 (field["length"] as? Number)?.let { append(':').append(it.toInt()) }
                 val precision = field["precision"] as? Number
                 val scale = field["scale"] as? Number

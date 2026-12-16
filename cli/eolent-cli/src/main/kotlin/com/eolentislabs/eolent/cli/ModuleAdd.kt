@@ -68,7 +68,8 @@ internal class FilePlan(
     private val root: Path,
     private val dryRun: Boolean,
 ) {
-    private val files = mutableListOf<Pair<String, ByteArray>>()
+    // Each file with the index of its step: a guide kept as it is has a step and no file.
+    private val files = mutableListOf<Triple<String, ByteArray, Int>>()
     val steps = mutableListOf<ReportStep>()
 
     /** A new file. With [whenMissing] (a guide its author is asked to edit) an existing one is kept as it is. */
@@ -86,7 +87,7 @@ internal class FilePlan(
                 whenMissing -> ReportStep("edit", path, "skipped", "kept as it is (written only when missing)")
                 else -> ReportStep("edit", path, FAILED, "exists with other content; not overwritten")
             }
-        if (!exists || !whenMissing) files += path to content
+        if (!exists || !whenMissing) files += Triple(path, content, steps.lastIndex)
     }
 
     /** A file that may change (the manifest, the build files): written when [content] differs. */
@@ -110,7 +111,23 @@ internal class FilePlan(
                 },
                 if (same) "already so" else detail,
             )
-        files += path to content
+        files += Triple(path, content, steps.lastIndex)
+    }
+
+    /** The content this plan writes to [path], or null when it writes nothing there. */
+    fun planned(path: String): ByteArray? = files.lastOrNull { it.first == path && steps[it.third].status != "skipped" }?.second
+
+    /**
+     * A change of a file this plan may already write (the module's guide, written by the template in the same run): the
+     * planned content is replaced, else the file on disk is changed.
+     */
+    fun edit(
+        path: String,
+        content: ByteArray,
+        detail: String,
+    ) {
+        val at = files.indexOfLast { it.first == path && steps[it.third].status != "skipped" }
+        if (at >= 0) files[at] = files[at].copy(second = content) else change(path, content, detail)
     }
 
     fun fail(
@@ -154,10 +171,10 @@ internal class FilePlan(
             return Report(command, ok = false, dryRun = dryRun, steps = notWritten, error = "$reason; nothing was written")
         }
         if (!dryRun) {
-            files.zip(steps).filter { (_, step) -> step.status == "done" }.forEach { (file, _) ->
-                val path = root.resolve(file.first)
+            files.filter { steps[it.third].status == "done" }.forEach { (file, content, _) ->
+                val path = root.resolve(file)
                 Files.createDirectories(path.parent)
-                Files.write(path, file.second)
+                Files.write(path, content)
             }
         }
         return null
@@ -165,7 +182,7 @@ internal class FilePlan(
 
     companion object {
         const val FAILED = "failed"
-        private val GUIDES = setOf("AGENTS.md", "llms.txt")
+        private val GUIDES = setOf("AGENTS.md", "llms.txt", "module-guide.md")
     }
 }
 
@@ -263,7 +280,7 @@ internal class EntityAdd(
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
         val plural = args.option("plural") ?: entity?.let { "${it}s" }
-        val (fields, fieldProblem) = fields()
+        val (fields, key, fieldProblem) = EntityKeys.read(fields(), args, lookup)
         val (rows, rowProblem) = Lookups.rows(args.options("row"))
         val problem = problem(entity, plural, fieldProblem ?: rowProblem)
         if (problem != null) return failed(problem)
@@ -279,11 +296,12 @@ internal class EntityAdd(
                         module.manifest,
                     )}): eolent module add ${module.pascal} first",
                 )
-        val code = EntityCode(entity!!, fields)
+        val code = EntityCode(entity!!, fields, key)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
         val isolationSeeded = Isolation.seeded(module.app)
         planFiles(module, manifest, entity, plural, code, rows, isolationSeeded)
+        EntityKeys.noteMirror(plan, workingDirectory, module, entity, key, operations)
         val definitionPath = EntityDefinitions.path(module, entity)
         val guesses =
             guessed.map {
@@ -292,7 +310,9 @@ internal class EntityAdd(
             }
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
-        val next = guesses + next(module, plural, isolationSeeded, module.app)
+        val next =
+            guesses + next(module, plural, isolationSeeded, module.app) +
+                EntityKeys.next(entity, key, operations)
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
@@ -325,7 +345,7 @@ internal class EntityAdd(
     ) {
         val fields = code.fields
         val tests =
-            ReferenceTests(ReferredEntity(entity, plural, fields), module.pkg, operations.create) {
+            ReferenceTests(ReferredEntity(entity, plural, fields, code.key?.field?.name), module.pkg, operations.create) {
                 DefinitionReader.referred(module, manifest, it)
             }
         val values =
@@ -375,10 +395,12 @@ internal class EntityAdd(
             "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
             "References".takeIf { references },
             "CreateReferences".takeIf { references && operations.create },
-            "CreateValues".takeIf { code.valueFields.isNotEmpty() && operations.create },
-            "UpdateValues".takeIf { code.valueFields.isNotEmpty() && operations.update },
-            "ValuesTest".takeIf { code.valueFields.isNotEmpty() && (operations.create || operations.update) },
-            "CreateDefault".takeIf { fields.any { it.default != null } && operations.create },
+            "CreateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.create },
+            "UpdateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.update },
+            "ValuesTest".takeIf { code.clientValueFields.isNotEmpty() && (operations.create || operations.update) },
+            "CreateDefault".takeIf { code.clientFields.any { it.default != null } && operations.create },
+            "Key".takeIf { code.key != null },
+            "Remove".takeIf { code.key != null || operations.delete },
             "DisplayIndexed".takeIf { code.displayIndexed },
         ) + operations.flags()
     }

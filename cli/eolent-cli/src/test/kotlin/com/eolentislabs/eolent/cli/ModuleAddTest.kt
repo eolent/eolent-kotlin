@@ -101,6 +101,140 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `the module guide is a short generated block and the module's own text, the reference beside it`() {
+        val (code, report) = eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
+        assertEquals(0, code, report.toString())
+        val guide = app.resolve("modules/tracker/AGENTS.md").readText()
+        val block = guide.substringAfter("<!-- eolent:generated").substringBefore("<!-- eolent:end -->")
+        assertTrue(guide.contains("<!-- eolent:end -->") && block.length < guide.length)
+        assertTrue(block.toByteArray().size <= 2048, "the generated block is over 2 KiB: ${block.toByteArray().size}")
+        assertTrue(guide.contains("docs/agents/module-guide.md"))
+        val reference = app.resolve("modules/tracker/docs/agents/module-guide.md").readText()
+        assertTrue(reference.contains("action add") && reference.contains("--key"))
+        assertTrue(app.resolve("modules/tracker/llms.txt").readText().contains("(docs/agents/module-guide.md)"))
+    }
+
+    @Test
+    fun `a mirror with a key and server fields gets the unique index, findByKey, remove and a line in the guide`() {
+        val (code, report) =
+            eolent(
+                app,
+                "module",
+                "add",
+                "Supply",
+                "--entity",
+                "Supplier",
+                "--field",
+                "name:string:required:200",
+                "--field",
+                "code:string:required:40",
+                "--field",
+                "status:string:server:values=Pending|Confirmed:default=Pending",
+                "--field",
+                "lastError:string:500",
+                "--server",
+                "lastError",
+                "--key",
+                "code",
+                "--no-create",
+                "--no-update",
+            )
+        assertEquals(0, code, report.toString())
+        val postgres = app.resolve("src/main/resources/db/migration/postgresql/V1__supply_supplier.sql").readText()
+        assertTrue(postgres.contains("create unique index ux_supply_supplier_code on supply_supplier (tenant_id, code);"), postgres)
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V1__supply_supplier.sql").readText()
+        assertTrue(mysql.contains("unique index ux_supply_supplier_code (tenant_id, code)"), mysql)
+        val base = "modules/supply/supply-application/src/main/kotlin/com/example/tickets/supply/application"
+        val store = app.resolve("$base/SupplierStore.kt").readText()
+        assertTrue(store.contains("fun findByKey(code: String): Supplier?") && store.contains("fun remove(id: UUID)"), store)
+        val useCase = app.resolve("$base/Suppliers.kt").readText()
+        assertTrue(useCase.contains("status = \"Pending\","), "a server field starts at its default")
+        assertTrue(useCase.contains("lastError = null,"), "an optional server field starts empty")
+        assertFalse(useCase.contains("Fields.text(body, \"status\""), "a server field is never read from a body")
+        assertFalse(useCase.contains("Fields.text(body, \"lastError\""), "a server field is never read from a body")
+        val definition = app.resolve("modules/supply/entities/Supplier.json").readText()
+        assertFalse(definition.contains("\"lastError\""), "a server field is not in the web definition")
+        assertTrue(
+            app
+                .resolve(
+                    "src/test/kotlin/com/example/tickets/MemorySupplierStore.kt",
+                ).readText()
+                .contains("override fun findByKey(code: String)"),
+        )
+        assertTrue(app.resolve("modules/supply/AGENTS.md").readText().contains("`Supplier` is a mirror of the other side (key `code`)"))
+        val test = app.resolve("src/test/kotlin/com/example/tickets/SuppliersApiTest.kt").readText()
+        assertTrue(test.contains("is found by its key"), "the generated test checks the key")
+    }
+
+    @Test
+    fun `a key within a parent is unique per parent`() {
+        eolent(
+            app,
+            "module",
+            "add",
+            "Supply",
+            "--entity",
+            "Supplier",
+            "--field",
+            "name:string:required",
+            "--field",
+            "code:string:required:40",
+            "--key",
+            "code",
+        )
+        val base = "modules/supply/supply-application/src/main/kotlin/com/example/tickets/supply/application"
+        val child =
+            eolent(
+                app,
+                "entity",
+                "add",
+                "SupplierItem",
+                "--module",
+                "Supply",
+                "--field",
+                "name:string:required",
+                "--field",
+                "supplierId:guid:required:ref=Supplier",
+                "--field",
+                "sku:string:required:60",
+                "--key",
+                "sku",
+                "--key-within",
+                "supplierId",
+            )
+        assertEquals(0, child.first, child.second.toString())
+        val childStore = app.resolve("$base/SupplierItemStore.kt").readText()
+        assertTrue(childStore.contains("fun findByKey(supplierId: UUID, sku: String): SupplierItem?"), childStore)
+        assertTrue(
+            app
+                .resolve("src/main/resources/db/migration/postgresql/V2__supply_supplier_item.sql")
+                .readText()
+                .contains("(tenant_id, supplier_id, sku)"),
+        )
+    }
+
+    @Test
+    fun `a key or server field that cannot work is refused before anything is written`() {
+        eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
+        val cases =
+            listOf(
+                listOf("--field", "name:string:required", "--key", "missing") to "names no field",
+                listOf("--field", "name:string:required", "--field", "count:int", "--key", "count") to "must be a required",
+                listOf("--field", "name:string:required", "--field", "code:string:required", "--key-within", "code") to "give --key too",
+                listOf("--field", "name:string:required:server") to "cannot be server",
+                listOf("--field", "name:string:required", "--field", "projectId:guid:ref=Ticket:server") to "leave out ref=",
+                listOf("--field", "name:string:required", "--server", "other") to "names no field",
+                listOf("--field", "name:string:required", "--field", "code:string:required:600", "--key", "code") to "at most",
+            )
+        for ((options, problem) in cases) {
+            val (code, report) = eolent(app, *(listOf("entity", "add", "Item", "--module", "Tracker") + options).toTypedArray())
+            assertEquals(1, code, report.toString())
+            assertTrue(report["error"].asString().contains(problem), "$options: ${report["error"]}")
+        }
+        assertFalse(app.resolve("modules/tracker/entities/Item.json").exists())
+    }
+
+    @Test
     fun `a repeat skips everything, and a second module takes the next migration version`() {
         eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
         // The module's guides ask their author to fill them in; a repeat keeps them as edited.

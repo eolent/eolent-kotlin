@@ -70,9 +70,34 @@ A module that stores an operator's target for such a client checks it with `addr
 
 Serve recorded answers from the JDK's `com.sun.net.httpserver.HttpServer` on loopback, point the base-address setting at it, and write one test per failure the caller must survive: a timeout, a `5xx`, a malformed body, an empty answer. `EolentHttpClientsTest` of this repository shows the pattern. For a checked client, exempt the test server's `127.0.0.1:<port>`.
 
+### A mirror of the other side, and actions on a row
+
+What an outside service owns (its suppliers, their items, a booking's state) is kept as a **mirror**: an entity with a
+natural key and without the native create and update, which a sync (a job or an action) writes through its store.
+
+```bash
+java eolent/Eolent.java module add Supply --entity Supplier --field name:string:required --field code:string:required:40 \
+  --field 'status:string:server:values=Pending|Confirmed:default=Pending' --key code --no-create --no-update
+java eolent/Eolent.java entity add SupplierItem --module Supply --field name:string:required \
+  --field supplierId:guid:required:ref=Supplier --field sku:string:required:60 --key sku --key-within supplierId --no-create --no-update
+java eolent/Eolent.java action add Supply Supplier refresh-availability --response RefreshResult
+```
+
+- `--key` gives the table a unique index on (tenant, key), or with `--key-within` on (tenant, parent, key), and the store
+  `findByKey` and `remove`: a sync looks a row up by the other side's key, then adds, updates or removes it, in one unit of
+  work with its audit entry.
+- A field with the option `server` (or `--server <field>`) is written by the module only: a status the module sets, the
+  other side's reference, the last error. It is in the answer and never in a request.
+- `eolent action add <Module> <Entity> <verb>` (tool `add_action`) writes `POST /api/v1/<plural>/{id}/actions/<verb>`
+  for what a person starts on one row (confirm a booking, refresh a supplier): its request (`--request`), its answer (the
+  entity, or `--response <Record>`), the permission `<Module>.<Plural>.<Verb>`, the use case to fill in and a test. The
+  action calls the client of the service through its interface; a credential is a setting, never a field of the request.
+- Tests of the sync's rules run over `Memory<Entity>Store` (in the application's test sources) and a fake of the
+  client's interface; the generated API tests run on the real database.
+
 ## Background jobs
 
-`eolent job add <Name> --module <Module> [--cron "<5 fields>"] [--time-zone <IANA>] [--calendar <calendar>]` writes a job, its registration, its manifest entry and a test. A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
+`eolent job add <Name> --module <Module> [--cron "<5 fields>"] [--time-zone <IANA>] [--calendar <calendar>]` writes a job, its registration, its manifest entry and a test. The job is a loop over items: it checks for a cancel before each, goes on past a failed item and fails the run at the end, so one bad item does not stop the others. Start it by hand with `POST /api/v1/jobs/<name>/actions/run` and an `Idempotency-Key` header, and read the run at `GET /api/v1/job-runs/{jobRunId}` (a host job: `host-jobs` and `host-job-runs`). In development the `DEV TOKEN` the host prints holds the permissions (and in a `multi` application `DEV HOST TOKEN` the host ones); set the client's settings with it first (`PUT /api/v1/settings/<Module>.<Service>.BaseAddress`). A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
 
 ```kotlin
 @Bean

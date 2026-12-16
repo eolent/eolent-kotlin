@@ -49,6 +49,27 @@ class {{Name}}ApplicationTest
             client.get().uri("/api/v1/me/access").exchange().expectStatus().isUnauthorized
         }
 
+        @Test
+        fun `the development administrator manages the settings{{#Multi}} and the host settings{{/Multi}}`() {
+            client
+                .get()
+                .uri("/api/v1/settings")
+                .header("Authorization", "Bearer ${tokens.issue(administrator)}")
+                .exchange()
+                .expectStatus()
+                .isOk
+{{#Multi}}
+            val host = Caller(PrincipalKind.HOST, UUID.fromString(DevTokens.HOST_ADMINISTRATOR))
+            client
+                .get()
+                .uri("/api/v1/host-settings")
+                .header("Authorization", "Bearer ${tokens.issue(host, tenantClaim = false)}")
+                .exchange()
+                .expectStatus()
+                .isOk
+{{/Multi}}
+        }
+
         companion object {
 {{#PostgreSql}}
             private val database = PostgreSQLContainer("postgres:18").also { it.start() }

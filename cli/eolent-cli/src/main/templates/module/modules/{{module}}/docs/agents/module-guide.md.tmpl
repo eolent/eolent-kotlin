@@ -1,0 +1,88 @@
+# The {{Module}} module: the reference
+
+The reference part of the module's [AGENTS.md](../../AGENTS.md), kept apart so that the guide stays short and leaves its
+room to the module's own rules. `eolent module add` writes it; `get_module_guide` returns it with the guide, and
+`search_docs` finds it through the module's `llms.txt`.
+
+## Layout
+
+| Project | Holds | May use |
+|---|---|---|
+| `{{module}}-domain` | the entities (`TenantScopedEntity`) and their rules | the kernel |
+| `{{module}}-contracts` | what other modules may use: the permission names | the kernel |
+| `{{module}}-application` | the use cases (`<Plural>`), the store ports (`<Entity>Store`), reading a body (`Fields`) | domain, contracts, the kernel's ports (`UnitOfWork`) |
+| `{{module}}-infrastructure` | the stores on JPA (`Jpa<Entity>Store`) | application, domain |
+| `{{module}}-api` | the controllers, the wiring (`<Entity>Configuration`) and `module.json` (`src/main/resources/META-INF/eolent/modules/{{module}}/`) | application, contracts |
+| `{{module}}` | the artifact: the layers together | |
+
+`entities/<Entity>.json` is each entity's definition for the web project (`@eolent/web`); the tables are the
+application's migrations (`src/main/resources/db/migration/<vendor>/`), and each entity's API test is in the
+application's `src/test/kotlin/`.
+
+## How to add things
+
+1. **An entity**: `java eolent/Eolent.java entity add <Entity> --module {{Module}} --field name:type[:required|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A] ...`
+   (MCP tool `add_entity`). It writes every layer, the permissions and operations in `module.json`, the migration for
+   both databases with the next free version, the definition and a test. Options: `--delete` (DELETE with If-Match;
+   `--delete-permission <Word>` names its permission instead of Delete), `--no-create` and `--no-update` (no POST or
+   PATCH, no permission, no manifest row), `--ui` (the screens in the web project; then `eolent web sync`).
+   `--dry-run` lists the steps first.
+   - A field that only the module writes (a status the module sets, a supplier's reference, the last error): the
+     option `server` (`--field 'status:string:server:values=Pending|Confirmed:default=Pending'`, or `--server status`).
+     It is in the answer and in no request, reading of a body, sample body or form; a new row starts at its default.
+   - A natural key, the key the other side names a row by: `--key code`, and `--key-within supplierId` for a child
+     whose key is unique only within its parent. The table gets a unique index on (tenant, [parent,] key) and the store
+     `findByKey` and `remove`. With `--no-create --no-update` the entity is a **mirror**: a sync (a job or an action)
+     writes it through the store, in one unit of work.
+   - Each entity gets `Memory<Entity>Store` in the application's `src/test/kotlin/`: the store as a list in memory, shared
+     by the tests of the use cases; a query added to the store goes there once.
+2. **The screens of an entity made before the web project existed**: run the same `entity add` again, with the same
+   fields and options, plus `--ui`. A file that is already the same is skipped; if a file was changed by hand, the
+   command stops before it writes anything and names the file: reconcile it, then run the command again. Then
+   `java eolent/Eolent.java web sync`.
+3. **A property of an existing entity**: by hand, in this order: a migration (`java eolent/Eolent.java migrations add <Name>`,
+   MCP tool `add_migration`; write the change in both databases' files), the domain entity, the use case and `Fields`
+   for the body, the controller's response, `entities/<Entity>.json`, the test. Then `eolent web sync` if there is a web project.
+4. **An action on a row**: `java eolent/Eolent.java action add {{Module}} <Entity> <verb> [--request note:string,force:bool] [--response entity|<Record>]`
+   (MCP tool `add_action`) writes `POST /api/v1/<plural>/{id}/actions/<verb>`, its request and answer, the permission
+   `{{Module}}.<Plural>.<Verb>` after the entity's own, the manifest operation, the use case `<Entity><Verb>Action` to
+   fill in, and a test with and without the permission.
+5. **A background job**: `java eolent/Eolent.java job add <Name> --module {{Module}} [--cron "<fields>" --time-zone <zone>]`
+   (`add_job`) writes the job (a loop over items that goes on past a failed item and fails the run at the end), its
+   test, its registration and its manifest entry with the run permission. The work is safe to run again for the same
+   occurrence. A client of an outside service: `client add <Service> --module {{Module}}` (`add_client`).
+6. **An operation**: the controller method and its row in `module.json` (method, path, permission, operation id), and
+   its permission in `module.json` and the contracts' permission names.
+7. **A permission**: only in `module.json`, named `{{Module}}.<Plural>.<Word>`, and checked where the operation runs.
+
+## Rules that are easy to break
+
+- A tenant-scoped entity extends `TenantScopedEntity`; never write its tenant yourself. Native SQL and JDBC add the
+  tenant condition themselves.
+- Changes and their audit entries commit through `UnitOfWork` in the use case, never by saving outside it.
+- A change or a delete checks `If-Match` before it looks at the body; never set the version yourself.
+- A field of fixed values (`values=Open|InProgress|Closed`) is for codes the code relies on (a workflow status); a
+  list a tenant manages (a category) is an entity of its own with a reference. Renaming or removing a value is a change
+  of the code **and** of the rows: the same change carries a migration that updates the rows holding the old code (or
+  the check keeps accepting it until they are gone). The generator never does that. The labels are in
+  `i18n/en.json` and `i18n/cs.json` next to `module.json` (`{{Module}}.<Plural>.<Field>.<Value>`; translate the Czech).
+- **Czech texts are a supported step, not a hand edit of generated code.** The generator knows the fixed Czech words
+  (Create, Save, Cancel, ...) but not your domain's: the names of an entity and its fields in the screens' catalogs
+  (`web/src/modules/<module>/<entity>.messages.ts`, the first entries of the `cs` block, marked by a comment) and the
+  value labels in `i18n/cs.json` are left in English. Translate them once, after `entity add`; no generated test depends on the
+  wording. A repeated `entity add` keeps a value label already in `cs.json`.
+- A lookup (`--lookup --row Low --row High`) is a list a tenant manages: name, code and sortOrder. Its starting rows
+  are `<Plural>StartingRows`, a tenant seed of the kernel: every tenant gets them, at the start and when it is created,
+  while it has none of the rows. So a tenant that deletes every row (a lookup made with `--delete`) gets the starting
+  rows back at the next start of the host.
+- A reference (`ref=`) is an id, with no foreign key: the list filters by it (`filter[<field>]=<id>`), a required one
+  must name a row of the tenant (else 400), and a delete does not look for rows that still refer to the deleted
+  one. Check that in the use case where it matters.
+- Never use another module's tables, entities or infrastructure; use its contracts and keep only its ids.
+- A migration that is applied anywhere is never changed; add a new one.
+
+## Tests
+
+`./gradlew build` in the application runs every module's tests on a real database (Docker). Write the module's rules as
+tests of the use cases over `Memory<Entity>Store`; the generated `<Plural>ApiTest` checks the operations over HTTP, and a
+rule the database enforces (a unique index) needs a test on the real database.

@@ -89,7 +89,7 @@ class McpServerTest {
         val json = JacksonMcpJsonMapper(mapper)
         val served = mapper.readTree(json.writeValueAsString(server().tools()))
         assertEquals(contract(hub), contract(served))
-        assertEquals(14, served.size())
+        assertEquals(15, served.size())
         val withDatabase = server(allowDatabase = true).tools().map { it.name() }
         assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
         val (refused, _) = call("apply_migrations")
@@ -233,6 +233,64 @@ class McpServerTest {
     }
 
     @Test
+    fun `add_entity makes a mirror with a key and server fields, and add_action an action on its rows`() {
+        assertFalse(call("add_module", mapOf("name" to "Octo", "entity" to "Product")).first)
+        val fields =
+            listOf(
+                mapOf("name" to "name", "type" to "string", "required" to true),
+                mapOf("name" to "code", "type" to "string", "required" to true, "length" to 40),
+                mapOf("name" to "state", "type" to "string", "server" to true, "values" to listOf("New", "Done"), "default" to "New"),
+            )
+        val mirror =
+            mapOf(
+                "entity" to "Supplier",
+                "module" to "Octo",
+                "fields" to fields,
+                "key" to "code",
+                "noCreate" to true,
+                "noUpdate" to true,
+            )
+        val (error, report) = call("add_entity", mirror)
+        assertFalse(error, report.toString())
+        assertTrue(
+            Files
+                .readString(
+                    app.resolve("src/main/resources/db/migration/postgresql/V2__octo_supplier.sql"),
+                ).contains("ux_octo_supplier_code"),
+        )
+        val request =
+            listOf(
+                mapOf("name" to "note", "type" to "string", "length" to 200),
+                mapOf(
+                    "name" to "force",
+                    "type" to "bool",
+                    "required" to true,
+                ),
+            )
+        val (actionError, action) =
+            call(
+                "add_action",
+                mapOf(
+                    "module" to "Octo",
+                    "entity" to "Supplier",
+                    "verb" to "refresh",
+                    "request" to request,
+                ),
+            )
+        assertFalse(actionError, action.toString())
+        val (_, operations) = call("list_operations", mapOf("entity" to "Supplier"))
+        assertEquals(
+            listOf("octoSuppliersList", "octoSuppliersGet", "octoSuppliersRefresh"),
+            operations!!["operations"].toList().map { it["operationId"].asString() },
+        )
+        val guide = call("get_module_guide", mapOf("module" to "Octo")).second!!
+        assertTrue(guide["AGENTS.md"].asString().contains("`Supplier` is a mirror"), guide.toString())
+        assertTrue(guide["docs/agents/module-guide.md"].asString().contains("action add"))
+        assertTrue(call("add_action", mapOf("module" to "Octo", "entity" to "Supplier")).first, "the verb is required")
+        assertTrue(call("add_entity", mirror + ("fields" to listOf(mapOf("name" to "name", "type" to "string", "server" to "yes")))).first)
+    }
+
+    @Test
     fun `add_module and add_entity make lookups with their starting rows`() {
         val rows = listOf(mapOf("code" to "Low"), mapOf("code" to "High", "name" to "Very high"))
         assertFalse(
@@ -363,7 +421,7 @@ class McpServerTest {
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
         stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
         assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
-        assertEquals(14, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(15, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
             process.errorStream

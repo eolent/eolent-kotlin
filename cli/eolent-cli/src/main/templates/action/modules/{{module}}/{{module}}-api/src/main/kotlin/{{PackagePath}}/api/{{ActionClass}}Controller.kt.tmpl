@@ -1,0 +1,63 @@
+package {{Package}}.api
+
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+{{#EntityAnswer}}
+import com.eolentislabs.eolent.web.api.Versions
+{{/EntityAnswer}}
+import com.eolentislabs.eolent.web.security.EolentOperation
+import {{Package}}.application.{{ActionClass}}
+import {{Package}}.application.{{Entity}}Store
+{{#Request}}
+import {{Package}}.application.{{RequestName}}
+{{/Request}}
+{{#Record}}
+import {{Package}}.application.{{Record}}
+{{/Record}}
+{{#PlainAnswer}}
+import {{Package}}.domain.{{Entity}}
+{{/PlainAnswer}}
+{{#EntityAnswer}}
+import jakarta.servlet.http.HttpServletResponse
+{{/EntityAnswer}}
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+{{#Request}}
+import org.springframework.web.bind.annotation.RequestBody
+{{/Request}}
+import org.springframework.web.bind.annotation.RestController
+
+/** The action {{route}} of a {{entityWords}} over HTTP, declared in the manifest as {{operationId}}. */
+@RestController
+class {{ActionClass}}Controller(
+    private val action: {{ActionClass}},
+) {
+    @PostMapping("/api/v1/{{path}}/{{{entity}}Id}/actions/{{route}}")
+    @EolentOperation("{{operationId}}")
+    fun run(
+        @PathVariable {{entity}}Id: String,
+{{#Request}}
+        @RequestBody body: Map<String, Any?>,
+{{/Request}}
+{{#EntityAnswer}}
+        response: HttpServletResponse,
+{{/EntityAnswer}}
+    ): {{AnswerType}} {
+        val answer = action.run({{entity}}Id{{#Request}}, {{RequestName}}.of(body){{/Request}})
+{{#EntityAnswer}}
+        Versions.setETag(response, answer.version)
+{{/EntityAnswer}}
+        return answer{{Respond}}
+    }
+}
+
+/** The action's bean, with an explicit constructor (no scanning of the layers): ask here for what it needs. */
+@Configuration(proxyBeanMethods = false)
+class {{ActionClass}}Configuration {
+    @Bean
+    fun {{actionBean}}(
+        store: {{Entity}}Store,
+        unitOfWork: UnitOfWork,
+    ): {{ActionClass}} = {{ActionClass}}(store, unitOfWork)
+}
