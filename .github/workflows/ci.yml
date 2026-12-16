@@ -240,7 +240,7 @@ jobs:
             --field projectId:guid:ref=Project --field ticketId:guid:required:ref=Ticket --delete --delete-permission Moderate --no-update
           java eolent/Eolent.java entity add Account --module Tracker --no-create --delete
           java eolent/Eolent.java module add Vault --entity Source --field name:string:required --field password:secret:required
-      - name: eolent job add and client add, per tenant and host, with and without a schedule and a key (their tests run in the build below)
+      - name: eolent job add and client add, per tenant and host, with and without a schedule and a credential (key, bearer, basic; their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
@@ -248,6 +248,8 @@ jobs:
           java eolent/Eolent.java job add Cnb.Load --module Tracker --cron '0 6 * * 1-5' --time-zone Europe/Prague --calendar workingDays:CZ
           java eolent/Eolent.java job add Cleanup --module Tracker --tenancy host --no-run-permission
           java eolent/Eolent.java client add Svc --module Tracker --auth key
+          java eolent/Eolent.java client add Octo --module Tracker --auth bearer --base-address https://api.example.com/octo
+          java eolent/Eolent.java client add Bank --module Tracker --auth basic --base-address https://bank.example.com
           java eolent/Eolent.java client add PublicRates --module Tracker --base-address https://rates.example.com
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets

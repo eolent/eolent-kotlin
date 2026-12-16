@@ -209,11 +209,12 @@ class CliApp internal constructor(
                          registration, its manifest entry (the module prefix is added to the name) with the run
                          permission <Module>.Jobs.Run (<Module>.HostJobs.Run for a host job), and a test. Without --cron
                          it runs only when started. The job's work must be safe to run again for the same occurrence.
-              client add <Service> --module <Module> [--base-address <https address>] [--auth none|key] [--header <name>]
+              client add <Service> --module <Module> [--base-address <https address>] [--auth none|key|bearer|basic] [--header <name>]
                          A client of an outside service (docs/integrations.md): its interface, its implementation on
                          EolentHttpClients (timeouts, safe retries, a circuit breaker), the setting <Module>.<Service>.
-                         BaseAddress and with --auth key the secret setting <Module>.<Service>.ApiKey sent in --header
-                         (X-Api-Key), and a test against recorded answers.
+                         BaseAddress and with --auth its credential, which the kernel sends to the base address only:
+                         key (secret <Module>.<Service>.ApiKey in --header, X-Api-Key), bearer (the same key as
+                         Authorization: Bearer) or basic (<Module>.<Service>.User and secret .Password), and a test.
 
               migrations add <Name>
                          An empty migration for a change written by hand, with the next free version, in both databases'

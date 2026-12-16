@@ -184,7 +184,9 @@ class IntegrationsCommandTest {
                 .resolve(
                     "modules/rates/rates-infrastructure/src/main/kotlin/com/example/tickets/rates/infrastructure/HttpCnbClient.kt",
                 ).readText()
-        assertTrue("baseAddressSetting = \"Rates.Cnb.BaseAddress\"" in client && ".header(\"X-Cnb-Key\", apiKey())" in client, client)
+        assertTrue("baseAddressSetting = \"Rates.Cnb.BaseAddress\"" in client, client)
+        assertTrue("authentication = OutgoingAuthentication.ApiKeyHeader(\"Rates.Cnb.ApiKey\", \"X-Cnb-Key\")" in client, client)
+        assertFalse(".header(" in client || "Settings" in client, client)
         assertTrue(
             app.resolve("modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application/CnbClient.kt").exists(),
         )
@@ -219,6 +221,26 @@ class IntegrationsCommandTest {
     }
 
     @Test
+    fun `bearer and basic are options of the client, with their settings`() {
+        val octo =
+            listOf("client", "add", "Octo", "--module", "Rates", "--auth", "bearer", "--base-address", "https://api.example.com/octo")
+        assertEquals(0, eolent(app, *octo.toTypedArray()).first)
+        val bank = listOf("client", "add", "Bank", "--module", "Rates", "--auth", "basic", "--base-address", "https://bank.example.com")
+        assertEquals(0, eolent(app, *bank.toTypedArray()).first)
+        val infrastructure = "modules/rates/rates-infrastructure/src/main/kotlin/com/example/tickets/rates/infrastructure"
+        val octoClient = app.resolve("$infrastructure/HttpOctoClient.kt").readText()
+        assertTrue("authentication = OutgoingAuthentication.Bearer(\"Rates.Octo.ApiKey\")" in octoClient, octoClient)
+        val bankClient = app.resolve("$infrastructure/HttpBankClient.kt").readText()
+        assertTrue("authentication = OutgoingAuthentication.Basic(\"Rates.Bank.User\", \"Rates.Bank.Password\")" in bankClient, bankClient)
+        val settings = manifest()["settings"]
+        assertEquals("secret", settings.first { it["name"].asString() == "Rates.Octo.ApiKey" }["valueType"].asString())
+        assertEquals("string", settings.first { it["name"].asString() == "Rates.Bank.User" }["valueType"].asString())
+        assertEquals("secret", settings.first { it["name"].asString() == "Rates.Bank.Password" }["valueType"].asString())
+        val test = app.resolve("src/test/kotlin/com/example/tickets/BankClientTest.kt").readText()
+        assertTrue("assertEquals(\"Basic dGVzdC11c2VyOnRlc3Qta2V5\", seen.get())" in test, test)
+    }
+
+    @Test
     fun `a client without a key has no secret setting, and client add checks its input`() {
         assertEquals(0, eolent(app, "client", "add", "Ares", "--module", "Rates").first)
         assertFalse(manifest()["settings"].any { it["name"].asString() == "Rates.Ares.ApiKey" })
@@ -234,6 +256,7 @@ class IntegrationsCommandTest {
             listOf("client", "add", "Vies", "--module", "Rates", "--auth", "token"),
             listOf("client", "add", "Vies", "--module", "Rates", "--base-address", "http://plain.example"),
             listOf("client", "add", "Vies", "--module", "Rates", "--header", "X-Key"),
+            listOf("client", "add", "Vies", "--module", "Rates", "--auth", "bearer", "--header", "X-Key"),
         )) {
             assertEquals(1, eolent(app, *args.toTypedArray()).first, args.toString())
         }
