@@ -16,6 +16,8 @@ import com.eolentislabs.eolent.kernel.jobs.JobContext
  */
 class {{JobClass}} : EolentJob {
     override fun run(context: JobContext) {
+        // A run cancelled before it starts (the timeout, the application stopping) does no work at all.
+        context.checkNotCancelled()
         val items = items()
         val failures = mutableListOf<Exception>()
         for (item in items) {

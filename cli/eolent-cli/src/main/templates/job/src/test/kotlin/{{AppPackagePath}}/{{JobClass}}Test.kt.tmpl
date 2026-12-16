@@ -1,5 +1,6 @@
 package {{AppPackage}}
 
+import com.eolentislabs.eolent.kernel.jobs.JobCancelledException
 import com.eolentislabs.eolent.kernel.jobs.JobContext
 import com.eolentislabs.eolent.kernel.jobs.JobTrigger
 {{#Scheduled}}
@@ -9,6 +10,7 @@ import {{Package}}.application.{{JobClass}}
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 {{#Scheduled}}
 import kotlin.test.assertNotNull
 {{/Scheduled}}
@@ -20,7 +22,10 @@ class {{JobClass}}Test {
     // What the scheduler passes: the job's name, the run, the tenant ({{#Tenant}}the run's: wrap the call in TenantContext.inTenant
     // when the work reads tenant data{{/Tenant}}{{#Host}}none for a host job{{/Host}}), the occurrence, how it was started, the attempt, the
     // deadline of the attempt's timeout, and whether the attempt was cancelled.
-    private fun context(attempt: Int) =
+    private fun context(
+        attempt: Int,
+        cancelled: Boolean = false,
+    ) =
         JobContext(
             {{JobClass}}.NAME,
             UUID.randomUUID(),
@@ -29,13 +34,18 @@ class {{JobClass}}Test {
             JobTrigger.SCHEDULE,
             attempt,
             occurrence.plusSeconds(600),
-        ) { false }
+        ) { cancelled }
 
     @Test
     fun `one attempt runs, and a second one for the same occurrence too`() {
         for (attempt in 1..2) {
             {{JobClass}}().run(context(attempt))
         }
+    }
+
+    @Test
+    fun `a cancelled attempt stops before any work`() {
+        assertFailsWith<JobCancelledException> { {{JobClass}}().run(context(1, cancelled = true)) }
     }
 {{#Scheduled}}
 
