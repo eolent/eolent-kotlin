@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **Added: a notice that a new version of the web project was deployed** (hub plan `new-version-prompt`). Not in a release yet: it arrives with the kit release that carries the shell's `versionCheck` and the web template's build id, `version.json` and cache headers. A proxy or CDN of your own in front of the site must pass `Cache-Control` of `index.html` and `version.json` as it is or revalidate them, and never cache them; `eolent-web upgrade` moves the four template files you have not edited (`Caddyfile`, `vite.config.ts`, `src/App.tsx`, `src/vite-env.d.ts`) and lists the others. See "Upgrade and roll back" of `DEPLOYMENT.md`.
+
 ## 0.2.0-alpha.10
 
 The fixed tenant is removed, a host is ready only when it has finished starting, and the web projects get the standard list and record screens. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.10`. The command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.10`: the screens of the platform modules and the ones `entity add --ui` writes have one layout, a list page and an open record that is text until _Edit_.
