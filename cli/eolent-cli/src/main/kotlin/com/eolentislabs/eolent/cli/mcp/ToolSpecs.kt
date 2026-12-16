@@ -258,6 +258,16 @@ internal object ToolSpecs {
                         "prefix" to optionalText("Not used on Kotlin: a module's package comes from the application's; omit it."),
                         "fields" to fields,
                         "ui" to flag("Also write the screens of the first entity into the web project (needs web/)."),
+                        "noCreate" to
+                            flag(
+                                "Leave out the native create (POST) of the first entity: no endpoint, no Create " +
+                                    "permission (a mirror that a sync writes). The use case keeps create.",
+                            ),
+                        "noUpdate" to
+                            flag(
+                                "Leave out the native update (PATCH) of the first entity: no endpoint, no Update " +
+                                    "permission. The use case keeps update.",
+                            ),
                         "lookup" to lookup,
                         "rows" to rows,
                         "dryRun" to flag(DRY_RUN),
