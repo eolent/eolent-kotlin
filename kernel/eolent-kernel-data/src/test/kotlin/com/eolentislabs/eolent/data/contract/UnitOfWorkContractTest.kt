@@ -178,24 +178,28 @@ class UnitOfWorkContractTest
         // race and is repeated without repeating the call.
         @Test
         fun `a use case repeats the commit after an outside call through the port, not the call`() {
-            val id =
-                inTenant {
-                    unitOfWork.runRetryingConflicts { note().also { it.title = "in flight" }.also(em::persist).id }
-                }
-
-            // The outside call, once, with no transaction open.
             val calls = AtomicInteger()
-            val answer = "confirmed-" + calls.incrementAndGet()
-
             val attempts = AtomicInteger()
-            inTenant {
-                unitOfWork.runRetryingConflicts {
-                    val mine = em.find(ContractNote::class.java, id)
-                    // Another writer (a refresh job) changes the row after this attempt read it.
-                    if (attempts.incrementAndGet() == 1) changeElsewhere(id, "rival")
-                    mine.title = answer
+
+            // The use case: commit "in flight", call out once with no transaction open, commit the answer. Were the call
+            // moved into the second commit's work, the rival's change would make it run twice and the count below fail.
+            fun bookThroughThePort(callOutside: () -> String) {
+                val id =
+                    inTenant {
+                        unitOfWork.runRetryingConflicts { note().also { it.title = "in flight" }.also(em::persist).id }
+                    }
+                val answer = callOutside()
+                inTenant {
+                    unitOfWork.runRetryingConflicts {
+                        val mine = em.find(ContractNote::class.java, id)
+                        // Another writer (a refresh job) changes the row after this attempt read it.
+                        if (attempts.incrementAndGet() == 1) changeElsewhere(id, "rival")
+                        mine.title = answer
+                    }
                 }
             }
+
+            bookThroughThePort { "confirmed-" + calls.incrementAndGet() }
 
             assertEquals(1, calls.get())
             assertEquals(2, attempts.get())
