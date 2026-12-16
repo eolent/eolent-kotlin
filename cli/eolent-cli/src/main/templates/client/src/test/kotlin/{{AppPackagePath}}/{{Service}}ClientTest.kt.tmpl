@@ -30,7 +30,7 @@ class {{Service}}ClientTest {
     private val server =
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
             createContext("/") { exchange ->
-                seen.set(exchange.requestHeaders.getFirst("{{Header}}"))
+                seen.set(exchange.requestHeaders.getFirst("{{SentHeader}}"))
                 exchange.sendResponseHeaders(answer.get(), -1)
                 exchange.close()
             }
@@ -45,15 +45,18 @@ class {{Service}}ClientTest {
             secrets = AesGcmSecretProtector(SecretKeyRing.fromBase64(mapOf("test" to SecretKeyRing.newKey()), "test")),
         ).also {
             it.set("{{BaseSetting}}", SettingLevel.GLOBAL, ManifestValue.Text("http://127.0.0.1:${server.address.port}"))
-{{#Key}}
+{{#Basic}}
+            it.set("{{UserSetting}}", SettingLevel.GLOBAL, ManifestValue.Text("test-user"))
+{{/Basic}}
+{{#Credential}}
             it.set("{{KeySetting}}", SettingLevel.GLOBAL, ManifestValue.Text("test-key"))
-{{/Key}}
+{{/Credential}}
         }
 
     // The recorded service is on loopback over http: exempted here, as only a test deployment may.
     private val addresses = OutgoingAddressPolicy(listOf(ExemptAddress("127.0.0.1", server.address.port)), requireHttps = false)
 
-    private val client = Http{{Service}}Client(EolentHttpClients(settings, addresses = addresses){{#Key}}, settings{{/Key}})
+    private val client = Http{{Service}}Client(EolentHttpClients(settings, addresses = addresses))
 
     @AfterTest
     fun stop() = server.stop(0)
@@ -61,9 +64,10 @@ class {{Service}}ClientTest {
     @Test
     fun `an answer of the service is read`() {
         assertEquals(200, client.status())
-{{#Key}}
-        assertEquals("test-key", seen.get())
-{{/Key}}
+{{#Credential}}
+        // The kernel sent the credential of the settings.
+        assertEquals("{{SentValue}}", seen.get())
+{{/Credential}}
     }
 
     @Test

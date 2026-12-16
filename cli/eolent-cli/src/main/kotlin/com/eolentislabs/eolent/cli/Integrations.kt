@@ -213,10 +213,11 @@ internal class JobAdd(
 }
 
 /**
- * `eolent client add <Service> --module <Module> [--base-address <https address>] [--auth none|key] [--header <name>]`:
+ * `eolent client add <Service> --module <Module> [--base-address <https address>] [--auth none|key|bearer|basic] [--header <name>]`:
  * a client of an outside service (`docs/integrations.md`): its interface in the application layer, its implementation on
- * EolentHttpClients in the infrastructure layer, its registration, the setting of its base address and, with `--auth
- * key`, a secret setting for its API key, and a test against recorded answers.
+ * EolentHttpClients in the infrastructure layer, its registration, the setting of its base address and, with `--auth`,
+ * the settings of its credential, which the kernel sends (hub plan `docs/plans/outgoing-client-auth.md`), and a test
+ * against recorded answers.
  */
 internal class ClientAdd(
     private val args: Args,
@@ -232,21 +233,35 @@ internal class ClientAdd(
         val header = args.option("header") ?: "X-Api-Key"
         val problem = problem(service, auth, base, header)
         if (problem != null) return failed(problem)
-        val key = auth == "key"
+        val credential = auth != "none"
         val baseSetting = "${module.pascal}.$service.BaseAddress"
-        val keySetting = "${module.pascal}.$service.ApiKey"
+        val keySetting = "${module.pascal}.$service." + if (auth == "basic") "Password" else "ApiKey"
+        val userSetting = "${module.pascal}.$service.User"
         val values =
             module.values() +
                 mapOf(
                     "Service" to service,
                     "BaseSetting" to baseSetting,
                     "KeySetting" to keySetting,
-                    "Header" to header,
+                    "UserSetting" to userSetting,
+                    "AuthOption" to authOption(auth, keySetting, userSetting, header),
+                    "CredentialText" to credentialText(auth, header),
+                    "SentHeader" to if (auth == "key") header else "Authorization",
+                    "SentValue" to sentValue(auth),
                     "clientName" to "${module.kebab}-${EntityNames.words(service).joinToString("-")}",
                     "clientBean" to service.replaceFirstChar { it.lowercase(Locale.ROOT) } + "Client",
                 )
-        plan.template("client", TemplateEngine(values, setOfNotNull("Key".takeIf { key })))
-        addSettings(manifest, service, base, baseSetting, keySetting.takeIf { key })
+        val flags = setOfNotNull("Credential".takeIf { credential }, "Basic".takeIf { auth == "basic" })
+        plan.template("client", TemplateEngine(values, flags))
+        addSettings(
+            manifest,
+            service,
+            base,
+            baseSetting,
+            keySetting.takeIf { credential },
+            userSetting.takeIf { auth == "basic" },
+            credentialText(auth, header),
+        )
         plan.change(workingDirectory.relativize(module.manifest).toString(), Manifests.text(manifest), "the settings of $service")
         wireHttp(plan, module)
         plan.commit(COMMAND)?.let { return it }
@@ -254,7 +269,10 @@ internal class ClientAdd(
             listOfNotNull(
                 "write the calls in ${service}Client and Http${service}Client: each names what to look up, never an address",
                 "set $baseSetting for the deployment".takeIf { base == null },
-                "set the secret setting $keySetting (the settings module's operations)".takeIf { key },
+                (
+                    "set the secret setting $keySetting" + (if (auth == "basic") " and the setting $userSetting" else "") +
+                        " (the settings module's operations): the kernel sends it to the base address only"
+                ).takeIf { credential },
                 "./gradlew build",
             )
         return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
@@ -268,20 +286,67 @@ internal class ClientAdd(
     ): String? =
         when {
             !service.matches(PASCAL) -> "the service '$service' must be one PascalCase word, for example Cnb"
-            auth !in setOf("none", "key") -> "--auth is none or key, not '$auth'"
+            auth !in setOf("none", "key", "bearer", "basic") -> "--auth is none, key, bearer or basic, not '$auth'"
             base != null && !base.startsWith("https://") -> "--base-address is an absolute https address"
             !header.matches(HEADER) -> "--header '$header' is not a header name"
             args.option("header") != null && auth != "key" -> "--header names the header of the API key: give --auth key"
             else -> null
         }
 
-    // The settings of the client: its base address, and with a key the secret setting.
+    // The Kotlin expression of the client's authentication option.
+    private fun authOption(
+        auth: String,
+        keySetting: String,
+        userSetting: String,
+        header: String,
+    ): String =
+        when (auth) {
+            "key" -> "OutgoingAuthentication.ApiKeyHeader(\"$keySetting\", \"$header\")"
+            "bearer" -> "OutgoingAuthentication.Bearer(\"$keySetting\")"
+            "basic" -> "OutgoingAuthentication.Basic(\"$userSetting\", \"$keySetting\")"
+            else -> "OutgoingAuthentication.None"
+        }
+
+    private fun credentialText(
+        auth: String,
+        header: String,
+    ): String =
+        when (auth) {
+            "key" -> "in the header $header"
+            "bearer" -> "as Authorization: Bearer"
+            "basic" -> "with the user as Authorization: Basic"
+            else -> ""
+        }
+
+    // What the generated test expects the recorded service to receive for the test values (test-user, test-key).
+    private fun sentValue(auth: String): String =
+        when (auth) {
+            "bearer" -> {
+                "Bearer test-key"
+            }
+
+            "basic" -> {
+                "Basic " +
+                    java.util.Base64
+                        .getEncoder()
+                        .encodeToString("test-user:test-key".toByteArray())
+            }
+
+            else -> {
+                "test-key"
+            }
+        }
+
+    // The settings of the client: its base address, and with a credential its settings.
+    @Suppress("LongParameterList") // One value per setting the command may add.
     private fun addSettings(
         manifest: ObjectNode,
         service: String,
         base: String?,
         baseSetting: String,
         keySetting: String?,
+        userSetting: String?,
+        sent: String,
     ) {
         val settings = manifest.withArray("settings")
         addOnce(
@@ -295,7 +360,19 @@ internal class ClientAdd(
                 // The deployment's, never a tenant's: the credentials go where it points (hub ADR 0022 decision 5).
                 .put("scope", "global"),
         )
+        if (userSetting != null) {
+            addOnce(
+                settings,
+                NODES
+                    .objectNode()
+                    .put("name", userSetting)
+                    .put("valueType", "string")
+                    .put("description", "The user the application signs in to $service with.")
+                    .put("scope", "tenant"),
+            )
+        }
         if (keySetting != null) {
+            val what = if (userSetting != null) "password" else "API key"
             addOnce(
                 settings,
                 NODES
@@ -304,7 +381,7 @@ internal class ClientAdd(
                         "name",
                         keySetting,
                     ).put("valueType", "secret")
-                    .put("description", "The API key of $service.")
+                    .put("description", "The $what of $service, sent by the kernel $sent to the base address only.")
                     .put("scope", "tenant"),
             )
         }

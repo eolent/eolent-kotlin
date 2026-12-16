@@ -248,7 +248,7 @@ internal object Inputs {
             }
 
             name == "add_client" && auth != null && auth !in clientAuths -> {
-                "auth is none or key"
+                "auth is none, key, bearer or basic"
             }
 
             name == "new_application" && tenancy != null && tenancy !in tenancies -> {
@@ -301,7 +301,7 @@ internal object Inputs {
 
     private val webAuths = setOf("oidc", "own", "proxy")
     private val tenancies = setOf("single", "multi")
-    private val clientAuths = setOf("none", "key")
+    private val clientAuths = setOf("none", "key", "bearer", "basic")
 
     private fun requiredOf(name: String): List<String> =
         when (name) {

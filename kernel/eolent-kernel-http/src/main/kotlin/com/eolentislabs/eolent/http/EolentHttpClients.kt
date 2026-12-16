@@ -79,6 +79,25 @@ public class OutgoingCallOptions {
      */
     public var allowedNetworks: List<String> = emptyList()
 
+    /**
+     * How the client authenticates (hub plan `docs/plans/outgoing-client-auth.md`): [OutgoingAuthentication.ApiKeyHeader],
+     * [OutgoingAuthentication.Bearer] or [OutgoingAuthentication.Basic], with the names of the settings that hold the
+     * credential, read for every request in the tenant context of the call. The credential goes only to the origin of the
+     * base address, and with `require-https` only over `https`; a request that carries the header itself keeps its own
+     * value. Needs a base address.
+     */
+    public var authentication: OutgoingAuthentication = OutgoingAuthentication.None
+
+    /** Headers every request gets, with fixed values set in code (never a secret). A header the request already carries wins. */
+    public val headers: MutableMap<String, String> = java.util.TreeMap(String.CASE_INSENSITIVE_ORDER)
+
+    /**
+     * Headers every request gets, each with the value of a setting read for the request (header name to setting name). A
+     * secret setting is sent only where the credential is; a header the request already carries wins; a setting without a
+     * value stops the call with `503 Eolent.Unavailable`.
+     */
+    public val headerSettings: MutableMap<String, String> = java.util.TreeMap(String.CASE_INSENSITIVE_ORDER)
+
     private companion object {
         const val DEFAULT_CONNECT_SECONDS = 5L
         const val DEFAULT_ATTEMPT_SECONDS = 10L
@@ -122,6 +141,7 @@ public class EolentHttpClients(
 
     // The checked clients that were told about a proxy.
     private val toldOfProxy = ConcurrentHashMap.newKeySet<String>()
+    private val toldOfOrigin = ConcurrentHashMap.newKeySet<String>()
     private val proxy = ConfiguredProxy()
 
     /** The client named [name] (it names it in logs, spans and its circuit). */
@@ -134,6 +154,11 @@ public class EolentHttpClients(
             options.baseUrl == null || options.baseAddressSetting == null,
         ) { "Give the client $name a base address or a setting, not both." }
         require(options.maxAttempts >= 1) { "A call has at least one attempt." }
+        val credentials = options.authentication.header != null || options.headerSettings.isNotEmpty()
+        require(!credentials || options.baseUrl != null || options.baseAddressSetting != null) {
+            "The client $name sends a credential or header settings, so it needs a base address (fixed or from a " +
+                "setting): a credential goes only to that origin."
+        }
         val policy = listsFor(name, options)
         val breaker =
             CircuitBreaker.of(
@@ -152,7 +177,12 @@ public class EolentHttpClients(
                 .requestFactory(requestFactory(options, policy))
                 .observationRegistry(observations)
                 .observationConvention(WithoutQuery)
-                .requestInterceptor(Resilience(name, options, breaker, policy) { warnOfProxy(name, it) })
+        if (credentials || options.headers.isNotEmpty()) {
+            builder.requestInterceptor(
+                OutgoingCredentials(name, options, settings, addresses.requireHttps) { warnOfOtherOrigin(name) },
+            )
+        }
+        builder.requestInterceptor(Resilience(name, options, breaker, policy) { warnOfProxy(name, it) })
         when {
             options.baseAddressSetting != null -> {
                 builder.uriBuilderFactory(
@@ -165,6 +195,15 @@ public class EolentHttpClients(
             }
         }
         return builder.build()
+    }
+
+    // A request outside the base address gets no credential; the operator is told once per client.
+    private fun warnOfOtherOrigin(name: String) {
+        if (!toldOfOrigin.add(name)) return
+        System.getLogger(EolentHttpClients::class.java.name).log(
+            System.Logger.Level.WARNING,
+            "outgoing client=$name called an address outside its base address: its credential was not sent there",
+        )
     }
 
     // No client uses a proxy; for a checked one, whose targets a person sets, an operator who expects it is told once why

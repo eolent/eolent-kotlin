@@ -347,7 +347,8 @@ internal object ToolSpecs {
                 "add_client",
                 "Adds a typed client of an outside service to a module (eolent client add): its interface, its implementation on " +
                     "EolentHttpClients (timeouts, safe retries, a circuit breaker, checked addresses), the setting " +
-                    "<Module>.<Service>.BaseAddress, with auth key the secret setting <Module>.<Service>.ApiKey, and a test.",
+                    "<Module>.<Service>.BaseAddress, with auth the settings of its credential, which the kernel sends to the base " +
+                    "address only, and a test.",
                 schema(
                     mapOf(
                         "module" to text(MODULE),
@@ -355,7 +356,10 @@ internal object ToolSpecs {
                         "baseAddress" to optionalText("The default base address, an absolute https address."),
                         "auth" to
                             mapOf(
-                                "description" to "none, or key: an API key in a secret setting, sent in a header.",
+                                "description" to
+                                    "none; key: an API key in the secret setting <Module>.<Service>.ApiKey, sent as it is in a header; " +
+                                    "bearer: the same key as Authorization: Bearer; basic: the user in <Module>.<Service>.User and the " +
+                                    "password in the secret setting <Module>.<Service>.Password, as Authorization: Basic.",
                                 "type" to "string",
                                 "default" to "none",
                             ),

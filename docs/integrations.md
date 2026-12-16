@@ -31,6 +31,18 @@ What every client does, without code of its own:
 
 - **Addresses come from settings** (`baseAddressSetting`), read at every call, so a test or a staging deployment points the client elsewhere without a code change. An address a tenant or an operator can set is checked: `checkAddresses = true` resolves the host once, refuses private, loopback, link-local, unspecified and other internal addresses (IPv4, IPv6, IPv4-mapped and NAT64 IPv6), unless the operator listed its private network for that client (below), connects to the addresses that passed (a second, different DNS answer cannot redirect it) and keeps the host name for TLS. `https` is required. A test deployment may exempt `host:port` pairs with `eolent.outgoing-addresses.exempt`; a production profile refuses to start with one.
 - **Credentials are secret settings** (one per record: see [secrets](secrets.md)), read with `settings.secret("Rates.Cnb.ApiKey")` in the tenant of the call, never in code or a configuration file of the repository (ADR 0020). A credential set at `global` scope, or in the deployment's configuration, is sent only to an address that tenants cannot change; a tenant that sets an address uses only its own `tenant` credential with it (ADR 0022 decision 5). No code enforces this: it is how a client is written. The clients that `eolent client add` writes follow it: their base address is a `global` setting, checked like a tenant's. A client that lets tenants set the address must read the credential at `tenant` scope.
+- **The kernel sends the credential, not the client's code** (hub plan `docs/plans/outgoing-client-auth.md`). The client's options name how the service authenticates, and `eolent-kernel-http` reads the settings for every request, in the tenant context of the call:
+
+  ```kotlin
+  clients.client("booking-octo") {
+      baseAddressSetting = "Booking.Octo.BaseAddress"
+      authentication = OutgoingAuthentication.Bearer("Booking.Octo.ApiKey") // or ApiKeyHeader(setting, "X-Api-Key"), Basic(userSetting, passwordSetting)
+      headers["Octo-Env"] = "test" // a fixed header every call gets (never a secret)
+      headerSettings["Octo-Capabilities"] = "Booking.Octo.Capabilities" // a header whose value is a setting, read per call
+  }
+  ```
+
+  The credential (and any secret header setting) goes only to the origin (scheme, host and port) of the base address, and with `require-https` only over `https`; a request to another address gets no credential, and a warning says so once. A tenant that sets the base address gets only its own credential there (ADR 0022 decision 5): when the tenant (or a user) set the base address setting, a secret the kernel would send must be set by that tenant too, or the call stops. A setting without a value stops the call before it is sent with `503 Eolent.Unavailable`, which names the setting, never a value. A header the request already carries wins: the kernel adds nothing under that name and does not read its setting, so a client written before this option, which adds its own header, keeps working; to move it, set the option and delete the line that adds the header. `eolent client add <Service> --module <Module> --auth key|bearer|basic` (tool `add_client`) declares the settings and writes the option.
 - **One operation per use.** An operation names what to look up, never where to call; it never forwards its caller's body or headers to an outside service (ADR 0022 decision 6).
 
 ### A system on a private network
