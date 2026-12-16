@@ -119,7 +119,7 @@ internal class OutgoingCredentials(
             val settings = checkNotNull(settings) { "The client $name reads settings, and the application has no Settings." }
             // A fixed value, like headers: sent to any target, while its setting reads true for this call.
             for (turnedOn in conditional) {
-                if (settings.boolean(turnedOn.whenSetting)) request.headers.set(turnedOn.header, turnedOn.value)
+                if (turnedOnFor(settings, turnedOn)) request.headers.set(turnedOn.header, turnedOn.value)
             }
             if (authHeader != null || missing.isNotEmpty()) {
                 val carriesCredential = addFromSettings(request, settings, authHeader, missing)
@@ -228,6 +228,23 @@ internal class OutgoingCredentials(
     ): String? = if (secret) settings.secret(setting) else settings.string(setting)
 
     private fun notConfigured(message: String) = OutgoingCallFailure(OutgoingCallFailureKind.NotConfigured, message, client = name)
+
+    // A setting that no installed module declares, or one that is not boolean, is the client's mistake: nothing is sent.
+    private fun turnedOnFor(
+        settings: Settings,
+        header: ConditionalHeader,
+    ): Boolean =
+        try {
+            settings.boolean(header.whenSetting)
+        } catch (e: IllegalArgumentException) {
+            throw OutgoingCallFailure(
+                OutgoingCallFailureKind.NotConfigured,
+                "The client \"$name\" sends the header ${header.header} while the setting ${header.whenSetting} is true, " +
+                    "and that is not a declared boolean setting; the call was not sent.",
+                e,
+                client = name,
+            )
+        }
 
     internal companion object {
         fun sameOrigin(

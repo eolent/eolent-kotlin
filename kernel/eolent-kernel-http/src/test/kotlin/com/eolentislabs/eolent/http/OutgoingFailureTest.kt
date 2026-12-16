@@ -376,6 +376,19 @@ class OutgoingFailureTest {
     }
 
     @Test
+    fun `a conditional header whose setting is not a declared boolean is NotConfigured and sends nothing`() {
+        val server = server { StubServer.status(200) }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client = client(server) { conditionalHeaders += ConditionalHeader("Octo-Env", "test", "Supplier.Api.TestMod") }
+
+        val failure = failure { client.products(TENANT_A) }
+
+        assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.NotConfigured)
+        assertThat(failure.message).contains("Supplier.Api.TestMod")
+        assertThat(server.requests).isEmpty()
+    }
+
+    @Test
     fun `a header named twice across the header options is refused when the client is created`() {
         assertThatThrownBy {
             clients().client("Supplier.Api") {
