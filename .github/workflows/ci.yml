@@ -13,6 +13,17 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Maven Central now and then answers 429 Too Many Requests. Gradle retries a download that got 429 (or 408, 5xx, a
+  # broken connection), but by default only 3 tries 1 s and 2 s apart, too short to outlast the limit. These give it
+  # 7 tries, 2, 4, 8, 16, 32 and 64 s apart (about 2 minutes); a 404, a 401/403 or a compile or test failure is never
+  # retried. GRADLE_OPTS reaches every ./gradlew of a job: this build, the generated applications' builds and those
+  # the tools/cli scripts and `eolent migrations apply` start. Not the Docker builds: those retry (tools/cli/retry.sh)
+  # and keep their own cache (tools/cli/docker-gradle-cache.sh).
+  # Both are internal Gradle properties, checked against Gradle 9.9.4 (ErrorHandlingModuleComponentRepository): check them
+  # again when the wrapper moves, with ./gradlew --debug and its "Waiting ...ms before next retry" lines.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7 -Dorg.gradle.internal.repository.initial.backoff=2000
+
 jobs:
   build:
     name: build
