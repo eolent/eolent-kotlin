@@ -90,7 +90,7 @@ public sealed class OutgoingAuthentication {
 
 /**
  * Adds the client's authentication, fixed headers and header settings to a request (hub plan
- * `docs/plans/outgoing-client-auth.md`): a header the request already carries wins; the credential and the secret header
+ * `docs/plans/outgoing-client-auth.md`): a header the request already carries wins; the credential and the header
  * settings go only to the origin (scheme, host and port) of the client's base address, and with `require-https` only over
  * `https`. A setting without a value stops the call with `503 Eolent.Unavailable` naming the setting, never a value.
  */
@@ -121,7 +121,7 @@ internal class OutgoingCredentials(
         return execution.execute(request, body)
     }
 
-    // Adds the header settings and the credential; true when a secret was added.
+    // Adds the header settings and the credential; true when one was added (both are credentials).
     private fun addFromSettings(
         request: HttpRequest,
         settings: Settings,
@@ -129,23 +129,23 @@ internal class OutgoingCredentials(
         settingHeaders: Map<String, String>,
     ): Boolean {
         val ownOrigin = sameOrigin(baseAddress(settings), request.uri)
-        val secrets = settings.secretNames.toSet()
-        if (!ownOrigin && (authHeader != null || settingHeaders.values.any { it in secrets })) warnOtherOrigin()
-        // A tenant that set the base address gets only its own credential there, never the deployment's (hub ADR 0022 decision 5).
-        val tenantAddress = ownOrigin && options.baseAddressSetting?.let { setByTenant(settings, it) } == true
-        var carriesCredential = false
-        for ((header, setting) in settingHeaders) {
-            val secret = setting in secrets
-            if (secret && !ownOrigin) continue
-            request.headers.set(header, valueOf(settings, setting, secret, tenantAddress))
-            carriesCredential = carriesCredential || secret
+        if (!ownOrigin) {
+            if (authHeader != null || settingHeaders.isNotEmpty()) warnOtherOrigin()
+            return false
         }
-        if (authHeader != null && ownOrigin) {
+        // A tenant that set the base address gets only its own credential there, never the deployment's (hub ADR 0022 decision 5).
+        val tenantAddress = options.baseAddressSetting?.let { setByTenant(settings, it) } == true
+        val secrets = settings.secretNames.toSet()
+        // A header setting may hold a token whatever its declared type, so it is a credential like every setting of the
+        // authentication (Basic's user is a plain string). A value every call needs that is not a credential belongs in headers.
+        for ((header, setting) in settingHeaders) {
+            request.headers.set(header, valueOf(settings, setting, setting in secrets, tenantAddress))
+        }
+        if (authHeader != null) {
             val values = options.authentication.settings.map { valueOf(settings, it, it in secrets, tenantAddress) }
             request.headers.set(authHeader, options.authentication.value(values))
-            carriesCredential = true
         }
-        return carriesCredential
+        return authHeader != null || settingHeaders.isNotEmpty()
     }
 
     private fun baseAddress(settings: Settings): URI? =
@@ -155,14 +155,14 @@ internal class OutgoingCredentials(
                 ?.takeIf { it.isNotBlank() }
                 ?.let { runCatching { URI.create(it) }.getOrNull() }
 
-    // The value to send; a secret for an address the tenant set must be the tenant's own.
+    // The value to send; on an address the tenant set it must be the tenant's own.
     private fun valueOf(
         settings: Settings,
         setting: String,
         secret: Boolean,
         tenantAddress: Boolean,
     ): String {
-        if (secret && tenantAddress) requireTenantsOwn(settings, setting)
+        if (tenantAddress) requireTenantsOwn(settings, setting)
         return require(settings, setting, secret)
     }
 

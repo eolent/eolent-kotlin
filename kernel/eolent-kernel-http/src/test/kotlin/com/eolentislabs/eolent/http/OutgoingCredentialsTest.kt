@@ -181,6 +181,7 @@ class OutgoingCredentialsTest {
                     authentication = OutgoingAuthentication.Bearer("Booking.Supplier.ApiKey")
                     headers["Octo-Env"] = "test"
                     headerSettings["X-Secret-Echo"] = "Booking.Supplier.ApiKey"
+                    headerSettings["Octo-Capabilities"] = "Booking.Supplier.Capabilities"
                 }
             client.call(uri = "http://127.0.0.1:${server.address.port}/octo/products")
             client.call(uri = "http://127.0.0.1:${server.address.port}/octo/products")
@@ -188,7 +189,7 @@ class OutgoingCredentialsTest {
             logger.removeHandler(handler)
         }
 
-        assertThat(last).doesNotContainKey("authorization").doesNotContainKey("x-secret-echo")
+        assertThat(last).doesNotContainKey("authorization").doesNotContainKey("x-secret-echo").doesNotContainKey("octo-capabilities")
         assertThat(last["octo-env"]).isEqualTo("test")
         assertThat(lines.filter { it.contains("outside its base address") }).hasSize(1)
         assertThat(lines).noneMatch { it.contains(KEY) }
@@ -248,6 +249,40 @@ class OutgoingCredentialsTest {
         settings.put("Booking.Supplier.ApiKey", KEY, a)
         client.call(tenant = a)
         assertThat(last["authorization"]).isEqualTo("Bearer $KEY")
+    }
+
+    @Test
+    fun `a tenant address gets no setting of the authentication from the deployment, even a plain one`() {
+        val settings = settings()
+        val a = UUID.randomUUID()
+        settings.put("Booking.Supplier.User", "deployment-user")
+        settings.put("Booking.Supplier.ApiKey", KEY, a)
+        settings.put("Booking.Supplier.BaseAddress", "http://localhost:${server.address.port}/octo", a)
+        val client = client(settings) { authentication = OutgoingAuthentication.Basic("Booking.Supplier.User", "Booking.Supplier.ApiKey") }
+
+        val failure = runCatching { client.call(tenant = a) }.exceptionOrNull()
+
+        assertThat(failure).isInstanceOf(PlatformException::class.java)
+        assertThat(failure!!.message).contains("Booking.Supplier.User")
+        assertThat(seen).isEmpty()
+    }
+
+    @Test
+    fun `a plain header setting is a credential on a tenant address and over http`() {
+        val settings = settings()
+        val a = UUID.randomUUID()
+        settings.put("Booking.Supplier.User", "deployment-token")
+        settings.put("Booking.Supplier.BaseAddress", "http://localhost:${server.address.port}/octo", a)
+        val client = client(settings) { headerSettings["X-Token"] = "Booking.Supplier.User" }
+
+        val tenant = runCatching { client.call(tenant = a) }.exceptionOrNull()
+        assertThat(tenant).isInstanceOf(PlatformException::class.java)
+        assertThat(tenant!!.message).contains("set by the tenant")
+
+        val strict = OutgoingAddressPolicy(listOf(ExemptAddress("127.0.0.1", server.address.port)), requireHttps = true)
+        val overHttp = runCatching { client(settings, strict) { headerSettings["X-Token"] = "Booking.Supplier.User" }.call() }
+        assertThat(overHttp.exceptionOrNull()).isInstanceOf(PlatformException::class.java).hasMessageContaining("https")
+        assertThat(seen).isEmpty()
     }
 
     @Test
