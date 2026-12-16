@@ -141,7 +141,12 @@ internal class OutgoingCredentials(
             carriesCredential = carriesCredential || secret
         }
         if (authHeader != null && ownOrigin) {
-            val values = options.authentication.settings.map { valueOf(settings, it, it in secrets, tenantAddress) }
+            // Every setting of the authentication is a credential, whatever its declared type (Basic's user is a plain string).
+            val values =
+                options.authentication.settings.map {
+                    if (tenantAddress) requireTenantsOwn(settings, it)
+                    require(settings, it, it in secrets)
+                }
             request.headers.set(authHeader, options.authentication.value(values))
             carriesCredential = true
         }

@@ -251,6 +251,22 @@ class OutgoingCredentialsTest {
     }
 
     @Test
+    fun `a tenant address gets no setting of the authentication from the deployment, even a plain one`() {
+        val settings = settings()
+        val a = UUID.randomUUID()
+        settings.put("Booking.Supplier.User", "deployment-user")
+        settings.put("Booking.Supplier.ApiKey", KEY, a)
+        settings.put("Booking.Supplier.BaseAddress", "http://localhost:${server.address.port}/octo", a)
+        val client = client(settings) { authentication = OutgoingAuthentication.Basic("Booking.Supplier.User", "Booking.Supplier.ApiKey") }
+
+        val failure = runCatching { client.call(tenant = a) }.exceptionOrNull()
+
+        assertThat(failure).isInstanceOf(PlatformException::class.java)
+        assertThat(failure!!.message).contains("Booking.Supplier.User")
+        assertThat(seen).isEmpty()
+    }
+
+    @Test
     fun `a credential without a base address is refused when the client is made`() {
         assertThatThrownBy {
             EolentHttpClients(settings(), addresses = local).client("bad") {
