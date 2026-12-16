@@ -430,16 +430,17 @@ public class EolentHttpClients(
             val attempts = if (retryable) options.maxAttempts else 1
             val started = System.nanoTime()
             var attempt = 1
+            // The outcome of the previous attempt (its 5xx answer, or the failure that left it without one), kept until the
+            // next attempt is let through: it is the answer when the breaker refuses that attempt.
+            var previous: ClientHttpResponse? = null
+            var lost: Exception? = null
             while (true) {
                 if (options.circuitBreaker && !breaker.tryAcquirePermission()) {
-                    log(request, "circuit open", 0, attempt)
-                    throw OutgoingCallFailure(
-                        OutgoingCallFailureKind.CircuitOpen,
-                        "The circuit of the client \"$name\" is open after repeated failures; the call was not sent.",
-                        CallNotPermittedException.createCallNotPermittedException(breaker),
-                        name,
-                    )
+                    return circuitRefused(request, attempt, previous, lost)
                 }
+                previous?.close()
+                previous = null
+                lost = null
                 val wait = Duration.ofMillis(backoff.apply(attempt))
                 // Another attempt starts only when it can end within the total time.
                 val again = {
@@ -459,22 +460,48 @@ public class EolentHttpClients(
                     if (options.circuitBreaker) breaker.onError(took, TimeUnit.NANOSECONDS, ServerError(status))
                     // The last answer is returned as it is: retrieve() makes it Refused with its status and body.
                     if (!again()) return Guarded(response, name)
-                    response.close()
+                    previous = response
                 } catch (
                     @Suppress("TooGenericExceptionCaught") exception: Exception,
                 ) {
                     failed(request, exception, t0, attempt, again())?.let { throw it }
+                    lost = exception
                 }
-                pause(wait)
+                pause(wait, previous)
                 attempt++
             }
         }
 
-        // The wait before the next attempt; an interruption is the caller's cancellation and stays one.
-        private fun pause(wait: Duration) {
+        // The breaker refused an attempt. Only a refused first attempt is CircuitOpen (nothing was sent); a later one ends
+        // the call with the outcome of the attempt before it, which reached the service: its 5xx answer is the last answer
+        // (retrieve() makes it Refused), and an attempt without an answer is NoAnswer.
+        private fun circuitRefused(
+            request: HttpRequest,
+            attempt: Int,
+            previous: ClientHttpResponse?,
+            lost: Exception?,
+        ): ClientHttpResponse {
+            log(request, "circuit open", 0, attempt)
+            if (previous != null) return Guarded(previous, name)
+            if (lost != null) throw noAnswer(name, lost)
+            throw OutgoingCallFailure(
+                OutgoingCallFailureKind.CircuitOpen,
+                "The circuit of the client \"$name\" is open after repeated failures; the call was not sent.",
+                CallNotPermittedException.createCallNotPermittedException(breaker),
+                name,
+            )
+        }
+
+        // The wait before the next attempt; an interruption is the caller's cancellation and stays one (the previous
+        // attempt's answer, kept for the next, is closed).
+        private fun pause(
+            wait: Duration,
+            previous: ClientHttpResponse?,
+        ) {
             try {
                 Thread.sleep(wait)
             } catch (interrupted: InterruptedException) {
+                previous?.close()
                 Thread.currentThread().interrupt()
                 throw interrupted
             }

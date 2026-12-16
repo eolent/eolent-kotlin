@@ -18,7 +18,11 @@ public enum class OutgoingCallFailureKind {
      */
     NotConfigured,
 
-    /** The circuit breaker of the client is open and rejected the call before it was sent: the other side did nothing. */
+    /**
+     * The circuit breaker of the client is open and rejected the call before it was sent: the other side did nothing.
+     * Only a refused first attempt is this kind: when the breaker opens between the retries of a call, the call ends with
+     * the outcome of the attempt before (its 5xx answer, [Refused] for `retrieve()`, or [NoAnswer]).
+     */
     CircuitOpen,
 
     /**

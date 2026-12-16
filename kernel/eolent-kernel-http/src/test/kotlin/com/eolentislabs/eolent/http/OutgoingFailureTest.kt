@@ -226,6 +226,67 @@ class OutgoingFailureTest {
         assertThat(server.requests).hasSize(before)
     }
 
+    // A client that retries and whose breaker opens on the first failure.
+    private fun touchyClient(
+        server: StubServer,
+        configure: OutgoingCallOptions.() -> Unit = {},
+    ): RestClient =
+        client(server) {
+            maxAttempts = 3
+            retryBackoff = Duration.ofMillis(10)
+            circuitMinimumCalls = 1
+            circuitOpenFor = Duration.ofMinutes(1)
+            configure()
+        }
+
+    @Test
+    fun `a breaker that opens after the first attempt's 5xx returns that answer, never CircuitOpen`() {
+        val body = """{"error":"BUSY"}"""
+        val server = server { StubServer.status(503, body) }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client = touchyClient(server)
+
+        val refused = failure { client.products() }
+        assertThat(refused.kind).isEqualTo(OutgoingCallFailureKind.Refused)
+        assertThat(refused.status).isEqualTo(503)
+        assertThat(refused.responseBody).isEqualTo(body)
+        assertThat(server.requests).hasSize(1)
+
+        // exchange() gets the answer as it is, too (a fresh client, so its breaker is closed again).
+        val status =
+            touchyClient(server).get().uri("/products").exchange { _, response -> response.statusCode.value() }
+        assertThat(status).isEqualTo(503)
+        assertThat(server.requests).hasSize(2)
+    }
+
+    @Test
+    fun `a breaker that opens after the first attempt's timeout is NoAnswer, never CircuitOpen`() {
+        val server = server { StubServer.HANG }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client = touchyClient(server) { attemptTimeout = Duration.ofMillis(300) }
+
+        val failure = failure { client.products() }
+
+        assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.NoAnswer)
+        assertThat(failure.cause).isInstanceOf(SocketTimeoutException::class.java)
+        assertThat(server.requests).hasSize(1)
+    }
+
+    @Test
+    fun `a breaker already open before the call is CircuitOpen and the server gets no request`() {
+        val server = server { StubServer.status(500) }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client = touchyClient(server)
+        assertThat(failure { client.products() }.kind).isEqualTo(OutgoingCallFailureKind.Refused)
+        val before = server.requests.size
+
+        val failure = failure { client.products() }
+
+        assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.CircuitOpen)
+        assertThat(failure.cause).isInstanceOf(io.github.resilience4j.circuitbreaker.CallNotPermittedException::class.java)
+        assertThat(server.requests).hasSize(before)
+    }
+
     @Test
     fun `a server that does not answer in time is NoAnswer after the request left`() {
         val server = server { StubServer.HANG }
