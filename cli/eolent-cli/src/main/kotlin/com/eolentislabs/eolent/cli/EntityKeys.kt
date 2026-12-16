@@ -157,7 +157,8 @@ internal object EntityKeys {
             plan.steps +=
                 ReportStep("edit", guide, "skipped", "the guide has no generated block ($GUIDE_END): add this line by hand: $line")
         } else if (line !in text) {
-            val grown = text.substringBefore(GUIDE_END).toByteArray().size + line.toByteArray().size + 1
+            // The block as it will be written: what comes before the end marker, the new line, and the marker itself.
+            val grown = (text.substringBefore(GUIDE_END) + line + "\n" + GUIDE_END).toByteArray().size
             if (grown > GUIDE_BUDGET) {
                 plan.steps +=
                     ReportStep(
