@@ -268,6 +268,24 @@ class OutgoingCredentialsTest {
     }
 
     @Test
+    fun `a plain header setting is a credential on a tenant address and over http`() {
+        val settings = settings()
+        val a = UUID.randomUUID()
+        settings.put("Booking.Supplier.User", "deployment-token")
+        settings.put("Booking.Supplier.BaseAddress", "http://localhost:${server.address.port}/octo", a)
+        val client = client(settings) { headerSettings["X-Token"] = "Booking.Supplier.User" }
+
+        val tenant = runCatching { client.call(tenant = a) }.exceptionOrNull()
+        assertThat(tenant).isInstanceOf(PlatformException::class.java)
+        assertThat(tenant!!.message).contains("set by the tenant")
+
+        val strict = OutgoingAddressPolicy(listOf(ExemptAddress("127.0.0.1", server.address.port)), requireHttps = true)
+        val overHttp = runCatching { client(settings, strict) { headerSettings["X-Token"] = "Booking.Supplier.User" }.call() }
+        assertThat(overHttp.exceptionOrNull()).isInstanceOf(PlatformException::class.java).hasMessageContaining("https")
+        assertThat(seen).isEmpty()
+    }
+
+    @Test
     fun `a credential without a base address is refused when the client is made`() {
         assertThatThrownBy {
             EolentHttpClients(settings(), addresses = local).client("bad") {
