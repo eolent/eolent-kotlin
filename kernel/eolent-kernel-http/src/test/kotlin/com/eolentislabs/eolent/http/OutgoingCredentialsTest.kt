@@ -1,7 +1,6 @@
 package com.eolentislabs.eolent.http
 
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
-import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
@@ -150,8 +149,10 @@ class OutgoingCredentialsTest {
 
         val failure = runCatching { client.call() }.exceptionOrNull()
 
-        assertThat(failure).isInstanceOf(PlatformException::class.java)
-        assertThat((failure as PlatformException).type).isEqualTo(PlatformErrors.UNAVAILABLE)
+        assertThat(failure).isInstanceOf(OutgoingCallFailure::class.java)
+        // Uncaught, it is still 503 Eolent.Unavailable, as before the kinds.
+        assertThat((failure as OutgoingCallFailure).type).isEqualTo(PlatformErrors.UNAVAILABLE)
+        assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.NotConfigured)
         assertThat(failure.message).contains("Booking.Supplier.ApiKey").doesNotContain("reseller-user-name")
         assertThat(seen).isEmpty()
     }
@@ -202,7 +203,7 @@ class OutgoingCredentialsTest {
         val strict = OutgoingAddressPolicy(listOf(ExemptAddress("127.0.0.1", server.address.port)), requireHttps = true)
         val client = client(settings, strict) { authentication = OutgoingAuthentication.Bearer("Booking.Supplier.ApiKey") }
 
-        assertThatThrownBy { client.call() }.isInstanceOf(PlatformException::class.java).hasMessageContaining("https")
+        assertThatThrownBy { client.call() }.isInstanceOf(OutgoingCallFailure::class.java).hasMessageContaining("https")
         assertThat(seen).isEmpty()
     }
 
@@ -239,7 +240,7 @@ class OutgoingCredentialsTest {
         val client = client(settings) { authentication = OutgoingAuthentication.Bearer("Booking.Supplier.ApiKey") }
 
         val failure = runCatching { client.call(tenant = a) }.exceptionOrNull()
-        assertThat(failure).isInstanceOf(PlatformException::class.java)
+        assertThat(failure).isInstanceOf(OutgoingCallFailure::class.java)
         assertThat(failure!!.message).contains("set by the tenant").doesNotContain("deployment-key-0001")
         assertThat(seen).isEmpty()
 
@@ -262,7 +263,7 @@ class OutgoingCredentialsTest {
 
         val failure = runCatching { client.call(tenant = a) }.exceptionOrNull()
 
-        assertThat(failure).isInstanceOf(PlatformException::class.java)
+        assertThat(failure).isInstanceOf(OutgoingCallFailure::class.java)
         assertThat(failure!!.message).contains("Booking.Supplier.User")
         assertThat(seen).isEmpty()
     }
@@ -276,12 +277,12 @@ class OutgoingCredentialsTest {
         val client = client(settings) { headerSettings["X-Token"] = "Booking.Supplier.User" }
 
         val tenant = runCatching { client.call(tenant = a) }.exceptionOrNull()
-        assertThat(tenant).isInstanceOf(PlatformException::class.java)
+        assertThat(tenant).isInstanceOf(OutgoingCallFailure::class.java)
         assertThat(tenant!!.message).contains("set by the tenant")
 
         val strict = OutgoingAddressPolicy(listOf(ExemptAddress("127.0.0.1", server.address.port)), requireHttps = true)
         val overHttp = runCatching { client(settings, strict) { headerSettings["X-Token"] = "Booking.Supplier.User" }.call() }
-        assertThat(overHttp.exceptionOrNull()).isInstanceOf(PlatformException::class.java).hasMessageContaining("https")
+        assertThat(overHttp.exceptionOrNull()).isInstanceOf(OutgoingCallFailure::class.java).hasMessageContaining("https")
         assertThat(seen).isEmpty()
     }
 

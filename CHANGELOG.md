@@ -5,6 +5,30 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Breaking for code that catches the failures of a kernel client** (hub plan `client-of-an-outside-service`, decision 4). A client of `EolentHttpClients` now throws one type, `OutgoingCallFailure`, with a `kind` (`OutgoingCallFailureKind`): `NotConfigured`, `CircuitOpen`, `NoAnswer` or `Refused`. It replaces the `PlatformException` (`503 Eolent.Unavailable`) these calls threw, and the `HttpClientErrorException`, `HttpServerErrorException` and `ResourceAccessException` of Spring's `RestClient`, which no longer reach the caller of `retrieve()`. A catch site that names them changes to the kernel's type and switches on the kind:
+
+```kotlin
+// before
+catch (e: PlatformException) { ... }           // or HttpClientErrorException, RestClientResponseException, ResourceAccessException
+
+// after
+catch (e: OutgoingCallFailure) {
+    when (e.kind) {
+        OutgoingCallFailureKind.NotConfigured -> ... // nothing was sent: a setting is missing or wrong
+        OutgoingCallFailureKind.CircuitOpen -> ...   // nothing was sent: try again after the break
+        OutgoingCallFailureKind.NoAnswer -> ...      // the other side may have done the work
+        OutgoingCallFailureKind.Refused -> ...       // e.status, e.responseBody
+    }
+}
+```
+
+`OutgoingCallFailure` is an `EolentException` of the type `503 Eolent.Unavailable`, so an operation that lets it pass answers as before, and a catch of `EolentException` still catches it; the library's exception stays its `cause`, so a log or a test that reads it keeps its detail. Two answers change: the last `5xx` after the retries is now an answer (`exchange()` and a request's own `onStatus` get it; `retrieve()` throws `Refused` with its status and body, where it threw `503` with no status), and a redirect is `Refused` for `retrieve()`. A request's own `onStatus` still wins over the kernel's handler. The caller's own cancellation (an interrupted thread) is not a kind: it stays what the interruption raised. A client made by `eolent client add` keeps working; its generated test asserted `PlatformException` for a `503` answer: assert `OutgoingCallFailure` with the kind `Refused` (new clients are generated so).
+
+- **Added: outgoing failures have four kinds** (`eolent-kernel-http`, see the note above and `docs/integrations.md`): `OutgoingCallFailure` with `kind`, `client`, `status` and `responseBody` (the start of the body, at most 16 K characters, never in the message), and `OutgoingResponses.ensureSuccessOrThrow(response, request)` for `exchange()`. A client with no base address, or whose base-address setting holds no absolute address, now fails as `NotConfigured` before anything is sent. A connection lost while the body is read is `NoAnswer` too. The webhooks module records a failed delivery by its kind, and a receiver's `5xx` by its status.
+- **Added: optional and conditional headers of an outgoing client** (`docs/integrations.md`). `OutgoingCallOptions.optionalHeaderSettings` works like `headerSettings` but sends the header empty when its setting has no value, instead of stopping the call; `conditionalHeaders` (`ConditionalHeader("Octo-Env", "test", "Booking.Octo.TestMode")`) sends a fixed header while a `boolean` setting is true. Both are read per request, in the tenant context of the call. A header named twice across the header options is refused when the client is created.
+- **Documented: a call between two commits** (`docs/integrations.md`). The application layer repeats each commit after a lost version race through `UnitOfWork.runRetryingConflicts`, the port it already has (the conflict helper of the plan's decision 9; nothing new to inject), and never repeats the outside call.
+- **Added: `docs/module-manifest.md`** (also in `search_docs` as `eolent-docs/module-manifest.md`, and named in a new module's `AGENTS.md`): the manifest's `errors` and `localization` blocks with an example (a `409` with an argument), the setting value types and the Kotlin type each is read as, and how to keep an outside service's local date-time with its offset.
+- **Added: `search_docs` indexes the manifest's JSON schema** (the copy this version checks `module.json` against): `eolent-docs/schema/module.schema.md`, one section per definition (`setting`, `error`, `localization` ...) with its properties and its JSON.
 - **Added: a generated list takes `filter[id]`** (`eolent module add`, `eolent entity add`): ids separated by commas answer the rows of the tenant that have one of them. It lets a client read the names of many linked records in one call. An entity made earlier keeps working; to add it, put `ListFilter("id", ListFilterType.UUID)` into its `@EolentList`, `ids: List<UUID> = emptyList()` into its query, `ids = request.equal["id"].orEmpty().map { it as UUID }` where its controller makes that query, and `r.id in :ids` into its store's `where` when `ids` is not empty.
 - **Added: the tool `add_module` takes `noCreate` and `noUpdate`** (hub tools contract, eolent/eolent#167), as `module add --no-create --no-update` already did on the command line: a module's first entity without the native create or update, such as a mirror that a sync writes. Found by the OCTO client's agent spike.
 
