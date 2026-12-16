@@ -3,9 +3,7 @@ package {{Package}}.api
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
 import com.eolentislabs.eolent.web.api.ListFilter
-{{#References}}
 import com.eolentislabs.eolent.web.api.ListFilterType
-{{/References}}
 import com.eolentislabs.eolent.web.api.ListPage
 import com.eolentislabs.eolent.web.api.ListRequest
 import com.eolentislabs.eolent.web.api.Versions
@@ -56,7 +54,7 @@ class {{Plural}}Controller(
     @GetMapping("/api/v1/{{path}}")
     @EolentOperation("{{operationPrefix}}List")
     // The default order never changes under a client that pages: a renamed {{entityWords}} does not move pages.
-    @EolentList(sortable = ["{{display}}", "createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "createdAt", filters = [ListFilter("{{display}}"){{ReferenceFilters}}], searchable = true)
+    @EolentList(sortable = ["{{display}}", "createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "createdAt", filters = [ListFilter("{{display}}"), ListFilter("id", ListFilterType.UUID){{ReferenceFilters}}], searchable = true)
     fun list(request: ListRequest): ListPage<{{Entity}}> {
         val after =
 {{^Lookup}}
@@ -72,6 +70,7 @@ class {{Plural}}Controller(
         val query =
             {{Entity}}Query(
                 {{display}}s = request.equal["{{display}}"].orEmpty().map { it.toString() },
+                ids = request.equal["id"].orEmpty().map { it as UUID },
 {{#References}}
 {{ReferenceFilterArguments}}
 {{/References}}

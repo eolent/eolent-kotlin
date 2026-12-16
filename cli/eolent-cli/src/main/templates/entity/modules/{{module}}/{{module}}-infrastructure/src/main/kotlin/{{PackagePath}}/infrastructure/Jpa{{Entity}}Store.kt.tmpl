@@ -92,6 +92,10 @@ class Jpa{{Entity}}Store(
             conditions += "r.{{display}} in :filter"
             parameters["filter"] = query.{{display}}s
         }
+        if (query.ids.isNotEmpty()) {
+            conditions += "r.id in :ids"
+            parameters["ids"] = query.ids
+        }
 {{#References}}
 {{ReferenceConditions}}
 {{/References}}
