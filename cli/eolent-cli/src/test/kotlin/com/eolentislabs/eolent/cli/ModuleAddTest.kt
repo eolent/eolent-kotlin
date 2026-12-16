@@ -214,6 +214,15 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `a string key shorter than the shortest key column is refused`() {
+        val (code, report) =
+            eolent(app, "module", "add", "Supply", "--entity", "Supplier", "--field", "code:string:required:3", "--key", "code")
+
+        assertEquals(1, code, report.toString())
+        assertTrue(report.toString().contains("at least ${EntityKeys.MIN_KEY_LENGTH} characters"), report.toString())
+    }
+
+    @Test
     fun `a key within a parent is unique per parent`() {
         eolent(
             app,

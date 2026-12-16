@@ -93,6 +93,12 @@ internal object EntityKeys {
                 "the key ${field.name} must be a required string, int, long or guid field without values= that is not server: " +
                 "it names the row on the other side"
         }
+        if (field.type == FieldType.STRING && field.length < MIN_KEY_LENGTH) {
+            val option = field.name.replaceFirstChar { it.lowercase() } + ":string:required:$MIN_KEY_LENGTH"
+            return null to
+                "the key ${field.name} is a column of at least $MIN_KEY_LENGTH characters (a shorter code still fits), so the " +
+                "generated test can make rows with keys that never collide: --field $option"
+        }
         if (field.type == FieldType.STRING && field.length > DISPLAY_INDEX_MAX) {
             return null to "the key ${field.name} is at most $DISPLAY_INDEX_MAX characters long, so that both databases can index it"
         }
@@ -175,6 +181,9 @@ internal object EntityKeys {
 
     /** The marker that ends the generated block of a module's AGENTS.md: what the command line adds goes before it. */
     const val GUIDE_END = "<!-- eolent:end -->"
+
+    /** The shortest string key column: the generated test's random keys of this length (16^8 values) do not collide. */
+    const val MIN_KEY_LENGTH = 8
 
     /** The most bytes the generated block of a module's AGENTS.md may take (the module's own text has its own budget). */
     const val GUIDE_BUDGET = 2048
