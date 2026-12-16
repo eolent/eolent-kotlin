@@ -35,14 +35,18 @@ class OutgoingFailureTest {
     /**
      * A stub HTTP/1.1 server on loopback: it reads the head of each request, records it and answers with the script's
      * text; [CLOSE] closes the connection without an answer, [HANG] answers never (until the test ends), [PARTIAL] sends a
-     * head and the start of a longer body, then closes.
+     * head and the start of a longer body, then closes. With [waitForClose] it keeps the connection after an answer until
+     * the client closes it, and records when ([closed]).
      */
     private class StubServer(
+        private val waitForClose: Boolean = false,
         private val answer: (String) -> String,
     ) : AutoCloseable {
         private val listener = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         private val stop = CountDownLatch(1)
         val requests = ConcurrentLinkedQueue<String>()
+        val arrived = ConcurrentLinkedQueue<Long>()
+        val closed = ConcurrentLinkedQueue<Long>()
         val address = "http://127.0.0.1:${listener.localPort}/supplier"
         val port: Int = listener.localPort
 
@@ -67,11 +71,32 @@ class OutgoingFailureTest {
                     }
                     val request = head.toString()
                     requests += request
+                    arrived += System.nanoTime()
                     when (val text = answer(request)) {
-                        HANG -> stop.await(HANG_SECONDS, TimeUnit.SECONDS)
-                        CLOSE -> Unit
-                        PARTIAL -> socket.getOutputStream().write(PARTIAL_ANSWER.toByteArray()).also { socket.getOutputStream().flush() }
-                        else -> socket.getOutputStream().write(text.toByteArray(Charsets.UTF_8))
+                        HANG -> {
+                            stop.await(HANG_SECONDS, TimeUnit.SECONDS)
+                        }
+
+                        CLOSE -> {
+                            Unit
+                        }
+
+                        PARTIAL -> {
+                            socket.getOutputStream().write(PARTIAL_ANSWER.toByteArray()).also { socket.getOutputStream().flush() }
+                        }
+
+                        else -> {
+                            socket.getOutputStream().write(text.toByteArray(Charsets.UTF_8))
+                            if (waitForClose) {
+                                // The client's close is an end of stream or a reset.
+                                try {
+                                    while (input.read() >= 0) continue
+                                } catch (_: java.io.IOException) {
+                                    // a reset
+                                }
+                                closed += System.nanoTime()
+                            }
+                        }
                     }
                 }
             }
@@ -116,7 +141,10 @@ class OutgoingFailureTest {
     @AfterEach
     fun stop() = servers.forEach { it.close() }
 
-    private fun server(answer: (String) -> String) = StubServer(answer).also { servers += it }
+    private fun server(
+        waitForClose: Boolean = false,
+        answer: (String) -> String,
+    ) = StubServer(waitForClose, answer).also { servers += it }
 
     private val settings =
         Settings(
@@ -285,6 +313,26 @@ class OutgoingFailureTest {
         assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.CircuitOpen)
         assertThat(failure.cause).isInstanceOf(io.github.resilience4j.circuitbreaker.CallNotPermittedException::class.java)
         assertThat(server.requests).hasSize(before)
+    }
+
+    @Test
+    fun `a 5xx answer kept for the next attempt releases its connection before the wait`() {
+        val server = server(waitForClose = true) { StubServer.status(503, """{"error":"BUSY"}""") }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client =
+            client(server) {
+                maxAttempts = 2
+                retryBackoff = Duration.ofMillis(800)
+                circuitBreaker = false
+            }
+
+        assertThat(failure { client.products() }.status).isEqualTo(503)
+
+        // The wait is at least 400 ms (800 ms, randomized by half): the first connection was closed well before the second
+        // attempt, not held through the wait.
+        val firstClosed = server.closed.first()
+        val secondArrived = server.arrived.toList()[1]
+        assertThat(Duration.ofNanos(secondArrived - firstClosed)).isGreaterThan(Duration.ofMillis(250))
     }
 
     @Test

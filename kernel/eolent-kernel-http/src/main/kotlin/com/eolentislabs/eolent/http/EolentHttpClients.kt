@@ -12,8 +12,10 @@ import org.apache.hc.client5.http.config.RequestConfig
 import org.apache.hc.client5.http.impl.classic.HttpClients
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder
 import org.apache.hc.core5.util.Timeout
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpRequest
+import org.springframework.http.HttpStatusCode
 import org.springframework.http.client.ClientHttpRequestExecution
 import org.springframework.http.client.ClientHttpRequestInterceptor
 import org.springframework.http.client.ClientHttpResponse
@@ -24,6 +26,7 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.util.DefaultUriBuilderFactory
 import org.springframework.web.util.UriBuilder
 import org.springframework.web.util.UriBuilderFactory
+import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -430,8 +433,8 @@ public class EolentHttpClients(
             val attempts = if (retryable) options.maxAttempts else 1
             val started = System.nanoTime()
             var attempt = 1
-            // The outcome of the previous attempt (its 5xx answer, or the failure that left it without one), kept until the
-            // next attempt is let through: it is the answer when the breaker refuses that attempt.
+            // The outcome of the previous attempt (its 5xx answer, held in memory, or the failure that left it without one),
+            // kept until the next attempt is let through: it is the answer when the breaker refuses that attempt.
             var previous: ClientHttpResponse? = null
             var lost: Exception? = null
             while (true) {
@@ -460,14 +463,17 @@ public class EolentHttpClients(
                     if (options.circuitBreaker) breaker.onError(took, TimeUnit.NANOSECONDS, ServerError(status))
                     // The last answer is returned as it is: retrieve() makes it Refused with its status and body.
                     if (!again()) return Guarded(response, name)
-                    previous = response
+                    // Read into memory and closed, so its connection goes back to the pool before the wait.
+                    val kept = keep(response)
+                    previous = kept.getOrNull()
+                    lost = kept.exceptionOrNull() as Exception?
                 } catch (
                     @Suppress("TooGenericExceptionCaught") exception: Exception,
                 ) {
                     failed(request, exception, t0, attempt, again())?.let { throw it }
                     lost = exception
                 }
-                pause(wait, previous)
+                pause(wait)
                 attempt++
             }
         }
@@ -492,16 +498,22 @@ public class EolentHttpClients(
             )
         }
 
-        // The wait before the next attempt; an interruption is the caller's cancellation and stays one (the previous
-        // attempt's answer, kept for the next, is closed).
-        private fun pause(
-            wait: Duration,
-            previous: ClientHttpResponse?,
-        ) {
+        // A 5xx answer that another attempt follows: its status, headers and body in memory (Buffered), the response
+        // itself closed. A connection lost while its body is read leaves the attempt without an answer: the failure.
+        private fun keep(response: ClientHttpResponse): Result<ClientHttpResponse> =
+            response.use {
+                try {
+                    Result.success(Buffered.of(it))
+                } catch (exception: IOException) {
+                    Result.failure(exception)
+                }
+            }
+
+        // The wait before the next attempt; an interruption is the caller's cancellation and stays one.
+        private fun pause(wait: Duration) {
             try {
                 Thread.sleep(wait)
             } catch (interrupted: InterruptedException) {
-                previous?.close()
                 Thread.currentThread().interrupt()
                 throw interrupted
             }
@@ -600,6 +612,40 @@ public class EolentHttpClients(
             val full = super.requestUri(context)
             val uri = context.carrier?.uri ?: return full
             return KeyValue.of(full.key, java.net.URI(uri.scheme, uri.rawAuthority, uri.rawPath, null, null).toString())
+        }
+    }
+
+    // A 5xx answer kept for the next attempt, held in memory so that its connection is released before the wait: the
+    // status, the headers and at most MAX_KEPT_BODY bytes of the body. A longer body is cut there (Content-Length says
+    // what was kept); the Refused of retrieve() keeps only the start of a body anyway.
+    private class Buffered(
+        private val status: HttpStatusCode,
+        private val text: String,
+        private val headers: HttpHeaders,
+        bytes: ByteArray,
+    ) : ClientHttpResponse {
+        private val body = ByteArrayInputStream(bytes)
+
+        override fun getStatusCode(): HttpStatusCode = status
+
+        override fun getStatusText(): String = text
+
+        override fun getHeaders(): HttpHeaders = headers
+
+        override fun getBody(): InputStream = body
+
+        override fun close() = body.close()
+
+        companion object {
+            const val MAX_KEPT_BODY = 1024 * 1024
+
+            fun of(response: ClientHttpResponse): Buffered {
+                val bytes = response.body.readNBytes(MAX_KEPT_BODY)
+                val headers = HttpHeaders.copyOf(response.headers)
+                headers.remove(HttpHeaders.TRANSFER_ENCODING)
+                headers.contentLength = bytes.size.toLong()
+                return Buffered(response.statusCode, response.statusText, headers, bytes)
+            }
         }
     }
 
