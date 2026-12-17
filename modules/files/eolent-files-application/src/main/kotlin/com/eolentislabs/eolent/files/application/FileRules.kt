@@ -98,7 +98,7 @@ public object FileTypes {
 
             "png" -> {
                 header.startsWith(
-                    byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A),
+                    PNG_SIGNATURE,
                 )
             }
 
@@ -114,7 +114,7 @@ public object FileTypes {
             "webp" -> {
                 header.size >= HEADER_LENGTH &&
                     header.startsWith("RIFF".toByteArray(Charsets.US_ASCII)) &&
-                    header.copyOfRange(8, 12).contentEquals("WEBP".toByteArray(Charsets.US_ASCII))
+                    header.copyOfRange(WEBP_AT, HEADER_LENGTH).contentEquals("WEBP".toByteArray(Charsets.US_ASCII))
             }
 
             else -> {
@@ -124,3 +124,8 @@ public object FileTypes {
 
     private fun ByteArray.startsWith(prefix: ByteArray): Boolean = size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 }
+
+private const val WEBP_AT = 8
+
+private val PNG_SIGNATURE =
+    byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A)

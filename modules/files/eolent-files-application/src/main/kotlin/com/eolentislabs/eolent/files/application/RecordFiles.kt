@@ -74,7 +74,7 @@ public class RecordFiles(
      * Checks and stores the content completely. The row, its audit entry and `files.file.added` follow in the caller's
      * unit of work with [add]; content of a unit of work that never commits is cleaned up later.
      */
-    @Suppress("CyclomaticComplexMethod")
+    @Suppress("CyclomaticComplexMethod", "ThrowsCount")
     public fun prepare(
         owner: FileOwner,
         upload: FileUpload,
@@ -152,7 +152,7 @@ public class RecordFiles(
      * Opens the content of a file, or returns null when the record has no such file. The opening is in the audit log, in a
      * transaction of its own, before this returns; when it cannot be recorded nothing is opened (503).
      */
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "ThrowsCount")
     public fun open(
         owner: FileOwner,
         id: UUID,
@@ -167,12 +167,14 @@ public class RecordFiles(
         if (content == null) {
             logger.log(
                 System.Logger.Level.ERROR,
-                "The content of file ${file.id} is not in the store although its row is there: restore the store from the backup that belongs to the database",
+                "The content of file ${file.id} is not in the store although its row is there: " +
+                    "restore the store from the backup that belongs to the database",
             )
             throw unavailable(null)
         }
         try {
-            // Durable before the first byte leaves, and apart from the caller's unit of work: an opening happened whether or not that commits.
+            // Durable before the first byte leaves, and apart from the caller's unit of work: an opening happened
+            // whether or not that commits.
             val factory =
                 checkNotNull(auditEntries) { "Files are opened only where the audit log can record it: install the audit module." }
             checkNotNull(auditWriter).write(listOf(factory.createRead(RESOURCE_TYPE, file.id.toString(), file.tenantId)))
@@ -191,7 +193,7 @@ public class RecordFiles(
         files.forEach { record(outbox, it, AuditKind.DELETE) }
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "ThrowsCount")
     private fun store(
         key: String,
         name: String,
@@ -319,5 +321,7 @@ public object StorageKeys {
         return parts[0] to parts[1]
     }
 
-    private fun isPart(part: String): Boolean = part.length == 32 && part.all { it in '0'..'9' || it in 'a'..'f' }
+    private fun isPart(part: String): Boolean = part.length == PART_LENGTH && part.all { it in '0'..'9' || it in 'a'..'f' }
 }
+
+private const val PART_LENGTH = 32

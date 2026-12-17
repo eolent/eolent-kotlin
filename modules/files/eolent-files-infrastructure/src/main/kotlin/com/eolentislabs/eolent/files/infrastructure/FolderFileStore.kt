@@ -43,6 +43,7 @@ public class FolderFileStore(
         }
     }
 
+    @Suppress("ThrowsCount")
     override fun write(
         key: String,
         content: InputStream,

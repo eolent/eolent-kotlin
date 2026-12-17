@@ -57,6 +57,7 @@ public data class FileItem(
  * its manifest declares the four operations and their permissions (Read lists and downloads, Update adds and removes),
  * its controller checks that the record exists and delegates here. `eolent attachments add` writes that controller.
  */
+@Suppress("TooManyFunctions")
 public class RecordFilesApi(
     private val files: RecordFiles,
     private val unitOfWork: UnitOfWork,
@@ -100,6 +101,7 @@ public class RecordFilesApi(
      * repeated request with the same `Idempotency-Key` can be answered from the first without storing the content twice
      * (the key is bound to the name and the SHA-256 of the file, not to the framing of the message).
      */
+    @Suppress("CyclomaticComplexMethod", "ThrowsCount")
     public fun upload(
         owner: FileOwner,
         request: HttpServletRequest,
@@ -198,6 +200,7 @@ public class RecordFilesApi(
 
     private fun parse(id: String): UUID = runCatching { UUID.fromString(id) }.getOrNull() ?: throw NotFoundException()
 
+    @Suppress("ThrowsCount")
     private fun position(
         owner: FileOwner,
         after: List<String>,
@@ -232,6 +235,7 @@ public class RecordFilesApi(
         return "${caller.id}@${TenantContext.currentTenantId ?: "host"}"
     }
 
+    @Suppress("ThrowsCount")
     private fun replay(
         store: IdempotencyStore,
         subject: String,
@@ -264,6 +268,7 @@ public class RecordFilesApi(
 
     private fun unavailable(cause: Throwable?) = PlatformException(PlatformErrors.UNAVAILABLE, cause = cause)
 
+    @Suppress("ThrowsCount")
     private fun readUpload(request: HttpServletRequest): FileUpload {
         val malformed = ValidationException.of(PlatformErrors.Items.MALFORMED, ProblemLocation.Pointer("/file"))
         if (request.contentType?.lowercase()?.startsWith("multipart/form-data") != true) throw malformed
@@ -280,7 +285,8 @@ public class RecordFilesApi(
         return FileUpload(nameOf(part.getHeader("Content-Disposition"), part.submittedFileName), part.inputStream)
     }
 
-    // filename* (RFC 6266) when it is there, otherwise filename; a plain name may carry the escapes browsers use for a quote and line breaks.
+    // filename* (RFC 6266) when it is there, otherwise filename; a plain name may carry the escapes browsers use for a
+    // quote and line breaks.
     private fun nameOf(
         header: String?,
         fallback: String?,

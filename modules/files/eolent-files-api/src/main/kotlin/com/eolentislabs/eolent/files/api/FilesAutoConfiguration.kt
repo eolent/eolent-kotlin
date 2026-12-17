@@ -45,7 +45,7 @@ import javax.sql.DataSource
 /** `eolent.files.*`: where the content of files is, which no tenant and no setting can change. */
 @ConfigurationProperties("eolent.files")
 public data class FilesProperties(
-    /** The folder of the content, on a volume that is backed up with the database. Required: an application that stores files must say where. */
+    /** The folder of the content, on a volume that is backed up with the database. Required: the application must say where. */
     val folder: String? = null,
     /** How long content stays after its file was removed; at least seven days. */
     val keepRemoved: Duration = FilesOptions.SHORTEST_KEEP_REMOVED,
