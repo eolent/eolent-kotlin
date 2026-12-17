@@ -354,7 +354,7 @@ class IntegrationsCommandTest {
         assertTrue("eolent-files = " in app.resolve("gradle/libs.versions.toml").readText())
         assertTrue("implementation(libs.eolent.files)" in app.resolve("build.gradle.kts").readText())
         assertTrue("implementation(libs.eolent.files)" in app.resolve("modules/rates/rates-api/build.gradle.kts").readText())
-        assertTrue("eolent.files.folder" in app.resolve("src/main/resources/application.properties").readText())
+        assertTrue("eolent.files.folder" in app.resolve("src/main/resources/application-dev.properties").readText())
         val test = app.resolve("src/test/kotlin/com/example/tickets/RateFilesTest.kt").readText()
         assertTrue("MULTIPART_FORM_DATA" in test && "{{" !in test, test)
         assertEquals(setOf("skipped"), statuses(eolent(app, "attachments", "add", "Rates", "Rate").second))

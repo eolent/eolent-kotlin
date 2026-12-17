@@ -125,7 +125,7 @@ internal object Attachments {
             "when a $entity has a state in which it refuses an update, refuse its files in that state too: ${entity}FilesController.owner",
             "deleting a $entity through the unit of work removes its files; where rows go another way (SQL) call RecordFiles.removeAll",
             "the host needs a folder for the files that is kept and backed up with the database: " +
-                "eolent.files.folder (EOLENT_FILES_FOLDER, ./files in development); in deploy/compose.yaml " +
+                "eolent.files.folder (EOLENT_FILES_FOLDER; ./files under the dev profile, none in production); in deploy/compose.yaml " +
                 "give the host a volume for it and set EOLENT_FILES_FOLDER to its path",
             "./gradlew build    (the generated test runs on a real database)",
         )
@@ -207,17 +207,19 @@ internal object Attachments {
             "    implementation(libs.eolent.files)",
             "the files module in the module's API layer",
         )
-        val settings = "src/main/resources/application.properties"
+        // Only the development profile has a folder of its own: a deployment must say where (EOLENT_FILES_FOLDER, which Spring
+        // reads as eolent.files.folder), so a host without one stops with the reason instead of keeping files in the container.
+        val settings = "src/main/resources/application-dev.properties"
         val text = root.resolve(settings).takeIf(Files::isRegularFile)?.let(Files::readString)
         if (text != null && "eolent.files.folder" !in text) {
             plan.change(
                 settings,
                 (
                     text.trimEnd() +
-                        "\n# Where the files of records are kept (hub spec/files.md): a folder that is backed up with the database.\n" +
-                        "eolent.files.folder=\${EOLENT_FILES_FOLDER:./files}\n"
+                        "\n# Where the files of records are kept in development (hub spec/files.md); a deployment sets EOLENT_FILES_FOLDER.\n" +
+                        "eolent.files.folder=./files\n"
                 ).toByteArray(),
-                "the folder of the files",
+                "the development folder of the files",
             )
         }
         val ignore = ".gitignore"
