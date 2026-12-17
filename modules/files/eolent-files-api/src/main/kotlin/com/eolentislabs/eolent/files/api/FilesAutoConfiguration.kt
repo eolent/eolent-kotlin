@@ -51,8 +51,19 @@ public data class FilesProperties(
     val keepRemoved: Duration = FilesOptions.SHORTEST_KEEP_REMOVED,
     /** How often the cleanup of content runs; it also runs at start. */
     val cleanupInterval: Duration = Duration.ofDays(1),
+    /**
+     * The largest multipart request the servlet container accepts, in bytes. The container spools a part to a temporary
+     * file before the module reads it, so this keeps one request from filling the disk. It must not be lower than the
+     * setting `Files.Upload.MaxBytes` plus a little framing (the default is ten times that setting's default).
+     */
+    val maxRequestBytes: Long = DEFAULT_MAX_REQUEST_BYTES,
 ) {
     public fun options(): FilesOptions = FilesOptions(folder, keepRemoved, cleanupInterval)
+
+    public companion object {
+        /** 256 MiB. */
+        public const val DEFAULT_MAX_REQUEST_BYTES: Long = 268_435_456L
+    }
 }
 
 /**
@@ -67,13 +78,14 @@ public class FilesAutoConfiguration {
     public fun eolentFilesSchema(): ModuleSchema = ModuleSchema("files")
 
     /**
-     * No size limit of the servlet container for a multipart request: the limit is the setting `Files.Upload.MaxBytes`,
-     * which the module checks while it reads the file. (The container stores a part in a temporary file first, so a
-     * deployment that must refuse a huge request early also limits it at its proxy.)
+     * The limit of the file is the setting `Files.Upload.MaxBytes`, which the module checks while it reads the file. The
+     * servlet container stores a part in a temporary file first, so it gets a cap of its own (`eolent.files.max-request-bytes`)
+     * that is well above the setting: a request over it is refused before it fills the disk.
      */
     @Bean
     @ConditionalOnMissingBean
-    public fun eolentFilesMultipart(): MultipartConfigElement = MultipartConfigElement("", -1L, -1L, THRESHOLD)
+    public fun eolentFilesMultipart(properties: FilesProperties): MultipartConfigElement =
+        MultipartConfigElement("", properties.maxRequestBytes, properties.maxRequestBytes, THRESHOLD)
 
     @Bean
     @ConditionalOnMissingBean

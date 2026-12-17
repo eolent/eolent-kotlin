@@ -32,6 +32,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import java.util.Base64
 import java.util.UUID
 
 /** A file as the API shows it (hub `spec/files.md` section 5): never the checksum or where the content is. */
@@ -282,7 +283,27 @@ public class RecordFilesApi(
             } catch (_: IllegalStateException) {
                 throw malformed
             } ?: throw ValidationException.of(PlatformErrors.Items.REQUIRED, ProblemLocation.Pointer("/file"))
-        return FileUpload(nameOf(part.getHeader("Content-Disposition"), part.submittedFileName), part.inputStream)
+        return FileUpload(
+            nameOf(part.getHeader("Content-Disposition"), part.submittedFileName),
+            part.inputStream,
+            displayName(request),
+        )
+    }
+
+    // The display name of the person: the `name` claim of the bearer token, which the kernel's request filter has verified
+    // before any handler runs. Absent when the token has none; the file then has no name of its adder, only its id.
+    private fun displayName(request: HttpServletRequest): String? {
+        val token = request.getHeader("Authorization")?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(BEARER.length)
+        val payload = token?.split('.')?.getOrNull(1) ?: return null
+        return runCatching {
+            val text = String(Base64.getUrlDecoder().decode(payload), Charsets.UTF_8)
+            json
+                .readTree(text)
+                .get("name")
+                ?.takeIf { it.isString }
+                ?.stringValue()
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     // filename* (RFC 6266) when it is there, otherwise filename; a plain name may carry the escapes browsers use for a
@@ -311,6 +332,7 @@ public class RecordFilesApi(
         const val HEADER = "Idempotency-Key"
         const val JSON = "application/json"
         const val CREATED = 201
+        const val BEARER = "Bearer "
         const val POSITION = 3
         const val POLL_MILLIS = 50L
         const val WAIT_NANOS = 10_000_000_000L
