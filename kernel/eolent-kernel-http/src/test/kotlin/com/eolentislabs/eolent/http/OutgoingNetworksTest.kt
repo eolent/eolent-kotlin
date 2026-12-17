@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.http
 
+import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailure
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode

@@ -109,7 +109,7 @@ public class FileCleanupLifecycle(
                     try {
                         cleanup.run()
                     } catch (
-                        @Suppress("TooGenericExceptionCaught") exception: RuntimeException,
+                        @Suppress("TooGenericExceptionCaught") exception: Exception,
                     ) {
                         // The database may be down or not migrated yet; cleaning is housekeeping, so the host keeps running.
                         logger.log(System.Logger.Level.WARNING, "The cleanup of the files failed; the next round tries again", exception)
