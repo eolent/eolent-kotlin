@@ -103,11 +103,11 @@ class ConformanceIntegrations {
             }
         }
 
-    /** The largest file of the conformance run (`EOLENT_FILES_MAX_BYTES`, the `maxBytes` of the fixtures): the suite sends one of exactly that size and one byte more. */
+    /** The largest file of the conformance run (`EOLENT_FILES_MAX_BYTES`, 65536 as the `maxBytes` of the fixtures): the suite sends one of exactly that size and one byte more. */
     @Bean
     fun conformanceFileLimit(
         settings: Settings,
-        @Value("\${EOLENT_FILES_MAX_BYTES:}") limit: String,
+        @Value("\${EOLENT_FILES_MAX_BYTES:65536}") limit: String,
         @Value("\${eolent.openapi.export:}") export: String,
     ): InitializingBean =
         InitializingBean {
