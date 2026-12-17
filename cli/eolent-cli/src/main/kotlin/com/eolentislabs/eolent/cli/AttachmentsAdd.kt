@@ -172,7 +172,7 @@ internal object Attachments {
 
     private fun version(module: ModuleNames): String =
         runCatching { mapper.readTree(Files.readString(module.app.root.resolve("eolent.json")))["eolentVersion"]?.asString() }.getOrNull()
-            ?: "0.0.0"
+            ?: CliApp.cliVersion
 
     // The build files and the settings: the files module in the application and in the module's API layer.
     private fun wire(
