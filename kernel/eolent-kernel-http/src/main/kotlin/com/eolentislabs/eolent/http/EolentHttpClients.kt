@@ -616,9 +616,10 @@ public class EolentHttpClients(
     }
 
     // A 5xx answer kept for the next attempt, held in memory so that its connection is released before the wait: the
-    // status, the headers and at most MAX_KEPT_BODY bytes of the body. A longer body is cut there (Content-Length says
-    // what was kept); the Refused of retrieve() keeps only the start of a body anyway.
-    private class Buffered(
+    // status, the headers and at most MAX_KEPT_BODY bytes of the body. A longer body is cut there; a cut body keeps the
+    // answer's own Content-Length (larger than what was kept, so a reader sees it is incomplete) or has none. The Refused
+    // of retrieve() keeps only the start of a body anyway.
+    internal class Buffered(
         private val status: HttpStatusCode,
         private val text: String,
         private val headers: HttpHeaders,
@@ -640,10 +641,12 @@ public class EolentHttpClients(
             const val MAX_KEPT_BODY = 1024 * 1024
 
             fun of(response: ClientHttpResponse): Buffered {
-                val bytes = response.body.readNBytes(MAX_KEPT_BODY)
+                val read = response.body.readNBytes(MAX_KEPT_BODY + 1)
+                val cut = read.size > MAX_KEPT_BODY
+                val bytes = if (cut) read.copyOf(MAX_KEPT_BODY) else read
                 val headers = HttpHeaders.copyOf(response.headers)
                 headers.remove(HttpHeaders.TRANSFER_ENCODING)
-                headers.contentLength = bytes.size.toLong()
+                if (!cut) headers.contentLength = bytes.size.toLong()
                 return Buffered(response.statusCode, response.statusText, headers, bytes)
             }
         }
