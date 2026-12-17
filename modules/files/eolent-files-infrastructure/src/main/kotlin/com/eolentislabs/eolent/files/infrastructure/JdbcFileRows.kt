@@ -53,7 +53,6 @@ public class JdbcFileRows(
             .args(values)
             .query { rs, _ -> file(rs) }
             .list()
-            .filter { it.ownerType == owner.type && it.ownerId == owner.id }
     }
 
     override fun count(
