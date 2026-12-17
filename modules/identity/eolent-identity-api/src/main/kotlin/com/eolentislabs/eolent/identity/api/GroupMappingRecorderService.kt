@@ -14,6 +14,7 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Records what tokens carried and what the external source answered, for the report of the mapping (hub
@@ -31,6 +32,10 @@ public class GroupMappingRecorderService(
     private val log: System.Logger = System.getLogger(GroupMappingRecorderService::class.java.name)
     private val queue = LinkedBlockingQueue<SightingUpdate>(QUEUE_SIZE)
     private val recent = ConcurrentHashMap<String, Instant>()
+
+    // Updates queued or taken by a writer and not yet written (or dropped by a failed write), so [flush] can wait for a
+    // batch the background thread already took off the queue.
+    private val unwritten = AtomicInteger()
 
     @Volatile
     private var worker: Thread? = null
@@ -73,7 +78,7 @@ public class GroupMappingRecorderService(
                 .forEach { recent.remove(it.key) }
         }
         recent[key] = now
-        queue.offer(SightingUpdate(kind, name, 1, seen))
+        if (queue.offer(SightingUpdate(kind, name, 1, seen))) unwritten.incrementAndGet()
     }
 
     /** Forgets which names were queued recently, so the next token of each is recorded again; for tests. */
@@ -81,11 +86,18 @@ public class GroupMappingRecorderService(
         recent.clear()
     }
 
-    /** Writes whatever is queued now; for tests and for a clean stop. */
+    /**
+     * Writes whatever is queued now, and waits (at most [FLUSH_WAIT]) for a batch the background thread already took off
+     * the queue; for tests and for a clean stop. Without the wait, a report read right after could miss part of a token.
+     */
     public fun flush() {
         val batch = mutableListOf<SightingUpdate>()
         queue.drainTo(batch)
         if (batch.isNotEmpty()) write(batch)
+        val deadline = System.nanoTime() + FLUSH_WAIT.toNanos()
+        while (unwritten.get() > 0 && System.nanoTime() < deadline) {
+            Thread.sleep(FLUSH_POLL_MILLIS)
+        }
     }
 
     // Bookkeeping never fails a request and never stops the worker, so any failure is logged and the batch is dropped.
@@ -97,6 +109,8 @@ public class GroupMappingRecorderService(
             store.upsert(batch, now)
         } catch (failure: RuntimeException) {
             log.log(System.Logger.Level.WARNING, "${batch.size} updates for the report of the mapping were not recorded.", failure)
+        } finally {
+            unwritten.addAndGet(-batch.size)
         }
     }
 
@@ -149,5 +163,7 @@ public class GroupMappingRecorderService(
         const val POLL_SECONDS = 5L
         val THROTTLE: Duration = Duration.ofMinutes(5)
         val PRUNE_EVERY: Duration = Duration.ofHours(1)
+        val FLUSH_WAIT: Duration = Duration.ofSeconds(5)
+        const val FLUSH_POLL_MILLIS = 10L
     }
 }
