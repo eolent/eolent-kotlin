@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added:** files in an S3-compatible bucket. `eolent.files.s3.bucket` (with `endpoint`, `region`, `prefix`, `path-style`, `access-key`, `secret-key`) selects `S3FileStore` instead of the folder; naming both stops the start. The files are then not in the database backup, and the bucket needs its own versioning, the rule that expires noncurrent versions and the rule that aborts incomplete multipart uploads ([files](docs/files.md)). `eolent-files-infrastructure` now depends on the AWS SDK for Java v2 (`software.amazon.awssdk:s3`, Apache-2.0).
+
 **Fixed:** `GroupMappingRecorderService.flush()` also waits (at most five seconds) for a batch the background thread already took off the queue, so the report of the mapping read right after it shows every group of a token. Before, a report could show part of a token's groups, and `GroupMappingApiTest` failed now and then on CI.
 
 ## 0.2.0-alpha.12

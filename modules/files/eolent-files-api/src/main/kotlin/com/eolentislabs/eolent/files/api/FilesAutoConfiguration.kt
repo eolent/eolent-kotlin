@@ -15,6 +15,8 @@ import com.eolentislabs.eolent.files.infrastructure.FileCleanupLifecycle
 import com.eolentislabs.eolent.files.infrastructure.FilesOfDeletedRecords
 import com.eolentislabs.eolent.files.infrastructure.FolderFileStore
 import com.eolentislabs.eolent.files.infrastructure.JdbcFileRows
+import com.eolentislabs.eolent.files.infrastructure.S3FileStore
+import com.eolentislabs.eolent.files.infrastructure.S3Location
 import com.eolentislabs.eolent.kernel.audit.AuditEntryFactory
 import com.eolentislabs.eolent.kernel.audit.AuditOptions
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
@@ -57,6 +59,8 @@ public data class FilesProperties(
      * and the setting `Files.Upload.MaxBytes` is the real limit of a file: raise both to allow bigger files.
      */
     val maxRequestBytes: Long = DEFAULT_MAX_REQUEST_BYTES,
+    /** An S3-compatible bucket instead of the folder (`eolent.files.s3.*`); the bucket's presence selects it. */
+    val s3: S3Properties = S3Properties(),
 ) {
     public fun options(): FilesOptions = FilesOptions(folder, keepRemoved, cleanupInterval)
 
@@ -64,6 +68,25 @@ public data class FilesProperties(
         /** 256 MiB. */
         public const val DEFAULT_MAX_REQUEST_BYTES: Long = 268_435_456L
     }
+}
+
+/** `eolent.files.s3.*`: a bucket for the content. The keys are a secret of the deployment and never come from the database. */
+public data class S3Properties(
+    val bucket: String? = null,
+    val endpoint: String? = null,
+    val region: String? = null,
+    val prefix: String? = null,
+    val pathStyle: Boolean = false,
+    val accessKey: String? = null,
+    val secretKey: String? = null,
+) {
+    public fun location(): S3Location? =
+        bucket?.takeIf { it.isNotBlank() }?.let { S3Location(it, endpoint, region, prefix, pathStyle, accessKey, secretKey) }
+
+    // A data class prints every field: the keys must never reach a log line or an exception message.
+    override fun toString(): String =
+        "S3Properties(bucket=$bucket, endpoint=$endpoint, region=$region, prefix=$prefix, pathStyle=$pathStyle, " +
+            "accessKey=${if (accessKey.isNullOrBlank()) "none" else "***"}, secretKey=${if (secretKey.isNullOrBlank()) "none" else "***"})"
 }
 
 /**
@@ -97,8 +120,14 @@ public class FilesAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public fun eolentFileStore(properties: FilesProperties): FileStore =
-        FolderFileStore(properties.folder?.takeIf { it.isNotBlank() }?.let { Path.of(it).toAbsolutePath() })
+    public fun eolentFileStore(properties: FilesProperties): FileStore {
+        val bucket = properties.s3.location()
+        check(bucket == null || properties.folder.isNullOrBlank()) {
+            "The files are in a folder (eolent.files.folder) and in a bucket (eolent.files.s3.bucket) at once: name one place only."
+        }
+        return bucket?.let { S3FileStore(it) }
+            ?: FolderFileStore(properties.folder?.takeIf { it.isNotBlank() }?.let { Path.of(it).toAbsolutePath() })
+    }
 
     /** Builds the audit entry of an opening of a file; lazy, like the event factory it needs. */
     @Bean
