@@ -5,6 +5,16 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.12
+
+An outside service's failure is one type with four kinds, in `eolent-kernel` so the application layer can decide, and a generated application's application layer may no longer depend on `eolent-kernel-http`. The command line writes mirrors of an outside service (natural keys, server fields, `--no-create --no-update`) and row actions. Every list of the kit exports to Excel with the names of linked records. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.12`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.12`.
+
+**Upgrade from `0.2.0-alpha.11`** (once `0.2.0-alpha.12` is on Maven Central; until then keep `0.2.0-alpha.11`):
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.12` and the SHA-256 of the published `eolent-cli` jar, which the release run's `stage` job prints).
+- Code that catches the failures of a kernel client catches `OutgoingCallFailure` (`import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailure`) and checks its `kind`: see the note below.
+- An `-application` project that depends on `eolent-kernel-http`: move the call behind a client interface that the infrastructure implements. A new application's build refuses that dependency (`eolentLayers`, run by `check`); an application made earlier gets the check by copying the block of a new application's `build.gradle.kts`.
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.12 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.12`, then `npm install` and its tests. A list gets _Export to Excel_ without a change.
+
 **Breaking for code that catches the failures of a kernel client** (hub plan `client-of-an-outside-service`, decision 4). A client of `EolentHttpClients` now throws one type, `OutgoingCallFailure`, with a `kind` (`OutgoingCallFailureKind`): `NotConfigured`, `CircuitOpen`, `NoAnswer` or `Refused`. Both are imported from `com.eolentislabs.eolent.kernel.outgoing`: they live in the core kernel (`eolent-kernel`, hub plan `collection-actions-and-failure-kinds`, decision 4), so a use case in the application layer can catch them without `eolent-kernel-http`. **Breaking for an application whose application layer depends on `eolent-kernel-http`:** a generated application's `check` now fails on it (task `eolentLayers`, decision 6); move the call behind a client interface in infrastructure (an application made earlier gets the check by copying the `eolentLayers` block of a new application's `build.gradle.kts`). It replaces the `PlatformException` (`503 Eolent.Unavailable`) these calls threw, and the `HttpClientErrorException`, `HttpServerErrorException` and `ResourceAccessException` of Spring's `RestClient`, which no longer reach the caller of `retrieve()`. A catch site that names them changes to the kernel's type and switches on the kind:
 
 ```kotlin
