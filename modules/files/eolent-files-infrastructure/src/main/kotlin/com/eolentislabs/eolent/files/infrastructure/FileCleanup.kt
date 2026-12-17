@@ -100,9 +100,9 @@ public class FileCleanupLifecycle(
 
     override fun start() {
         if (running) return
-        running = true
         // The store must be usable: a host that stores files without a folder stops here, with the reason.
         store.check()
+        running = true
         thread =
             Thread.ofVirtual().name("eolent-file-cleanup").start {
                 while (running) {
