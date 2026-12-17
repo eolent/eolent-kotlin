@@ -16,8 +16,10 @@ import com.eolentislabs.eolent.files.infrastructure.FilesOfDeletedRecords
 import com.eolentislabs.eolent.files.infrastructure.FolderFileStore
 import com.eolentislabs.eolent.files.infrastructure.JdbcFileRows
 import com.eolentislabs.eolent.kernel.audit.AuditEntryFactory
+import com.eolentislabs.eolent.kernel.audit.AuditOptions
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.audit.OutboxWriter
+import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
@@ -32,6 +34,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Lazy
 import org.springframework.jdbc.core.simple.JdbcClient
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Path
@@ -83,6 +86,17 @@ public class FilesAutoConfiguration {
     @ConditionalOnMissingBean
     public fun eolentFileStore(properties: FilesProperties): FileStore =
         FolderFileStore(properties.folder?.takeIf { it.isNotBlank() }?.let { Path.of(it).toAbsolutePath() })
+
+    /** Builds the audit entry of an opening of a file; lazy, like the event factory it needs. */
+    @Bean
+    @Lazy
+    @ConditionalOnMissingBean
+    public fun eolentAuditEntryFactory(
+        events: EventEnvelopeFactory,
+        ids: IdGenerator,
+        clock: Clock,
+        options: ObjectProvider<AuditOptions>,
+    ): AuditEntryFactory = AuditEntryFactory(events, ids, clock, options.getIfAvailable { AuditOptions() })
 
     @Bean
     @ConditionalOnMissingBean

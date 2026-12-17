@@ -141,10 +141,11 @@ public class RecordFilesApi(
                 throw failure
             }
         val body = json.writeValueAsBytes(FileItem.of(added))
-        write(response, IdempotencyResponse(CREATED, JSON, null, null, body))
+        val location = request.requestURI.trimEnd('/') + "/" + added.id + "/content"
+        write(response, IdempotencyResponse(CREATED, JSON, location, null, body))
         if (key != null && subject != null && store != null) {
             try {
-                store.complete(subject, key, IdempotencyResponse(CREATED, JSON, null, null, body))
+                store.complete(subject, key, IdempotencyResponse(CREATED, JSON, location, null, body))
             } catch (
                 @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
             ) {
@@ -257,6 +258,7 @@ public class RecordFilesApi(
     ) {
         response.status = stored.status
         stored.contentType?.let { response.contentType = it }
+        stored.location?.let { response.setHeader("Location", it) }
         response.outputStream.write(stored.body)
     }
 

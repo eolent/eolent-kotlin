@@ -16,10 +16,7 @@
     { "name": "files.file.removed", "direction": "publishes", "entity": "StoredFile", "description": "The row of a file was removed, by a person or with its record." }
   ],
   "errors": [
-    { "code": "Files.Upload.Rejected", "status": 422, "description": "The scanner of the deployment refused the content." },
-    { "code": "Files.Upload.Empty", "status": 400, "description": "Validation item: the file has no content." },
-    { "code": "Files.Upload.TypeNotAllowed", "status": 400, "description": "Validation item: the extension is not in Files.Upload.AllowedTypes." },
-    { "code": "Files.Upload.ContentMismatch", "status": 400, "description": "Validation item: the content is not of the type that the extension says." }
+    { "code": "Files.Upload.Rejected", "status": 422, "description": "The scanner of the deployment refused the content. The validation items Files.Upload.Empty, Files.Upload.TypeNotAllowed and Files.Upload.ContentMismatch (400) are not listed: the Kotlin kernel lists only 409 and 422 codes here." }
   ],
   "localization": {
     "defaultCulture": "en",

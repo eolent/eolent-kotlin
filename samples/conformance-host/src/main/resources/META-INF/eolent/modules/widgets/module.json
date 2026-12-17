@@ -4,6 +4,12 @@
   "version": "0.2.0-alpha.11",
   "displayName": "Widgets",
   "description": "The conformance sample's one tenant-scoped collection.",
+  "dependencies": [
+    {
+      "name": "files",
+      "versionRange": ">=0.2.0-alpha.11"
+    }
+  ],
   "permissions": [
     {
       "name": "Widgets.Widgets",
@@ -75,6 +81,41 @@
       "method": "PATCH",
       "path": "/api/v1/widgets/{widgetId}",
       "permission": "Widgets.Widgets.Update",
+      "entity": "Widget"
+    },
+    {
+      "operationId": "widgetsWidgetsDelete",
+      "method": "DELETE",
+      "path": "/api/v1/widgets/{widgetId}",
+      "permission": "Widgets.Widgets.Update",
+      "entity": "Widget"
+    },
+    {
+      "operationId": "widgetsWidgetFilesList",
+      "method": "GET",
+      "path": "/api/v1/widgets/{widgetId}/files",
+      "permission": "Widgets.Widgets.Read",
+      "entity": "Widget"
+    },
+    {
+      "operationId": "widgetsWidgetFilesCreate",
+      "method": "POST",
+      "path": "/api/v1/widgets/{widgetId}/files",
+      "permission": "Widgets.Widgets.Update",
+      "entity": "Widget"
+    },
+    {
+      "operationId": "widgetsWidgetFilesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/widgets/{widgetId}/files/{fileId}",
+      "permission": "Widgets.Widgets.Update",
+      "entity": "Widget"
+    },
+    {
+      "operationId": "widgetsWidgetFilesDownload",
+      "method": "GET",
+      "path": "/api/v1/widgets/{widgetId}/files/{fileId}/content",
+      "permission": "Widgets.Widgets.Read",
       "entity": "Widget"
     }
   ],

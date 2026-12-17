@@ -1,6 +1,10 @@
 package com.eolentislabs.eolent.samples.conformance
 
 import com.eolentislabs.eolent.data.TenantScopedEntity
+import com.eolentislabs.eolent.files.api.FileItem
+import com.eolentislabs.eolent.files.api.RecordFilesApi
+import com.eolentislabs.eolent.files.application.FileOwner
+import com.eolentislabs.eolent.files.application.RecordWithFiles
 import com.eolentislabs.eolent.kernel.audit.AuditChanges
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
@@ -29,6 +33,8 @@ import jakarta.persistence.Table
 import jakarta.persistence.Version
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.context.annotation.Bean
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -159,6 +165,23 @@ class WidgetsController(
         return changed
     }
 
+    @DeleteMapping("/api/v1/widgets/{widgetId}")
+    @EolentOperation("widgetsWidgetsDelete", ifMatch = true)
+    fun delete(
+        @PathVariable widgetId: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        unitOfWork.run { outbox ->
+            val row = find(widgetId)
+            Versions.requireIfMatch(request, row.etag)
+            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.DELETE, row.id.toString(), AuditChanges.between(shown(row), null))
+            // The files of the widget go with it, in this unit of work (the files module's deletion handler).
+            em.remove(row)
+        }
+        response.status = NO_CONTENT
+    }
+
     // The change set of a widget: what the API shows, less the version and the time of the change, which every change
     // changes.
 
@@ -206,7 +229,66 @@ class WidgetsController(
         const val MODULE = "widgets"
         const val ENTITY = "Widget"
         const val CREATED = 201
+        const val NO_CONTENT = 204
         const val MAX_NAME = 200
         const val POSITION = 3
     }
+}
+
+/**
+ * The files of a widget (hub `spec/files.md`): the files module does the work; this controller says which record they
+ * belong to (it must exist in the current tenant) and the manifest says who may (Read lists and downloads, Update adds
+ * and removes).
+ */
+@RestController
+class WidgetFilesController(
+    private val files: RecordFilesApi,
+    private val em: EntityManager,
+    private val unitOfWork: UnitOfWork,
+) {
+    @GetMapping("/api/v1/widgets/{widgetId}/files")
+    @EolentOperation("widgetsWidgetFilesList")
+    @EolentList(sortable = ["createdAt", "name", "size"], defaultSort = "-createdAt")
+    fun list(
+        @PathVariable widgetId: String,
+        request: ListRequest,
+    ): ListPage<FileItem> = files.list(owner(widgetId), request)
+
+    @PostMapping("/api/v1/widgets/{widgetId}/files")
+    @EolentOperation("widgetsWidgetFilesCreate")
+    fun create(
+        @PathVariable widgetId: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) = files.upload(owner(widgetId), request, response)
+
+    @DeleteMapping("/api/v1/widgets/{widgetId}/files/{fileId}")
+    @EolentOperation("widgetsWidgetFilesDelete")
+    fun delete(
+        @PathVariable widgetId: String,
+        @PathVariable fileId: String,
+        response: HttpServletResponse,
+    ) = files.remove(owner(widgetId), fileId, response)
+
+    @GetMapping("/api/v1/widgets/{widgetId}/files/{fileId}/content")
+    @EolentOperation("widgetsWidgetFilesDownload")
+    fun download(
+        @PathVariable widgetId: String,
+        @PathVariable fileId: String,
+        response: HttpServletResponse,
+    ) = files.download(owner(widgetId), fileId, response)
+
+    // A record of another tenant does not exist for the caller: the lookup is under the tenant filter.
+    private fun owner(widgetId: String): FileOwner {
+        val id = runCatching { UUID.fromString(widgetId) }.getOrNull() ?: throw NotFoundException()
+        if (unitOfWork.run { em.find(WidgetRow::class.java, id) } == null) throw NotFoundException()
+        return FileOwner("Widgets.Widget", id)
+    }
+}
+
+/** The widgets have files: they go with the row. */
+@org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+class WidgetFilesConfiguration {
+    @Bean
+    fun widgetsWithFiles(): RecordWithFiles = RecordWithFiles(WidgetRow::class.java, "Widgets.Widget") { (it as WidgetRow).id }
 }

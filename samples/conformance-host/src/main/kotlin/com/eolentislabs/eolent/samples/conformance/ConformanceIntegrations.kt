@@ -103,6 +103,20 @@ class ConformanceIntegrations {
             }
         }
 
+    /** The largest file of the conformance run (`EOLENT_FILES_MAX_BYTES`, the `maxBytes` of the fixtures): the suite sends one of exactly that size and one byte more. */
+    @Bean
+    fun conformanceFileLimit(
+        settings: Settings,
+        @Value("\${EOLENT_FILES_MAX_BYTES:}") limit: String,
+        @Value("\${eolent.openapi.export:}") export: String,
+    ): InitializingBean =
+        InitializingBean {
+            val bytes = limit.toLongOrNull()
+            if (bytes != null && export.isBlank()) {
+                settings.set("Files.Upload.MaxBytes", SettingLevel.GLOBAL, ManifestValue.Integer(bytes))
+            }
+        }
+
     private companion object {
         val JSON: JsonMapper = JsonMapper.builder().build()
         const val SLOW_STEPS = 25
