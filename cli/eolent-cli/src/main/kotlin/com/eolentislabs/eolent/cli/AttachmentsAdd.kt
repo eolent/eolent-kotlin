@@ -124,9 +124,9 @@ internal object Attachments {
                 "(GET /api/v1/$path/{${variable}Id}/files), one with ${module.pascal}.$plural.Update adds and removes them",
             "when a $entity has a state in which it refuses an update, refuse its files in that state too: ${entity}FilesController.owner",
             "deleting a $entity through the unit of work removes its files; where rows go another way (SQL) call RecordFiles.removeAll",
-            "the host needs a folder for the files that is kept and backed up with the database: " +
-                "eolent.files.folder (EOLENT_FILES_FOLDER; ./files under the dev profile, none in production); in deploy/compose.yaml " +
-                "give the host a volume for it and set EOLENT_FILES_FOLDER to its path",
+            "the files are kept in a folder (eolent.files.folder; ./files under the dev profile): deploy/compose.yaml " +
+                "mounts the volume files at /files for the host (EOLENT_FILES_FOLDER) and deploy/backup.sh copies the files " +
+                "that have a row; with an S3 bucket instead (FILES_S3_BUCKET in deploy/.env) they are not in the backup (DEPLOYMENT.md)",
             "./gradlew build    (the generated test runs on a real database)",
         )
     }

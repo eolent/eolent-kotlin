@@ -12,6 +12,9 @@ RUN --mount=type=cache,target=/root/.gradle \
 # The runtime: a JRE on Alpine (its busybox has the wget of the health check), the host as an unprivileged user.
 FROM eclipse-temurin:25-jre-alpine
 RUN addgroup -S app && adduser -S app -G app
+# The folder of the files of records (the volume `files` of deploy/compose.yaml): a new volume takes its owner from here,
+# so the unprivileged host can write to it.
+RUN mkdir /files && chown app:app /files
 WORKDIR /app
 COPY --from=build /app .
 USER app

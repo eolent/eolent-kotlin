@@ -1,20 +1,34 @@
 # Restores a dump into the live database: checks it first, then stops the host, drops and recreates the database,
 # restores, migrates (a current dump needs nothing; an older one is brought forward) and starts the stack again.
-#   bash restore.sh <dump> [--yes]        (without --yes it asks you to type the name of the database)
+#   bash restore.sh <dump> [--yes] [--keys-from <folder>] [--without-files]        (without --yes it asks you to type the name of the database)
+# The files of records (the files module) that the dump lists are checked in the folder `files` next to the dump before
+# anything is changed, and put on the volume `files` before the host starts. If one is missing or damaged it refuses;
+# --without-files restores anyway, with the files that are good: the others stay in the lists of their records and cannot be opened.
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-dump=""; yes=0; keys_from=""
+dump=""; yes=0; keys_from=""; without_files=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1; shift ;;
     --keys-from) keys_from="${2:?--keys-from needs a folder}"; shift 2 ;;
-    -*) die "Unknown argument: $1. Usage: bash restore.sh <dump> [--yes] [--keys-from <folder>]" ;;
+    --without-files) without_files=1; shift ;;
+    -*) die "Unknown argument: $1. Usage: bash restore.sh <dump> [--yes] [--keys-from <folder>] [--without-files]" ;;
     *) dump="$(abspath "$1")"; shift ;;
   esac
 done
-[ -n "$dump" ] || die "Usage: bash restore.sh <dump> [--yes]"
+[ -n "$dump" ] || die "Usage: bash restore.sh <dump> [--yes] [--keys-from <folder>] [--without-files]"
 verify_dump "$dump" || exit 1
+# Scratch files of this run, and what it unpacked, go whichever way it ends.
+lists="$(mktemp -d)"
+staged=""
+cleanup() {
+  rm -rf "$lists" "$staged"
+{{#PostgreSql}}
+  dc exec -T database rm -f /tmp/eolent-restore.dump >/dev/null 2>&1 || true
+{{/PostgreSql}}
+}
+trap cleanup EXIT
 # The key ring of the dump, when one was backed up with it: checked before anything changes, put back before the start.
 keys=""
 if [ -n "$keys_from" ]; then
@@ -23,7 +37,6 @@ if [ -n "$keys_from" ]; then
   [ "$(sha256_of "$keys")" = "$(cut -d' ' -f1 < "$keys.sha256")" ] || die "The checksum of $(basename "$keys") does not match: nothing was changed."
   # Unpacked beside deploy/keys and checked before the database is touched: it holds keys, and the key .env names.
   staged="$(mktemp -d "$DEPLOY_DIR/.keys-restore.XXXXXX")"
-  trap 'rm -rf "$staged"' EXIT
   ( umask 027; tar -C "$staged" -xf "$keys" ) || die "$(basename "$keys") does not unpack: nothing was changed."
   ls "$staged"/*.key >/dev/null 2>&1 || die "$(basename "$keys") holds no key: nothing was changed."
   current="$(env_value EOLENT_SECRETS_CURRENT_KEY)"
@@ -40,8 +53,32 @@ if [ "$yes" != 1 ]; then
   [ "$answer" = "$DB" ] || die "Not confirmed: nothing was changed."
 fi
 {{#PostgreSql}}
-
 dc cp "$dump" database:/tmp/eolent-restore.dump >/dev/null 2>&1 || die "Could not copy the dump into the database container: nothing was changed."
+dump_holds_files() { dc exec -T database pg_restore --list /tmp/eolent-restore.dump 2>/dev/null | grep -q ' TABLE public eolent_files '; }
+{{/PostgreSql}}
+{{#MySql}}
+dump_holds_files() { grep -q 'CREATE TABLE `eolent_files`' "$dump"; }
+{{/MySql}}
+# The files of records: what the dump lists must be in the folder `files` next to it, with the right checksums, before
+# anything is dropped.
+: > "$lists/good"
+files="$(files_folder "$dump")"
+if files_in_bucket; then
+  echo "NOTE: the files of records are in the bucket (FILES_S3_BUCKET), not in this backup: this restore does not touch them. The rows must match the objects of the bucket at the time of the backup (versioning, 7 days)." >&2
+elif [ -f "$dump.files" ]; then
+  valid_list "$dump.files" || die "The list $dump.files is not what was written: nothing was changed."
+  bad_files "$dump.files" "$files" > "$lists/bad"
+  LC_ALL=C comm -23 <(file_paths "$dump.files") "$lists/bad" > "$lists/good"
+  if [ -s "$lists/bad" ]; then
+    problem="$(count_lines "$lists/bad") of the $(count_lines "$dump.files") files of this dump are missing in $files or damaged (first: $(head -n 1 "$lists/bad"))"
+    [ "$without_files" = 1 ] || die "$problem. Copy the folder files of the backup next to the dump, or restore anyway with --without-files. Nothing was changed."
+    echo "WARNING: $problem. They stay in the lists of their records and cannot be opened." >&2
+  fi
+elif dump_holds_files; then
+  [ "$without_files" = 1 ] || die "This dump holds files of records, but their list $dump.files is missing. Copy it next to the dump with the folder files, or restore anyway with --without-files. Nothing was changed."
+  echo "WARNING: there is no list of the files of this dump ($dump.files): only files that are still on the volume files can be opened." >&2
+fi
+{{#PostgreSql}}
 # The dump must restore before the live database is dropped: a trial into a scratch database first (the archive's table
 # of contents alone says nothing about its data).
 trial="eolent_restore_trial_$$"
@@ -62,7 +99,6 @@ dc exec -T database pg_restore -U "$DB_USER" -d "$DB" --no-owner --exit-on-error
 dc exec -T database rm -f /tmp/eolent-restore.dump
 {{/PostgreSql}}
 {{#MySql}}
-
 tail -n 1 "$dump" | grep -q "Dump completed" || die "$(basename "$dump") is not a complete dump: nothing was changed."
 # The dump must import before the live database is dropped: a trial import into a scratch database first.
 trial="eolent_restore_trial_$$"
@@ -86,6 +122,10 @@ if [ -n "$keys" ]; then
   chmod 0640 "$staged"/*.key
   mv "$staged"/*.key "$KEYS_DIR"/ \
     || { trap - EXIT; die "The database $DB is restored but the key ring is NOT: copy the .key files of $staged into deploy/keys, then run: docker compose run --rm migrate && docker compose up -d (in deploy/)."; }
+fi
+if [ -s "$lists/good" ]; then
+  echo "Putting $(count_lines "$lists/good") file(s) back on the volume files."
+  COPYFILE_DISABLE=1 tar -C "$files" -cf - -T "$lists/good" | dc run --rm --no-deps -T --entrypoint tar host -C /files -xf - || die "The files could not be restored: the database $DB is restored but the host is NOT started. Fix the cause, then run this script again."
 fi
 echo "Migrating (a no-op for a current dump)."
 dc run --rm migrate || die "The migration failed: the database $DB is restored but the host is NOT started. Fix the cause, then run: docker compose up -d (in deploy/)."

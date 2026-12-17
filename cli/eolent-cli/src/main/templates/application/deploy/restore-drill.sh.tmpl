@@ -1,5 +1,6 @@
 # The proof that a backup restores: the dump goes into a scratch database next to the live one (the live data is never
-# touched), and PASS is printed only when the checksum, the restore and the manifest match and a {{ProofWhat}} exists.
+# touched), and PASS is printed only when the checksum, the restore and the manifest match, every file of a record that the
+# restored rows name (the files module) is in the folder `files` next to the dump with the right checksum, and a {{ProofWhat}} exists.
 #   bash restore-drill.sh [<dump>] [--folder <folder>]      (the newest dump of deploy/backups by default)
 set -euo pipefail
 EOLENT_FAIL_PREFIX="FAIL: "
@@ -18,10 +19,12 @@ done
 [ -n "$dump" ] || { echo "FAIL: there is no dump in $folder."; exit 1; }
 scratch="eolent_drill_$(date -u +%Y%m%d%H%M%S)_$$"
 reported=0
+lists=""
 fail() { reported=1; echo "FAIL: $*"; exit 1; }
 cleanup() {
   local code=$?
   if [ "$code" != 0 ] && [ "$reported" != 1 ]; then echo "FAIL: the drill stopped unexpectedly (exit $code)."; fi
+  [ -z "$lists" ] || rm -rf "$lists"
 {{#PostgreSql}}
   sql_in -d postgres -c "DROP DATABASE IF EXISTS $scratch WITH (FORCE)" >/dev/null 2>&1 || true
   dc exec -T database rm -f /tmp/eolent-drill.dump >/dev/null 2>&1 || true
@@ -73,4 +76,19 @@ if [ "$restored" != "$expected" ]; then
   fail "the restored database differs from the manifest (first difference: $difference)"
 fi
 [ "${tenants:-0}" -ge 1 ] || fail "the restored database has no {{ProofWhat}}."
-echo "PASS: $(basename "$dump") restores, and its $(grep -c '^table|' "$dump.counts") tables match the manifest; $tenants {{ProofWhat}}(s) are in it.$key_note"
+# The files of records: what the restored rows say, not what the list of the backup says.
+filesnote=""
+if files_in_bucket; then
+  filesnote=" The files of records are in a bucket and are not part of this check."
+elif has_files_table "$scratch"; then
+  lists="$(mktemp -d)"
+  files_rows_of "$scratch" > "$lists/rows" || fail "the files of the restored database could not be listed."
+  valid_list "$lists/rows" || fail "the restored database names a file in a way this script does not know."
+  [ -f "$dump.files" ] && valid_list "$dump.files" || fail "the list $dump.files is missing or is not what was written."
+  # Every file the rows name is in the list of the backup (on MySQL the list may name more: rows that came or went during the dump).
+  [ -z "$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$lists/rows") <(LC_ALL=C sort -u "$dump.files"))" ] || fail "the list $dump.files lacks files that the restored rows name."
+  bad_files "$lists/rows" "$(files_folder "$dump")" > "$lists/bad"
+  [ ! -s "$lists/bad" ] || fail "$(count_lines "$lists/bad") of the $(count_lines "$lists/rows") files are missing in $(files_folder "$dump") or damaged (first: $(head -n 1 "$lists/bad")). If the volume still has them, remove the damaged copies and run backup.sh again: it copies what is not there."
+  filesnote=" All $(count_lines "$lists/rows") file(s) of records are there with the right checksum."
+fi
+echo "PASS: $(basename "$dump") restores, and its $(grep -c '^table|' "$dump.counts") tables match the manifest; $tenants {{ProofWhat}}(s) are in it.$filesnote$key_note"

@@ -1,5 +1,10 @@
 # A backup of the database while the application runs: deploy/backups/app-<UTC time>.dump, its manifest (.counts) and
 # its SHA-256 (.sha256). Dumps older than --keep days go, but never the newest. Prints the dump's path.
+# When the application stores files of records (the files module) it also writes app-<UTC time>.dump.files, the list of
+# the files of that dump, and copies the files that the folder `files` next to the dumps does not have yet (one copy for
+# all dumps: a file never changes). The files come after the database, which is safe in this order: a file added in
+# between is only extra, and the content of a removed one stays on the volume for 7 days. A file leaves the folder when
+# no kept dump lists it. With FILES_S3_BUCKET in .env the files are in a bucket and NOT in the backup (DEPLOYMENT.md).
 #   bash backup.sh [--to <folder>] [--keep <days, 14>]
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -24,7 +29,7 @@ if has_keys; then key_dir="$(key_backup_dir "$keys_to" "$dir")" || exit 1; fi
 database_running || die "The database is not running (docker compose up -d database)."
 {{#PostgreSql}}
 
-dc exec -T database rm -f /tmp/eolent-backup.dump /tmp/eolent-backup.counts /tmp/eolent-backup.failed
+dc exec -T database rm -f /tmp/eolent-backup.dump /tmp/eolent-backup.counts /tmp/eolent-backup.files /tmp/eolent-backup.failed
 # The dump and the row counts of the manifest come from one snapshot, so the drill can compare them exactly.
 sql_in -d "$DB" -tA -f - >/dev/null <<SQL
 BEGIN ISOLATION LEVEL REPEATABLE READ;
@@ -34,25 +39,49 @@ SELECT pg_export_snapshot() AS snapshot \gset
 \o /tmp/eolent-backup.counts
 $MANIFEST_SQL
 \o
+SELECT to_regclass('public.eolent_files') IS NOT NULL AS has_files \gset
+\if :has_files
+\o /tmp/eolent-backup.files
+$FILES_SQL
+\o
+\endif
 COMMIT;
 SQL
-cleanup_container() { dc exec -T database rm -f /tmp/eolent-backup.dump /tmp/eolent-backup.counts /tmp/eolent-backup.failed >/dev/null 2>&1 || true; }
+cleanup_container() { dc exec -T database rm -f /tmp/eolent-backup.dump /tmp/eolent-backup.counts /tmp/eolent-backup.files /tmp/eolent-backup.failed >/dev/null 2>&1 || true; }
 if dc exec -T database test -f /tmp/eolent-backup.failed; then cleanup_container; die "pg_dump failed: no backup was made (older backups are untouched)."; fi
 dc exec -T database pg_restore --list /tmp/eolent-backup.dump >/dev/null 2>&1 || { cleanup_container; die "The dump is not a readable archive: no backup was made."; }
 dc cp database:/tmp/eolent-backup.dump "$dump" >/dev/null 2>&1 || die "Could not copy the dump out of the database container."
 dc cp database:/tmp/eolent-backup.counts "$dump.counts" >/dev/null 2>&1 || { rm -f "$dump"; die "Could not copy the manifest out of the database container."; }
+if files_in_bucket; then
+  :
+elif dc exec -T database test -f /tmp/eolent-backup.files; then
+  dc cp database:/tmp/eolent-backup.files "$dump.files" >/dev/null 2>&1 && valid_list "$dump.files" || { rm -f "$dump" "$dump.counts" "$dump.files"; cleanup_container; die "Could not read the list of the files out of the database: no backup was made."; }
+fi
 cleanup_container
 {{/PostgreSql}}
 {{#MySql}}
 
+# The files of records: the list is read before the dump and after it, and both are kept, because mysqldump's snapshot
+# cannot be shared with a query. Every file the dump names is then in the list (a row added or removed meanwhile makes the
+# list longer, never shorter); the drill checks the rows it restores against the list.
+files_before=""
+if ! files_in_bucket && has_files_table "$DB"; then files_before="$(files_rows_of "$DB")" || die "Could not read the files of the database: no backup was made."; fi
 # One consistent snapshot of every InnoDB table, without locking the application out (--single-transaction).
 as_root dc exec -T -e MYSQL_PWD database \
   mysqldump -u root --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF "$DB" > "$dump" \
   || { rm -f "$dump"; die "mysqldump failed: no backup was made (older backups are untouched)."; }
 tail -n 1 "$dump" | grep -q "Dump completed" || { rm -f "$dump"; die "The dump is incomplete: no backup was made."; }
 manifest_of "$DB" > "$dump.counts" || { rm -f "$dump" "$dump.counts"; die "The manifest could not be written: no backup was made."; }
+if ! files_in_bucket && has_files_table "$DB"; then
+  files_after="$(files_rows_of "$DB")" || { rm -f "$dump" "$dump.counts"; die "Could not read the files of the database: no backup was made."; }
+  printf '%s\n%s\n' "$files_before" "$files_after" | grep . | LC_ALL=C sort -u > "$dump.files" || true
+  valid_list "$dump.files" || { rm -f "$dump" "$dump.counts" "$dump.files"; die "The files of the database are not in the form this script knows: no backup was made."; }
+fi
 {{/MySql}}
-[ -s "$dump" ] && [ -s "$dump.counts" ] || { rm -f "$dump" "$dump.counts"; die "The backup is empty: nothing was written."; }
+if files_in_bucket; then
+  echo "NOTE: the files of records are in the bucket (FILES_S3_BUCKET), not in this backup. Turn on versioning of the bucket, expire noncurrent versions no sooner than 7 days and abort incomplete multipart uploads: see DEPLOYMENT.md." >&2
+fi
+[ -s "$dump" ] && [ -s "$dump.counts" ] || { rm -f "$dump" "$dump.counts" "$dump.files"; die "The backup is empty: nothing was written."; }
 sha256_of "$dump" > "$dump.sha256"
 if [ -n "$key_dir" ]; then
   keys="$(keys_of_dump "$key_dir" "$dump")"
@@ -61,13 +90,40 @@ if [ -n "$key_dir" ]; then
   sha256_of "$keys" > "$keys.sha256"
 fi
 
+# The files that are not in the folder yet. They arrive in a folder of their own and move to their place only when the
+# checksum is right, so an interrupted run never leaves half a file that looks like a copy. The copies that are there
+# already are not read again: the drill, which runs after every backup, checks all of them.
+files="$dir/files"
+if [ -f "$dump.files" ]; then
+  incoming="$files/.incoming"
+  rm -rf "$incoming" && mkdir -p "$incoming"
+  trap 'rm -rf "$incoming"' EXIT
+  while IFS= read -r line; do [ -f "$files/${line:66}" ] || printf '%s\n' "$line"; done < "$dump.files" > "$incoming/list"
+  if [ -s "$incoming/list" ]; then
+    # A file that is missing on the volume is left out here and found by the check after it.
+    cut -c67- "$incoming/list" | dc run --rm --no-deps -T --entrypoint sh host -c 'cd /files && while IFS= read -r f; do if [ -f "$f" ]; then printf "%s\n" "$f"; fi; done | tar -cf - -T -' 2>/dev/null | tar -xf - -C "$incoming" 2>/dev/null || true
+    bad_files "$incoming/list" "$incoming" > "$incoming/bad"
+    LC_ALL=C comm -23 <(file_paths "$incoming/list") "$incoming/bad" > "$incoming/good"
+    while IFS= read -r f; do mkdir -p "$files/$(dirname "$f")"; mv "$incoming/$f" "$files/$f"; done < "$incoming/good"
+    if [ -s "$incoming/bad" ]; then
+      die "INCOMPLETE: $dump was written with its key ring, but $(count_lines "$incoming/bad") of its $(count_lines "$dump.files") files could not be copied from the volume files (missing there, or not what was stored). First: $(head -n 1 "$incoming/bad"). No older backup was removed."
+    fi
+  fi
+fi
+
 cutoff="app-$(cutoff_stamp "$keep").dump"
 newest="$(newest_dump "$dir")"
 for old in "$dir"/app-*.dump; do
   [ "$old" != "$newest" ] || continue
   [[ "$(basename "$old")" < "$cutoff" ]] || continue
-  rm -f "$old" "$old.counts" "$old.sha256"
+  rm -f "$old" "$old.counts" "$old.sha256" "$old.files"
   [ -z "$key_dir" ] || rm -f "$(keys_of_dump "$key_dir" "$old")" "$(keys_of_dump "$key_dir" "$old").sha256"
 done
+# A file goes when no kept dump lists it. Only paths of the files module are looked at, and only after a complete backup.
+if [ -f "$dump.files" ]; then
+  cat "$dir"/app-*.dump.files | cut -c67- | LC_ALL=C sort -u > "$incoming/kept"
+  (cd "$files" && find . -type f | sed 's|^\./||' | { grep -E '^[0-9a-f]{32}/[0-9a-f]{2}/[0-9a-f]{32}$' || true; } | LC_ALL=C sort) > "$incoming/present"
+  LC_ALL=C comm -13 "$incoming/kept" "$incoming/present" | while IFS= read -r f; do rm -f "$files/$f"; done
+fi
 
 echo "$dump"

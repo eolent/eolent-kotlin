@@ -68,6 +68,21 @@ services:
       SPRING_DATASOURCE_USERNAME: app
       SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD}
       EOLENT_SECRETS_KEYS_PATH: /run/eolent/keys
+      # The files that people attach to records (the files module, when the application has it): in the folder /files, on
+      # the volume `files`, which backup.sh copies with the database. With FILES_S3_BUCKET set in .env the files go to that
+      # S3-compatible bucket instead and FILES_FOLDER is set empty there: they are then NOT in the backup (DEPLOYMENT.md).
+      EOLENT_FILES_FOLDER: ${FILES_FOLDER-/files}
+      EOLENT_FILES_S3_BUCKET: ${FILES_S3_BUCKET:-}
+      EOLENT_FILES_S3_ENDPOINT: ${FILES_S3_ENDPOINT:-}
+      EOLENT_FILES_S3_REGION: ${FILES_S3_REGION:-}
+      EOLENT_FILES_S3_PREFIX: ${FILES_S3_PREFIX:-}
+      EOLENT_FILES_S3_PATH_STYLE: ${FILES_S3_PATH_STYLE:-false}
+      EOLENT_FILES_S3_ACCESS_KEY: ${FILES_S3_ACCESS_KEY:-}
+      EOLENT_FILES_S3_SECRET_KEY: ${FILES_S3_SECRET_KEY:-}
+    # A key of its own replaces the one of x-host: the key ring again, then the files.
+    volumes:
+      - ./keys:/run/eolent/keys:ro
+      - files:/files
     depends_on:
       database:
         condition: service_healthy
@@ -80,6 +95,10 @@ services:
       # The migrate service did it: the host only checks.
       SPRING_FLYWAY_ENABLED: "false"
       EOLENT_DATA_MIGRATE: "false"
+    # A key of its own replaces the one of x-host: the key ring again, then the files.
+    volumes:
+      - ./keys:/run/eolent/keys:ro
+      - files:/files
     depends_on:
       database:
         condition: service_healthy
@@ -154,5 +173,6 @@ services:
 
 volumes:
   database-data:
+  files:
   caddy-data:
   caddy-config:
