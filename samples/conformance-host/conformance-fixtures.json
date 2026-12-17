@@ -74,7 +74,8 @@
       "secretSettings",
       "webhooks",
       "incomingWebhooks",
-      "describedResponses"
+      "describedResponses",
+      "files"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -91,6 +92,12 @@
   },
   "secretSettings": {
     "name": "Widgets.Register.ApiKey"
+  },
+  "files": {
+    "collectionPath": "/api/v1/widgets",
+    "createBody": { "name": "conformance widget with files" },
+    "maxBytes": 65536,
+    "recordsCanBeDeleted": true
   },
   "describedResponses": {
     "reads": [

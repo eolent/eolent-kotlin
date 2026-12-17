@@ -35,7 +35,13 @@
   "deployment": {
     "tenancy": "single",
     "hostOnlyPaths": ["/api/v1/tenants"],
-    "capabilities": ["audit", "concurrency", "idempotency", "localization"],
+    "capabilities": ["audit", "concurrency", "idempotency", "localization", "files"],
     "culture": "cs"
+  },
+  "files": {
+    "collectionPath": "/api/v1/widgets",
+    "createBody": { "name": "conformance widget with files" },
+    "maxBytes": 65536,
+    "recordsCanBeDeleted": true
   }
 }

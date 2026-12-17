@@ -1,0 +1,10 @@
+{
+  "Files.Upload.Rejected.Title": "Soubor byl odmítnut",
+  "Files.Upload.Rejected.Detail": "Kontrola této aplikace soubor odmítla.",
+  "Files.Upload.Empty.Title": "Soubor je prázdný",
+  "Files.Upload.TypeNotAllowed.Title": "Tento typ souboru není povolen",
+  "Files.Upload.ContentMismatch.Title": "Obsah neodpovídá typu souboru",
+  "Files.Upload.Empty.Detail": "Soubor nemá žádný obsah.",
+  "Files.Upload.TypeNotAllowed.Detail": "Tento typ souboru není povolen.",
+  "Files.Upload.ContentMismatch.Detail": "Obsah souboru neodpovídá jeho příponě."
+}
