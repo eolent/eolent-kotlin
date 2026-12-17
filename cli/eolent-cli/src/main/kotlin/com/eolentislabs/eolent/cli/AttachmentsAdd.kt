@@ -216,7 +216,8 @@ internal object Attachments {
                 settings,
                 (
                     text.trimEnd() +
-                        "\n# Where the files of records are kept in development (hub spec/files.md); a deployment sets EOLENT_FILES_FOLDER.\n" +
+                        "\n# Where the files of records are kept in development (hub spec/files.md);\n" +
+                        "# a deployment sets EOLENT_FILES_FOLDER.\n" +
                         "eolent.files.folder=./files\n"
                 ).toByteArray(),
                 "the development folder of the files",
