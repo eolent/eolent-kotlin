@@ -80,6 +80,10 @@ application's `src/test/kotlin/`.
   must name a row of the tenant (else 400), and a delete does not look for rows that still refer to the deleted
   one. Check that in the use case where it matters.
 - Never use another module's tables, entities or infrastructure; use its contracts and keep only its ids.
+- A client of an outside service lives in infrastructure and lets the kernel's `OutgoingCallFailure` through. The use
+  case in application catches it (`com.eolentislabs.eolent.kernel.outgoing`, in the core kernel; the application layer
+  never depends on `eolent-kernel-http`, and `./gradlew check` fails when it does) and switches on its `kind`: `NoAnswer`, the other side may have done the work
+  (read its state before repeating); `Refused`, it did not (map `status` to the module's own error).
 - A migration that is applied anywhere is never changed; add a new one.
 
 ## Tests

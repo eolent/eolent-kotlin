@@ -90,6 +90,10 @@ class NewApplicationTest {
         assertTrue(app.resolve("gradle/libs.versions.toml").readText().contains("eolent-kernel-data-postgresql"))
         assertFalse(app.resolve("build.gradle.kts").readText().contains("mysql-connector-j"))
         assertFalse(app.resolve("build.gradle.kts").readText().contains("{{"), "every placeholder is filled")
+        // `check` refuses eolent-kernel-http in an application layer (hub plan collection-actions-and-failure-kinds, decision 6).
+        val build = app.resolve("build.gradle.kts").readText()
+        assertTrue("name.endsWith(\"-application\")" in build && "it.name == \"eolent-kernel-http\"" in build, build)
+        assertTrue("tasks.named(\"check\") { dependsOn(eolentLayers) }" in build, build)
         // The development database's port comes from DB_PORT, on loopback only, so a second application on the machine can take
         // another port instead of using the database that already answers on 5432.
         assertTrue(app.resolve("compose.yaml").readText().contains("ports: [\"127.0.0.1:\${DB_PORT:-5432}:5432\"]"))
