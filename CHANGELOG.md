@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Fixed:** `GroupMappingRecorderService.flush()` also waits (at most five seconds) for a batch the background thread already took off the queue, so the report of the mapping read right after it shows every group of a token. Before, a report could show part of a token's groups, and `GroupMappingApiTest` failed now and then on CI.
+
 ## 0.2.0-alpha.12
 
 An outside service's failure is one type with four kinds, in `eolent-kernel` so the application layer can decide, and a generated application's application layer may no longer depend on `eolent-kernel-http`. The command line writes mirrors of an outside service (natural keys, server fields, `--no-create --no-update`) and row actions. Every list of the kit exports to Excel with the names of linked records. Released on the shared version line with eolent-dotnet and eolent-react `0.2.0-alpha.12`; the command line's web projects use `@eolent/web` and the `@eolent/*` kit `0.2.0-alpha.12`.
