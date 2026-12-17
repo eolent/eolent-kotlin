@@ -78,7 +78,9 @@ public class GroupMappingRecorderService(
                 .forEach { recent.remove(it.key) }
         }
         recent[key] = now
-        if (queue.offer(SightingUpdate(kind, name, 1, seen))) unwritten.incrementAndGet()
+        // Counted before the worker can see it, so its write never takes the count below the updates still unwritten.
+        unwritten.incrementAndGet()
+        if (!queue.offer(SightingUpdate(kind, name, 1, seen))) unwritten.decrementAndGet()
     }
 
     /** Forgets which names were queued recently, so the next token of each is recorded again; for tests. */
