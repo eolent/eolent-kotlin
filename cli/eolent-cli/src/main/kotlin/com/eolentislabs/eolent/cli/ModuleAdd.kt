@@ -298,7 +298,6 @@ internal class EntityAdd(
                         module.manifest,
                     )}): eolent module add ${module.pascal} first",
                 )
-        if (attachments && !operations.update) return failed("$entity: ${Attachments.NEEDS_UPDATE}")
         val code = EntityCode(entity!!, fields, key)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
@@ -314,8 +313,7 @@ internal class EntityAdd(
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
         val next =
-            (guesses + next(module, plural, isolationSeeded, module.app) + EntityKeys.next(entity, key, operations)).let { base ->
-                base + attachmentsNext.filter { it !in base }
+            (guesses + next(module, plural, isolationSeeded, module.app) + EntityKeys.next(entity, key, operations) + attachmentsNext).distinct()
             }
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
@@ -495,6 +493,7 @@ internal class EntityAdd(
             !plural!!.matches(PASCAL) -> "the plural '$plural' must be PascalCase"
             command == COMMAND && args.option("module") == null -> "give the module: --module <Module>"
             command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
+            attachments && !operations.update -> "$entity: ${Attachments.NEEDS_UPDATE}"
             else -> fieldProblem ?: operations.problem(args)
         }
 

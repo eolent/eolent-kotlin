@@ -83,28 +83,25 @@ internal class WriteTools(
                     listOf("client", "add", text("service")!!, "--module", text("module")!!) + Inputs.optionWords(name, arguments)
                 }
 
-                "add_web_project" -> {
-                    listOf("web", "add")
-                }
-
-                "sync_web_client" -> {
-                    listOf("web", "sync")
-                }
-
-                "add_migration" -> {
-                    listOf("migrations", "add", text("name")!!)
-                }
-
-                "apply_migrations" -> {
-                    listOf("migrations", "apply")
-                }
-
                 else -> {
-                    return null to "no tool \"$name\""
+                    plainWords(name, text("name")) ?: return null to "no tool \"$name\""
                 }
             }
         return words to null
     }
+
+    // The tools that take no more than a name: the web project and the migrations.
+    private fun plainWords(
+        tool: String,
+        name: String?,
+    ): List<String>? =
+        when (tool) {
+            "add_web_project" -> listOf("web", "add")
+            "sync_web_client" -> listOf("web", "sync")
+            "add_migration" -> listOf("migrations", "add", name!!)
+            "apply_migrations" -> listOf("migrations", "apply")
+            else -> null
+        }
 
     private fun run(
         words: List<String>,

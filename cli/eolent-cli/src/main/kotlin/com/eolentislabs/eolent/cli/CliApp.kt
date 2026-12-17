@@ -48,6 +48,19 @@ class CliApp internal constructor(
         }
     }
 
+    // The commands that add something to a module: an action, a job, a client, the files of a record.
+    private fun integration(
+        words: String,
+        args: Args,
+        workingDirectory: Path,
+    ): Report =
+        when (words) {
+            "action add" -> ActionAdd(args, workingDirectory).run()
+            "job add" -> JobAdd(args, workingDirectory).run()
+            "client add" -> ClientAdd(args, workingDirectory).run()
+            else -> AttachmentsAdd(args, workingDirectory).run()
+        }
+
     private fun command(
         args: Args,
         workingDirectory: Path,
@@ -74,20 +87,8 @@ class CliApp internal constructor(
                 EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
             }
 
-            words == "action add" -> {
-                ActionAdd(args, workingDirectory).run()
-            }
-
-            words == "job add" -> {
-                JobAdd(args, workingDirectory).run()
-            }
-
-            words == "client add" -> {
-                ClientAdd(args, workingDirectory).run()
-            }
-
-            words == "attachments add" -> {
-                AttachmentsAdd(args, workingDirectory).run()
+            words in INTEGRATION_COMMANDS -> {
+                integration(words, args, workingDirectory)
             }
 
             // Main starts the server itself (it writes no report); here only its usage problems are left.
@@ -155,6 +156,8 @@ class CliApp internal constructor(
     }
 
     companion object {
+        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add")
+
         private const val USAGE_ERROR = "usage"
 
         /** The versions written at build time: this jar's (every Eolent artifact of the release has it), Kotlin's, Spring Boot's. */

@@ -19,7 +19,7 @@ internal class AttachmentsAdd(
 ) {
     fun run(): Report {
         val words = args.positional
-        val (module, entity) = words.getOrNull(2) to words.getOrNull(3)
+        val (module, entity) = words.getOrNull(MODULE_AT) to words.getOrNull(ENTITY_AT)
         if (module == null || entity == null || words.size > WORDS) {
             return failed("give the module and the entity: eolent attachments add <Module> <Entity>")
         }
@@ -58,6 +58,8 @@ internal class AttachmentsAdd(
 
         /** `attachments`, `add`, the module, the entity. */
         const val WORDS = 4
+        const val MODULE_AT = 2
+        const val ENTITY_AT = 3
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
     }
 }
@@ -123,7 +125,8 @@ internal object Attachments {
             "when a $entity has a state in which it refuses an update, refuse its files in that state too: ${entity}FilesController.owner",
             "deleting a $entity through the unit of work removes its files; where rows go another way (SQL) call RecordFiles.removeAll",
             "the host needs a folder for the files that is kept and backed up with the database: " +
-                "eolent.files.folder (EOLENT_FILES_FOLDER, ./files in development); in deploy/compose.yaml give the host a volume for it and set EOLENT_FILES_FOLDER to its path",
+                "eolent.files.folder (EOLENT_FILES_FOLDER, ./files in development); in deploy/compose.yaml " +
+                "give the host a volume for it and set EOLENT_FILES_FOLDER to its path",
             "./gradlew build    (the generated test runs on a real database)",
         )
     }
