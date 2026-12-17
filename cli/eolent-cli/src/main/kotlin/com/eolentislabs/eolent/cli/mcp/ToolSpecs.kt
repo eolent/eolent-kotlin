@@ -19,7 +19,7 @@ internal object ToolSpecs {
             "call or with what arguments. The tools and the command line do the same work (new_application = eolent new, add_module = " +
             "eolent module add, add_entity = eolent entity add, add_migration = eolent migrations add, add_web_project = eolent web " +
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
-            "eolent client add): a guide that " +
+            "eolent client add, add_attachments = eolent attachments add): a guide that " +
             "names a command means the tool beside it. Applying migrations " +
             "(eolent migrations apply, tool apply_migrations) is withheld unless the server was started with --allow-database: " +
             "without it, ask the person to run the command."
@@ -349,6 +349,14 @@ internal object ToolSpecs {
                                 "Leave out the native update (PATCH): no endpoint, no Update " +
                                     "permission. The use case keeps update.",
                             ),
+                        "attachments" to
+                            mapOf(
+                                "description" to "Give every record files (list, add, download and remove under its path), as " +
+                                    "add_attachments does for an entity that exists. Not with noUpdate: adding and removing a file " +
+                                    "take the Update permission.",
+                                "type" to "boolean",
+                                "default" to false,
+                            ),
                         "lookup" to lookup,
                         "rows" to rows,
                         "key" to
@@ -372,6 +380,26 @@ internal object ToolSpecs {
                         "dryRun" to flag(DRY_RUN),
                     ),
                     listOf("entity", "module"),
+                ),
+                Kind.WRITE,
+            ),
+            tool(
+                "add_attachments",
+                "Gives the records of an existing entity files (eolent attachments add, hub spec/files.md): list, add, download " +
+                    "and remove under /api/v1/<plural>/{id}/files. Who holds the entity's Read permission lists and downloads, who " +
+                    "holds its Update permission adds and removes, so an entity without its update operation (noUpdate) is refused. " +
+                    "The files go when the record is deleted. Writes the controller and its test, adds the four operations and the " +
+                    "dependency on the files module to module.json and wires the files module into the application (its build " +
+                    "files and eolent.files.folder); the files module creates its own tables. The next steps name the folder that " +
+                    "must be kept and backed up. A new entity gets the same with attachments of add_entity.",
+                schema(
+                    mapOf(
+                        "module" to text("The module of the entity."),
+                        "entity" to text("The entity whose records get files; it must exist (add_entity)."),
+                        "prefix" to prefix,
+                        "dryRun" to flag(DRY_RUN),
+                    ),
+                    listOf("module", "entity"),
                 ),
                 Kind.WRITE,
             ),

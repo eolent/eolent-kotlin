@@ -327,6 +327,47 @@ class IntegrationsCommandTest {
         assertFalse(manifest()["operations"].any { it["path"].asString().contains("/actions/") })
     }
 
+    @Test
+    fun `attachments add writes the controller and its test, four operations, the dependency, and wires the files module in`() {
+        val (code, report) = eolent(app, "attachments", "add", "Rates", "Rate")
+        assertEquals(0, code, report.toString())
+        val controller =
+            app
+                .resolve("modules/rates/rates-api/src/main/kotlin/com/example/tickets/rates/api/RateFilesController.kt")
+                .readText()
+        assertTrue("@GetMapping(\"/api/v1/rates/{rateId}/files/{fileId}/content\")" in controller, controller)
+        assertTrue("@EolentOperation(\"ratesRateFilesCreate\")" in controller && "{{" !in controller, controller)
+        assertTrue("RecordWithFiles(RateRow::class.java, \"Rates.Rate\")" in controller, controller)
+        val operations = manifest()["operations"].filter { it["operationId"].asString().startsWith("ratesRateFiles") }
+        assertEquals(
+            mapOf(
+                "ratesRateFilesList" to "Rates.Rates.Read",
+                "ratesRateFilesDownload" to "Rates.Rates.Read",
+                "ratesRateFilesCreate" to "Rates.Rates.Update",
+                "ratesRateFilesDelete" to "Rates.Rates.Update",
+            ),
+            operations.associate { it["operationId"].asString() to it["permission"].asString() },
+        )
+        assertEquals("files", manifest()["dependencies"].single()["name"].asString())
+        assertTrue("eolent-files = " in app.resolve("gradle/libs.versions.toml").readText())
+        assertTrue("implementation(libs.eolent.files)" in app.resolve("build.gradle.kts").readText())
+        assertTrue("implementation(libs.eolent.files)" in app.resolve("modules/rates/rates-api/build.gradle.kts").readText())
+        assertTrue("eolent.files.folder" in app.resolve("src/main/resources/application.properties").readText())
+        val test = app.resolve("src/test/kotlin/com/example/tickets/RateFilesTest.kt").readText()
+        assertTrue("MULTIPART_FORM_DATA" in test && "{{" !in test, test)
+        assertEquals(setOf("skipped"), statuses(eolent(app, "attachments", "add", "Rates", "Rate").second))
+        assertEquals(1, eolent(app, "attachments", "add", "Rates", "Nope").first)
+        // An entity without its update operation has no files.
+        assertEquals(0, eolent(app, "entity", "add", "Fixed", "--module", "Rates", "--field", "name:string:required", "--no-update").first)
+        assertEquals(1, eolent(app, "attachments", "add", "Rates", "Fixed").first)
+        val (refused, refusal) = eolent(app, "entity", "add", "Other", "--module", "Rates", "--no-update", "--attachments")
+        assertEquals(1, refused, refusal.toString())
+        assertFalse(app.resolve("modules/rates/rates-api/src/main/kotlin/com/example/tickets/rates/api/OtherFilesController.kt").exists())
+        val (added, entity) = eolent(app, "entity", "add", "Quote", "--module", "Rates", "--field", "name:string:required", "--attachments")
+        assertEquals(0, added, entity.toString())
+        assertTrue(manifest()["operations"].any { it["operationId"].asString() == "ratesQuoteFilesList" })
+    }
+
     private companion object {
         const val TIMEOUT_SECONDS = 120L
     }

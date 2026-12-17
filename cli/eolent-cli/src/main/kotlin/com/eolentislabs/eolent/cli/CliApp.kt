@@ -86,6 +86,10 @@ class CliApp internal constructor(
                 ClientAdd(args, workingDirectory).run()
             }
 
+            words == "attachments add" -> {
+                AttachmentsAdd(args, workingDirectory).run()
+            }
+
             // Main starts the server itself (it writes no report); here only its usage problems are left.
             // (Args.parse's own problems are reported before this.)
             args.positional.first() == "mcp" -> {
@@ -294,6 +298,7 @@ internal data class Args(
                 "--allow-database",
                 "--lookup",
                 "--no-run-permission",
+                "--attachments",
             )
         private val knownOptions =
             setOf(

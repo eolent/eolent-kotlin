@@ -71,6 +71,10 @@ internal class WriteTools(
                     listOf("action", "add", text("module")!!, text("entity")!!, text("verb")!!) + Inputs.actionWords(arguments)
                 }
 
+                "add_attachments" -> {
+                    listOf("attachments", "add", text("module")!!, text("entity")!!)
+                }
+
                 "add_job" -> {
                     listOf("job", "add", text("name")!!, "--module", text("module")!!) + Inputs.optionWords(name, arguments)
                 }
@@ -151,6 +155,7 @@ internal class WriteTools(
                 "eolent action add" to "add_action",
                 "eolent job add" to "add_job",
                 "eolent client add" to "add_client",
+                "eolent attachments add" to "add_attachments",
                 "eolent new" to "new_application",
             )
 
@@ -197,7 +202,7 @@ internal object Inputs {
 
     // The boolean inputs of the write tools: a value that is not true, false or null (the text "true", 1) is refused, so
     // a mistyped dryRun never falls back to a real run.
-    private val flags = listOf("dryRun", "web", "here", "ui", "delete", "noCreate", "noUpdate", "lookup", "runPermission")
+    private val flags = listOf("dryRun", "web", "here", "ui", "delete", "noCreate", "noUpdate", "lookup", "runPermission", "attachments")
 
     fun flag(
         arguments: Map<String, Any?>,
@@ -288,6 +293,7 @@ internal object Inputs {
         Arguments.text(arguments, "key")?.let { words += listOf("--key", it) }
         Arguments.text(arguments, "keyWithin")?.let { words += listOf("--key-within", it) }
         words += flag(arguments, "delete")
+        words += flag(arguments, "attachments")
         Arguments.text(arguments, "deletePermission")?.let { words += listOf("--delete-permission", it) }
         return words
     }

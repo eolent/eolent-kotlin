@@ -6,6 +6,7 @@ internal object HttpStatuses {
     const val CLIENT_ERROR_LAST: Int = 499
     const val SERVER_ERROR_FIRST: Int = 500
     const val SERVER_ERROR_LAST: Int = 599
+    const val BAD_REQUEST: Int = 400
     const val CONFLICT: Int = 409
     const val UNPROCESSABLE_CONTENT: Int = 422
 
