@@ -1,0 +1,151 @@
+package com.eolentislabs.eolent.files.api
+
+import com.eolentislabs.eolent.data.EolentSchema
+import com.eolentislabs.eolent.data.EolentSettingsAutoConfiguration
+import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
+import com.eolentislabs.eolent.data.ModuleSchema
+import com.eolentislabs.eolent.files.application.FileRows
+import com.eolentislabs.eolent.files.application.FileScanner
+import com.eolentislabs.eolent.files.application.FileStore
+import com.eolentislabs.eolent.files.application.FilesOptions
+import com.eolentislabs.eolent.files.application.RecordFiles
+import com.eolentislabs.eolent.files.application.RecordWithFiles
+import com.eolentislabs.eolent.files.infrastructure.FileCleanup
+import com.eolentislabs.eolent.files.infrastructure.FileCleanupLifecycle
+import com.eolentislabs.eolent.files.infrastructure.FilesOfDeletedRecords
+import com.eolentislabs.eolent.files.infrastructure.FolderFileStore
+import com.eolentislabs.eolent.files.infrastructure.JdbcFileRows
+import com.eolentislabs.eolent.kernel.audit.AuditEntryFactory
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.audit.OutboxWriter
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.settings.Settings
+import com.eolentislabs.eolent.web.api.ListCursors
+import jakarta.servlet.MultipartConfigElement
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.context.annotation.Bean
+import org.springframework.jdbc.core.simple.JdbcClient
+import tools.jackson.databind.json.JsonMapper
+import java.nio.file.Path
+import java.time.Clock
+import java.time.Duration
+import javax.sql.DataSource
+
+/** `eolent.files.*`: where the content of files is, which no tenant and no setting can change. */
+@ConfigurationProperties("eolent.files")
+public data class FilesProperties(
+    /** The folder of the content, on a volume that is backed up with the database. Required: an application that stores files must say where. */
+    val folder: String? = null,
+    /** How long content stays after its file was removed; at least seven days. */
+    val keepRemoved: Duration = FilesOptions.SHORTEST_KEEP_REMOVED,
+    /** How often the cleanup of content runs; it also runs at start. */
+    val cleanupInterval: Duration = Duration.ofDays(1),
+) {
+    public fun options(): FilesOptions = FilesOptions(folder, keepRemoved, cleanupInterval)
+}
+
+/**
+ * The files module (hub `spec/files.md`): its tables, the folder store, the cleanup of content, and the services that the
+ * module of a record uses to give its records files. The operations belong to that module's own controller; register
+ * every entity that has files as a [RecordWithFiles] bean, so that its files go with the row.
+ */
+@AutoConfiguration(after = [EolentUnitOfWorkAutoConfiguration::class, EolentSettingsAutoConfiguration::class])
+@EnableConfigurationProperties(FilesProperties::class)
+public class FilesAutoConfiguration {
+    @Bean
+    public fun eolentFilesSchema(): ModuleSchema = ModuleSchema("files")
+
+    /**
+     * No size limit of the servlet container for a multipart request: the limit is the setting `Files.Upload.MaxBytes`,
+     * which the module checks while it reads the file. (The container stores a part in a temporary file first, so a
+     * deployment that must refuse a huge request early also limits it at its proxy.)
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentFilesMultipart(): MultipartConfigElement = MultipartConfigElement("", -1L, -1L, THRESHOLD)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentFileRows(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): FileRows = JdbcFileRows(JdbcClient.create(dataSource), schema.vendor)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentFileStore(properties: FilesProperties): FileStore =
+        FolderFileStore(properties.folder?.takeIf { it.isNotBlank() }?.let { Path.of(it).toAbsolutePath() })
+
+    @Bean
+    @ConditionalOnMissingBean
+    @Suppress("LongParameterList")
+    public fun eolentRecordFiles(
+        rows: FileRows,
+        store: FileStore,
+        scanners: ObjectProvider<FileScanner>,
+        settings: Settings,
+        audit: ObjectProvider<AuditTrail>,
+        entries: ObjectProvider<AuditEntryFactory>,
+        writer: ObjectProvider<OutboxWriter>,
+        ids: ObjectProvider<IdGenerator>,
+        clock: ObjectProvider<Clock>,
+    ): RecordFiles {
+        val time = clock.getIfAvailable { Clock.systemUTC() }
+        return RecordFiles(
+            rows,
+            store,
+            scanners.orderedStream().toList(),
+            settings,
+            audit.ifAvailable,
+            entries.ifAvailable,
+            writer.ifAvailable,
+            ids.getIfAvailable { UuidV7Generator(time) },
+            time,
+        )
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRecordFilesApi(
+        files: RecordFiles,
+        unitOfWork: UnitOfWork,
+        cursors: ListCursors,
+        idempotency: ObjectProvider<IdempotencyStore>,
+        json: JsonMapper,
+    ): RecordFilesApi = RecordFilesApi(files, unitOfWork, cursors, idempotency.ifAvailable, json)
+
+    /** The files of a deleted record go with it, in the same unit of work. */
+    @Bean
+    public fun eolentFilesOfDeletedRecords(
+        records: ObjectProvider<RecordWithFiles>,
+        files: ObjectProvider<RecordFiles>,
+    ): DeletionHandler = FilesOfDeletedRecords(records.orderedStream().toList()) { files.getObject() }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentFileCleanup(
+        rows: FileRows,
+        store: FileStore,
+        properties: FilesProperties,
+        clock: ObjectProvider<Clock>,
+    ): FileCleanup = FileCleanup(rows, store, properties.options(), clock.getIfAvailable { Clock.systemUTC() })
+
+    @Bean
+    public fun eolentFileCleanupLifecycle(
+        cleanup: FileCleanup,
+        store: FileStore,
+        properties: FilesProperties,
+    ): FileCleanupLifecycle = FileCleanupLifecycle(cleanup, store, properties.options())
+
+    private companion object {
+        const val THRESHOLD = 1_048_576
+    }
+}

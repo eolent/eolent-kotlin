@@ -1,0 +1,28 @@
+{
+  "manifestVersion": "0.2",
+  "name": "files",
+  "version": "0.2.0-alpha.11",
+  "displayName": "Files",
+  "description": "Stores the files that other modules attach to their records (spec/files.md). It has no HTTP operations: they belong to the module of the record.",
+  "settings": [
+    { "name": "Files.Upload.MaxBytes", "displayName": "Largest file", "description": "In bytes.", "valueType": "integer", "default": 26214400, "scope": "global" },
+    { "name": "Files.Upload.AllowedTypes", "displayName": "Allowed file types", "description": "Extensions, comma-separated.", "valueType": "string", "default": "pdf,png,jpg,jpeg,gif,webp,docx,xlsx,pptx,doc,xls,ppt,odt,ods,odp,txt,csv,eml,msg,zip", "scope": "global" }
+  ],
+  "entities": [
+    { "name": "StoredFile", "tenancy": "tenantScoped", "auditing": true, "description": "A file that belongs to a record of another module. Every download is audited as well (spec/files.md, section 7)." }
+  ],
+  "events": [
+    { "name": "files.file.added", "direction": "publishes", "entity": "StoredFile", "description": "A file was added to a record. The data describes the file and names the record, never the content." },
+    { "name": "files.file.removed", "direction": "publishes", "entity": "StoredFile", "description": "The row of a file was removed, by a person or with its record." }
+  ],
+  "errors": [
+    { "code": "Files.Upload.Rejected", "status": 422, "description": "The scanner of the deployment refused the content." },
+    { "code": "Files.Upload.Empty", "status": 400, "description": "Validation item: the file has no content." },
+    { "code": "Files.Upload.TypeNotAllowed", "status": 400, "description": "Validation item: the extension is not in Files.Upload.AllowedTypes." },
+    { "code": "Files.Upload.ContentMismatch", "status": 400, "description": "Validation item: the content is not of the type that the extension says." }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": ["i18n/files/en.json", "i18n/files/cs.json"]
+  }
+}

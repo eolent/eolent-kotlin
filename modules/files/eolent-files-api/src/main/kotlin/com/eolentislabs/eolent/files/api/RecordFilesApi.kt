@@ -1,0 +1,310 @@
+package com.eolentislabs.eolent.files.api
+
+import com.eolentislabs.eolent.files.application.FileOwner
+import com.eolentislabs.eolent.files.application.FilePage
+import com.eolentislabs.eolent.files.application.FilePosition
+import com.eolentislabs.eolent.files.application.FileSort
+import com.eolentislabs.eolent.files.application.FileUpload
+import com.eolentislabs.eolent.files.application.RecordFiles
+import com.eolentislabs.eolent.files.application.StoredFile
+import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyKeys
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse
+import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.web.api.ListCursors
+import com.eolentislabs.eolent.web.api.ListPage
+import com.eolentislabs.eolent.web.api.ListRequest
+import com.eolentislabs.eolent.web.api.page
+import com.fasterxml.jackson.annotation.JsonInclude
+import jakarta.servlet.ServletException
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.http.ContentDisposition
+import tools.jackson.databind.json.JsonMapper
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.util.UUID
+
+/** A file as the API shows it (hub `spec/files.md` section 5): never the checksum or where the content is. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public data class FileItem(
+    val id: UUID,
+    val name: String,
+    val contentType: String,
+    val size: Long,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+    val createdBy: UUID?,
+    val createdByName: String?,
+) {
+    internal companion object {
+        fun of(file: StoredFile) =
+            FileItem(file.id, file.name, file.contentType, file.size, file.createdAt, file.createdAt, file.createdBy, file.createdByName)
+    }
+}
+
+/**
+ * The operations on the files of a record (hub `spec/files.md` section 5), for the controller of the record's module:
+ * its manifest declares the four operations and their permissions (Read lists and downloads, Update adds and removes),
+ * its controller checks that the record exists and delegates here. `eolent attachments add` writes that controller.
+ */
+public class RecordFilesApi(
+    private val files: RecordFiles,
+    private val unitOfWork: UnitOfWork,
+    private val cursors: ListCursors,
+    private val idempotency: IdempotencyStore?,
+    private val json: JsonMapper,
+) {
+    /** One page of the files of [owner]. */
+    public fun list(
+        owner: FileOwner,
+        request: ListRequest,
+    ): ListPage<FileItem> {
+        val key = request.sort.first()
+        val sort =
+            when (key.property) {
+                "name" -> FileSort.NAME
+                "size" -> FileSort.SIZE
+                else -> FileSort.CREATED_AT
+            }
+        val after = request.after.takeIf { it.isNotEmpty() }?.let { position(owner, it, sort) }
+        // One more than the page, to know whether there is a next one.
+        val found = files.list(owner, FilePage(sort, key.descending, request.limit + 1, after))
+        val items = found.take(request.limit)
+        val total = if (request.includeTotal) files.count(owner).toLong() else null
+        val place = { f: FileItem ->
+            listOf(
+                owner.id,
+                when (sort) {
+                    FileSort.NAME -> f.name
+                    FileSort.SIZE -> f.size.toString()
+                    FileSort.CREATED_AT -> f.createdAt.toString()
+                },
+                f.id.toString(),
+            )
+        }
+        return cursors.page(items.map(FileItem::of), request, found.size > request.limit, place, total)
+    }
+
+    /**
+     * Adds the file of a `multipart/form-data` request (the part `file`) and writes the `201` answer, itself, so that a
+     * repeated request with the same `Idempotency-Key` can be answered from the first without storing the content twice
+     * (the key is bound to the name and the SHA-256 of the file, not to the framing of the message).
+     */
+    public fun upload(
+        owner: FileOwner,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        val key = idempotencyKey(request)
+        val prepared = files.prepare(owner, readUpload(request))
+        val subject = if (key == null) null else subject()
+        val hash =
+            IdempotencyKeys.requestHash(
+                "POST",
+                request.requestURI,
+                null,
+                (prepared.name + "\u0000" + prepared.checksum).toByteArray(StandardCharsets.UTF_8),
+            )
+        val store = idempotency
+        if (key != null && subject != null && store != null) {
+            val existing = store.find(subject, key)
+            if (existing != null) {
+                files.discard(prepared)
+                return replay(store, subject, key, hash, existing, response)
+            }
+        }
+        val added =
+            try {
+                unitOfWork.run { outbox ->
+                    if (key != null && subject != null && store != null) store.claim(subject, key, hash)
+                    files.add(prepared, outbox)
+                }
+            } catch (conflict: IdempotencyConflictException) {
+                // Another request with the same key committed first: this one saved nothing and answers from it.
+                files.discard(prepared)
+                val winner = store?.let { s -> subject?.let { s.find(it, key!!) } } ?: throw unavailable(conflict)
+                return replay(store, subject!!, key!!, hash, winner, response)
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: Exception,
+            ) {
+                files.discard(prepared)
+                throw failure
+            }
+        val body = json.writeValueAsBytes(FileItem.of(added))
+        write(response, IdempotencyResponse(CREATED, JSON, null, null, body))
+        if (key != null && subject != null && store != null) {
+            try {
+                store.complete(subject, key, IdempotencyResponse(CREATED, JSON, null, null, body))
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+            ) {
+                // The work is committed and answered; the key then protects it only until its claim expires.
+                System
+                    .getLogger(
+                        RecordFilesApi::class.java.name,
+                    ).log(System.Logger.Level.WARNING, "The answer of an upload could not be stored", failure)
+            }
+        }
+    }
+
+    /** Writes the content of a file as a download that nothing renders or caches; the opening is audited first. */
+    public fun download(
+        owner: FileOwner,
+        fileId: String,
+        response: HttpServletResponse,
+    ) {
+        val opened = files.open(owner, parse(fileId)) ?: throw NotFoundException()
+        opened.use {
+            val file = it.file
+            response.status = HttpServletResponse.SC_OK
+            response.contentType = file.contentType
+            response.setContentLengthLong(file.size)
+            response.setHeader(
+                "Content-Disposition",
+                ContentDisposition
+                    .attachment()
+                    .filename(file.name, StandardCharsets.UTF_8)
+                    .build()
+                    .toString(),
+            )
+            response.setHeader("X-Content-Type-Options", "nosniff")
+            response.setHeader("Content-Security-Policy", "default-src 'none'; sandbox")
+            response.setHeader("Cache-Control", "private, no-store")
+            it.content.copyTo(response.outputStream)
+        }
+    }
+
+    /** Removes a file of [owner]; `404` when the record has no such file. */
+    public fun remove(
+        owner: FileOwner,
+        fileId: String,
+        response: HttpServletResponse,
+    ) {
+        val id = parse(fileId)
+        if (!unitOfWork.run { outbox -> files.remove(owner, id, outbox) }) throw NotFoundException()
+        response.status = HttpServletResponse.SC_NO_CONTENT
+    }
+
+    private fun parse(id: String): UUID = runCatching { UUID.fromString(id) }.getOrNull() ?: throw NotFoundException()
+
+    private fun position(
+        owner: FileOwner,
+        after: List<String>,
+        sort: FileSort,
+    ): FilePosition {
+        // The cursor belongs to the record it was made for.
+        val invalid = ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("cursor"))
+        if (after.size != POSITION || after[0] != owner.id) throw invalid
+        val id = runCatching { UUID.fromString(after[2]) }.getOrNull() ?: throw invalid
+        return try {
+            when (sort) {
+                FileSort.NAME -> FilePosition(id, name = after[1])
+                FileSort.SIZE -> FilePosition(id, size = after[1].toLong())
+                FileSort.CREATED_AT -> FilePosition(id, createdAt = Instant.parse(after[1]))
+            }
+        } catch (_: RuntimeException) {
+            throw invalid
+        }
+    }
+
+    private fun idempotencyKey(request: HttpServletRequest): String? {
+        val keys = request.getHeaders(HEADER)?.toList().orEmpty()
+        if (keys.isEmpty() || idempotency == null) return null
+        return keys.singleOrNull()?.takeIf(IdempotencyKeys::isValidKey)
+            ?: throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter(HEADER))
+    }
+
+    // A key belongs to the caller in the tenant.
+    private fun subject(): String {
+        val caller =
+            TenantContext.currentCaller ?: throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter(HEADER))
+        return "${caller.id}@${TenantContext.currentTenantId ?: "host"}"
+    }
+
+    private fun replay(
+        store: IdempotencyStore,
+        subject: String,
+        key: String,
+        hash: String,
+        found: IdempotencyRecord,
+        response: HttpServletResponse,
+    ) {
+        var record = found
+        val deadline = System.nanoTime() + WAIT_NANOS
+        while (true) {
+            if (record.requestHash != hash) throw PlatformException(PlatformErrors.IDEMPOTENCY_KEY_REUSE)
+            record.response?.let { return write(response, it) }
+            // The first request has claimed the key and not finished: give it a moment, then ask the client to come back.
+            if (System.nanoTime() >= deadline) throw unavailable(null)
+            Thread.sleep(POLL_MILLIS)
+            record = store.find(subject, key) ?: throw unavailable(null)
+        }
+    }
+
+    private fun write(
+        response: HttpServletResponse,
+        stored: IdempotencyResponse,
+    ) {
+        response.status = stored.status
+        stored.contentType?.let { response.contentType = it }
+        response.outputStream.write(stored.body)
+    }
+
+    private fun unavailable(cause: Throwable?) = PlatformException(PlatformErrors.UNAVAILABLE, cause = cause)
+
+    private fun readUpload(request: HttpServletRequest): FileUpload {
+        val malformed = ValidationException.of(PlatformErrors.Items.MALFORMED, ProblemLocation.Pointer("/file"))
+        if (request.contentType?.lowercase()?.startsWith("multipart/form-data") != true) throw malformed
+        val part =
+            try {
+                request.getPart("file")
+            } catch (_: ServletException) {
+                throw malformed
+            } catch (_: IOException) {
+                throw malformed
+            } catch (_: IllegalStateException) {
+                throw malformed
+            } ?: throw ValidationException.of(PlatformErrors.Items.REQUIRED, ProblemLocation.Pointer("/file"))
+        return FileUpload(nameOf(part.getHeader("Content-Disposition"), part.submittedFileName), part.inputStream)
+    }
+
+    // filename* (RFC 6266) when it is there, otherwise filename; a plain name may carry the escapes browsers use for a quote and line breaks.
+    private fun nameOf(
+        header: String?,
+        fallback: String?,
+    ): String? {
+        val parsed = header?.let { runCatching { ContentDisposition.parse(it) }.getOrNull() }?.filename ?: return fallback
+        val extended = header.contains("filename*", ignoreCase = true)
+        return if (extended) {
+            parsed
+        } else {
+            parsed
+                .replace(
+                    "%22",
+                    "\"",
+                ).replace("%0D", "\r")
+                .replace("%0A", "\n")
+                .replace("%0d", "\r")
+                .replace("%0a", "\n")
+        }
+    }
+
+    private companion object {
+        const val HEADER = "Idempotency-Key"
+        const val JSON = "application/json"
+        const val CREATED = 201
+        const val POSITION = 3
+        const val POLL_MILLIS = 50L
+        const val WAIT_NANOS = 10_000_000_000L
+    }
+}
