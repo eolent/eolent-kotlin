@@ -5,6 +5,8 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailure
+import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailureKind
 import com.eolentislabs.eolent.kernel.settings.InMemorySettingStore
 import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.Settings

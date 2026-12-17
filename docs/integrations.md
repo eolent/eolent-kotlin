@@ -29,7 +29,7 @@ What every client does, without code of its own:
 
 ### How a call fails: four kinds
 
-A call that fails throws `OutgoingCallFailure` with a `kind` (`OutgoingCallFailureKind`), whatever went wrong inside: the application switches on the kind and never names the exceptions of Apache HttpClient, Resilience4j or Spring's `RestClient` (the library's exception is its `cause`, for the log).
+A call that fails throws `OutgoingCallFailure` with a `kind` (`OutgoingCallFailureKind`), whatever went wrong inside: the application switches on the kind and never names the exceptions of Apache HttpClient, Resilience4j or Spring's `RestClient` (the library's exception is its `cause`, for the log). Both types are in the core kernel (`com.eolentislabs.eolent.kernel.outgoing`, `eolent-kernel`), not in `eolent-kernel-http`: the application layer, which depends only on the core kernel, can catch the failure, while the client that throws it stays in the infrastructure layer.
 
 | `kind` | What happened | What the other side did | What the caller usually does |
 | --- | --- | --- | --- |
@@ -42,17 +42,31 @@ A call that fails throws `OutgoingCallFailure` with a `kind` (`OutgoingCallFailu
 - **The caller's own cancellation stays a cancellation.** A call on a thread that is interrupted (a request whose client went away, a job that is stopping) ends with what the interruption raised and the thread's interrupt status set, never with a kind, so it is not reported as a failure of the other side and does not count against the circuit.
 - `OutgoingCallFailure` is an `EolentException` with the type `503 Eolent.Unavailable`, so an uncaught one is answered as every outgoing failure was before the kinds; `client` names the client.
 
+The client in the infrastructure layer lets the kernel's failure through; the use case in the application layer catches it and decides, because only it knows what the call meant (retry later, mark the booking "unknown, check with the supplier", or report the refusal):
+
 ```kotlin
+// infrastructure: HttpSupplierClient, which implements the application's SupplierClient
+override fun confirm(reference: String): Booking =
+    client.post().uri("/bookings/{ref}/confirm", reference).retrieve().body(Booking::class.java)!! // may throw OutgoingCallFailure
+
+// application: the use case, with imports from com.eolentislabs.eolent.kernel.outgoing only
 fun confirm(reference: String): Booking =
     try {
-        client.post().uri("/bookings/{ref}/confirm", reference).retrieve().body(Booking::class.java)!!
+        supplier.confirm(reference)
     } catch (failure: OutgoingCallFailure) {
-        throw when {
-            failure.kind == OutgoingCallFailureKind.Refused && failure.status == 409 ->
-                ModuleException(BookingErrors.UNAVAILABLE, "The supplier refused the booking.", mapOf("reference" to reference))
-            failure.kind == OutgoingCallFailureKind.NoAnswer ->
+        throw when (failure.kind) {
+            // the other side answered and refused: it did not do the work
+            OutgoingCallFailureKind.Refused ->
+                if (failure.status == 409) {
+                    ModuleException(BookingErrors.UNAVAILABLE, "The supplier refused the booking.", mapOf("reference" to reference))
+                } else {
+                    failure
+                }
+            // the other side may have done the work: mark the booking unknown, the next refresh checks it
+            OutgoingCallFailureKind.NoAnswer ->
                 PlatformException(PlatformErrors.UNAVAILABLE, "The supplier did not answer; the next refresh checks the booking.", failure)
-            else -> failure // 503 Eolent.Unavailable
+            // nothing was sent
+            OutgoingCallFailureKind.NotConfigured, OutgoingCallFailureKind.CircuitOpen -> failure // 503 Eolent.Unavailable
         }
     }
 ```
