@@ -179,6 +179,8 @@ add_file() { # <name, 32 hex characters> <content>
 add_file aa000000000000000000000000000001 'the first file'
 add_file bb000000000000000000000000000002 'the second file'
 [[ "$(sql 'select count(*) from eolent_files')" == 2 ]] || fail "the rows of the files were not written"
+folder_env() { compose config --format json | jq -r '.services.host.environment.EOLENT_FILES_FOLDER'; }
+[[ "$(folder_env)" == /files && "$(FILES_S3_BUCKET=b folder_env)" == /files && -z "$(FILES_S3_BUCKET=b FILES_FOLDER= folder_env)" ]] || fail "the folder of the files does not follow FILES_FOLDER (a bucket needs FILES_FOLDER= empty)"
 echo "ok    the host's own user writes files to the volume files; their rows are in eolent_files"
 sql "create table kit_check_writes (n int)" > /dev/null
 ( for n in $(seq 1 600); do sql "insert into kit_check_writes values ($n)" > /dev/null 2>&1 || true; sleep 0.05; done ) &

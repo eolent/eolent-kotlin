@@ -23,7 +23,9 @@ verify_dump "$dump" || exit 1
 lists="$(mktemp -d)"
 staged=""
 cleanup() {
-  rm -rf "$lists" "$staged"
+  rm -rf "$lists"
+  # The unpacked key ring stays for the operator when it could not be put back (keep_staged).
+  [ "${keep_staged:-0}" = 1 ] || rm -rf "$staged"
 {{#PostgreSql}}
   dc exec -T database rm -f /tmp/eolent-restore.dump >/dev/null 2>&1 || true
 {{/PostgreSql}}
@@ -121,7 +123,7 @@ if [ -n "$keys" ]; then
   rm -f "$KEYS_DIR"/*.key
   chmod 0640 "$staged"/*.key
   mv "$staged"/*.key "$KEYS_DIR"/ \
-    || { trap - EXIT; die "The database $DB is restored but the key ring is NOT: copy the .key files of $staged into deploy/keys, then run: docker compose run --rm migrate && docker compose up -d (in deploy/)."; }
+    || { keep_staged=1; die "The database $DB is restored but the key ring is NOT: copy the .key files of $staged into deploy/keys, then run: docker compose run --rm migrate && docker compose up -d (in deploy/)."; }
 fi
 if [ -s "$lists/good" ]; then
   echo "Putting $(count_lines "$lists/good") file(s) back on the volume files."
