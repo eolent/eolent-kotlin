@@ -276,6 +276,8 @@ internal class EntityAdd(
     private val guessed = mutableListOf<String>()
     private val operations = EntityOperations.of(args)
     private val lookup = args.flag("lookup")
+    private val attachments = args.flag("attachments")
+    private var attachmentsNext: List<String> = emptyList()
 
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
@@ -311,8 +313,15 @@ internal class EntityAdd(
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
         val next =
-            guesses + next(module, plural, isolationSeeded, module.app) +
-                EntityKeys.next(entity, key, operations)
+            (
+                guesses +
+                    next(
+                        module,
+                        plural,
+                        isolationSeeded,
+                        module.app,
+                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext
+            ).distinct()
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
@@ -355,6 +364,21 @@ internal class EntityAdd(
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
         Manifests.addEntity(manifest, module, entity, plural, operations, code.secrets.map { it.name })
+        if (attachments) {
+            val path = EntityDefinitions.apiPath(plural)
+            attachmentsNext =
+                Attachments.plan(
+                    plan,
+                    workingDirectory,
+                    module,
+                    manifest,
+                    entity,
+                    plural,
+                    path,
+                    ReferredEntity(entity, plural, fields, code.key?.field?.name),
+                    writeManifest = false,
+                ) { DefinitionReader.referred(module, manifest, it) }
+        }
         ValueMessages.add(plan, manifest, module, plural, code.valueFields)
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
@@ -429,6 +453,7 @@ internal class EntityAdd(
         return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
             // A lookup: its references are a select of all its rows.
             if (lookup) it.first?.put("lookup", true)
+            if (attachments) it.first?.put("attachments", true)
         }
     }
 
@@ -475,6 +500,7 @@ internal class EntityAdd(
             !plural!!.matches(PASCAL) -> "the plural '$plural' must be PascalCase"
             command == COMMAND && args.option("module") == null -> "give the module: --module <Module>"
             command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
+            attachments && !operations.update -> "$entity: ${Attachments.NEEDS_UPDATE}"
             else -> fieldProblem ?: operations.problem(args)
         }
 

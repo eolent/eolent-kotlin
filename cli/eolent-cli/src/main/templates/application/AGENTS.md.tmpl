@@ -37,6 +37,7 @@ overwrites a file.
 ```bash
 java eolent/Eolent.java module add <Module> --entity <Entity> --field title:string:required:200 ...   # a module and its first entity (add_module)
 java eolent/Eolent.java entity add <Entity> --module <Module> --field ... [--delete] [--no-create] [--no-update] [--ui]   # (add_entity)
+java eolent/Eolent.java attachments add <Module> <Entity>   # files on its records, or entity add --attachments (add_attachments)
 java eolent/Eolent.java migrations add <Name>   # a migration for a change written by hand (add_migration)
 java eolent/Eolent.java web add                 # the web project in web/ (add_web_project); then cd web && npm install
 java eolent/Eolent.java web sync                # the web project's typed client, after every change of the API (sync_web_client)

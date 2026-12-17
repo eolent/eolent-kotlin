@@ -1,0 +1,131 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+{{TestImports}}
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.core.io.ByteArrayResource
+import org.springframework.http.MediaType
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+import org.springframework.util.LinkedMultiValueMap
+import java.nio.file.Files
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+/** The files of a {{entityWords}} over HTTP: a person who holds {{Module}}.{{Plural}}.Update adds one, anyone who reads the {{entityWords}} downloads it, and it can be removed again{{#NoRole}}; a person without the permissions is refused{{/NoRole}}{{#Isolation}}; another tenant does not find the {{entityWords}}{{/Isolation}}. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("dev")
+@AutoConfigureRestTestClient
+class {{Entity}}FilesTest
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+{{TestInjections}}
+    ) {
+        private val token =
+            tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
+
+{{#Helpers}}
+{{TestHelpers}}
+
+{{/Helpers}}
+        // A {{entityWords}} of the development tenant, made by its use case.
+        private fun row(): String {
+            val body = mapOf<String, Any?>({{TestCreateBody}})
+            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{plural}}.create(body) }.id.toString()
+        }
+
+        private fun filesOf(id: String) = "/api/v1/{{path}}/$id/files"
+
+        private fun upload(
+            id: String,
+            caller: String,
+            bytes: ByteArray,
+        ) = client
+            .post()
+            .uri(filesOf(id))
+            .header("Authorization", "Bearer $caller")
+            .contentType(MediaType.MULTIPART_FORM_DATA)
+            .body(
+                LinkedMultiValueMap<String, Any>().apply {
+                    add(
+                        "file",
+                        object : ByteArrayResource(bytes) {
+                            override fun getFilename() = "note.txt"
+                        },
+                    )
+                },
+            ).exchange()
+
+        @Test
+        fun `a file is added, listed, downloaded and removed`() {
+            val id = row()
+            val bytes = "hello from a test".toByteArray()
+            val added = upload(id, token, bytes).expectStatus().isCreated.returnResult(Map::class.java)
+            val fileId = assertNotNull(added.responseBody)["id"]
+            assertEquals("note.txt", added.responseBody!!["name"])
+
+            val listed = client.get().uri(filesOf(id)).header("Authorization", "Bearer $token").exchange().expectStatus().isOk
+                .returnResult(Map::class.java)
+            assertEquals(1, (assertNotNull(listed.responseBody)["items"] as List<*>).size)
+
+            val downloaded =
+                client
+                    .get()
+                    .uri("${filesOf(id)}/$fileId/content")
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(ByteArray::class.java)
+            assertContentEquals(bytes, downloaded.responseBody)
+
+            client.delete().uri("${filesOf(id)}/$fileId").header("Authorization", "Bearer $token").exchange().expectStatus().isNoContent
+            client.get().uri("${filesOf(id)}/$fileId/content").header("Authorization", "Bearer $token").exchange().expectStatus().isNotFound
+        }
+{{#NoRole}}
+
+        @Test
+        fun `a person without the permissions cannot list or add a file`() {
+            val none = tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.NO_ROLE_USER), UUID.fromString(DevTokens.TENANT)))
+            val id = row()
+            client.get().uri(filesOf(id)).header("Authorization", "Bearer $none").exchange().expectStatus().isForbidden
+            upload(id, none, "x".toByteArray()).expectStatus().isForbidden
+        }
+{{/NoRole}}
+{{#Isolation}}
+
+        @Test
+        fun `another tenant does not find the {{entityWords}} or its files`() {
+            val other =
+                tokens.issue(
+                    Caller(PrincipalKind.USER, UUID.fromString(DevTokens.SECOND_ADMINISTRATOR), UUID.fromString(DevTokens.SECOND_TENANT)),
+                )
+            val id = row()
+            client.get().uri(filesOf(id)).header("Authorization", "Bearer $other").exchange().expectStatus().isNotFound
+            upload(id, other, "x".toByteArray()).expectStatus().isNotFound
+        }
+{{/Isolation}}
+
+        companion object {
+            private val folder = Files.createTempDirectory("files-test").toFile().also { it.deleteOnExit() }
+
+            @JvmStatic
+            @DynamicPropertySource
+            fun database(registry: DynamicPropertyRegistry) {
+                {{AppName}}ApplicationTest.database(registry)
+                registry.add("eolent.files.folder") { folder.absolutePath }
+            }
+        }
+    }

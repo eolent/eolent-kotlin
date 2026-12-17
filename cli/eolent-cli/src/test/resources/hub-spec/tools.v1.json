@@ -115,6 +115,46 @@
     }
   },
   {
+    "name": "add_attachments",
+    "description": "Gives the records of an existing entity files (spec/files.md): list, add, download and remove under /api/v1/\u003Cplural\u003E/{id}/files. Who holds the entity\u0027s Read permission lists and downloads, who holds its Update permission adds and removes, so the entity needs its update operation and an entity without one (noUpdate) is refused. The files go when the record is deleted. Writes the operations and their tests, registers and maps them, and adds the dependency on the files module to the manifest; the first entity with files also wires the files module into the host (package, module, licence list), and the answer\u0027s next steps then name the migration. A new entity gets the same with attachments of add_entity.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module of the entity.",
+          "type": "string"
+        },
+        "entity": {
+          "description": "The entity whose records get files; it must exist (add_entity).",
+          "type": "string"
+        },
+        "prefix": {
+          "description": "The prefix of the module\u0027s projects, when two modules share a name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "module",
+        "entity"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
     "name": "add_client",
     "description": "Adds a typed client of an outside service to a module (docs/integrations.md): its interface in the Application layer, its implementation in the Infrastructure layer, its registration with timeouts, safe retries and a circuit breaker, the setting of its base address, with auth the settings of its credential, which the kernel sends to the base address only (the client\u0027s code never touches it), and a test against recorded answers. The calls are then written in the client.",
     "inputSchema": {
@@ -373,6 +413,11 @@
             "null"
           ],
           "default": null
+        },
+        "attachments": {
+          "description": "Give every record files (list, add, download and remove under its path), as add_attachments does for an entity that exists. Not with noUpdate: adding and removing a file take the Update permission.",
+          "type": "boolean",
+          "default": false
         },
         "dryRun": {
           "description": "List the steps without doing them.",

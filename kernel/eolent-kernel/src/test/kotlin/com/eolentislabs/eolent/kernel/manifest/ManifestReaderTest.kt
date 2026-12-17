@@ -28,6 +28,7 @@ class ManifestReaderTest {
                 "settings.module.json",
                 "webhooks.module.json",
                 "mail.module.json",
+                "files.module.json",
             )
     }
 
@@ -76,6 +77,7 @@ class ManifestReaderTest {
             "settings.module.json",
             "webhooks.module.json",
             "mail.module.json",
+            "files.module.json",
         ],
     )
     fun `every hub example loads`(name: String) {

@@ -1,0 +1,75 @@
+package {{Package}}.api
+
+import com.eolentislabs.eolent.files.api.FileItem
+import com.eolentislabs.eolent.files.api.RecordFilesApi
+import com.eolentislabs.eolent.files.application.FileOwner
+import com.eolentislabs.eolent.files.application.RecordWithFiles
+import com.eolentislabs.eolent.web.api.EolentList
+import com.eolentislabs.eolent.web.api.ListPage
+import com.eolentislabs.eolent.web.api.ListRequest
+import com.eolentislabs.eolent.web.security.EolentOperation
+import {{Package}}.application.{{Plural}}
+import {{Package}}.infrastructure.{{Entity}}Row
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RestController
+
+/**
+ * The files of a {{entityWords}} over HTTP (hub spec/files.md): who may read a {{entityWords}} lists and downloads them
+ * ({{Module}}.{{Plural}}.Read), who may change one adds and removes them ({{Module}}.{{Plural}}.Update). The files module
+ * keeps the content; this class only says whose files they are.
+ */
+@RestController
+class {{Entity}}FilesController(
+    private val files: RecordFilesApi,
+    private val {{plural}}: {{Plural}},
+) {
+    @GetMapping("/api/v1/{{path}}/{{{entity}}Id}/files")
+    @EolentOperation("{{operationPrefix}}List")
+    @EolentList(sortable = ["createdAt", "name", "size"], defaultSort = "-createdAt")
+    fun list(
+        @PathVariable {{entity}}Id: String,
+        request: ListRequest,
+    ): ListPage<FileItem> = files.list(owner({{entity}}Id), request)
+
+    @PostMapping("/api/v1/{{path}}/{{{entity}}Id}/files")
+    @EolentOperation("{{operationPrefix}}Create")
+    fun create(
+        @PathVariable {{entity}}Id: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) = files.upload(owner({{entity}}Id), request, response)
+
+    @DeleteMapping("/api/v1/{{path}}/{{{entity}}Id}/files/{fileId}")
+    @EolentOperation("{{operationPrefix}}Delete")
+    fun delete(
+        @PathVariable {{entity}}Id: String,
+        @PathVariable fileId: String,
+        response: HttpServletResponse,
+    ) = files.remove(owner({{entity}}Id), fileId, response)
+
+    @GetMapping("/api/v1/{{path}}/{{{entity}}Id}/files/{fileId}/content")
+    @EolentOperation("{{operationPrefix}}Download")
+    fun download(
+        @PathVariable {{entity}}Id: String,
+        @PathVariable fileId: String,
+        response: HttpServletResponse,
+    ) = files.download(owner({{entity}}Id), fileId, response)
+
+    // A {{entityWords}} that does not exist, or belongs to another tenant, is not found: the use case reads under the tenant filter.
+    // Add here what else refuses a change in some state of the {{entityWords}}: the same check belongs before an upload and a removal.
+    private fun owner({{entity}}Id: String): FileOwner = FileOwner("{{Module}}.{{Entity}}", {{plural}}.get({{entity}}Id).id)
+}
+
+/** The files of a {{entityWords}} go with its row: its deletion in a unit of work removes them in the same unit of work. */
+@Configuration(proxyBeanMethods = false)
+class {{Entity}}FilesConfiguration {
+    @Bean
+    fun {{plural}}WithFiles(): RecordWithFiles = RecordWithFiles({{Entity}}Row::class.java, "{{Module}}.{{Entity}}") { (it as {{Entity}}Row).id }
+}
