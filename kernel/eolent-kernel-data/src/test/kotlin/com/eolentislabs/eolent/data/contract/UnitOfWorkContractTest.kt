@@ -352,6 +352,25 @@ class UnitOfWorkContractTest
         }
 
         @Test
+        fun `a deletion that a flush already executed still goes to the handlers`() {
+            val gone = note()
+            inTenant { unitOfWork.run { em.persist(gone) } }
+            jdbc.update("insert into contract_label (id, name) values (?, ?)", ContractDatabase.bind(ids.next()), gone.code)
+            deletions.seen.clear()
+
+            inTenant {
+                unitOfWork.run {
+                    em.remove(em.find(ContractNote::class.java, gone.id))
+                    // The query flushes the delete: the note is out of the persistence context before the unit of work looks.
+                    em.createQuery("select count(n) from ContractNote n", Long::class.javaObjectType).singleResult
+                }
+            }
+
+            assertEquals(listOf(gone.id), deletions.seen.toList())
+            assertEquals(0, count("contract_label", "name = '${gone.code}'"))
+        }
+
+        @Test
         fun `what a handler deleted goes down with the failed work, and a unit of work that deletes nothing calls no handler`() {
             val doomed = note()
             inTenant { unitOfWork.run { em.persist(doomed) } }

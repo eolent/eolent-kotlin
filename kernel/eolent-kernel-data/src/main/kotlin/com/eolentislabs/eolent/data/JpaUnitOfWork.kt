@@ -146,13 +146,15 @@ public class JpaUnitOfWork(
             "A unit of work begins its own transaction; it cannot run inside another one, where its commit would not be its own."
         }
         val outbox = outboxes()
+        installRecorder()
+        val flushedDeletes = DeletionRecorder.start()
         var written = false
         var claims = emptyList<JdbcIdempotencyStore.Claim>()
         try {
             val result =
                 template.execute {
                     val result = work(outbox)
-                    handleDeletions(outbox)
+                    handleDeletions(outbox, flushedDeletes)
                     number()
                     // The changes first: a lost race or a unique violation shows here, and the numbers of the save exist
                     // before the deferred events are built.
@@ -178,25 +180,39 @@ public class JpaUnitOfWork(
             // Every failure goes on, typed where the data layer knows what it means.
             throw typed(failure, serializableAttempt = template === serializable)
         } finally {
+            DeletionRecorder.stop()
             outbox.clear()
         }
     }
 
-    // The entities this attempt deleted go to the handlers (the files of a record are removed with it). A handler may delete
-    // more, so the persistence context is read again until nothing new is left; each entity is handed over once.
-    private fun handleDeletions(outbox: Outbox) {
+    // Once per session factory: the listener that sees deletes a flush executes before the unit of work looks for them.
+    private fun installRecorder() {
+        DeletionRecorder.install(entityManager.entityManagerFactory.unwrap(org.hibernate.engine.spi.SessionFactoryImplementor::class.java))
+    }
+
+    // The entities this attempt deleted go to the handlers (the files of a record are removed with it): the ones still marked
+    // deleted in the persistence context and the ones whose delete a flush already executed (DeletionRecorder). A handler
+    // may delete more, so both are read again until nothing new is left; each entity is handed over once.
+    private fun handleDeletions(
+        outbox: Outbox,
+        flushed: List<Any>,
+    ) {
+        val handlers = deletionHandlers()
+        if (handlers.isEmpty()) return
         val session = entityManager.unwrap(SessionImplementor::class.java)
         val handled = java.util.IdentityHashMap<Any, Boolean>()
-        var handlers: List<DeletionHandler>? = null
         while (true) {
             val deleted =
-                session.persistenceContextInternal
-                    .reentrantSafeEntityEntries()
-                    .filter { it.value.status == org.hibernate.engine.spi.Status.DELETED && it.key !in handled }
-                    .map { it.key }
+                (
+                    flushed.toList() +
+                        session.persistenceContextInternal
+                            .reentrantSafeEntityEntries()
+                            .filter { it.value.status == org.hibernate.engine.spi.Status.DELETED }
+                            .map { it.key }
+                ).filter { it !in handled }.distinct()
             if (deleted.isEmpty()) return
             deleted.forEach { handled[it] = true }
-            (handlers ?: deletionHandlers().also { handlers = it }).forEach { it.deleted(deleted, outbox) }
+            handlers.forEach { it.deleted(deleted, outbox) }
         }
     }
 
