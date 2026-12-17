@@ -17,7 +17,6 @@ import software.amazon.awssdk.services.s3.S3Configuration
 import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload
 import software.amazon.awssdk.services.s3.model.CompletedPart
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException
-import software.amazon.awssdk.services.s3.model.S3Exception
 import java.io.InputStream
 import java.net.URI
 import java.util.UUID
@@ -64,9 +63,13 @@ public class S3FileStore internal constructor(
     override fun check() {
         val key = prefix + ".probe-" + UUID.randomUUID().toString().replace("-", "")
         try {
-            client.putObject({ it.bucket(bucket).key(key) }, RequestBody.fromBytes(byteArrayOf(1)))
-            client.getObjectAsBytes { it.bucket(bucket).key(key) }
-            client.deleteObject { it.bucket(bucket).key(key) }
+            try {
+                client.putObject({ it.bucket(bucket).key(key) }, RequestBody.fromBytes(byteArrayOf(1)))
+                client.getObjectAsBytes { it.bucket(bucket).key(key) }
+            } finally {
+                // Whatever failed above, the probe object does not stay in the bucket (this removes nothing when it was never written).
+                client.deleteObject { it.bucket(bucket).key(key) }
+            }
         } catch (exception: SdkException) {
             throw IllegalStateException(
                 "The bucket of the files \"$bucket\" (eolent.files.s3) cannot be written, read and cleaned: ${exception.message}",
@@ -151,9 +154,9 @@ public class S3FileStore internal constructor(
         return try {
             client.getObject { it.bucket(bucket).key(objectKey) }
         } catch (_: NoSuchKeyException) {
+            // Only a missing object is a missing file: a missing bucket (NoSuchBucket) is a failure of the store,
+            // which the operator must hear about.
             null
-        } catch (exception: S3Exception) {
-            if (exception.statusCode() == NOT_FOUND) null else throw failed("opened", exception)
         } catch (exception: SdkException) {
             throw failed("opened", exception)
         }
@@ -202,7 +205,6 @@ public class S3FileStore internal constructor(
     private companion object {
         /** The size of a part: more than the 5 MiB that S3 asks for, so content below it is one request. */
         const val PART = 8 * 1024 * 1024
-        const val NOT_FOUND = 404
 
         fun client(location: S3Location): S3Client {
             val builder =

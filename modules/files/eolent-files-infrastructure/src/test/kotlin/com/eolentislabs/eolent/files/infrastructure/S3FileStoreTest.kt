@@ -10,6 +10,7 @@ import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.utility.DockerImageName
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
+import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
@@ -51,6 +52,24 @@ class S3FileStoreTest {
         bucket: String = "files-test",
         endpoint: String = this.endpoint,
     ) = S3FileStore(S3Location(bucket, endpoint, "us-east-1", prefix, pathStyle = true, accessKey = "test", secretKey = "test"))
+
+    /** Lists [this] while an object of somebody else is in the bucket under the same prefix; the object is removed again. */
+    private fun S3FileStore.listWithForeignObject(): List<com.eolentislabs.eolent.files.application.StoredContent> =
+        S3Client
+            .builder()
+            .endpointOverride(URI.create(endpoint))
+            .region(Region.US_EAST_1)
+            .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
+            .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("test", "test")))
+            .build()
+            .use { raw ->
+                raw.putObject({ it.bucket("files-test").key("tenant-a/report.txt") }, RequestBody.fromString("not ours"))
+                try {
+                    list().toList()
+                } finally {
+                    raw.deleteObject { it.bucket("files-test").key("tenant-a/report.txt") }
+                }
+            }
 
     private fun key() = StorageKeys.new(UUID.randomUUID())
 
@@ -112,24 +131,17 @@ class S3FileStoreTest {
                     assertTrue(inA.list().any { it.key == key })
 
                     // Somebody else's object in the same place.
-                    S3Client
-                        .builder()
-                        .endpointOverride(URI.create(endpoint))
-                        .region(Region.US_EAST_1)
-                        .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
-                        .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("test", "test")))
-                        .build()
-                        .use { raw ->
-                            raw.putObject(
-                                { it.bucket("files-test").key("tenant-a/report.txt") },
-                                software.amazon.awssdk.core.sync.RequestBody
-                                    .fromString("not ours"),
-                            )
-                        }
-                    assertTrue(inA.list().none { it.key.contains("report") })
+                    assertTrue(inA.listWithForeignObject().none { it.key.contains("report") })
                     inA.delete(key)
                 }
             }
+        }
+    }
+
+    @Test
+    fun `a missing bucket is a failure of the store and not a missing file`() {
+        store(bucket = "no-such-bucket").use { store ->
+            assertFailsWith<FileStoreException> { store.openRead(key()) }
         }
     }
 
