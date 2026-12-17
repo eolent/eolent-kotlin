@@ -82,6 +82,11 @@ public data class S3Properties(
 ) {
     public fun location(): S3Location? =
         bucket?.takeIf { it.isNotBlank() }?.let { S3Location(it, endpoint, region, prefix, pathStyle, accessKey, secretKey) }
+
+    // A data class prints every field: the keys must never reach a log line or an exception message.
+    override fun toString(): String =
+        "S3Properties(bucket=$bucket, endpoint=$endpoint, region=$region, prefix=$prefix, pathStyle=$pathStyle, " +
+            "accessKey=${if (accessKey.isNullOrBlank()) "none" else "***"}, secretKey=${if (secretKey.isNullOrBlank()) "none" else "***"})"
 }
 
 /**

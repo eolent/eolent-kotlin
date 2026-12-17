@@ -170,6 +170,13 @@ class S3FileStoreTest {
     }
 
     @Test
+    fun `the keys are never printed`() {
+        val text = S3Location("b", accessKey = "AKIDEXAMPLE", secretKey = "hush-hush-secret").toString()
+        assertTrue(!text.contains("hush-hush-secret") && !text.contains("AKIDEXAMPLE"))
+        assertTrue(text.contains("bucket=b"))
+    }
+
+    @Test
     fun `a location needs both keys or neither`() {
         assertFailsWith<IllegalArgumentException> { S3Location("b", accessKey = "only-one") }
         assertFailsWith<IllegalArgumentException> { S3Location(" ") }

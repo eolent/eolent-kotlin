@@ -41,6 +41,11 @@ public data class S3Location(
             "eolent.files.s3 needs access-key and secret-key together (or neither, to use the credentials of the machine)."
         }
     }
+
+    // A data class prints every field: the keys must never reach a log line or an exception message.
+    override fun toString(): String =
+        "S3Location(bucket=$bucket, endpoint=$endpoint, region=$region, prefix=$prefix, pathStyle=$pathStyle, " +
+            "accessKey=${if (accessKey.isNullOrBlank()) "none" else "***"}, secretKey=${if (secretKey.isNullOrBlank()) "none" else "***"})"
 }
 
 /**
