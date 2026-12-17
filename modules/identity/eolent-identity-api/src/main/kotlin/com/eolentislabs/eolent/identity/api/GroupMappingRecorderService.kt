@@ -97,8 +97,18 @@ public class GroupMappingRecorderService(
         queue.drainTo(batch)
         if (batch.isNotEmpty()) write(batch)
         val deadline = System.nanoTime() + FLUSH_WAIT.toNanos()
-        while (unwritten.get() > 0 && System.nanoTime() < deadline) {
-            Thread.sleep(FLUSH_POLL_MILLIS)
+        try {
+            while (unwritten.get() > 0 && System.nanoTime() < deadline) {
+                Thread.sleep(FLUSH_POLL_MILLIS)
+            }
+        } catch (_: InterruptedException) {
+            // The caller is being stopped: keep its interrupt and stop waiting.
+            Thread.currentThread().interrupt()
+            return
+        }
+        val left = unwritten.get()
+        if (left > 0) {
+            log.log(System.Logger.Level.WARNING, "$left updates for the report of the mapping were still not written after $FLUSH_WAIT.")
         }
     }
 
