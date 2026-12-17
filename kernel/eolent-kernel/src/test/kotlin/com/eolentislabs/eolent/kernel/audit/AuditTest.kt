@@ -160,6 +160,17 @@ class AuditTest {
     }
 
     @Test
+    fun `an opening is a read entry of a resource, with the actor and no change set`() {
+        val entry = entry(TenantContext.run(tenant, user) { factory.createRead("Files.StoredFile", "f-1", tenant) })
+        assertEquals("read", text(entry, "/kind"))
+        assertEquals("succeeded", text(entry, "/outcome"))
+        assertEquals("Files.StoredFile", text(entry, "/resource/type"))
+        assertEquals("f-1", text(entry, "/resource/id"))
+        assertEquals(user.id.toString(), text(entry, "/actor/id"))
+        assertFalse(entry.has("changes"))
+    }
+
+    @Test
     fun `a denied entry names the entity but no id, and a summary counts what was not recorded`() {
         val denied = entry(factory.createDenied(user, tenant, AuditKind.READ, "shopOrdersGet", "Shop.Order"))
         assertEquals("denied", text(denied, "/outcome"))

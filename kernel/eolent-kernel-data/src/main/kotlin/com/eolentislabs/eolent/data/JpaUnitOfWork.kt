@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.persistence.EntityManager
@@ -70,6 +71,8 @@ public class JpaUnitOfWork(
     private val sequences: JdbcSequences? = null,
     /** Saves the claim of the request's `Idempotency-Key` with the work; null when there is no such store. */
     private val idempotency: JdbcIdempotencyStore? = null,
+    /** The handlers of deleted entities, looked up when an attempt first deletes something (they may depend on the unit of work). */
+    private val deletionHandlers: () -> List<DeletionHandler> = { emptyList() },
 ) : UnitOfWork {
     private val readCommitted = TransactionTemplate(transactions)
     private val serializable =
@@ -149,6 +152,7 @@ public class JpaUnitOfWork(
             val result =
                 template.execute {
                     val result = work(outbox)
+                    handleDeletions(outbox)
                     number()
                     // The changes first: a lost race or a unique violation shows here, and the numbers of the save exist
                     // before the deferred events are built.
@@ -175,6 +179,24 @@ public class JpaUnitOfWork(
             throw typed(failure, serializableAttempt = template === serializable)
         } finally {
             outbox.clear()
+        }
+    }
+
+    // The entities this attempt deleted go to the handlers (the files of a record are removed with it). A handler may delete
+    // more, so the persistence context is read again until nothing new is left; each entity is handed over once.
+    private fun handleDeletions(outbox: Outbox) {
+        val session = entityManager.unwrap(SessionImplementor::class.java)
+        val handled = java.util.IdentityHashMap<Any, Boolean>()
+        var handlers: List<DeletionHandler>? = null
+        while (true) {
+            val deleted =
+                session.persistenceContextInternal
+                    .reentrantSafeEntityEntries()
+                    .filter { it.value.status == org.hibernate.engine.spi.Status.DELETED && it.key !in handled }
+                    .map { it.key }
+            if (deleted.isEmpty()) return
+            deleted.forEach { handled[it] = true }
+            (handlers ?: deletionHandlers().also { handlers = it }).forEach { it.deleted(deleted, outbox) }
         }
     }
 

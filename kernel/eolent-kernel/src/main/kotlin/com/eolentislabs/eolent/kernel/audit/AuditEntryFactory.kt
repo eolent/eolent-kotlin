@@ -48,6 +48,30 @@ public class AuditEntryFactory(
             "An actor carries only x- properties beyond those of the audit log contract: ${actorExtensions.keys}."
         }
         require(kind in CHANGE_KINDS) { "A change is recorded as ${CHANGE_KINDS.joinToString { it.wireName }}, not ${kind.wireName}." }
+        return build(kind, resourceType, resourceId, tenantId, changes, action, actorExtensions)
+    }
+
+    /**
+     * The audit event of an opening of a resource (hub `spec/audit.md` section 1, kind `read`): a file's content, for
+     * example. The caller writes it with an [OutboxWriter], in a transaction of its own, before the content leaves, so an
+     * opening that happened is in the log whether or not any unit of work commits.
+     */
+    public fun createRead(
+        resourceType: String,
+        resourceId: String?,
+        tenantId: UUID?,
+    ): EventEnvelope = build(AuditKind.READ, resourceType, resourceId, tenantId, emptyList(), null, emptyMap())
+
+    @Suppress("LongParameterList")
+    private fun build(
+        kind: AuditKind,
+        resourceType: String,
+        resourceId: String?,
+        tenantId: UUID?,
+        changes: List<AuditChange>,
+        action: String?,
+        actorExtensions: Map<String, String>,
+    ): EventEnvelope {
         require((kind == AuditKind.ACTION) == (action != null)) { "An action entry, and only one, names its action." }
         requireResourceType(resourceType)
         val context = events.currentContext()
