@@ -6,8 +6,11 @@ import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.Version
@@ -34,6 +37,10 @@ open class ContractApp {
     open fun contractEvents(): EventEnvelopeFactory =
         EventEnvelopeFactory(CONTRACT_MODULES, UuidV7Generator(Clock.systemUTC()), Clock.systemUTC())
 
+    /** A deletion handler as a module registers one: the label named like a deleted note's code goes with it. */
+    @Bean
+    open fun noteDeletions(em: EntityManager): NoteDeletions = NoteDeletions(em)
+
     companion object {
         const val NOTE_CREATED = "contract.note.created"
 
@@ -52,6 +59,27 @@ open class ContractApp {
                     ),
                 ),
             )
+    }
+}
+
+/** Removes the label that is named like the code of a note that is deleted, and remembers which notes it was told about. */
+open class NoteDeletions(
+    private val em: EntityManager,
+) : DeletionHandler {
+    val seen = CopyOnWriteArrayList<UUID>()
+
+    override fun deleted(
+        deleted: List<Any>,
+        outbox: Outbox,
+    ) {
+        for (note in deleted.filterIsInstance<ContractNote>()) {
+            seen += note.id
+            em
+                .createQuery("select l from ContractLabel l where l.name = :name", ContractLabel::class.java)
+                .setParameter("name", note.code)
+                .resultList
+                .forEach(em::remove)
+        }
     }
 }
 

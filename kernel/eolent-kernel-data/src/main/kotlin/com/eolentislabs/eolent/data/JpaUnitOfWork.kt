@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.persistence.EntityManager
@@ -70,6 +71,8 @@ public class JpaUnitOfWork(
     private val sequences: JdbcSequences? = null,
     /** Saves the claim of the request's `Idempotency-Key` with the work; null when there is no such store. */
     private val idempotency: JdbcIdempotencyStore? = null,
+    /** The handlers of deleted entities, looked up when an attempt first deletes something (they may depend on the unit of work). */
+    private val deletionHandlers: () -> List<DeletionHandler> = { emptyList() },
 ) : UnitOfWork {
     private val readCommitted = TransactionTemplate(transactions)
     private val serializable =
@@ -143,12 +146,15 @@ public class JpaUnitOfWork(
             "A unit of work begins its own transaction; it cannot run inside another one, where its commit would not be its own."
         }
         val outbox = outboxes()
+        installRecorder()
+        val flushedDeletes = DeletionRecorder.start()
         var written = false
         var claims = emptyList<JdbcIdempotencyStore.Claim>()
         try {
             val result =
                 template.execute {
                     val result = work(outbox)
+                    handleDeletions(outbox, flushedDeletes)
                     number()
                     // The changes first: a lost race or a unique violation shows here, and the numbers of the save exist
                     // before the deferred events are built.
@@ -174,7 +180,39 @@ public class JpaUnitOfWork(
             // Every failure goes on, typed where the data layer knows what it means.
             throw typed(failure, serializableAttempt = template === serializable)
         } finally {
+            DeletionRecorder.stop()
             outbox.clear()
+        }
+    }
+
+    // Once per session factory: the listener that sees deletes a flush executes before the unit of work looks for them.
+    private fun installRecorder() {
+        DeletionRecorder.install(entityManager.entityManagerFactory.unwrap(org.hibernate.engine.spi.SessionFactoryImplementor::class.java))
+    }
+
+    // The entities this attempt deleted go to the handlers (the files of a record are removed with it): the ones still marked
+    // deleted in the persistence context and the ones whose delete a flush already executed (DeletionRecorder). A handler
+    // may delete more, so both are read again until nothing new is left; each entity is handed over once.
+    private fun handleDeletions(
+        outbox: Outbox,
+        flushed: List<Any>,
+    ) {
+        val handlers = deletionHandlers()
+        if (handlers.isEmpty()) return
+        val session = entityManager.unwrap(SessionImplementor::class.java)
+        val handled = java.util.IdentityHashMap<Any, Boolean>()
+        while (true) {
+            val deleted =
+                (
+                    flushed.toList() +
+                        session.persistenceContextInternal
+                            .reentrantSafeEntityEntries()
+                            .filter { it.value.status == org.hibernate.engine.spi.Status.DELETED }
+                            .map { it.key }
+                ).filter { it !in handled }.distinct()
+            if (deleted.isEmpty()) return
+            deleted.forEach { handled[it] = true }
+            handlers.forEach { it.deleted(deleted, outbox) }
         }
     }
 

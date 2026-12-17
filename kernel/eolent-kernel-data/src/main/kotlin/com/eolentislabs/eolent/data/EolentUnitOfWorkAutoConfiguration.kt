@@ -12,6 +12,7 @@ import com.eolentislabs.eolent.kernel.outbox.OutboxCollector
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.kernel.outbox.OutboxOptions
 import com.eolentislabs.eolent.kernel.outbox.OutboxStore
+import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.ObjectProvider
@@ -144,6 +145,7 @@ public class EolentUnitOfWorkAutoConfiguration {
         options: ObjectProvider<UnitOfWorkOptions>,
         sequences: JdbcSequences,
         idempotency: JdbcIdempotencyStore,
+        handlers: ObjectProvider<DeletionHandler>,
     ): UnitOfWork {
         val time = clock.getIfAvailable { Clock.systemUTC() }
         val idGenerator = ids.getIfAvailable { UuidV7Generator(time) }
@@ -159,6 +161,7 @@ public class EolentUnitOfWorkAutoConfiguration {
             options.getIfAvailable { UnitOfWorkOptions() },
             sequences,
             idempotency,
+            { handlers.orderedStream().toList() },
         )
     }
 

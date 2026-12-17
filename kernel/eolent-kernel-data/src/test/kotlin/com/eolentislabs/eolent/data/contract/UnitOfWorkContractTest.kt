@@ -44,6 +44,7 @@ class UnitOfWorkContractTest
         private val jdbc: JdbcTemplate,
         private val writer: OutboxWriter,
         private val events: EventEnvelopeFactory,
+        private val deletions: NoteDeletions,
     ) {
         private val ids = UuidV7Generator(Clock.systemUTC())
         private val tenant = ids.next()
@@ -331,6 +332,67 @@ class UnitOfWorkContractTest
                 1,
                 jdbc.queryForObject("select count(*) from eolent_outbox where id = ?", Int::class.java, ContractDatabase.bind(envelope.id)),
             )
+        }
+
+        @Test
+        fun `a deleted entity goes to the deletion handlers before the save, and what they delete is saved with it`() {
+            val kept = note()
+            val gone = note()
+            inTenant { unitOfWork.run { em.persist(kept) } }
+            inTenant { unitOfWork.run { em.persist(gone) } }
+            jdbc.update("insert into contract_label (id, name) values (?, ?)", ContractDatabase.bind(ids.next()), gone.code)
+            jdbc.update("insert into contract_label (id, name) values (?, ?)", ContractDatabase.bind(ids.next()), kept.code)
+            deletions.seen.clear()
+
+            inTenant { unitOfWork.run { em.remove(em.find(ContractNote::class.java, gone.id)) } }
+
+            assertEquals(listOf(gone.id), deletions.seen.toList())
+            assertEquals(0, count("contract_label", "name = '${gone.code}'"))
+            assertEquals(1, count("contract_label", "name = '${kept.code}'"))
+        }
+
+        @Test
+        fun `a deletion that a flush already executed still goes to the handlers`() {
+            val gone = note()
+            inTenant { unitOfWork.run { em.persist(gone) } }
+            jdbc.update("insert into contract_label (id, name) values (?, ?)", ContractDatabase.bind(ids.next()), gone.code)
+            deletions.seen.clear()
+
+            inTenant {
+                unitOfWork.run {
+                    em.remove(em.find(ContractNote::class.java, gone.id))
+                    // The query flushes the delete: the note is out of the persistence context before the unit of work looks.
+                    em.createQuery("select count(n) from ContractNote n", Long::class.javaObjectType).singleResult
+                }
+            }
+
+            assertEquals(listOf(gone.id), deletions.seen.toList())
+            assertEquals(0, count("contract_label", "name = '${gone.code}'"))
+        }
+
+        @Test
+        fun `what a handler deleted goes down with the failed work, and a unit of work that deletes nothing calls no handler`() {
+            val doomed = note()
+            inTenant { unitOfWork.run { em.persist(doomed) } }
+            jdbc.update("insert into contract_label (id, name) values (?, ?)", ContractDatabase.bind(ids.next()), doomed.code)
+            deletions.seen.clear()
+
+            assertFailsWith<IllegalStateException> {
+                inTenant {
+                    unitOfWork.run {
+                        em.remove(em.find(ContractNote::class.java, doomed.id))
+                        error("the use case failed")
+                    }
+                }
+            }
+            inTenant { unitOfWork.run { em.persist(note()) } }
+
+            assertEquals(1, count("contract_label", "name = '${doomed.code}'"))
+            assertEquals(
+                1,
+                jdbc.queryForObject("select count(*) from contract_note where id = ?", Int::class.java, ContractDatabase.bind(doomed.id)),
+            )
+            assertEquals(emptyList(), deletions.seen.toList())
         }
 
         companion object {
