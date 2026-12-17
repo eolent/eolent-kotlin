@@ -9,6 +9,7 @@ import com.eolentislabs.eolent.kernel.settings.SettingContext
 import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.Settings
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
@@ -35,14 +36,18 @@ class OutgoingFailureTest {
     /**
      * A stub HTTP/1.1 server on loopback: it reads the head of each request, records it and answers with the script's
      * text; [CLOSE] closes the connection without an answer, [HANG] answers never (until the test ends), [PARTIAL] sends a
-     * head and the start of a longer body, then closes.
+     * head and the start of a longer body, then closes. With [waitForClose] it keeps the connection after an answer until
+     * the client closes it, and records when ([closed]).
      */
     private class StubServer(
+        private val waitForClose: Boolean = false,
         private val answer: (String) -> String,
     ) : AutoCloseable {
         private val listener = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         private val stop = CountDownLatch(1)
         val requests = ConcurrentLinkedQueue<String>()
+        val arrived = ConcurrentLinkedQueue<Long>()
+        val closed = ConcurrentLinkedQueue<Long>()
         val address = "http://127.0.0.1:${listener.localPort}/supplier"
         val port: Int = listener.localPort
 
@@ -67,11 +72,32 @@ class OutgoingFailureTest {
                     }
                     val request = head.toString()
                     requests += request
+                    arrived += System.nanoTime()
                     when (val text = answer(request)) {
-                        HANG -> stop.await(HANG_SECONDS, TimeUnit.SECONDS)
-                        CLOSE -> Unit
-                        PARTIAL -> socket.getOutputStream().write(PARTIAL_ANSWER.toByteArray()).also { socket.getOutputStream().flush() }
-                        else -> socket.getOutputStream().write(text.toByteArray(Charsets.UTF_8))
+                        HANG -> {
+                            stop.await(HANG_SECONDS, TimeUnit.SECONDS)
+                        }
+
+                        CLOSE -> {
+                            Unit
+                        }
+
+                        PARTIAL -> {
+                            socket.getOutputStream().write(PARTIAL_ANSWER.toByteArray()).also { socket.getOutputStream().flush() }
+                        }
+
+                        else -> {
+                            socket.getOutputStream().write(text.toByteArray(Charsets.UTF_8))
+                            if (waitForClose) {
+                                // The client's close is an end of stream or a reset.
+                                try {
+                                    while (input.read() >= 0) continue
+                                } catch (_: java.io.IOException) {
+                                    // a reset
+                                }
+                                closed += System.nanoTime()
+                            }
+                        }
                     }
                 }
             }
@@ -116,7 +142,10 @@ class OutgoingFailureTest {
     @AfterEach
     fun stop() = servers.forEach { it.close() }
 
-    private fun server(answer: (String) -> String) = StubServer(answer).also { servers += it }
+    private fun server(
+        waitForClose: Boolean = false,
+        answer: (String) -> String,
+    ) = StubServer(waitForClose, answer).also { servers += it }
 
     private val settings =
         Settings(
@@ -222,8 +251,89 @@ class OutgoingFailureTest {
         val failure = failure { client.products() }
 
         assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.CircuitOpen)
-        assertThat(failure.cause).isInstanceOf(io.github.resilience4j.circuitbreaker.CallNotPermittedException::class.java)
+        assertThat(failure.cause).isInstanceOf(CallNotPermittedException::class.java)
         assertThat(server.requests).hasSize(before)
+    }
+
+    // A client that retries and whose breaker opens on the first failure.
+    private fun touchyClient(
+        server: StubServer,
+        configure: OutgoingCallOptions.() -> Unit = {},
+    ): RestClient =
+        client(server) {
+            maxAttempts = 3
+            retryBackoff = Duration.ofMillis(10)
+            circuitMinimumCalls = 1
+            circuitOpenFor = Duration.ofMinutes(1)
+            configure()
+        }
+
+    @Test
+    fun `a breaker that opens after the first attempt's 5xx returns that answer, never CircuitOpen`() {
+        val body = """{"error":"BUSY"}"""
+        val server = server { StubServer.status(503, body) }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client = touchyClient(server)
+
+        val refused = failure { client.products() }
+        assertThat(refused.kind).isEqualTo(OutgoingCallFailureKind.Refused)
+        assertThat(refused.status).isEqualTo(503)
+        assertThat(refused.responseBody).isEqualTo(body)
+        assertThat(server.requests).hasSize(1)
+
+        // exchange() gets the answer as it is, too (a fresh client, so its breaker is closed again).
+        val status =
+            touchyClient(server).get().uri("/products").exchange { _, response -> response.statusCode.value() }
+        assertThat(status).isEqualTo(503)
+        assertThat(server.requests).hasSize(2)
+    }
+
+    @Test
+    fun `a breaker that opens after the first attempt's timeout is NoAnswer, never CircuitOpen`() {
+        val server = server { StubServer.HANG }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client = touchyClient(server) { attemptTimeout = Duration.ofMillis(300) }
+
+        val failure = failure { client.products() }
+
+        assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.NoAnswer)
+        assertThat(failure.cause).isInstanceOf(SocketTimeoutException::class.java)
+        assertThat(server.requests).hasSize(1)
+    }
+
+    @Test
+    fun `a breaker already open before the call is CircuitOpen and the server gets no request`() {
+        val server = server { StubServer.status(500) }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client = touchyClient(server)
+        assertThat(failure { client.products() }.kind).isEqualTo(OutgoingCallFailureKind.Refused)
+        val before = server.requests.size
+
+        val failure = failure { client.products() }
+
+        assertThat(failure.kind).isEqualTo(OutgoingCallFailureKind.CircuitOpen)
+        assertThat(failure.cause).isInstanceOf(CallNotPermittedException::class.java)
+        assertThat(server.requests).hasSize(before)
+    }
+
+    @Test
+    fun `a 5xx answer kept for the next attempt releases its connection before the wait`() {
+        val server = server(waitForClose = true) { StubServer.status(503, """{"error":"BUSY"}""") }
+        set("Supplier.Api.BaseAddress", ManifestValue.Text(server.address))
+        val client =
+            client(server) {
+                maxAttempts = 2
+                retryBackoff = Duration.ofMillis(800)
+                circuitBreaker = false
+            }
+
+        assertThat(failure { client.products() }.status).isEqualTo(503)
+
+        // The wait is at least 400 ms (800 ms, randomized by half): the first connection was closed well before the second
+        // attempt, not held through the wait.
+        val firstClosed = server.closed.first()
+        val secondArrived = server.arrived.toList()[1]
+        assertThat(Duration.ofNanos(secondArrived - firstClosed)).isGreaterThan(Duration.ofMillis(250))
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.Settings
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
@@ -195,7 +196,7 @@ class EolentHttpClientsTest {
             }.exceptionOrNull()
         assertThat(refused).isInstanceOf(OutgoingCallFailure::class.java).hasMessageContaining("circuit")
         assertThat((refused as OutgoingCallFailure).kind).isEqualTo(OutgoingCallFailureKind.CircuitOpen)
-        assertThat(refused.cause).isInstanceOf(io.github.resilience4j.circuitbreaker.CallNotPermittedException::class.java)
+        assertThat(refused.cause).isInstanceOf(CallNotPermittedException::class.java)
         assertThat(refused.client).isEqualTo("bank")
         assertThat(calls.get()).isEqualTo(4)
     }

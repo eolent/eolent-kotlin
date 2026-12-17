@@ -34,7 +34,7 @@ A call that fails throws `OutgoingCallFailure` with a `kind` (`OutgoingCallFailu
 | `kind` | What happened | What the other side did | What the caller usually does |
 | --- | --- | --- | --- |
 | `NotConfigured` | No base address (or a base-address setting without an absolute address), a credential or a required header setting without a value, a credential over `http` where `https` is required, or a target the client may not reach. | Nothing: the call was not sent. | Fail the operation (`503`) or tell the operator: a setting is missing or wrong. |
-| `CircuitOpen` | The circuit breaker rejected the call before it was sent, after repeated failures. | Nothing. | Try again after the break; a job fails its attempt and the scheduler retries it. |
+| `CircuitOpen` | The circuit breaker rejected the call before it was sent, after repeated failures. Only a refused first attempt is `CircuitOpen`: when the breaker opens between the retries of a call, the call ends with the outcome of the attempt before (its `5xx` answer, which `retrieve()` makes `Refused`, or `NoAnswer`). | Nothing. | Try again after the break; a job fails its attempt and the scheduler retries it. |
 | `NoAnswer` | A timeout, or a connection that could not be made or was lost, also while the body was being read. | Maybe the work: the request may have arrived. | Read the other side's state before repeating, or repeat only a call that carries its idempotency key. |
 | `Refused` | The answer's status is not a success (`status`, and `responseBody`: the start of the body, at most 16 K characters, never in the message). | Answered and refused. | Map it to a problem of the module (a `404`, a `409` of your own); never pass the body to a browser. |
 
