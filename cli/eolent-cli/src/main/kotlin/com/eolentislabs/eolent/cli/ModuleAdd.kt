@@ -313,8 +313,15 @@ internal class EntityAdd(
         plan.add(definitionPath, EntityDefinitions.text(definition!!))
         plan.commit(command)?.let { return it }
         val next =
-            (guesses + next(module, plural, isolationSeeded, module.app) + EntityKeys.next(entity, key, operations) + attachmentsNext).distinct()
-            }
+            (
+                guesses +
+                    next(
+                        module,
+                        plural,
+                        isolationSeeded,
+                        module.app,
+                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext
+            ).distinct()
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
