@@ -53,8 +53,8 @@ public data class FilesProperties(
     val cleanupInterval: Duration = Duration.ofDays(1),
     /**
      * The largest multipart request the servlet container accepts, in bytes. The container spools a part to a temporary
-     * file before the module reads it, so this keeps one request from filling the disk. It must not be lower than the
-     * setting `Files.Upload.MaxBytes` plus a little framing (the default is ten times that setting's default).
+     * file before the module reads it, so this keeps one request from filling the disk. The lower of this
+     * and the setting `Files.Upload.MaxBytes` is the real limit of a file: raise both to allow bigger files.
      */
     val maxRequestBytes: Long = DEFAULT_MAX_REQUEST_BYTES,
 ) {
@@ -78,9 +78,10 @@ public class FilesAutoConfiguration {
     public fun eolentFilesSchema(): ModuleSchema = ModuleSchema("files")
 
     /**
-     * The limit of the file is the setting `Files.Upload.MaxBytes`, which the module checks while it reads the file. The
-     * servlet container stores a part in a temporary file first, so it gets a cap of its own (`eolent.files.max-request-bytes`)
-     * that is well above the setting: a request over it is refused before it fills the disk.
+     * The limit of a file is the setting `Files.Upload.MaxBytes`, which the module checks while it reads the file, as long as
+     * the setting is not above the cap of the servlet container: the container stores a part in a temporary file first, so
+     * it has a cap of its own (`eolent.files.max-request-bytes`, 256 MiB by default), and the lower of the two wins. An
+     * operator who raises the setting above the cap raises the cap with it; a request over the cap is answered `400`.
      */
     @Bean
     @ConditionalOnMissingBean
