@@ -284,6 +284,17 @@ jobs:
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
+      - name: check refuses eolent-kernel-http in an application layer (hub plan collection-actions-and-failure-kinds, decision 6)
+        working-directory: ${{ runner.temp }}/Tickets
+        run: |
+          file=modules/tracker/tracker-application/build.gradle.kts
+          cp "$file" "$RUNNER_TEMP/application.gradle.kts"
+          echo 'dependencies { implementation(libs.eolent.kernel.http) }' >> "$file"
+          if ./gradlew eolentLayers -Peolent.repository=${{ github.workspace }}/build/staging-deploy > "$RUNNER_TEMP/layers.txt" 2>&1; then
+            echo "eolentLayers passed an application layer that depends on eolent-kernel-http"; exit 1
+          fi
+          grep -q 'depends on eolent-kernel-http' "$RUNNER_TEMP/layers.txt" || { cat "$RUNNER_TEMP/layers.txt"; exit 1; }
+          cp "$RUNNER_TEMP/application.gradle.kts" "$file"
       - name: eolent migrations apply, on the development database
         working-directory: ${{ runner.temp }}/Tickets
         env:

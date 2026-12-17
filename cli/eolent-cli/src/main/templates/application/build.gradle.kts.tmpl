@@ -30,6 +30,42 @@ subprojects {
     dependencies { "implementation"(platform(rootProject.libs.spring.boot.bom)) }
 }
 
+// The application layer never uses the HTTP package (hub plan collection-actions-and-failure-kinds, decision 6): an
+// outgoing call goes through a client interface that the infrastructure layer implements, and the use case catches the
+// kernel's OutgoingCallFailure (com.eolentislabs.eolent.kernel.outgoing). `check` fails when an -application project
+// declares eolent-kernel-http.
+subprojects {
+    if (!name.endsWith("-application")) return@subprojects
+    val layer = path
+    val http =
+        provider {
+            listOf("api", "implementation", "compileOnly", "runtimeOnly")
+                .mapNotNull { configurations.findByName(it) }
+                .flatMap { configuration ->
+                    configuration.dependencies
+                        .filter { it.name == "eolent-kernel-http" }
+                        .map { "${configuration.name}(${listOfNotNull(it.group, it.name).joinToString(":")})" }
+                }
+        }
+    val eolentLayers =
+        tasks.register("eolentLayers") {
+            group = "verification"
+            description = "Fails when this application layer depends on eolent-kernel-http."
+            inputs.property("httpDependencies", http)
+            doLast {
+                val found = http.get()
+                if (found.isNotEmpty()) {
+                    throw GradleException(
+                        "$layer depends on eolent-kernel-http (${found.joinToString()}): the application layer never does. " +
+                            "An outgoing call goes through a client interface that the infrastructure layer implements; the " +
+                            "failure kinds are in the core kernel (com.eolentislabs.eolent.kernel.outgoing).",
+                    )
+                }
+            }
+        }
+    tasks.named("check") { dependsOn(eolentLayers) }
+}
+
 // Hibernate makes lazy proxies of entities: their classes and members must be open.
 allOpen {
     annotation("jakarta.persistence.Entity")

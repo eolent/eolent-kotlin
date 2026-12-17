@@ -29,7 +29,7 @@ What every client does, without code of its own:
 
 ### How a call fails: four kinds
 
-A call that fails throws `OutgoingCallFailure` with a `kind` (`OutgoingCallFailureKind`), whatever went wrong inside: the application switches on the kind and never names the exceptions of Apache HttpClient, Resilience4j or Spring's `RestClient` (the library's exception is its `cause`, for the log). Both types are in the core kernel (`com.eolentislabs.eolent.kernel.outgoing`, `eolent-kernel`), not in `eolent-kernel-http`: the application layer, which depends only on the core kernel, can catch the failure, while the client that throws it stays in the infrastructure layer.
+A call that fails throws `OutgoingCallFailure` with a `kind` (`OutgoingCallFailureKind`), whatever went wrong inside: the application switches on the kind and never names the exceptions of Apache HttpClient, Resilience4j or Spring's `RestClient` (the library's exception is its `cause`, for the log). Both types are in the core kernel (`com.eolentislabs.eolent.kernel.outgoing`, `eolent-kernel`), not in `eolent-kernel-http`: the application layer, which depends only on the core kernel, can catch the failure, while the client that throws it stays in the infrastructure layer. The application layer never depends on `eolent-kernel-http`: in a generated application, `./gradlew check` (the task `eolentLayers`) fails when an `-application` project declares it; move such a call behind a client interface that the infrastructure layer implements.
 
 | `kind` | What happened | What the other side did | What the caller usually does |
 | --- | --- | --- | --- |
