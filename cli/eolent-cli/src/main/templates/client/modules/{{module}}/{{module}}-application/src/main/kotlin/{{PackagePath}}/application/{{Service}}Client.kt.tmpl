@@ -2,7 +2,11 @@ package {{Package}}.application
 
 /**
  * The outside service {{Service}} as the {{Module}} module calls it (docs/integrations.md). Each call names what to look
- * up, never an address; a service that cannot answer throws 503 Eolent.Unavailable.
+ * up, never an address. A call that fails throws the kernel's OutgoingCallFailure
+ * (com.eolentislabs.eolent.kernel.outgoing, 503 Eolent.Unavailable when nothing catches it): the implementation in
+ * infrastructure lets it through, and a use case that must tell the failures apart catches it and switches on its kind
+ * (NoAnswer: the other side may have done the work, read its state before repeating; Refused: it did not, status says
+ * why).
  */
 interface {{Service}}Client {
     /** The status of the service's root: replace it with the calls the module needs. */

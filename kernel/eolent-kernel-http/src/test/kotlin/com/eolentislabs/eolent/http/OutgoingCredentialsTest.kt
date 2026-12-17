@@ -4,6 +4,8 @@ import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailure
+import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailureKind
 import com.eolentislabs.eolent.kernel.secrets.SecretProtector
 import com.eolentislabs.eolent.kernel.settings.InMemorySettingStore
 import com.eolentislabs.eolent.kernel.settings.SettingContext

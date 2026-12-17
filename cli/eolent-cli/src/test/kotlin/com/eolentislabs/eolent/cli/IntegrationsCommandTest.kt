@@ -201,6 +201,8 @@ class IntegrationsCommandTest {
         assertTrue("checkAddresses = true" in client, client)
         assertEquals("secret", settings.first { it["name"].asString() == "Rates.Cnb.ApiKey" }["valueType"].asString())
         assertTrue("api(libs.eolent.kernel.http)" in app.resolve("modules/rates/rates-infrastructure/build.gradle.kts").readText())
+        // The application layer catches OutgoingCallFailure from the core kernel; it never depends on eolent-kernel-http.
+        assertFalse("kernel.http" in app.resolve("modules/rates/rates-application/build.gradle.kts").readText())
         assertTrue("eolent-kernel-http = " in app.resolve("gradle/libs.versions.toml").readText())
         assertEquals(
             setOf("skipped"),

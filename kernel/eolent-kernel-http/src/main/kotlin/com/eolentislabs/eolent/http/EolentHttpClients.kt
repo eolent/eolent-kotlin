@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.http
 
+import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailure
+import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailureKind
 import com.eolentislabs.eolent.kernel.settings.Settings
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException
 import io.github.resilience4j.circuitbreaker.CircuitBreaker

@@ -1,9 +1,9 @@
 package com.eolentislabs.eolent.webhooks.infrastructure
 
 import com.eolentislabs.eolent.http.EolentHttpClients
-import com.eolentislabs.eolent.http.OutgoingCallFailure
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
+import com.eolentislabs.eolent.kernel.outgoing.OutgoingCallFailure
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
 import com.eolentislabs.eolent.kernel.secrets.SecretUnreadableException
