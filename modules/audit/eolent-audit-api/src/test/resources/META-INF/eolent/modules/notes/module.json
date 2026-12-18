@@ -1,0 +1,19 @@
+{
+  "manifestVersion": "0.2",
+  "name": "notes",
+  "version": "0.2.0-alpha.12",
+  "displayName": "Notes",
+  "description": "A test module whose Note entity has record access: the audit log hides its entries from a reader without Notes.Notes.ReadAll.",
+  "permissions": [
+    { "name": "Notes.Notes", "displayName": "Notes" },
+    { "name": "Notes.Notes.ReadAll", "displayName": "Read every note", "parent": "Notes.Notes" },
+    { "name": "Notes.Notes.WriteAll", "displayName": "Change every note", "parent": "Notes.Notes" }
+  ],
+  "entities": [
+    {
+      "name": "Note",
+      "tenancy": "tenantScoped",
+      "recordAccess": { "rule": "person", "readAll": "Notes.Notes.ReadAll", "writeAll": "Notes.Notes.WriteAll" }
+    }
+  ]
+}

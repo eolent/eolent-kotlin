@@ -46,7 +46,9 @@ private val TENANT_B = TenantInfo(UUID.fromString("c2d4e6f8-1a3b-4c5d-9e7f-0a1b2
 private val USER_A = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), TENANT_A.id)
 private val USER_B = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000b"), TENANT_B.id)
 private val OPERATOR = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-00000000000c"), null)
+private val USER_C = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000d"), TENANT_A.id)
 private val READ = setOf(PermissionName("Audit.AuditLogs.Read"))
+private val READ_NOTES = READ + PermissionName("Notes.Notes.ReadAll")
 
 private fun JsonNode.elements(): List<JsonNode> = (0 until size()).map { get(it) }
 
@@ -67,7 +69,12 @@ open class AuditTestApplication {
             override fun tenantGrants(
                 tenantId: UUID,
                 principalId: UUID,
-            ): Set<PermissionName> = if (principalId == USER_A.id || principalId == USER_B.id) READ else emptySet()
+            ): Set<PermissionName> =
+                when (principalId) {
+                    USER_A.id, USER_B.id -> READ
+                    USER_C.id -> READ_NOTES
+                    else -> emptySet()
+                }
 
             override fun isTenantAdministrator(
                 tenantId: UUID,
@@ -133,11 +140,12 @@ class AuditLogTest
             caller: Caller = USER_A,
             kind: AuditKind = AuditKind.CREATE,
             resourceId: String = UUID.randomUUID().toString(),
+            resourceType: String = "Widgets.Widget",
         ): EventEnvelope =
             TenantContext.run(caller.tenantId, caller) {
                 entries.createChange(
                     kind,
-                    "Widgets.Widget",
+                    resourceType,
                     resourceId,
                     caller.tenantId,
                     listOf(AuditChange.created("/name", JsonNodeFactory.instance.stringNode("w"))),
@@ -246,6 +254,26 @@ class AuditLogTest
                     }
                 assertEquals(1, logs, "the id is in both logs")
             }
+        }
+
+        @Test
+        fun `entries about records of an entity with record access are shown only to a reader who holds its readAll`() {
+            val widget = deliver(change())
+            val note = deliver(change(resourceType = "Notes.Note"))
+            val other = deliver(change(resourceType = "Notes.Note", resourceId = "second"))
+            // The reader without Notes.Notes.ReadAll sees the rest of the log, and the hidden entry is a 404, as an absent one.
+            assertEquals(listOf(widget.id.toString()), ids("/api/v1/audit-logs"))
+            assertEquals(404, get("/api/v1/audit-logs/${note.id}").first)
+            assertEquals(200, get("/api/v1/audit-logs/${widget.id}").first)
+            // The filters cannot bring it back, and the total does not count it.
+            assertEquals(emptyList(), ids("/api/v1/audit-logs?filter[resource.type]=Notes.Note"))
+            assertEquals(emptyList(), ids("/api/v1/audit-logs?filter[resource.id]=second"))
+            assertEquals(1, get("/api/v1/audit-logs?includeTotal=true").second!!.get("totalCount").intValue())
+            // The reader who holds it sees every entry, and the other entity's too.
+            assertEquals(setOf(widget.id, note.id, other.id).map { it.toString() }.toSet(), ids("/api/v1/audit-logs", USER_C).toSet())
+            assertEquals(200, get("/api/v1/audit-logs/${note.id}", USER_C).first)
+            assertEquals(3, get("/api/v1/audit-logs?includeTotal=true", USER_C).second!!.get("totalCount").intValue())
+            assertEquals(2, ids("/api/v1/audit-logs?filter[resource.type]=Notes.Note", USER_C).size)
         }
 
         @Test

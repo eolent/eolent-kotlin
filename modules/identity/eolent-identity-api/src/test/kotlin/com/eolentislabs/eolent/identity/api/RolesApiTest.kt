@@ -49,6 +49,9 @@ private val HELD =
         "Identity.Roles.Update",
         "Identity.Roles.Delete",
         "Identity.Roles.Grant",
+        "Identity.Departments.Read",
+        "Identity.Departments.Create",
+        "Identity.Departments.Update",
         "Identity.Users.Read",
         "Identity.Users.Invite",
         "Identity.Users.Disable",
@@ -100,6 +103,9 @@ open class DatabaseOfItsOwn {
         registry.add("spring.datasource.username") { container.username }
         registry.add("spring.datasource.password") { container.password }
         registry.add("spring.jpa.open-in-view") { "false" }
+        // Every test class has a context of its own (and its pool), kept for the whole run: small pools keep the one database
+        // under its connection limit.
+        registry.add("spring.datasource.hikari.maximum-pool-size") { "4" }
         registry.add("eolent.data.outbox.dispatch") { "false" }
     }
 }
@@ -396,6 +402,8 @@ internal object IdentityTestData {
         vendor: SqlVendor,
     ) {
         val admin = vendor.uuid(ADMIN.id)
+        jdbc.update("delete from eolent_identity_department_member")
+        jdbc.update("delete from eolent_identity_department")
         jdbc.update("delete from eolent_identity_role_assignment where principal_id <> ?", admin)
         jdbc.update("delete from eolent_identity_role_grant")
         jdbc.update("delete from eolent_identity_role where is_administrator = ?", false)

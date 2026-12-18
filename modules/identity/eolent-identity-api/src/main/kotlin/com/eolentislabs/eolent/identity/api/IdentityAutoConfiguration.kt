@@ -73,6 +73,8 @@ import javax.sql.DataSource
 @AutoConfiguration(before = [EolentUnitOfWorkAutoConfiguration::class])
 @Import(
     RolesController::class,
+    DepartmentsController::class,
+    IdentityDepartmentsConfiguration::class,
     AccessController::class,
     UsersController::class,
     TenantAdministratorsController::class,

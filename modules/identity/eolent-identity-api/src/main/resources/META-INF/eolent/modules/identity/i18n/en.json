@@ -3,6 +3,8 @@
   "Identity.Users.EmailTaken.Detail": "A user with the e-mail address {email} already exists in this tenant.",
   "Identity.Roles.NameTaken.Title": "The role name is already used",
   "Identity.Roles.NameTaken.Detail": "A role named {name} already exists in this tenant.",
+  "Identity.Departments.NameTaken.Title": "The department name is already used",
+  "Identity.Departments.NameTaken.Detail": "A department named {name} already exists in this tenant.",
   "Identity.Roles.SystemRole.Title": "The administrator role is built in",
   "Identity.Roles.SystemRole.Detail": "The administrator role holds every permission, cannot be changed and cannot be deleted.",
   "Identity.Roles.InUse.Title": "The role is in use",

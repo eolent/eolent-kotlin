@@ -24,10 +24,15 @@ public data class AuditRange(
     val value: Instant,
 )
 
-/** The filters of the list: each property and the values it may have (any of), and the ranges of `occurredAt`. */
+/**
+ * The filters of the list: each property and the values it may have (any of), and the ranges of `occurredAt`.
+ * [hiddenResourceTypes] are resource types whose entries the reader may not see (an entity with record access whose
+ * `readAll` the reader lacks, hub ADR 0034): their entries are left out, whatever else the filter asks for.
+ */
 public data class AuditFilter(
     val equal: Map<String, List<String>> = emptyMap(),
     val occurredAt: List<AuditRange> = emptyList(),
+    val hiddenResourceTypes: Set<String> = emptySet(),
 ) {
     public companion object {
         /** The filterable properties (spec/audit.md section 6), as the API names them. */
@@ -51,10 +56,14 @@ public data class AuditPage(
 
 /** Reads a tenant's log. */
 public interface AuditLogReader {
-    /** The entry [id] of [tenantId], as JSON, or null when the tenant has none with that id. */
+    /**
+     * The entry [id] of [tenantId], as JSON, or null when the tenant has none with that id, or it is about a resource of
+     * one of the [hiddenResourceTypes].
+     */
     public fun get(
         tenantId: UUID,
         id: UUID,
+        hiddenResourceTypes: Set<String> = emptySet(),
     ): String?
 
     /** A page of [tenantId]'s entries, newest first unless [ascending]. */
