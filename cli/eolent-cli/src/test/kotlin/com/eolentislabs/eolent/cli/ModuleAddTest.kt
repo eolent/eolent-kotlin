@@ -606,6 +606,7 @@ class ModuleAddTest {
                 .resolve(
                     "modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaMemoStore.kt",
                 ).readText()
+                .replace("\r\n", "\n")
         assertTrue(store.contains(") : PersonOwnedEntity() {"), store)
         assertTrue(store.contains("override val writeAllPermission: String get() = \"Tracker.Memos.WriteAll\""), store)
         assertTrue(
@@ -620,7 +621,11 @@ class ModuleAddTest {
         assertTrue(store.contains(".also { row -> row.ownerUserId = memo.ownerUserId }"), store)
         val manifest =
             mapper.readTree(
-                app.resolve("modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json").readText(),
+                app
+                    .resolve(
+                        "modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json",
+                    ).readText()
+                    .replace("\r\n", "\n"),
             )
         val permissions = manifest["permissions"].toList().map { it["name"].asString() }
         assertTrue("Tracker.Memos.ReadAll" in permissions && "Tracker.Memos.WriteAll" in permissions, permissions.toString())
@@ -629,33 +634,36 @@ class ModuleAddTest {
         assertEquals("Tracker.Memos.ReadAll", rule["readAll"].asString())
         assertEquals("Tracker.Memos.WriteAll", rule["writeAll"].asString())
         assertEquals("tenantScoped", manifest["entities"][0]["tenancy"].asString())
-        val postgres = app.resolve("src/main/resources/db/migration/postgresql/V1__tracker_memo.sql").readText()
+        val postgres = app.resolve("src/main/resources/db/migration/postgresql/V1__tracker_memo.sql").readText().replace("\r\n", "\n")
         assertTrue(postgres.contains("    owner_user_id uuid,\n"), postgres)
         assertTrue(postgres.contains("create index ix_tracker_memo_owner_user_id on tracker_memo (tenant_id, owner_user_id);"), postgres)
-        val mysql = app.resolve("src/main/resources/db/migration/mysql/V1__tracker_memo.sql").readText()
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V1__tracker_memo.sql").readText().replace("\r\n", "\n")
         assertTrue(mysql.contains("    owner_user_id binary(16),\n"), mysql)
         assertTrue(mysql.contains("index ix_tracker_memo_owner_user_id (tenant_id, owner_user_id)"), mysql)
         val useCase =
             app
                 .resolve("modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application/Memos.kt")
                 .readText()
+                .replace("\r\n", "\n")
         assertTrue(useCase.contains("ownerUserId = RecordScopes.current?.takeUnless { scope -> scope.system }?.userId,"), useCase)
         assertFalse(useCase.contains("body, \"ownerUserId\""), "the owner is never read from a body")
-        val definition = app.resolve("modules/tracker/entities/Memo.json").readText()
+        val definition = app.resolve("modules/tracker/entities/Memo.json").readText().replace("\r\n", "\n")
         assertFalse(definition.contains("ownerUserId"), "the owner is written by the module only: not in the web definition")
-        val test = app.resolve("src/test/kotlin/com/example/tickets/MemosApiTest.kt").readText()
+        val test = app.resolve("src/test/kotlin/com/example/tickets/MemosApiTest.kt").readText().replace("\r\n", "\n")
         assertTrue(
             test.contains("a second person gets 404") && test.contains("assertFailsWith<NotFoundException>"),
             "the test proves the 404",
         )
-        val guide = app.resolve("modules/tracker/AGENTS.md").readText()
+        val guide = app.resolve("modules/tracker/AGENTS.md").readText().replace("\r\n", "\n")
         assertTrue(
             guide.contains("`Memo` is owned (person)") && guide.indexOf("`Memo` is owned") < guide.indexOf(EntityKeys.GUIDE_END),
             guide,
         )
         assertTrue(report["next"].any { it.asString().contains("Tracker.Memos.ReadAll and .WriteAll lift the owned rule") })
         val sources =
-            Files.walk(app.resolve("modules")).use { files -> files.filter { Files.isRegularFile(it) }.map { it.readText() }.toList() }
+            Files.walk(app.resolve("modules")).use { files ->
+                files.filter { Files.isRegularFile(it) }.map { it.readText().replace("\r\n", "\n") }.toList()
+            }
         assertFalse(sources.any { "{{" in it }, "every placeholder is filled")
         // A repeat changes nothing.
         val (again, repeat) =
@@ -670,7 +678,7 @@ class ModuleAddTest {
             eolent(app, "module", "add", "Tracker", "--entity", "Folder", "--field", "title:string:required:120", "--owned", "department")
         assertEquals(0, code, report.toString())
         val base = "modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker"
-        val store = app.resolve("$base/infrastructure/JpaFolderStore.kt").readText()
+        val store = app.resolve("$base/infrastructure/JpaFolderStore.kt").readText().replace("\r\n", "\n")
         assertTrue(store.contains(") : DepartmentOwnedEntity() {"), store)
         assertTrue(store.contains("department_id in (:departmentIds)"), store)
         val useCase =
@@ -678,6 +686,7 @@ class ModuleAddTest {
                 .resolve(
                     "modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application/Folders.kt",
                 ).readText()
+                .replace("\r\n", "\n")
         assertTrue(
             useCase.contains(
                 "departmentId = RecordOwnership.chooseDepartment(departments, WRITE_ALL, Fields.uuid(body, \"departmentId\")),",
@@ -690,16 +699,21 @@ class ModuleAddTest {
         assertTrue(useCase.contains("private val departments: DepartmentMembership,"))
         val manifest =
             mapper.readTree(
-                app.resolve("modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json").readText(),
+                app
+                    .resolve(
+                        "modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json",
+                    ).readText()
+                    .replace("\r\n", "\n"),
             )
         assertEquals("department", manifest["entities"][0]["recordAccess"]["rule"].asString())
-        val definition = app.resolve("modules/tracker/entities/Folder.json").readText()
+        val definition = app.resolve("modules/tracker/entities/Folder.json").readText().replace("\r\n", "\n")
         assertTrue(definition.contains("\"departmentId\""), "a client names the department: it is a field of the web definition")
         assertTrue(
             app
                 .resolve(
                     "src/main/resources/db/migration/postgresql/V1__tracker_folder.sql",
                 ).readText()
+                .replace("\r\n", "\n")
                 .contains("    department_id uuid,\n"),
         )
         assertTrue(report["next"].any { it.asString().contains("PUT /api/v1/departments/{departmentId}/members/{userId}") })
