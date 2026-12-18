@@ -104,7 +104,7 @@ class DepartmentServiceTest {
     fun `the departments of a person are kept for at most 30 seconds and a change drops them at once`() {
         val store = CountingStore(setOf(UUID.randomUUID()))
         val cache = DepartmentMembershipCache(clock)
-        val membership = IdentityDepartmentMembership(store, cache)
+        val membership = IdentityDepartmentMembership(store, cache, unused())
         val user = UUID.randomUUID()
         TenantContext.inTenant(TENANT) {
             val first = membership.departmentsOf(user)

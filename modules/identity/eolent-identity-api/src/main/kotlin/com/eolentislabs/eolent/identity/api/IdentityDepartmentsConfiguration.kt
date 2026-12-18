@@ -84,5 +84,6 @@ public class IdentityDepartmentsConfiguration {
     public fun eolentDepartmentMembership(
         members: DepartmentMemberStore,
         cache: DepartmentMembershipCache,
-    ): DepartmentMembership = IdentityDepartmentMembership(members, cache)
+        departments: DepartmentStore,
+    ): DepartmentMembership = IdentityDepartmentMembership(members, cache, departments)
 }
