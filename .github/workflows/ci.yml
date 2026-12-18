@@ -301,6 +301,17 @@ jobs:
           java eolent/Eolent.java entity add Dossier --module Supply --field title:string:required:120 --field ledgerId:guid:ref=Ledger --owned department
           grep -q 'PersonOwnedEntity' modules/supply/supply-infrastructure/src/main/kotlin/com/example/tickets/supply/infrastructure/JpaLedgerStore.kt
           grep -q 'DepartmentOwnedEntity' modules/supply/supply-infrastructure/src/main/kotlin/com/example/tickets/supply/infrastructure/JpaFolderStore.kt
+          # A natural key on owned entities (with a status of fixed values): a repeat is 409 <Module>.<Plural>.<Field>Taken, also for a row
+          # the caller cannot see, with its texts in both languages; the generated tests prove it in the build below.
+          java eolent/Eolent.java entity add Contract --module Supply --field contractNumber:string:required:40 \
+            --field 'status:string:required:20:values=Open|Closed:default=Open' --key contractNumber --owned department
+          java eolent/Eolent.java entity add Deal --module Supply --field dealNumber:string:required:12 \
+            --field 'status:string:required:20:values=Open|Closed:default=Open' --key dealNumber --owned person --delete
+          grep -q 'Supply.Contracts.ContractNumberTaken' modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/module.json
+          for culture in en cs; do
+            jq -e '."Supply.Deals.DealNumberTaken.Title" and ."Supply.Deals.DealNumberTaken.Detail"' \
+              modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/i18n/$culture.json
+          done
           grep -q '"recordAccess"' modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/module.json
           java eolent/Eolent.java entity add Ledger --module Supply --field title:string:required:120 --owned person --delete --json > "$RUNNER_TEMP/owned.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/owned.json"

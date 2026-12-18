@@ -431,11 +431,14 @@ internal class EntityAdd(
             }
         val values =
             module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values() +
-                Lookups.values(rows) + ("PositionSize" to if (lookup) "4" else "3") + ownedValues(module, plural, tests)
+                KeyErrors.values(module, plural, code.key) + Lookups.values(rows) + ("PositionSize" to if (lookup) "4" else "3") +
+                ownedValues(module, plural, tests)
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
         Manifests.addEntity(manifest, module, entity, plural, operations, code.secrets.map { it.name }, owned)
+        val keyTaken = code.key?.takeIf { operations.create || operations.update }?.let { KeyErrors(module, entity, plural, it) }
+        keyTaken?.let { Manifests.addError(manifest, it.code, it.description) }
         if (attachments) {
             val path = EntityDefinitions.apiPath(plural)
             attachmentsNext =
@@ -451,7 +454,7 @@ internal class EntityAdd(
                     writeManifest = false,
                 ) { DefinitionReader.referred(module, manifest, it) }
         }
-        ValueMessages.add(plan, manifest, module, plural, code.valueFields)
+        ValueMessages.add(plan, manifest, module, plural, code.valueFields, keyTaken?.messages().orEmpty())
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
             Manifests.text(manifest),
@@ -485,6 +488,9 @@ internal class EntityAdd(
                 "ownerColumn" to column,
                 "RowBase" to base,
                 "DepartmentsArgument" to if (owned == EntityField.OWNED_DEPARTMENT) ", departments" else "",
+                // An owned entity's rows are seen with no caller only as the system (the key test is the application's own code).
+                "KeySystemOpen" to if (owned != null) "com.eolentislabs.eolent.kernel.access.RecordScopes.runAsSystem { " else "",
+                "KeySystemClose" to if (owned != null) " }" else "",
                 "ownerField" to (owned?.let { EntityField.ownerOf(it).name } ?: ""),
                 // The test's administrator owns the rows it makes through the API; a row made by the application's code (no create
                 // in the API) has no caller, so it is made as the system and has no owner.
@@ -533,27 +539,48 @@ internal class EntityAdd(
         fields: List<EntityField>,
     ): Set<String> {
         val references = code.references.isNotEmpty()
-        return setOfNotNull(
-            "Lookup".takeIf { lookup },
-            "Secrets".takeIf { code.secrets.isNotEmpty() },
-            "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
-            "References".takeIf { references },
-            "Filters".takeIf { references || owned != null },
-            "CreateReferences".takeIf { references && operations.create },
-            "CreateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.create },
-            "UpdateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.update },
-            "ValuesTest".takeIf { code.clientValueFields.isNotEmpty() && (operations.create || operations.update) },
-            "CreateDefault".takeIf { code.clientFields.any { it.default != null } && operations.create },
-            "Key".takeIf { code.key != null },
-            "Remove".takeIf { code.key != null || operations.delete },
-            "DisplayIndexed".takeIf { code.displayIndexed },
+        return keyFlags(code) + ownedFlags() +
+            setOfNotNull(
+                "Lookup".takeIf { lookup },
+                "Secrets".takeIf { code.secrets.isNotEmpty() },
+                "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
+                "References".takeIf { references },
+                "Filters".takeIf { references || owned != null },
+                "CreateReferences".takeIf { references && operations.create },
+                "CreateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.create },
+                "UpdateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.update },
+                "ValuesTest".takeIf { code.clientValueFields.isNotEmpty() && (operations.create || operations.update) },
+                "CreateDefault".takeIf { code.clientFields.any { it.default != null } && operations.create },
+                "AssertTrue".takeIf {
+                    (code.clientValueFields.isNotEmpty() || code.key != null) && (operations.create || operations.update)
+                },
+                "Remove".takeIf { code.key != null || operations.delete },
+                "DisplayIndexed".takeIf { code.displayIndexed },
+            ) + operations.flags()
+    }
+
+    private fun ownedFlags(): Set<String> =
+        setOfNotNull(
             "Owned".takeIf { owned != null },
             "OwnedPerson".takeIf { owned == EntityField.OWNED_PERSON },
             "OwnedDepartment".takeIf { owned == EntityField.OWNED_DEPARTMENT },
             "OwnedUpdate".takeIf { owned != null && operations.update },
             "OwnedDelete".takeIf { owned != null && operations.delete },
             "OwnedDepartmentUpdate".takeIf { owned == EntityField.OWNED_DEPARTMENT && operations.update },
-        ) + operations.flags()
+        )
+
+    // The flags of the natural key: its test and, where the API can write the key, the 409 for a repeat of it.
+    private fun keyFlags(code: EntityCode): Set<String> {
+        val keyTaken = code.key != null && (operations.create || operations.update)
+        return setOfNotNull(
+            "Key".takeIf { code.key != null },
+            "KeyTaken".takeIf { keyTaken },
+            "KeyTakenCreate".takeIf { keyTaken && operations.create },
+            "KeyTakenNoCreate".takeIf { keyTaken && !operations.create },
+            "KeyTakenUpdate".takeIf { keyTaken && operations.update },
+            "KeyTakenOwned".takeIf { keyTaken && owned != null },
+            "KeyMirror".takeIf { code.key != null && !keyTaken },
+        )
     }
 
     /** The entity's definition, or the problem that stops the command: a missing referenced entity, or --ui without its web project. */
@@ -722,6 +749,7 @@ internal data class EntityOperations(
 
 /** A module's manifest (hub module.schema.json), read, extended by `entity add` and written with two-space indents. */
 internal object Manifests {
+    private const val CONFLICT = 409
     private val mapper = JsonMapper.builder().build()
     private val nodes = JsonNodeFactory.instance
 
@@ -802,6 +830,23 @@ internal object Manifests {
         }
     }
 
+    /** A module error of status 409 (`errors` of the manifest), added once. */
+    fun addError(
+        manifest: ObjectNode,
+        code: String,
+        description: String,
+    ) {
+        addOnce(
+            manifest.withArray("errors"),
+            "code",
+            nodes
+                .objectNode()
+                .put("code", code)
+                .put("status", CONFLICT)
+                .put("description", description),
+        )
+    }
+
     fun text(manifest: JsonNode): ByteArray = (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest) + "\n").toByteArray()
 
     private fun addOnce(
@@ -810,6 +855,58 @@ internal object Manifests {
         item: ObjectNode,
     ) {
         if (array.none { it[key]?.asString() == item[key].asString() }) array.add(item)
+    }
+}
+
+/**
+ * The 409 of an entity's natural key (hub spec/record-access.md rule R4: a repeated unique value is the same 409 whether
+ * or not the caller sees the row that has it): the code `<Module>.<Plural>.<Field>Taken`, its manifest entry and its
+ * texts in English and Czech (title and detail, which the web screens show).
+ */
+internal class KeyErrors(
+    module: ModuleNames,
+    entity: String,
+    plural: String,
+    key: EntityKey,
+) {
+    private val words = EntityNames.words(key.field.name).joinToString(" ")
+    private val entityWords = EntityNames.words(entity).joinToString(" ")
+    val code: String = codeOf(module, plural, key.field)
+    val description: String = "A $entityWords with this $words exists in the tenant, whether or not the caller sees it."
+
+    fun messages(): Map<String, Map<String, String>> =
+        mapOf(
+            "en" to
+                mapOf(
+                    "$code.Title" to "The $words is already used",
+                    "$code.Detail" to "A $entityWords with this $words already exists.",
+                ),
+            "cs" to
+                mapOf(
+                    "$code.Title" to "Hodnota \u201e$words\u201c je již použita",
+                    "$code.Detail" to "Záznam s touto hodnotou pole \u201e$words\u201c již existuje.",
+                ),
+        )
+
+    companion object {
+        /** The template values of the use case: the key's words and name (empty without a key). */
+        fun values(
+            module: ModuleNames,
+            plural: String,
+            key: EntityKey?,
+        ): Map<String, String> =
+            mapOf(
+                "KeyField" to (key?.field?.name?.replaceFirstChar { it.uppercase(Locale.ROOT) } ?: ""),
+                "KeyTakenCode" to (key?.let { codeOf(module, plural, it.field) } ?: ""),
+                "keyWords" to (key?.let { EntityNames.words(it.field.name).joinToString(" ") } ?: ""),
+                "keyName" to (key?.field?.name ?: ""),
+            )
+
+        private fun codeOf(
+            module: ModuleNames,
+            plural: String,
+            field: EntityField,
+        ) = "${module.pascal}.$plural.${field.name.replaceFirstChar { it.uppercase(Locale.ROOT) }}Taken"
     }
 }
 
@@ -829,8 +926,10 @@ internal object ValueMessages {
         module: ModuleNames,
         plural: String,
         fields: List<EntityField>,
+        /** More messages by culture (an error's title and detail): added to what the catalogs hold, never over a text already there. */
+        extra: Map<String, Map<String, String>> = emptyMap(),
     ) {
-        if (fields.isEmpty()) return
+        if (fields.isEmpty() && extra.isEmpty()) return
         val localization = manifest["localization"] as? ObjectNode ?: manifest.putObject("localization").put("defaultCulture", "en")
         val resources = localization.withArray("resources")
         for (culture in CULTURES) {
@@ -851,10 +950,11 @@ internal object ValueMessages {
                     if (!messages.has(key)) messages.put(key, label(value))
                 }
             }
+            extra[culture]?.forEach { (key, text) -> if (!messages.has(key)) messages.put(key, text) }
             plan.change(
                 path,
                 (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(messages) + "\n").toByteArray(),
-                "the labels of the values",
+                "the labels of the values and the texts of the errors",
             )
         }
     }

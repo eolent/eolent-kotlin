@@ -37,9 +37,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 {{/SecretsTest}}
 import kotlin.test.assertNotNull
-{{#ValuesTest}}
+{{#AssertTrue}}
 import kotlin.test.assertTrue
-{{/ValuesTest}}
+{{/AssertTrue}}
 
 /** The {{pluralWords}} of the {{Module}} module over HTTP, on a real database, as the development administrator. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -398,17 +398,74 @@ class {{Plural}}ApiTest
                     client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java).responseBody,
                 )
             val tenant = UUID.fromString(DevTokens.TENANT)
-            val inTenant = { work: () -> Any? -> com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(tenant) { keyUnitOfWork.run { work() } } }
+            // The test is the application's own code: an owned entity's rows are seen with no caller only as the system.
+            val inTenant = { work: () -> Any? -> com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(tenant) { {{KeySystemOpen}}keyUnitOfWork.run { work() }{{KeySystemClose}} } }
             assertEquals(id, (inTenant { keyStore.findByKey({{KeyTestArgs}}) } as {{Package}}.domain.{{Entity}}?)?.id?.toString())
             val twin = mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "{{TestTwin}}") + mapOf({{KeyTestCopy}})
+{{/Key}}
+{{#KeyTakenCreate}}
+            // A repeated key is a 409 with the entity's own code, never a 500: the same whether or not the row is visible to the caller.
+            val repeated =
+                client
+                    .post()
+                    .uri("/api/v1/{{path}}")
+                    .header("Authorization", "Bearer $token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(twin)
+                    .exchange()
+                    .returnResult(String::class.java)
+            assertEquals(409, repeated.status.value())
+            assertTrue(assertNotNull(repeated.responseBody).contains("{{KeyTakenCode}}"), repeated.responseBody)
+{{/KeyTakenCreate}}
+{{#KeyTakenNoCreate}}
+            val taken =
+                kotlin.test.assertFailsWith<com.eolentislabs.eolent.kernel.errors.ModuleException> {
+                    val body = twin
+                    com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(tenant) { {{NoCreateCall}} }
+                }
+            assertEquals("{{KeyTakenCode}}", taken.type.code.value)
+            assertEquals(409, taken.type.status)
+{{/KeyTakenNoCreate}}
+{{#KeyTakenUpdate}}
+            // A change to a key that another row has is the same 409, and leaves the row as it was.
+            val (other, otherTag) = create("{{TestRival}}")
+            val change =
+                client
+                    .patch()
+                    .uri("/api/v1/{{path}}/$other")
+                    .header("Authorization", "Bearer $token")
+                    .header("If-Match", otherTag)
+                    .contentType(MediaType.parseMediaType("application/merge-patch+json"))
+                    .body(mapOf({{KeyTestCopy}}))
+                    .exchange()
+                    .returnResult(String::class.java)
+            assertEquals(409, change.status.value())
+            assertTrue(assertNotNull(change.responseBody).contains("{{KeyTakenCode}}"), change.responseBody)
+{{/KeyTakenUpdate}}
+{{#KeyMirror}}
             kotlin.test.assertFailsWith<com.eolentislabs.eolent.kernel.persistence.UniqueViolationException> {
                 com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(tenant) { keyRows.create(twin) }
             }
-            com.eolentislabs.eolent.kernel.tenancy.TenantContext.inTenant(tenant) { keyUnitOfWork.run { keyStore.remove(UUID.fromString(id)) } }
+{{/KeyMirror}}
+{{#Key}}
+            assertNotNull(inTenant { keyStore.remove(UUID.fromString(id)) })
             assertEquals(null, inTenant { keyStore.findByKey({{KeyTestArgs}}) })
         }
 
 {{/Key}}
+{{#KeyTakenOwned}}
+        @Test
+        fun `a repeated key is the same 409 for a row the caller cannot see`() {
+            val made = asPerson(ann) { ownedRows.create(ownedBody("{{TestHidden}}")) }
+            // bob does not see ann's row (a second person gets 404), yet the key is taken: the answer names no row.
+            val clash = ownedBody("{{TestRival}}") + mapOf({{KeyMadeCopy}})
+            assertFailsWith<NotFoundException> { asPerson(bob) { ownedRows.get(made.id.toString()) } }
+            val taken = assertFailsWith<com.eolentislabs.eolent.kernel.errors.ModuleException> { asPerson(bob) { ownedRows.create(clash) } }
+            assertEquals("{{KeyTakenCode}}", taken.type.code.value)
+            assertEquals(409, taken.type.status)
+        }
+
+{{/KeyTakenOwned}}
 {{#Isolation}}
         @Test
         fun `another tenant neither reads nor changes a {{entityWords}}`() {
@@ -472,7 +529,7 @@ class {{Plural}}ApiTest
 {{/Isolation}}
 {{#Owned}}        @Test
         fun `a {{entityWords}} shows its owner`() {
-            val (id, _) = create("{{TestFirst}}")
+            val (id, _) = create("{{TestShown}}")
             val shown =
                 assertNotNull(
                     client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java).responseBody,
@@ -510,7 +567,7 @@ class {{Plural}}ApiTest
 
         @Test
         fun `a row is seen by its owner and by whoever holds readAll, and a second person gets 404`() {
-            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestIsolated}}")) }.id
+            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestSeen}}")) }.id
             assertEquals(id, asPerson(ann) { ownedRows.get(id.toString()) }.id)
             assertEquals(id, asPerson(head) { ownedRows.get(id.toString()) }.id)
             assertFailsWith<NotFoundException> { asPerson(bob) { ownedRows.get(id.toString()) } }
@@ -527,7 +584,7 @@ class {{Plural}}ApiTest
 
         @Test
         fun `the list filters by the owner column, which a client that holds readAll uses for Mine`() {
-            val made = asPerson(ann) { ownedRows.create(ownedBody("{{TestIsolated}}")) }
+            val made = asPerson(ann) { ownedRows.create(ownedBody("{{TestMine}}")) }
             val owner = assertNotNull(made.{{ownerField}})
             val mine = {{Package}}.application.{{Entity}}Query({{ownerField}}s = listOf(owner))
             assertEquals(listOf(made.id), asPerson(head) { ownedRows.list(mine, true) }.first.map { it.id })
@@ -537,11 +594,11 @@ class {{Plural}}ApiTest
 
 {{/Owned}}{{#OwnedUpdate}}        @Test
         fun `readAll alone does not change a row that is not the caller's, and writeAll does`() {
-            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestChanging}}")) }.id.toString()
-            val patch = mapOf<String, Any?>("{{display}}" to "{{TestRenamed}}")
+            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestShifted}}")) }.id.toString()
+            val patch = mapOf<String, Any?>("{{display}}" to "{{TestRetitled}}")
             assertFailsWith<PlatformException> { asPerson(head) { ownedRows.update(id, patch) {} } }
             assertFailsWith<NotFoundException> { asPerson(bob) { ownedRows.update(id, patch) {} } }
-            assertEquals("{{TestRenamed}}", asPerson(boss) { ownedRows.update(id, patch) {} }.{{display}})
+            assertEquals("{{TestRetitled}}", asPerson(boss) { ownedRows.update(id, patch) {} }.{{display}})
         }
 
 {{/OwnedUpdate}}{{#OwnedDelete}}        @Test
@@ -565,7 +622,7 @@ class {{Plural}}ApiTest
 
 {{/OwnedDepartment}}{{#OwnedDepartmentUpdate}}        @Test
         fun `a row is given to another department only by whoever holds writeAll`() {
-            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestTaken}}")) }.id.toString()
+            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestReissued}}")) }.id.toString()
             val away = mapOf<String, Any?>("departmentId" to department)
             assertFailsWith<PlatformException> { asPerson(ann) { ownedRows.update(id, away) {} } }
             assertEquals(department, asPerson(boss) { ownedRows.update(id, away) {} }.departmentId.toString())

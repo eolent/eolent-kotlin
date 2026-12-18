@@ -590,6 +590,16 @@ private val TEST_NAMES =
         "keyed" to "y",
         "twin" to "b",
         "unlisted" to "e",
+        // Each row a test makes has its own text: a key that names the row (the naming field) is unique, so no two tests may make a
+        // row with the same one. These are the owned entity's tests, which would otherwise repeat the texts above.
+        "shown" to "j",
+        "seen" to "m",
+        "mine" to "q",
+        "shifted" to "x",
+        "retitled" to "z",
+        "reissued" to "1",
+        "hidden" to "2",
+        "rival" to "3",
     )
 
 // The texts the generated test gives the naming field. They are words, and one letter each where the field is too
