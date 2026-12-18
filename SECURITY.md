@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The artifacts of this repository are on Maven Central (group `com.eolentislabs.eolent`) since `0.1.0-alpha.1` (2026-12-03) and are alpha (`0.x.y-alpha.N`; the current release is under Releases). Only the latest alpha is supported, and an alpha may break between versions (see [the stability policy](docs/stability.md)).
+The artifacts of this repository are on Maven Central (group `com.eolentislabs.eolent`) since `0.1.0-alpha.1` (2026-12-03) and are alpha (`0.x.0-alpha.N`, with a fix between two releases as `0.x.0-alpha.N.M`; the current release is under Releases). Only the latest alpha is supported, and an alpha may break between versions (see [the stability policy](docs/stability.md)).
 
 ## Reporting a vulnerability
 
