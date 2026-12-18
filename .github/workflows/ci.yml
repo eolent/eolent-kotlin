@@ -450,6 +450,10 @@ jobs:
           # picker, checked by web sync, the type check and the tests below.
           java eolent/Eolent.java entity add Note --module TimeTracking --field title:string:required:120 --owned person --ui
           java eolent/Eolent.java entity add Folder --module TimeTracking --field title:string:required:120 --owned department --ui
+          # A key and an owner with a status of fixed values: the record page has a select for the status, and no select for the department
+          # of a person who may not give records away (the kit's owner test names the department's own field).
+          java eolent/Eolent.java entity add Contract --module TimeTracking --field contractNumber:string:required:40 \
+            --field 'status:string:required:20:values=Open|Closed:default=Open' --key contractNumber --owned department --ui
           jq -e '.owner.rule == "person" and .owner.readAllPermission == "ReadAll" and (.fields | map(.name) | index("ownerUserId") | not)' \
             modules/time-tracking/entities/Note.json
           # The section is written and mounted on the ticket's page (on both sign-ins; the browser check proves it works).
