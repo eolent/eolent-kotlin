@@ -81,6 +81,8 @@ public abstract class PersonOwnedEntity : TenantScopedEntity() {
         loadedOwner = ownerUserId
     }
 
+    // Known limit: these checks are entity callbacks. A bulk HQL update or delete is filtered like a read but never
+    // calls them, so module code changes owned rows through entities only.
     @PrePersist
     internal fun stampOwner() {
         val scope = RecordScopes.current ?: throw PlatformException(PlatformErrors.FORBIDDEN)
