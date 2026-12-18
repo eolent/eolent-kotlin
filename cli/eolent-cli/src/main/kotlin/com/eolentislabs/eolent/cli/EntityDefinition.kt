@@ -325,6 +325,7 @@ internal object EntityNames {
  * The parts of an entity's code that depend on its fields, written by the generator (the templates have no loops):
  * each is a template value, named as the templates use it.
  */
+@Suppress("TooManyFunctions")
 internal class EntityCode(
     private val entity: String,
     val fields: List<EntityField>,

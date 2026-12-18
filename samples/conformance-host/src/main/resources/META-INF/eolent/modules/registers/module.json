@@ -1,0 +1,194 @@
+{
+  "manifestVersion": "0.2",
+  "name": "registers",
+  "version": "0.2.0-alpha.12",
+  "displayName": "Registers",
+  "description": "The conformance sample's two owned entities (hub spec/record-access.md): a register belongs to a department, a ticket to a person.",
+  "dependencies": [
+    {
+      "name": "files",
+      "versionRange": ">=0.2.0-alpha.11"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "Registers.Registers",
+      "displayName": "Registers"
+    },
+    {
+      "name": "Registers.Registers.Read",
+      "parent": "Registers.Registers"
+    },
+    {
+      "name": "Registers.Registers.Create",
+      "parent": "Registers.Registers"
+    },
+    {
+      "name": "Registers.Registers.Update",
+      "parent": "Registers.Registers"
+    },
+    {
+      "name": "Registers.Registers.ReadAll",
+      "displayName": "Read every register",
+      "parent": "Registers.Registers"
+    },
+    {
+      "name": "Registers.Registers.WriteAll",
+      "displayName": "Change every register",
+      "parent": "Registers.Registers"
+    },
+    {
+      "name": "Registers.Tickets",
+      "displayName": "Tickets"
+    },
+    {
+      "name": "Registers.Tickets.Read",
+      "parent": "Registers.Tickets"
+    },
+    {
+      "name": "Registers.Tickets.Create",
+      "parent": "Registers.Tickets"
+    },
+    {
+      "name": "Registers.Tickets.Update",
+      "parent": "Registers.Tickets"
+    },
+    {
+      "name": "Registers.Tickets.ReadAll",
+      "displayName": "Read every ticket",
+      "parent": "Registers.Tickets"
+    },
+    {
+      "name": "Registers.Tickets.WriteAll",
+      "displayName": "Change every ticket",
+      "parent": "Registers.Tickets"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Register",
+      "tenancy": "tenantScoped",
+      "recordAccess": {
+        "rule": "department",
+        "readAll": "Registers.Registers.ReadAll",
+        "writeAll": "Registers.Registers.WriteAll"
+      }
+    },
+    {
+      "name": "Ticket",
+      "tenancy": "tenantScoped",
+      "recordAccess": {
+        "rule": "person",
+        "readAll": "Registers.Tickets.ReadAll",
+        "writeAll": "Registers.Tickets.WriteAll"
+      }
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "registersRegistersList",
+      "method": "GET",
+      "path": "/api/v1/registers",
+      "permission": "Registers.Registers.Read",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersRegistersCreate",
+      "method": "POST",
+      "path": "/api/v1/registers",
+      "permission": "Registers.Registers.Create",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersRegistersGet",
+      "method": "GET",
+      "path": "/api/v1/registers/{registerId}",
+      "permission": "Registers.Registers.Read",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersRegistersUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/registers/{registerId}",
+      "permission": "Registers.Registers.Update",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersRegistersDelete",
+      "method": "DELETE",
+      "path": "/api/v1/registers/{registerId}",
+      "permission": "Registers.Registers.Update",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersRegisterFilesList",
+      "method": "GET",
+      "path": "/api/v1/registers/{registerId}/files",
+      "permission": "Registers.Registers.Read",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersRegisterFilesCreate",
+      "method": "POST",
+      "path": "/api/v1/registers/{registerId}/files",
+      "permission": "Registers.Registers.Update",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersRegisterFilesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/registers/{registerId}/files/{fileId}",
+      "permission": "Registers.Registers.Update",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersRegisterFilesDownload",
+      "method": "GET",
+      "path": "/api/v1/registers/{registerId}/files/{fileId}/content",
+      "permission": "Registers.Registers.Read",
+      "entity": "Register"
+    },
+    {
+      "operationId": "registersTicketsList",
+      "method": "GET",
+      "path": "/api/v1/tickets",
+      "permission": "Registers.Tickets.Read",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "registersTicketsCreate",
+      "method": "POST",
+      "path": "/api/v1/tickets",
+      "permission": "Registers.Tickets.Create",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "registersTicketsGet",
+      "method": "GET",
+      "path": "/api/v1/tickets/{ticketId}",
+      "permission": "Registers.Tickets.Read",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "registersTicketsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/tickets/{ticketId}",
+      "permission": "Registers.Tickets.Update",
+      "entity": "Ticket"
+    }
+  ],
+  "errors": [
+    {
+      "code": "Registers.Registers.NumberTaken",
+      "status": 409,
+      "description": "A register with this number exists in the tenant."
+    }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": [
+      "i18n/en.json",
+      "i18n/cs.json"
+    ]
+  }
+}

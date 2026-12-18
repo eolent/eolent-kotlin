@@ -263,6 +263,7 @@ internal class ModuleAdd(
  * existing module: its files in every layer, the migration for both databases' folders with the next free version, a
  * test, and its permissions, entity and four operations in the module's manifest.
  */
+@Suppress("TooManyFunctions")
 internal class EntityAdd(
     private val args: Args,
     private val workingDirectory: Path,
@@ -280,6 +281,7 @@ internal class EntityAdd(
     private val attachments = args.flag("attachments")
     private var attachmentsNext: List<String> = emptyList()
 
+    @Suppress("CyclomaticComplexMethod")
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
         val plural = args.option("plural") ?: entity?.let { "${it}s" }
@@ -461,6 +463,7 @@ internal class EntityAdd(
      * The values of an owned entity's templates (empty for others): the permissions that lift the rule, the row class's base
      * and the owner column, and the create body of the generated test, which names the department it makes.
      */
+    @Suppress("CyclomaticComplexMethod")
     private fun ownedValues(
         module: ModuleNames,
         plural: String,

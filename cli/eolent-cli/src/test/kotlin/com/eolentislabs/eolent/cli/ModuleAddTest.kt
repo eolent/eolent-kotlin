@@ -20,6 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** `eolent module add` in an application that `eolent new` made, both through the launcher. */
+@Suppress("LargeClass")
 class ModuleAddTest {
     private val version = System.getProperty("eolent.cli.version")
     private val jar = Path.of(System.getProperty("eolent.cli.jar"))
@@ -595,6 +596,7 @@ class ModuleAddTest {
     }
 
     @Test
+    @Suppress("LongMethod")
     fun `an entity owned by a person extends PersonOwnedEntity with its filter, permissions, manifest rule and owner column`() {
         val (code, report) =
             eolent(app, "module", "add", "Tracker", "--entity", "Memo", "--field", "title:string:required:120", "--owned", "person")
@@ -608,7 +610,8 @@ class ModuleAddTest {
         assertTrue(store.contains("override val writeAllPermission: String get() = \"Tracker.Memos.WriteAll\""), store)
         assertTrue(
             store.contains(
-                "@Filter(name = OwnedFilters.PERSON, condition = \"(:system = true or 'Tracker.Memos.ReadAll' in (:held) or owner_user_id = :userId)\")",
+                "@Filter(name = OwnedFilters.PERSON, condition = " +
+                    "\"(:system = true or 'Tracker.Memos.ReadAll' in (:held) or owner_user_id = :userId)\")",
             ),
             store,
         )

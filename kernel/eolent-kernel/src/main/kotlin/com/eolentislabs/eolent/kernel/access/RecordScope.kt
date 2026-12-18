@@ -92,6 +92,7 @@ public object RecordOwnership {
      * The department of a record that a change names: [target] ([current] when it is the same, which needs nothing). Giving a
      * record to another department needs [writeAll] (403 without it) and an active department (the refusal of a create).
      */
+    @Suppress("ThrowsCount")
     public fun giveAway(
         departments: DepartmentMembership,
         writeAll: String,
