@@ -327,8 +327,9 @@ class RegistersController(
 
     private fun find(registerId: String): RegisterRow = em.find(RegisterRow::class.java, id(registerId)) ?: throw NotFoundException()
 
-    // The unique number is decided by the index, whether or not the caller can see the register that has it: the same answer,
-    // naming nothing of that register (spec/record-access.md section 4).
+    // The unique number is decided by the tenant-wide index, whether or not the caller can see the register that has it, and
+    // the answer is the same 409 naming nothing of that register. The caller learns that the number is taken, and nothing
+    // else: the one exception the specification allows (spec/record-access.md section 4, rule R4).
     private fun <T> taken(work: () -> T): T =
         try {
             work()
