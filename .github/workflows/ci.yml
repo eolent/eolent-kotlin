@@ -296,13 +296,13 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
-          java eolent/Eolent.java entity add Ledger --module Tracker --field title:string:required:120 --owned person --delete
-          java eolent/Eolent.java entity add Folder --module Tracker --field title:string:required:120 --owned department --delete --attachments
-          java eolent/Eolent.java entity add Dossier --module Tracker --field title:string:required:120 --field ledgerId:guid:ref=Ledger --owned department
-          grep -q 'PersonOwnedEntity' modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaLedgerStore.kt
-          grep -q 'DepartmentOwnedEntity' modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaFolderStore.kt
-          grep -q '"recordAccess"' modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json
-          java eolent/Eolent.java entity add Ledger --module Tracker --field title:string:required:120 --owned person --delete --json > "$RUNNER_TEMP/owned.json"
+          java eolent/Eolent.java entity add Ledger --module Supply --field title:string:required:120 --owned person --delete
+          java eolent/Eolent.java entity add Folder --module Supply --field title:string:required:120 --owned department --delete --attachments
+          java eolent/Eolent.java entity add Dossier --module Supply --field title:string:required:120 --field ledgerId:guid:ref=Ledger --owned department
+          grep -q 'PersonOwnedEntity' modules/supply/supply-infrastructure/src/main/kotlin/com/example/tickets/supply/infrastructure/JpaLedgerStore.kt
+          grep -q 'DepartmentOwnedEntity' modules/supply/supply-infrastructure/src/main/kotlin/com/example/tickets/supply/infrastructure/JpaFolderStore.kt
+          grep -q '"recordAccess"' modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/module.json
+          java eolent/Eolent.java entity add Ledger --module Supply --field title:string:required:120 --owned person --delete --json > "$RUNNER_TEMP/owned.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/owned.json"
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
