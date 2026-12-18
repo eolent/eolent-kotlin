@@ -28,6 +28,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /** A change of a department (JSON Merge Patch): a null property is left alone. */
 public data class UpdateDepartment(
@@ -220,6 +221,12 @@ public class DepartmentMembershipCache(
 
     private val entries = ConcurrentHashMap<Pair<UUID, UUID>, Entry>()
 
+    // Bumped by every clear: a read that began before a change must not store what it read after the change cleared the cache.
+    private val generation = AtomicLong()
+
+    /** The generation to take before a read and give back to [put]: a put whose generation is not the current one is dropped. */
+    public fun generation(): Long = generation.get()
+
     /** The kept departments of [userId] in [tenantId], while they are fresh; null otherwise. */
     public fun get(
         tenantId: UUID,
@@ -230,15 +237,21 @@ public class DepartmentMembershipCache(
         tenantId: UUID,
         userId: UUID,
         departments: Set<UUID>,
+        readAtGeneration: Long,
     ) {
         if (duration.isZero) return
         val now = clock.instant()
         if (entries.size >= MAX_ENTRIES) entries.values.removeIf { !it.expiresAt.isAfter(now) }
-        if (entries.size < MAX_ENTRIES) entries[tenantId to userId] = Entry(departments, now.plus(duration))
+        if (entries.size >= MAX_ENTRIES) return
+        // compute is atomic per key and clear() bumps the generation first, so a put that read before a clear never lands after it.
+        entries.compute(tenantId to userId) { _, kept ->
+            if (generation.get() == readAtGeneration) Entry(departments, now.plus(duration)) else kept
+        }
     }
 
     /** Forgets everything: a department or a membership changed. */
     public fun clear() {
+        generation.incrementAndGet()
         entries.clear()
     }
 
@@ -257,8 +270,9 @@ public class IdentityDepartmentMembership(
     override fun departmentsOf(userId: UUID): Set<UUID> {
         val tenant = TenantContext.requireTenantId()
         cache.get(tenant, userId)?.let { return it }
+        val generation = cache.generation()
         val found = members.activeDepartmentsOf(userId).mapTo(HashSet()) { it.id }
-        cache.put(tenant, userId, found)
+        cache.put(tenant, userId, found, generation)
         return found
     }
 }

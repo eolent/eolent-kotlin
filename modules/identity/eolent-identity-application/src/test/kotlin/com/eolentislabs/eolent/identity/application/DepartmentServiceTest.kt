@@ -123,10 +123,22 @@ class DepartmentServiceTest {
     }
 
     @Test
+    fun `a read that began before a change does not store its answer after the change cleared the cache`() {
+        val cache = DepartmentMembershipCache(clock)
+        val user = UUID.randomUUID()
+        val began = cache.generation()
+        cache.clear()
+        cache.put(TENANT, user, setOf(UUID.randomUUID()), began)
+        assertNull(cache.get(TENANT, user))
+        cache.put(TENANT, user, setOf(UUID.randomUUID()), cache.generation())
+        assertTrue(cache.get(TENANT, user)!!.isNotEmpty())
+    }
+
+    @Test
     fun `the cache keeps tenants and people apart`() {
         val cache = DepartmentMembershipCache(clock)
         val user = UUID.randomUUID()
-        cache.put(TENANT, user, setOf(UUID.randomUUID()))
+        cache.put(TENANT, user, setOf(UUID.randomUUID()), cache.generation())
         assertNull(cache.get(UUID.randomUUID(), user))
         assertNull(cache.get(TENANT, UUID.randomUUID()))
         assertTrue(cache.get(TENANT, user)!!.isNotEmpty())
