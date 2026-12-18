@@ -308,7 +308,8 @@ internal class EntityAdd(
                         module.manifest,
                     )}): eolent module add ${module.pascal} first",
                 )
-        val code = EntityCode(entity!!, fields, key, owned)
+        keyIndexProblem(module, entity!!, key)?.let { return failed(it) }
+        val code = EntityCode(entity, fields, key, owned)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
         val isolationSeeded = Isolation.seeded(module.app)
@@ -663,7 +664,7 @@ internal class EntityAdd(
         entity: String,
         plural: String,
     ): Map<String, String> {
-        val table = (EntityNames.words(module.pascal) + EntityNames.words(entity)).joinToString("_")
+        val table = tableOf(module, entity)
         return mapOf(
             "Entity" to entity,
             "entity" to entity.replaceFirstChar { it.lowercase(Locale.ROOT) },
@@ -678,9 +679,30 @@ internal class EntityAdd(
         )
     }
 
+    private fun tableOf(
+        module: ModuleNames,
+        entity: String,
+    ) = (EntityNames.words(module.pascal) + EntityNames.words(entity)).joinToString("_")
+
+    // The 409 for a repeated key compares the name of the unique index with the name the database reports. PostgreSQL cuts an
+    // identifier at 63 bytes (and MySQL refuses one over 64 characters), so a longer name would be reported differently and the
+    // client would get a 500 again: such a key is refused before anything is written.
+    private fun keyIndexProblem(
+        module: ModuleNames,
+        entity: String,
+        key: EntityKey?,
+    ): String? {
+        key ?: return null
+        val index = "ux_${tableOf(module, entity)}_${key.field.column}"
+        if (index.toByteArray().size <= MAX_INDEX_NAME) return null
+        return "the unique index of the key ($index) would be ${index.toByteArray().size} bytes long, and a database name is at most " +
+            "$MAX_INDEX_NAME: use a shorter module name, entity name or key field name"
+    }
+
     private fun failed(problem: String) = Report(command, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
 
     private companion object {
+        const val MAX_INDEX_NAME = 63
         const val COMMAND = "entity add"
 
         /** `entity`, `add`, the name. */

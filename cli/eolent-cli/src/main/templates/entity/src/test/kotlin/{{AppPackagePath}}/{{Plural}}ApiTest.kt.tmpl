@@ -457,7 +457,8 @@ class {{Plural}}ApiTest
         @Test
         fun `a repeated key is the same 409 for a row the caller cannot see`() {
             val made = asPerson(ann) { ownedRows.create(ownedBody("{{TestHidden}}")) }
-            // bob does not see ann's row (a second person gets 404), yet the key is taken: the answer names no row.
+            // bob does not see ann's row (a second person gets 404), yet the key is taken: the answer names no row. The test assumes
+            // that bob can create in the department the body names (a department-owned row is made in bob's only department).
             val clash = ownedBody("{{TestRival}}") + mapOf({{KeyMadeCopy}})
             assertFailsWith<NotFoundException> { asPerson(bob) { ownedRows.get(made.id.toString()) } }
             val taken = assertFailsWith<com.eolentislabs.eolent.kernel.errors.ModuleException> { asPerson(bob) { ownedRows.create(clash) } }

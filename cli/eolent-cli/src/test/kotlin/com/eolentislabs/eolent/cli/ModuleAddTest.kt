@@ -367,6 +367,58 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `a key whose index name would pass the 63 bytes of PostgreSQL is refused before anything is written`() {
+        val (code, report) =
+            eolent(
+                app,
+                "module",
+                "add",
+                "VeryLongModuleNameForTheCheck",
+                "--entity",
+                "VeryLongEntityNameForTheCheck",
+                "--field",
+                "name:string:required",
+                "--field",
+                "someQuiteLongKeyFieldName:string:required:40",
+                "--key",
+                "someQuiteLongKeyFieldName",
+            )
+        assertEquals(1, code, report.toString())
+        assertTrue(report["error"].asString().contains("at most 63"), report.toString())
+        assertFalse(app.resolve("modules/very-long-module-name-for-the-check").toFile().exists(), "nothing is written")
+    }
+
+    @Test
+    fun `a key that is not the naming field gets a new value in every row the test makes, owned or not`() {
+        for ((module, owned) in listOf(
+            "Plain" to emptyList(),
+            "Mine" to listOf("--owned", "person"),
+            "Theirs" to listOf("--owned", "department"),
+        )) {
+            val (code, report) =
+                eolent(
+                    app,
+                    "module",
+                    "add",
+                    module,
+                    "--entity",
+                    "${module}Account",
+                    "--field",
+                    "title:string:required:120",
+                    "--field",
+                    "accountNo:string:required:20",
+                    "--key",
+                    "accountNo",
+                    *owned.toTypedArray(),
+                )
+            assertEquals(0, code, report.toString())
+            val test = app.resolve("src/test/kotlin/com/example/tickets/${module}AccountsApiTest.kt").readText()
+            assertTrue(test.contains("\"accountNo\" to UUID.randomUUID().toString().take(20)"), "$module: ${test.take(3000)}")
+            assertFalse(test.contains("\"accountNo\" to \"a "), module)
+        }
+    }
+
+    @Test
     fun `a key or server field that cannot work is refused before anything is written`() {
         eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
         val cases =

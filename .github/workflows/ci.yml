@@ -307,6 +307,12 @@ jobs:
             --field 'status:string:required:20:values=Open|Closed:default=Open' --key contractNumber --owned department
           java eolent/Eolent.java entity add Deal --module Supply --field dealNumber:string:required:12 \
             --field 'status:string:required:20:values=Open|Closed:default=Open' --key dealNumber --owned person --delete
+          # A key that is not the naming field, owned or not: every row of the generated tests gets a new key value.
+          java eolent/Eolent.java entity add Invoice --module Supply --field title:string:required:120 --field invoiceNo:string:required:20 --key invoiceNo
+          java eolent/Eolent.java entity add Receipt --module Supply --field title:string:required:120 --field receiptNo:string:required:20 \
+            --key receiptNo --owned person
+          java eolent/Eolent.java entity add Voucher --module Supply --field title:string:required:120 --field voucherNo:string:required:20 \
+            --key voucherNo --owned department
           grep -q 'Supply.Contracts.ContractNumberTaken' modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/module.json
           for culture in en cs; do
             jq -e '."Supply.Deals.DealNumberTaken.Title" and ."Supply.Deals.DealNumberTaken.Detail"' \

@@ -171,9 +171,9 @@ class {{Plural}}(
         try {
             work()
         } catch (violation: UniqueViolationException) {
-            if (violation.constraintName == null || violation.constraintName == KEY_CONSTRAINT) {
-                throw ModuleException(KEY_TAKEN, "The {{keyWords}} is taken.")
-            }
+            // Only the key's own index: a violation of another unique index, or one whose name the database did not give, is not
+            // turned into this 409 (it would hide a different clash behind a message about the key), it stays what it is.
+            if (violation.constraintName == KEY_CONSTRAINT) throw ModuleException(KEY_TAKEN, "The {{keyWords}} is taken.")
             throw violation
         }
 
