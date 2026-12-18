@@ -3,6 +3,8 @@
   "Identity.Users.EmailTaken.Detail": "Uživatel s e-mailovou adresou {email} již v tomto tenantovi existuje.",
   "Identity.Roles.NameTaken.Title": "Název role je již použit",
   "Identity.Roles.NameTaken.Detail": "Role s názvem {name} již v tomto tenantovi existuje.",
+  "Identity.Departments.NameTaken.Title": "Název oddělení je již použit",
+  "Identity.Departments.NameTaken.Detail": "Oddělení s názvem {name} již v tomto tenantovi existuje.",
   "Identity.Roles.SystemRole.Title": "Role administrátora je vestavěná",
   "Identity.Roles.SystemRole.Detail": "Role administrátora má všechna oprávnění, nelze ji měnit ani smazat.",
   "Identity.Roles.InUse.Title": "Role se používá",
