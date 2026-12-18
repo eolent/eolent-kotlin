@@ -327,6 +327,29 @@ class ManifestReaderTest {
     }
 
     @Test
+    fun `recordAccess names two declared tenant permissions`() {
+        fun json(
+            read: String,
+            write: String,
+        ) = manifest(
+            """"permissions": [{ "name": "Billing.Invoices.Read" }, { "name": "Billing.Invoices.ReadAll" },
+               { "name": "Billing.Invoices.WriteAll" }, { "name": "Billing.Invoices.HostAll", "scope": "host" }],
+               "entities": [{ "name": "Invoice", "recordAccess": { "rule": "department", "readAll": "$read", "writeAll": "$write" } }]""",
+        )
+        val access =
+            ManifestReader
+                .read(json("Billing.Invoices.ReadAll", "Billing.Invoices.WriteAll"), "test")
+                .entities
+                .single()
+                .recordAccess
+        assertEquals(ManifestRecordAccess.Rule.DEPARTMENT, access?.rule)
+        assertEquals("Billing.Invoices.WriteAll", access?.writeAll)
+        assertProblem("undeclared permission", json("Billing.Invoices.Nope", "Billing.Invoices.WriteAll"))
+        assertProblem("must be a tenant permission", json("Billing.Invoices.ReadAll", "Billing.Invoices.HostAll"))
+        assertProblem("two permissions", json("Billing.Invoices.ReadAll", "Billing.Invoices.ReadAll"))
+    }
+
+    @Test
     fun `events and ui name declared entities and permissions`() {
         assertProblem(
             "names undeclared entity \"Invoice\"",

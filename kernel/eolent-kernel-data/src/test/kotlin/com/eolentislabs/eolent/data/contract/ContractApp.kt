@@ -1,5 +1,8 @@
 package com.eolentislabs.eolent.data.contract
 
+import com.eolentislabs.eolent.data.DepartmentOwnedEntity
+import com.eolentislabs.eolent.data.OwnedFilters
+import com.eolentislabs.eolent.data.PersonOwnedEntity
 import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.data.UniqueViolations
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
@@ -14,6 +17,7 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.Version
+import org.hibernate.annotations.Filter
 import org.hibernate.resource.jdbc.spi.StatementInspector
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -105,6 +109,31 @@ open class ContractNote(
 
     /** What module code cannot do from outside: name a tenant for the row. */
     fun claimTenant(tenant: UUID): ContractNote = apply { tenantId = tenant }
+}
+
+/** An entity whose rows belong to a person. */
+@Entity
+@Table(name = "contract_memo")
+@Filter(name = OwnedFilters.PERSON, condition = "(:system = true or 'Contract.Memos.ReadAll' in (:held) or owner_user_id = :userId)")
+open class ContractMemo(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 100) open var title: String = "",
+) : PersonOwnedEntity() {
+    override val writeAllPermission: String get() = "Contract.Memos.WriteAll"
+}
+
+/** An entity whose rows belong to a department. */
+@Entity
+@Table(name = "contract_folder")
+@Filter(
+    name = OwnedFilters.DEPARTMENT,
+    condition = "(:system = true or 'Contract.Folders.ReadAll' in (:held) or department_id in (:departmentIds))",
+)
+open class ContractFolder(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 100) open var title: String = "",
+) : DepartmentOwnedEntity() {
+    override val writeAllPermission: String get() = "Contract.Folders.WriteAll"
 }
 
 /** An entity that is not tenant-scoped: no tenant needed. */

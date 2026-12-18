@@ -226,6 +226,35 @@ internal object ManifestChecks {
                     "that sets it is refused, so data is never believed to be audited when it is not)"
             }
         }
+        val tenantPermissions =
+            manifest.permissions
+                .filter { it.scope == ManifestPermission.Scope.TENANT }
+                .map { it.name }
+                .toSet()
+        for (entity in manifest.entities) {
+            val access = entity.recordAccess ?: continue
+            if (entity.tenancy !=
+                ManifestTenancy.TENANT_SCOPED
+            ) {
+                problems += "entity \"${entity.name}\" has recordAccess but is not tenantScoped"
+            }
+            if (access.readAll ==
+                access.writeAll
+            ) {
+                problems += "entity \"${entity.name}\" recordAccess readAll and writeAll must be two permissions"
+            }
+            for ((key, name) in listOf("readAll" to access.readAll, "writeAll" to access.writeAll)) {
+                when {
+                    manifest.permissions.none { it.name == name } -> {
+                        problems += "entity \"${entity.name}\" recordAccess.$key names undeclared permission \"$name\""
+                    }
+
+                    name !in tenantPermissions -> {
+                        problems += "entity \"${entity.name}\" recordAccess.$key \"$name\" must be a tenant permission"
+                    }
+                }
+            }
+        }
         val entities = manifest.entities.map { it.name }.toSet()
         for (event in manifest.events) {
             if (event.entity != null && event.entity !in entities) {
