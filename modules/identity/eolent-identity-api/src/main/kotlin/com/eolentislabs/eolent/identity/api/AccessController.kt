@@ -43,11 +43,15 @@ public class AccessController(
         val tenantId = TenantContext.requireTenantId()
         val caller = checkNotNull(TenantContext.currentCaller)
         response.setHeader("Cache-Control", "private, no-store")
-        return mapOf(
+        // The caller's own user record: the id `ownerUserId` carries on the rows they create (the record scope's person; an
+        // agent is the user it acts for). A host principal has none in the tenant, so the property is left out.
+        val userId = if (caller.isHost) null else caller.onBehalfOf ?: caller.id
+        return linkedMapOf(
             // The deployment's tenancy mode (hub spec/permissions.md section 4, ADR 0017).
             "tenancy" to tenancy.mode.name.lowercase(),
             "tenantId" to tenantId.toString(),
             "tenantName" to tenants.ifAvailable?.findById(tenantId)?.name,
+            "userId" to userId?.toString(),
             // What the request checks apply in this tenant: a switched host principal's too, and the tenant's overrides.
             "permissions" to access.effectivePermissions(caller, tenantId).map { it.toString() }.sorted(),
             "features" to
@@ -55,7 +59,7 @@ public class AccessController(
                     .effective(tenantFeatures.getIfAvailable { TenantFeatures.NONE }.overrides(tenantId))
                     .map { (name, value) -> name.toString() to value.toString() }
                     .toMap(),
-        )
+        ).also { if (userId == null) it.remove("userId") }
     }
 
     /** Every permission of tenant scope an installed module declares, with its parent and module. */

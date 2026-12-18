@@ -129,6 +129,7 @@ class UsersApiTest
             assertEquals(listOf(administratorRole()), roleIds(ADMIN.id.toString()))
             val access = call("GET", "/api/v1/me/access", caller = ADMIN).body!!
             assertTrue("Identity.Users.AssignRoles" in access.get("permissions").items().map { it.stringValue() })
+            assertEquals(ADMIN.id.toString(), access.get("userId").stringValue(), "the caller's own user record (hub ADR 0034)")
         }
 
         @Test
