@@ -40,6 +40,24 @@ object Seed {
     val TENANT_A = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), ALPHA.id)
     val TENANT_B = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000b"), BETA.id)
     val TENANT_A_LIMITED = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000a1"), ALPHA.id)
+    val RA_ADMIN = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c1"), ALPHA.id)
+    val RA_MEMBER1 = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c2"), ALPHA.id)
+    val RA_MEMBER2 = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c3"), ALPHA.id)
+    val RA_OUTSIDER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c4"), ALPHA.id)
+    val RA_READER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c5"), ALPHA.id)
+    val RA_AUDITOR = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c6"), ALPHA.id)
+
+    /** The principals of the own records category, by the environment variable of their token. */
+    val RECORD_ACCESS =
+        linkedMapOf(
+            "EOLENT_TOKEN_RA_ADMIN" to RA_ADMIN,
+            "EOLENT_TOKEN_RA_MEMBER1" to RA_MEMBER1,
+            "EOLENT_TOKEN_RA_MEMBER2" to RA_MEMBER2,
+            "EOLENT_TOKEN_RA_OUTSIDER" to RA_OUTSIDER,
+            "EOLENT_TOKEN_RA_READER" to RA_READER,
+            "EOLENT_TOKEN_RA_AUDITOR" to RA_AUDITOR,
+        )
+
     val HOST = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f0"))
     val HOST_SWITCH = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f1"))
 
@@ -53,7 +71,7 @@ object Seed {
             "EOLENT_TOKEN_TENANT_A" to TENANT_A,
             "EOLENT_TOKEN_TENANT_A_LIMITED" to TENANT_A_LIMITED,
             "EOLENT_TOKEN_NO_TENANT_CLAIM" to TENANT_A,
-        )
+        ) + RECORD_ACCESS
 
     /** The environment variables of the fixtures file and the principal each names. */
     val PRINCIPALS =
@@ -63,7 +81,7 @@ object Seed {
             "EOLENT_TOKEN_TENANT_A_LIMITED" to TENANT_A_LIMITED,
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
-        )
+        ) + RECORD_ACCESS
 }
 
 /**

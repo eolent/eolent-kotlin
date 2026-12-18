@@ -42,6 +42,11 @@ internal data class EntityField(
      * supplier's reference, the last error). A new row starts at its default, or at the type's.
      */
     val server: Boolean = false,
+    /**
+     * The owner column of `--owned` (`ownerUserId` or `departmentId`): the entity's row class inherits it from
+     * `PersonOwnedEntity` or `DepartmentOwnedEntity`, so it is in the domain and the answer but not a column of the row class.
+     */
+    val owner: Boolean = false,
 ) {
     /** The column (snake_case). */
     val column: String = EntityNames.words(name.replaceFirstChar { it.uppercase(Locale.ROOT) }).joinToString("_")
@@ -50,6 +55,16 @@ internal data class EntityField(
     val kotlinType: String = type.kotlin + if (required) "" else "?"
 
     companion object {
+        /** The field `--owned <rule>` adds: the owner of a person's row (written by the module), the department a client names. */
+        fun ownerOf(rule: String): EntityField =
+            if (rule == OWNED_PERSON) {
+                EntityField("ownerUserId", FieldType.GUID, required = false, server = true, owner = true)
+            } else {
+                EntityField("departmentId", FieldType.GUID, required = false, owner = true)
+            }
+
+        const val OWNED_PERSON = "person"
+        const val OWNED_DEPARTMENT = "department"
         const val DEFAULT_LENGTH = 100
         const val MAX_LENGTH = 4000
         const val DEFAULT_PRECISION = 18
@@ -310,11 +325,17 @@ internal object EntityNames {
  * The parts of an entity's code that depend on its fields, written by the generator (the templates have no loops):
  * each is a template value, named as the templates use it.
  */
+@Suppress("TooManyFunctions")
 internal class EntityCode(
     private val entity: String,
     val fields: List<EntityField>,
     val key: EntityKey? = null,
+    /** The rule of `--owned` (`person` or `department`), or null. */
+    val owned: String? = null,
 ) {
+    /** The fields of the row class: the owner column of `--owned` is inherited from the row's base class. */
+    private val rowFields: List<EntityField> = fields.filter { !it.owner }
+
     /** The fields a client writes: all but the server ones, in their order. */
     val clientFields: List<EntityField> = fields.filter { !it.server }
 
@@ -364,25 +385,23 @@ internal class EntityCode(
                     .joinToString("\n") { "        const val MAX_${EntityNames.upperSnake(it.name)} = ${it.length}" } +
                 valueFields.joinToString("") { valuesConstant(it) },
             "RowColumns" to
-                fields.joinToString(
+                rowFields.joinToString(
                     "\n",
                 ) { "    ${column(it)} open var ${it.name}: ${it.kotlinType} = ${if (it.required) it.type.default else "null"}," },
-            "RowArguments" to fields.joinToString(", ") { "$variable.${it.name}" },
+            "RowArguments" to rowFields.joinToString(", ") { "$variable.${it.name}" },
+            "RowOwnerInit" to
+                fields.filter { it.owner }.joinToString("") { ".also { row -> row.${it.name} = $variable.${it.name} }" },
             "RowFields" to fields.joinToString(", ") { it.name },
             "RowUpdates" to fields.joinToString("\n") { "        row.${it.name} = $variable.${it.name}" },
             "CreateValues" to
                 fields.joinToString(
                     "\n",
-                ) { "                ${it.name} = ${if (it.server) KeyCode.serverStart(it) else read(it, "body", create = true)}," },
+                ) { "                ${it.name} = ${createValue(it)}," },
             "PatchValues" to
                 clientFields.joinToString(
                     "\n",
                 ) {
-                    "                    ${it.name} = if (\"${it.name}\" in patch) ${read(
-                        it,
-                        "patch",
-                        id = "before.id",
-                    )} else before.${it.name},"
+                    "                    ${it.name} = if (\"${it.name}\" in patch) ${patchValue(it)} else before.${it.name},"
                 },
             "AuditPuts" to fields.joinToString("\n") { "            .put(\"${it.name}\", ${auditValue(it)})" },
             "ReferenceChecks" to fields.filter { it.reference != null }.joinToString("\n") { referenceCheck(it) },
@@ -399,6 +418,23 @@ internal class EntityCode(
             "PostgresColumns" to fields.joinToString("\n") { "    ${it.column} ${postgres(it)}${if (it.required) " not null" else ""}," },
             "MysqlColumns" to fields.joinToString("\n") { "    ${it.column} ${mysql(it)}${if (it.required) " not null" else ""}," },
         )
+
+    // What a new row starts with: the caller owns a person's row, a client names the department of a department's row.
+    private fun createValue(field: EntityField): String =
+        when {
+            field.owner && field.server -> "RecordScopes.current?.takeUnless { scope -> scope.system }?.userId"
+            field.owner -> "RecordOwnership.chooseDepartment(departments, WRITE_ALL, ${read(field, "body", create = true)})"
+            field.server -> KeyCode.serverStart(field)
+            else -> read(field, "body", create = true)
+        }
+
+    // The department of a row changes only as a gift of the row (the entity's writeAll), never to nothing.
+    private fun patchValue(field: EntityField): String =
+        if (field.owner) {
+            "RecordOwnership.giveAway(departments, WRITE_ALL, before.${field.name}, ${read(field, "patch")})"
+        } else {
+            read(field, "patch", id = "before.id")
+        }
 
     private fun column(field: EntityField): String {
         val name = "name = \"${field.column}\", nullable = ${!field.required}"

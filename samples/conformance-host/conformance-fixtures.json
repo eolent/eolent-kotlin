@@ -62,7 +62,12 @@
       "probePath": "/api/v1/tenants"
     }
   },
-  "userInvitation": { "path": "/api/v1/users", "body": { "email": "{unique}@alpha.example" } },
+  "userInvitation": {
+    "path": "/api/v1/users",
+    "body": {
+      "email": "{unique}@alpha.example"
+    }
+  },
   "deployment": {
     "capabilities": [
       "audit",
@@ -75,7 +80,8 @@
       "webhooks",
       "incomingWebhooks",
       "describedResponses",
-      "files"
+      "files",
+      "recordAccess"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -95,16 +101,30 @@
   },
   "files": {
     "collectionPath": "/api/v1/widgets",
-    "createBody": { "name": "conformance widget with files" },
+    "createBody": {
+      "name": "conformance widget with files"
+    },
     "maxBytes": 65536,
     "recordsCanBeDeleted": true
   },
   "describedResponses": {
     "reads": [
-      { "path": "/api/v1/settings", "principal": "tenantA" },
-      { "path": "/api/v1/settings/Widgets.Register.ApiKey", "principal": "tenantA" },
-      { "path": "/api/v1/jobs", "principal": "tenantA" },
-      { "path": "/api/v1/job-runs", "principal": "tenantA" }
+      {
+        "path": "/api/v1/settings",
+        "principal": "tenantA"
+      },
+      {
+        "path": "/api/v1/settings/Widgets.Register.ApiKey",
+        "principal": "tenantA"
+      },
+      {
+        "path": "/api/v1/jobs",
+        "principal": "tenantA"
+      },
+      {
+        "path": "/api/v1/job-runs",
+        "principal": "tenantA"
+      }
     ]
   },
   "webhooks": {
@@ -115,5 +135,47 @@
     "path": "/hooks/conformance/alpha",
     "secretEnv": "EOLENT_INCOMING_WEBHOOK_SECRET",
     "effectPath": "/api/v1/widgets?filter[name]={marker}"
+  },
+  "recordAccess": {
+    "person": {
+      "collectionPath": "/api/v1/tickets",
+      "createBody": {
+        "title": "conformance ticket"
+      }
+    },
+    "department": {
+      "collectionPath": "/api/v1/registers",
+      "createBody": {
+        "title": "conformance register"
+      },
+      "uniqueProperty": "number",
+      "files": true
+    },
+    "principals": {
+      "admin": {
+        "tokenEnv": "EOLENT_TOKEN_RA_ADMIN",
+        "userId": "0192f000-0000-7000-8000-0000000000c1"
+      },
+      "member1": {
+        "tokenEnv": "EOLENT_TOKEN_RA_MEMBER1",
+        "userId": "0192f000-0000-7000-8000-0000000000c2"
+      },
+      "member2": {
+        "tokenEnv": "EOLENT_TOKEN_RA_MEMBER2",
+        "userId": "0192f000-0000-7000-8000-0000000000c3"
+      },
+      "outsider": {
+        "tokenEnv": "EOLENT_TOKEN_RA_OUTSIDER",
+        "userId": "0192f000-0000-7000-8000-0000000000c4"
+      },
+      "reader": {
+        "tokenEnv": "EOLENT_TOKEN_RA_READER",
+        "userId": "0192f000-0000-7000-8000-0000000000c5"
+      },
+      "auditor": {
+        "tokenEnv": "EOLENT_TOKEN_RA_AUDITOR",
+        "userId": "0192f000-0000-7000-8000-0000000000c6"
+      }
+    }
   }
 }

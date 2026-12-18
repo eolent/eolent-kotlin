@@ -7,7 +7,8 @@ create table {{table}} (
     created_at datetime(6) not null,
     updated_at datetime(6) not null,
     lock_version bigint not null,
-    index ix_{{table}}_tenant (tenant_id, created_at, id){{#DisplayIndexed}},
+    index ix_{{table}}_tenant (tenant_id, created_at, id){{#Owned}},
+    index ix_{{table}}_{{ownerColumn}} (tenant_id, {{ownerColumn}}){{/Owned}}{{#DisplayIndexed}},
     index ix_{{table}}_{{displayColumn}} (tenant_id, {{displayColumn}}){{/DisplayIndexed}}{{#Key}},
     unique index ux_{{table}}_{{keyColumn}} ({{keyColumns}}){{/Key}}
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;

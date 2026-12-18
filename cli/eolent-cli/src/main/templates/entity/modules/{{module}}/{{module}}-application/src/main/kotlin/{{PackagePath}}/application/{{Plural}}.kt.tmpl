@@ -1,6 +1,9 @@
 package {{Package}}.application
 
-import com.eolentislabs.eolent.kernel.audit.AuditChanges
+{{#OwnedDepartment}}import com.eolentislabs.eolent.kernel.access.DepartmentMembership
+import com.eolentislabs.eolent.kernel.access.RecordOwnership
+{{/OwnedDepartment}}{{#OwnedPerson}}import com.eolentislabs.eolent.kernel.access.RecordScopes
+{{/OwnedPerson}}import com.eolentislabs.eolent.kernel.audit.AuditChanges
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
@@ -36,7 +39,8 @@ class {{Plural}}(
 {{#Secrets}}
     private val secrets: RecordSecrets,
 {{/Secrets}}
-) {
+{{#OwnedDepartment}}    private val departments: DepartmentMembership,
+{{/OwnedDepartment}}) {
     fun create(body: Map<String, Any?>): {{Entity}} {
         val created = newRow(body)
         return unitOfWork.run { outbox -> add(created, outbox) }
@@ -154,7 +158,10 @@ class {{Plural}}(
     private companion object {
         const val MODULE = "{{moduleName}}"
         const val ENTITY = "{{Entity}}"
-    }
+{{#OwnedDepartment}}
+        /** The permission that lifts the rule for writing: it names any active department and gives a row away. */
+        const val WRITE_ALL = "{{WriteAll}}"
+{{/OwnedDepartment}}    }
 }
 {{#Lookup}}
 

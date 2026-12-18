@@ -1,13 +1,19 @@
 package {{AppPackage}}
 
-import com.eolentislabs.eolent.kernel.security.Caller
+{{#Owned}}import com.eolentislabs.eolent.kernel.access.RecordScope
+import com.eolentislabs.eolent.kernel.access.RecordScopes
+import com.eolentislabs.eolent.kernel.errors.NotFoundException
+{{/Owned}}{{#OwnedUpdate}}import com.eolentislabs.eolent.kernel.errors.PlatformException
+{{/OwnedUpdate}}{{#OwnedDepartment}}import com.eolentislabs.eolent.kernel.errors.ValidationException
+{{/OwnedDepartment}}import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 {{#SecretsTest}}
 import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext as SecretTenant
 import {{Package}}.application.{{Entity}}Secrets
 {{/SecretsTest}}
-{{#UseCases}}
+{{#Owned}}import com.eolentislabs.eolent.kernel.tenancy.TenantContext as OwnedTenant
+{{/Owned}}{{#UseCases}}
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 {{/UseCases}}
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
@@ -25,7 +31,8 @@ import org.springframework.test.web.servlet.client.RestTestClient
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
-{{#SecretsTest}}
+{{#Owned}}import kotlin.test.assertFailsWith
+{{/Owned}}{{#SecretsTest}}
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 {{/SecretsTest}}
@@ -50,7 +57,8 @@ class {{Plural}}ApiTest
 {{#UseCases}}
 {{TestInjections}}
 {{/UseCases}}
-{{#Key}}
+{{#Owned}}        private val ownedRows: {{Package}}.application.{{Plural}},
+{{/Owned}}{{#Key}}
         private val keyStore: {{Package}}.application.{{Entity}}Store,
         private val keyRows: {{Package}}.application.{{Plural}},
         private val keyUnitOfWork: com.eolentislabs.eolent.kernel.persistence.UnitOfWork,
@@ -59,7 +67,23 @@ class {{Plural}}ApiTest
         private val token =
             tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
 
-{{#Helpers}}
+{{#OwnedDepartment}}        // A department for the rows: the administrator holds writeAll, so it may name any active department of the tenant.
+        private val department: String by lazy {
+            val made =
+                client
+                    .post()
+                    .uri("/api/v1/departments")
+                    .header("Authorization", "Bearer $token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(mapOf("name" to "{{Entity}} test ${UUID.randomUUID()}"))
+                    .exchange()
+                    .expectStatus()
+                    .isCreated
+                    .returnResult(Map::class.java)
+            assertNotNull(made.responseBody)["id"].toString()
+        }
+
+{{/OwnedDepartment}}{{#Helpers}}
 {{TestHelpers}}
 
 {{/Helpers}}
@@ -90,7 +114,7 @@ class {{Plural}}ApiTest
             extra: Map<String, Any?> = emptyMap(),
         ): Pair<String, String> {
             val body = mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to display) + extra
-            val id = TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{plural}}.create(body) }.id.toString()
+            val id = TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{NoCreateCall}} }.id.toString()
             val read = client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java)
             return id to assertNotNull(read.responseHeaders.eTag)
         }
@@ -446,7 +470,100 @@ class {{Plural}}ApiTest
         }
 
 {{/Isolation}}
-{{#NoRole}}
+{{#Owned}}        @Test
+        fun `a {{entityWords}} shows its owner`() {
+            val (id, _) = create("{{TestFirst}}")
+            val shown =
+                assertNotNull(
+                    client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java).responseBody,
+                )
+            assertEquals({{OwnerExpected}}, shown["{{ownerField}}"])
+        }
+
+{{/Owned}}{{#OwnedDepartment}}        @Test
+        fun `a {{entityWords}} of a caller who belongs to no department needs one named`() {
+            client
+                .post()
+                .uri("/api/v1/{{path}}")
+                .header("Authorization", "Bearer $token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(mapOf<String, Any?>({{TestCreateBody}}) + ("{{display}}" to "{{TestNone}}") - "departmentId")
+                .exchange()
+                .expectStatus()
+                .isBadRequest
+        }
+
+{{/OwnedDepartment}}{{#Owned}}        // People as the data layer sees them (hub spec/record-access.md): the scope a request binds after the permission check.
+        // Each is the only person of a department of their own; head holds readAll, boss readAll and writeAll.
+        private val ownedTenant = UUID.fromString(DevTokens.TENANT)
+        private val ann = RecordScope(UUID.randomUUID(), setOf(UUID.randomUUID()))
+        private val bob = RecordScope(UUID.randomUUID(), setOf(UUID.randomUUID()))
+        private val head = RecordScope(UUID.randomUUID(), emptySet(), setOf("{{ReadAll}}"))
+        private val boss = RecordScope(UUID.randomUUID(), emptySet(), setOf("{{ReadAll}}", "{{WriteAll}}"))
+
+        private fun <T> asPerson(
+            scope: RecordScope,
+            work: () -> T,
+        ): T = OwnedTenant.inTenant(ownedTenant) { RecordScopes.run(scope, work) }
+
+        private fun ownedBody(display: String): Map<String, Any?> = mapOf<String, Any?>({{OwnedBody}}) + ("{{display}}" to display)
+
+        @Test
+        fun `a row is seen by its owner and by whoever holds readAll, and a second person gets 404`() {
+            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestIsolated}}")) }.id
+            assertEquals(id, asPerson(ann) { ownedRows.get(id.toString()) }.id)
+            assertEquals(id, asPerson(head) { ownedRows.get(id.toString()) }.id)
+            assertFailsWith<NotFoundException> { asPerson(bob) { ownedRows.get(id.toString()) } }
+            val query = {{Package}}.application.{{Entity}}Query(ids = listOf(id))
+            assertEquals(listOf(id), asPerson(ann) { ownedRows.list(query, true) }.first.map { it.id })
+            assertEquals(listOf(id), asPerson(head) { ownedRows.list(query, true) }.first.map { it.id })
+            val hidden = asPerson(bob) { ownedRows.list(query, true) }
+            assertEquals(emptyList(), hidden.first)
+            assertEquals(0L, hidden.second)
+            // With no scope at all (a job, say) an owned entity matches nothing: such code says RecordScopes.runAsSystem.
+            assertFailsWith<NotFoundException> { OwnedTenant.inTenant(ownedTenant) { ownedRows.get(id.toString()) } }
+            assertEquals(id, OwnedTenant.inTenant(ownedTenant) { RecordScopes.runAsSystem { ownedRows.get(id.toString()) } }.id)
+        }
+
+{{/Owned}}{{#OwnedUpdate}}        @Test
+        fun `readAll alone does not change a row that is not the caller's, and writeAll does`() {
+            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestChanging}}")) }.id.toString()
+            val patch = mapOf<String, Any?>("{{display}}" to "{{TestRenamed}}")
+            assertFailsWith<PlatformException> { asPerson(head) { ownedRows.update(id, patch) {} } }
+            assertFailsWith<NotFoundException> { asPerson(bob) { ownedRows.update(id, patch) {} } }
+            assertEquals("{{TestRenamed}}", asPerson(boss) { ownedRows.update(id, patch) {} }.{{display}})
+        }
+
+{{/OwnedUpdate}}{{#OwnedDelete}}        @Test
+        fun `readAll alone does not delete a row that is not the caller's, and the owner does`() {
+            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestGone}}")) }.id.toString()
+            assertFailsWith<PlatformException> { asPerson(head) { ownedRows.delete(id) {} } }
+            assertFailsWith<NotFoundException> { asPerson(bob) { ownedRows.delete(id) {} } }
+            asPerson(ann) { ownedRows.delete(id) {} }
+            assertFailsWith<NotFoundException> { asPerson(boss) { ownedRows.get(id) } }
+        }
+
+{{/OwnedDelete}}{{#OwnedDepartment}}        @Test
+        fun `a department the caller is not in cannot be named, unless the caller holds writeAll`() {
+            assertFailsWith<ValidationException> {
+                asPerson(ann) { ownedRows.create(ownedBody("{{TestRefused}}") + ("departmentId" to department)) }
+            }
+            val given = asPerson(boss) { ownedRows.create(ownedBody("{{TestTaken}}") + ("departmentId" to department)) }
+            assertEquals(department, given.departmentId.toString())
+            assertFailsWith<NotFoundException> { asPerson(ann) { ownedRows.get(given.id.toString()) } }
+        }
+
+{{/OwnedDepartment}}{{#OwnedDepartmentUpdate}}        @Test
+        fun `a row is given to another department only by whoever holds writeAll`() {
+            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestTaken}}")) }.id.toString()
+            val away = mapOf<String, Any?>("departmentId" to department)
+            assertFailsWith<PlatformException> { asPerson(ann) { ownedRows.update(id, away) {} } }
+            assertEquals(department, asPerson(boss) { ownedRows.update(id, away) {} }.departmentId.toString())
+            assertFailsWith<NotFoundException> { asPerson(ann) { ownedRows.get(id) } }
+            assertFailsWith<ValidationException> { asPerson(boss) { ownedRows.update(id, mapOf("departmentId" to UUID.randomUUID().toString())) {} } }
+        }
+
+{{/OwnedDepartmentUpdate}}{{#NoRole}}
         @Test
         fun `a user without the permission is refused`() {
             val none = tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.NO_ROLE_USER), UUID.fromString(DevTokens.TENANT)))

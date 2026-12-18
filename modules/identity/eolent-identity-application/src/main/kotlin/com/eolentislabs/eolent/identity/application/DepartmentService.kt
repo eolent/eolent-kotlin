@@ -266,7 +266,10 @@ public class DepartmentMembershipCache(
 public class IdentityDepartmentMembership(
     private val members: DepartmentMemberStore,
     private val cache: DepartmentMembershipCache,
+    private val departments: DepartmentStore,
 ) : DepartmentMembership {
+    override fun isActive(departmentId: UUID): Boolean = departments.get(departmentId)?.isActive == true
+
     override fun departmentsOf(userId: UUID): Set<UUID> {
         val tenant = TenantContext.requireTenantId()
         cache.get(tenant, userId)?.let { return it }

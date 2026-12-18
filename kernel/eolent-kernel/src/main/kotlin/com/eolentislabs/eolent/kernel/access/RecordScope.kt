@@ -1,5 +1,11 @@
 package com.eolentislabs.eolent.kernel.access
 
+import com.eolentislabs.eolent.kernel.errors.ErrorCode
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import java.util.UUID
 
 /**
@@ -47,8 +53,60 @@ public fun interface DepartmentMembership {
     /** The ids of the active departments [userId] belongs to in the current tenant. */
     public fun departmentsOf(userId: UUID): Set<UUID>
 
+    /**
+     * Whether the current tenant has an active department with this id (a caller who holds `writeAll` may name any).
+     * The default is `false`, so an implementation that does not answer refuses every department a caller names
+     * explicitly, even with `writeAll`: it fails closed. An implementation of the department rule must override it.
+     */
+    public fun isActive(departmentId: UUID): Boolean = false
+
     public companion object {
         /** No departments: the default until the identity module brings them. */
         public val NONE: DepartmentMembership = DepartmentMembership { emptySet() }
+    }
+}
+
+/**
+ * What a use case asks before it stores the owner of a record of an entity with the rule `department` (hub
+ * `spec/record-access.md` section 4); the refusals are the contract's.
+ */
+public object RecordOwnership {
+    private fun refusal(code: ErrorCode) = ValidationException(listOf(ValidationItem(code, ProblemLocation.Pointer("/departmentId"))))
+
+    /**
+     * The department of a new record: the one [requested] when the caller may name it (an active department it belongs to,
+     * any active one with [writeAll]), else the only one the caller belongs to. A department the caller may not name is the
+     * same answer as one that does not exist (`UnknownValue`); naming none with no department or with several is `Required`.
+     */
+    public fun chooseDepartment(
+        departments: DepartmentMembership,
+        writeAll: String,
+        requested: UUID?,
+    ): UUID {
+        val scope = RecordScopes.current
+        if (requested == null) {
+            return scope?.departmentIds?.singleOrNull() ?: throw refusal(PlatformErrors.Items.REQUIRED)
+        }
+        val may = scope != null && (scope.holds(writeAll) || requested in scope.departmentIds)
+        if (!may || !departments.isActive(requested)) throw refusal(PlatformErrors.Items.UNKNOWN_VALUE)
+        return requested
+    }
+
+    /**
+     * The department of a record that a change names: [target] ([current] when it is the same, which needs nothing). Giving a
+     * record to another department needs [writeAll] (403 without it) and an active department (the refusal of a create).
+     */
+    @Suppress("ThrowsCount")
+    public fun giveAway(
+        departments: DepartmentMembership,
+        writeAll: String,
+        current: UUID?,
+        target: UUID?,
+    ): UUID {
+        if (target == null) throw refusal(PlatformErrors.Items.REQUIRED)
+        if (target == current) return target
+        if (RecordScopes.current?.holds(writeAll) != true) throw PlatformException(PlatformErrors.FORBIDDEN)
+        if (!departments.isActive(target)) throw refusal(PlatformErrors.Items.UNKNOWN_VALUE)
+        return target
     }
 }

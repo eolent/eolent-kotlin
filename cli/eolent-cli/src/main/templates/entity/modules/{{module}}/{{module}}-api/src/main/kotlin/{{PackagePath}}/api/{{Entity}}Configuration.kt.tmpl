@@ -1,6 +1,7 @@
 package {{Package}}.api
 
-import com.eolentislabs.eolent.kernel.audit.AuditTrail
+{{#OwnedDepartment}}import com.eolentislabs.eolent.kernel.access.DepartmentMembership
+{{/OwnedDepartment}}import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 {{#Secrets}}
@@ -37,11 +38,12 @@ class {{Entity}}Configuration {
 {{#Secrets}}
         secrets: RecordSecrets,
 {{/Secrets}}
-{{^Secrets}}
-    ): {{Plural}} = {{Plural}}(store, unitOfWork, audit, ids, clock)
+{{#OwnedDepartment}}        departments: DepartmentMembership,
+{{/OwnedDepartment}}{{^Secrets}}
+    ): {{Plural}} = {{Plural}}(store, unitOfWork, audit, ids, clock{{DepartmentsArgument}})
 {{/Secrets}}
 {{#Secrets}}
-    ): {{Plural}} = {{Plural}}(store, unitOfWork, audit, ids, clock, secrets)
+    ): {{Plural}} = {{Plural}}(store, unitOfWork, audit, ids, clock, secrets{{DepartmentsArgument}})
 
 {{SecretBeans}}
 {{/Secrets}}

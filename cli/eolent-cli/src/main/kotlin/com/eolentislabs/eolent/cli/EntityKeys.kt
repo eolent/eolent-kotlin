@@ -155,6 +155,35 @@ internal object EntityKeys {
         val line =
             "- `$entity` is a mirror of the other side (key `${key.field.name}`$within): a sync writes it through `${entity}Store` " +
                 "(`findByKey`, `add`, `update`, `remove`) in one unit of work; it has no create or update operation."
+        noteGuide(plan, root, module, line, "the mirror $entity")
+    }
+
+    /**
+     * For an owned entity (`--owned`), a line in the generated block of the module's `AGENTS.md`: who sees its rows, and that
+     * code with no caller says so. Left alone, with the report naming what to add, where the block is missing or full.
+     */
+    fun noteOwned(
+        plan: FilePlan,
+        root: Path,
+        module: ModuleNames,
+        entity: String,
+        plural: String,
+        rule: String,
+    ) {
+        val who = if (rule == EntityField.OWNED_PERSON) "the person who made it" else "the members of its `departmentId`"
+        val line =
+            "- `$entity` is owned ($rule): a row is seen by $who, or by whoever holds `${module.pascal}.$plural.ReadAll` " +
+                "(`.WriteAll` to change what is not theirs); others get 404. Code with no caller: `RecordScopes.runAsSystem { }`."
+        noteGuide(plan, root, module, line, "the owned entity $entity")
+    }
+
+    private fun noteGuide(
+        plan: FilePlan,
+        root: Path,
+        module: ModuleNames,
+        line: String,
+        subject: String,
+    ) {
         val guide = "modules/${module.kebab}/AGENTS.md"
         val text =
             plan.planned(guide)?.let { String(it, Charsets.UTF_8) }
@@ -174,7 +203,7 @@ internal object EntityKeys {
                         "the generated block would pass $GUIDE_BUDGET bytes: add this line to the module's own text: $line",
                     )
             } else {
-                plan.edit(guide, text.replace(GUIDE_END, "$line\n$GUIDE_END").toByteArray(), "the mirror $entity in the module's guide")
+                plan.edit(guide, text.replace(GUIDE_END, "$line\n$GUIDE_END").toByteArray(), "$subject in the module's guide")
             }
         }
     }

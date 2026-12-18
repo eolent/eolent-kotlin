@@ -20,6 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** `eolent module add` in an application that `eolent new` made, both through the launcher. */
+@Suppress("LargeClass")
 class ModuleAddTest {
     private val version = System.getProperty("eolent.cli.version")
     private val jar = Path.of(System.getProperty("eolent.cli.jar"))
@@ -592,6 +593,176 @@ class ModuleAddTest {
         assertEquals(1, inProcess("module", "add", "tracker", "--entity", "Ticket"))
         assertEquals(2, inProcess("module", "remove", "Tracker"))
         assertEquals(1, inProcess("entity", "add", "Ticket"))
+    }
+
+    @Test
+    @Suppress("LongMethod")
+    fun `an entity owned by a person extends PersonOwnedEntity with its filter, permissions, manifest rule and owner column`() {
+        val (code, report) =
+            eolent(app, "module", "add", "Tracker", "--entity", "Memo", "--field", "title:string:required:120", "--owned", "person")
+        assertEquals(0, code, report.toString())
+        val store =
+            app
+                .resolve(
+                    "modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaMemoStore.kt",
+                ).readText()
+                .replace("\r\n", "\n")
+        assertTrue(store.contains(") : PersonOwnedEntity() {"), store)
+        assertTrue(store.contains("override val writeAllPermission: String get() = \"Tracker.Memos.WriteAll\""), store)
+        assertTrue(
+            store.contains(
+                "@Filter(name = OwnedFilters.PERSON, condition = " +
+                    "\"(:system = true or 'Tracker.Memos.ReadAll' in (:held) or owner_user_id = :userId)\")",
+            ),
+            store,
+        )
+        assertFalse(store.contains("TenantScopedEntity"), "the owned base class replaces it")
+        assertFalse(store.contains("ownerUserId: UUID?"), "the column is the base class's, not a property of the row class")
+        assertTrue(store.contains(".also { row -> row.ownerUserId = memo.ownerUserId }"), store)
+        val manifest =
+            mapper.readTree(
+                app
+                    .resolve(
+                        "modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json",
+                    ).readText()
+                    .replace("\r\n", "\n"),
+            )
+        val permissions = manifest["permissions"].toList().map { it["name"].asString() }
+        assertTrue("Tracker.Memos.ReadAll" in permissions && "Tracker.Memos.WriteAll" in permissions, permissions.toString())
+        val rule = manifest["entities"][0]["recordAccess"]
+        assertEquals("person", rule["rule"].asString())
+        assertEquals("Tracker.Memos.ReadAll", rule["readAll"].asString())
+        assertEquals("Tracker.Memos.WriteAll", rule["writeAll"].asString())
+        assertEquals("tenantScoped", manifest["entities"][0]["tenancy"].asString())
+        val postgres = app.resolve("src/main/resources/db/migration/postgresql/V1__tracker_memo.sql").readText().replace("\r\n", "\n")
+        assertTrue(postgres.contains("    owner_user_id uuid,\n"), postgres)
+        assertTrue(postgres.contains("create index ix_tracker_memo_owner_user_id on tracker_memo (tenant_id, owner_user_id);"), postgres)
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V1__tracker_memo.sql").readText().replace("\r\n", "\n")
+        assertTrue(mysql.contains("    owner_user_id binary(16),\n"), mysql)
+        assertTrue(mysql.contains("index ix_tracker_memo_owner_user_id (tenant_id, owner_user_id)"), mysql)
+        val useCase =
+            app
+                .resolve("modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application/Memos.kt")
+                .readText()
+                .replace("\r\n", "\n")
+        assertTrue(useCase.contains("ownerUserId = RecordScopes.current?.takeUnless { scope -> scope.system }?.userId,"), useCase)
+        assertFalse(useCase.contains("body, \"ownerUserId\""), "the owner is never read from a body")
+        val definition = app.resolve("modules/tracker/entities/Memo.json").readText().replace("\r\n", "\n")
+        assertFalse(definition.contains("ownerUserId"), "the owner is written by the module only: not in the web definition")
+        val test = app.resolve("src/test/kotlin/com/example/tickets/MemosApiTest.kt").readText().replace("\r\n", "\n")
+        assertTrue(
+            test.contains("a second person gets 404") && test.contains("assertFailsWith<NotFoundException>"),
+            "the test proves the 404",
+        )
+        val guide = app.resolve("modules/tracker/AGENTS.md").readText().replace("\r\n", "\n")
+        assertTrue(
+            guide.contains("`Memo` is owned (person)") && guide.indexOf("`Memo` is owned") < guide.indexOf(EntityKeys.GUIDE_END),
+            guide,
+        )
+        assertTrue(report["next"].any { it.asString().contains("Tracker.Memos.ReadAll and .WriteAll lift the owned rule") })
+        val sources =
+            Files.walk(app.resolve("modules")).use { files ->
+                files.filter { Files.isRegularFile(it) }.map { it.readText().replace("\r\n", "\n") }.toList()
+            }
+        assertFalse(sources.any { "{{" in it }, "every placeholder is filled")
+        // A repeat changes nothing.
+        val (again, repeat) =
+            eolent(app, "entity", "add", "Memo", "--module", "Tracker", "--field", "title:string:required:120", "--owned", "person")
+        assertEquals(0, again, repeat.toString())
+        assertEquals(setOf("skipped"), statuses(repeat))
+    }
+
+    @Test
+    fun `an entity owned by a department chooses its department in the use case and asks the kernel to give a row away`() {
+        val (code, report) =
+            eolent(app, "module", "add", "Tracker", "--entity", "Folder", "--field", "title:string:required:120", "--owned", "department")
+        assertEquals(0, code, report.toString())
+        val base = "modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker"
+        val store = app.resolve("$base/infrastructure/JpaFolderStore.kt").readText().replace("\r\n", "\n")
+        assertTrue(store.contains(") : DepartmentOwnedEntity() {"), store)
+        assertTrue(store.contains("department_id in (:departmentIds)"), store)
+        val useCase =
+            app
+                .resolve(
+                    "modules/tracker/tracker-application/src/main/kotlin/com/example/tickets/tracker/application/Folders.kt",
+                ).readText()
+                .replace("\r\n", "\n")
+        assertTrue(
+            useCase.contains(
+                "departmentId = RecordOwnership.chooseDepartment(departments, WRITE_ALL, Fields.uuid(body, \"departmentId\")),",
+            ),
+            useCase,
+        )
+        assertTrue(
+            useCase.contains("RecordOwnership.giveAway(departments, WRITE_ALL, before.departmentId, Fields.uuid(patch, \"departmentId\"))"),
+        )
+        assertTrue(useCase.contains("private val departments: DepartmentMembership,"))
+        val manifest =
+            mapper.readTree(
+                app
+                    .resolve(
+                        "modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json",
+                    ).readText()
+                    .replace("\r\n", "\n"),
+            )
+        assertEquals("department", manifest["entities"][0]["recordAccess"]["rule"].asString())
+        val definition = app.resolve("modules/tracker/entities/Folder.json").readText().replace("\r\n", "\n")
+        assertTrue(definition.contains("\"departmentId\""), "a client names the department: it is a field of the web definition")
+        assertTrue(
+            app
+                .resolve(
+                    "src/main/resources/db/migration/postgresql/V1__tracker_folder.sql",
+                ).readText()
+                .replace("\r\n", "\n")
+                .contains("    department_id uuid,\n"),
+        )
+        assertTrue(report["next"].any { it.asString().contains("PUT /api/v1/departments/{departmentId}/members/{userId}") })
+    }
+
+    @Test
+    fun `owned is refused where it cannot work, before anything is written`() {
+        eolent(app, "module", "add", "Tracker", "--entity", "Project")
+
+        fun error(vararg args: String): String {
+            val (code, report) = eolent(app, "entity", "add", "Customer", "--module", "Tracker", *args)
+            assertEquals(1, code, report.toString())
+            return report["error"].asString()
+        }
+        assertTrue(error("--owned", "group").contains("--owned is person"))
+        assertTrue(error("--owned", "person", "--lookup").contains("a lookup is shared by everybody"))
+        assertTrue(error("--owned", "department", "--no-create").contains("no client could name the department"))
+        // The owner column is added by the command: a field of that name, in any case, is the author's mistake.
+        assertTrue(
+            error(
+                "--owned",
+                "person",
+                "--field",
+                "name:string:required",
+                "--field",
+                "ownerUserId:guid",
+            ).contains("adds the field ownerUserId itself"),
+        )
+        assertTrue(
+            error(
+                "--owned",
+                "department",
+                "--field",
+                "name:string:required",
+                "--field",
+                "DEPARTMENTID:guid",
+            ).contains("adds the field departmentId itself"),
+        )
+        assertTrue(
+            error(
+                "--owned",
+                "department",
+                "--field",
+                "name:string:required",
+                "--server",
+                "departmentId",
+            ).contains("cannot be a --server field"),
+        )
+        assertFalse(app.resolve("modules/tracker/tracker-domain/src/main/kotlin/com/example/tickets/tracker/domain/Customer.kt").exists())
     }
 
     private companion object {
