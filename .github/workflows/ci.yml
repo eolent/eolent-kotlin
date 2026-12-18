@@ -848,7 +848,7 @@ jobs:
           EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" EOLENT_GROUP_TOKENS_PORT=8091 \
             EOLENT_WEBHOOK_RECEIVER_ADDRESS=127.0.0.1:8098 \
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
-          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && exit 0; sleep 2; done
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && [ -s "$RUNNER_TEMP/tokens.env" ] && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       # The hub's suite at the commit in hub-ref.txt, with every principal required.
       - name: Run the hub conformance suite
@@ -881,7 +881,7 @@ jobs:
             EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens-external.env" \
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host-external.log" 2>&1 &
           ready=0
-          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && ready=1 && break; sleep 2; done
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && [ -s "$RUNNER_TEMP/tokens-external.env" ] && ready=1 && break; sleep 2; done
           [ "$ready" = 1 ] || { cat "$RUNNER_TEMP/host-external.log"; exit 1; }
           set -a; . "$RUNNER_TEMP/tokens-external.env"; set +a
           cd hub
@@ -918,7 +918,7 @@ jobs:
           ready=0
           for i in $(seq 1 60); do
             kill -0 "$pid" 2> /dev/null || break
-            curl -sf http://localhost:8080/openapi/v1.json > /dev/null && ready=1 && break
+            curl -sf http://localhost:8080/openapi/v1.json > /dev/null && [ -s "$RUNNER_TEMP/tokens-single.env" ] && ready=1 && break
             sleep 2
           done
           [ "$ready" = 1 ] || { cat "$RUNNER_TEMP/host-single.log"; exit 1; }
