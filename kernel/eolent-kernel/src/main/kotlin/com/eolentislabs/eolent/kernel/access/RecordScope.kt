@@ -53,7 +53,11 @@ public fun interface DepartmentMembership {
     /** The ids of the active departments [userId] belongs to in the current tenant. */
     public fun departmentsOf(userId: UUID): Set<UUID>
 
-    /** Whether the current tenant has an active department with this id (a caller who holds `writeAll` may name any). */
+    /**
+     * Whether the current tenant has an active department with this id (a caller who holds `writeAll` may name any).
+     * The default is `false`, so an implementation that does not answer refuses every department a caller names
+     * explicitly, even with `writeAll`: it fails closed. An implementation of the department rule must override it.
+     */
     public fun isActive(departmentId: UUID): Boolean = false
 
     public companion object {
