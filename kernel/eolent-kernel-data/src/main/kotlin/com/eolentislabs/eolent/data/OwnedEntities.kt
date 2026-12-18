@@ -81,6 +81,8 @@ public abstract class PersonOwnedEntity : TenantScopedEntity() {
         loadedOwner = ownerUserId
     }
 
+    // Known limit: these checks are entity callbacks. A bulk HQL update or delete is filtered like a read but never
+    // calls them, so module code changes owned rows through entities only.
     @PrePersist
     internal fun stampOwner() {
         val scope = RecordScopes.current ?: throw PlatformException(PlatformErrors.FORBIDDEN)
@@ -90,6 +92,8 @@ public abstract class PersonOwnedEntity : TenantScopedEntity() {
         } else if (ownerUserId != scope.userId) {
             requireWriteAll(scope, writeAllPermission)
         }
+        // The row is as saved: a change or delete in the same transaction is judged against this owner.
+        loadedOwner = ownerUserId
     }
 
     @PreUpdate
@@ -149,13 +153,23 @@ public abstract class DepartmentOwnedEntity : TenantScopedEntity() {
         } else if (department !in scope.departmentIds) {
             requireWriteAll(scope, writeAllPermission)
         }
+        loadedDepartment = departmentId
     }
 
     @PreUpdate
     internal fun checkUpdate() {
         val scope = RecordScopes.current ?: throw PlatformException(PlatformErrors.FORBIDDEN)
-        if (departmentId != loadedDepartment) requireWriteAll(scope, writeAllPermission)
+        // Giving a row to another department, or changing a row of a department the caller is not in (readAll sees it).
+        if (departmentId != loadedDepartment || !inCallersDepartment(scope)) requireWriteAll(scope, writeAllPermission)
     }
+
+    @PreRemove
+    internal fun checkRemove() {
+        val scope = RecordScopes.current ?: throw PlatformException(PlatformErrors.FORBIDDEN)
+        if (!inCallersDepartment(scope)) requireWriteAll(scope, writeAllPermission)
+    }
+
+    private fun inCallersDepartment(scope: RecordScope): Boolean = loadedDepartment?.let { it in scope.departmentIds } ?: false
 }
 
 private fun requireWriteAll(

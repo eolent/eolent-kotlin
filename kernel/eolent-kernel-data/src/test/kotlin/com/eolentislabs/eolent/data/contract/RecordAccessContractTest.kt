@@ -125,6 +125,36 @@ class RecordAccessContractTest
             }
         }
 
+        @Test
+        fun `a row created in a transaction can be changed and deleted in it by its creator`() {
+            asScope(ann) {
+                val memo = ContractMemo(ids.next(), "m").also(em::persist)
+                em.flush()
+                memo.title = "changed"
+                em.flush()
+                em.remove(memo)
+            }
+            assertEquals(emptyList(), titles(ann))
+            val dep = ann.departmentIds.first()
+            asScope(ann) {
+                val folder = ContractFolder(ids.next(), "f").also { it.departmentId = dep }.also(em::persist)
+                em.flush()
+                folder.title = "changed"
+                em.flush()
+                em.remove(folder)
+            }
+        }
+
+        @Test
+        fun `readAll without writeAll cannot change or delete a row of a department it is not in`() {
+            val dep = ann.departmentIds.first()
+            val id = asScope(ann) { ContractFolder(ids.next(), "f").also { it.departmentId = dep }.also(em::persist).id }!!
+            assertFailsWith<PlatformException> { asScope(head) { em.find(ContractFolder::class.java, id)!!.title = "x" } }
+            assertFailsWith<PlatformException> { asScope(head) { em.remove(em.find(ContractFolder::class.java, id)!!) } }
+            asScope(ann) { em.find(ContractFolder::class.java, id)!!.title = "mine" }
+            asScope(boss) { em.remove(em.find(ContractFolder::class.java, id)!!) }
+        }
+
         companion object {
             @JvmStatic
             @DynamicPropertySource
