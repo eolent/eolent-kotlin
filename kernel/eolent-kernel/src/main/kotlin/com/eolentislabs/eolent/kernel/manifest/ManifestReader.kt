@@ -280,6 +280,14 @@ private fun entity(node: JsonNode) =
         auditing = node.get("auditing")?.booleanValue() ?: true,
         auditReads = node.get("auditReads")?.booleanValue() ?: false,
         sensitiveProperties = node.texts("sensitiveProperties"),
+        recordAccess =
+            node.get("recordAccess")?.takeIf { it.isObject }?.let {
+                ManifestRecordAccess(
+                    rule = ManifestRecordAccess.Rule.valueOf(it.text("rule").uppercase()),
+                    readAll = it.text("readAll"),
+                    writeAll = it.text("writeAll"),
+                )
+            },
     )
 
 private fun event(node: JsonNode) =

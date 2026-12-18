@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.web.security
 
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.access.DepartmentMembership
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.audit.AuditEntryFactory
@@ -14,6 +15,7 @@ import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.events.EventOptions
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.manifest.ManifestEvent
+import com.eolentislabs.eolent.kernel.manifest.ManifestRecordAccess
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.tenancy.BuiltInTenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
@@ -151,6 +153,7 @@ public class EolentSecurityAutoConfiguration {
         access: AccessEvaluator,
         tenantFeatures: ObjectProvider<TenantFeatures>,
         audit: ObjectProvider<SecurityAudit>,
+        departments: ObjectProvider<DepartmentMembership>,
         writer: ProblemWriter,
     ): FilterRegistrationBean<EolentRequestFilter> {
         val checks =
@@ -164,6 +167,18 @@ public class EolentSecurityAutoConfiguration {
                 features = modules.features,
                 tenantFeatures = tenantFeatures.getIfAvailable { TenantFeatures.NONE },
                 audit = audit.getIfAvailable { SecurityAudit() },
+                recordScopes =
+                    modules.manifests
+                        .flatMap { it.entities }
+                        .mapNotNull { it.recordAccess }
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { rules ->
+                            RecordScopeResolver(
+                                access,
+                                departments.getIfAvailable { DepartmentMembership.NONE },
+                                rules.any { it.rule == ManifestRecordAccess.Rule.DEPARTMENT },
+                            )
+                        },
             )
         // Right after the request trace, so every answer of the checks carries the request's trace.
         return FilterRegistrationBean(EolentRequestFilter(checks, writer)).apply { order = Ordered.HIGHEST_PRECEDENCE + 1 }

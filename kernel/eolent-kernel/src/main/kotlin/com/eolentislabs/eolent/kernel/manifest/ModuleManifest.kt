@@ -156,7 +156,18 @@ public data class ManifestEntity(
     val auditing: Boolean = true,
     val auditReads: Boolean = false,
     val sensitiveProperties: List<String> = emptyList(),
+    /** Shows each person only the rows that are theirs (hub spec/record-access.md); null for an entity everybody sees whole. */
+    val recordAccess: ManifestRecordAccess? = null,
 )
+
+/** The record access of an entity: whose rows a person sees, and the two tenant permissions that lift the rule. */
+public data class ManifestRecordAccess(
+    val rule: Rule,
+    val readAll: String,
+    val writeAll: String,
+) {
+    public enum class Rule { PERSON, DEPARTMENT }
+}
 
 public data class ManifestEvent(
     val name: String,

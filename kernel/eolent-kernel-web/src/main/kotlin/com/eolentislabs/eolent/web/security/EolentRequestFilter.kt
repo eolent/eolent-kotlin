@@ -1,11 +1,14 @@
 package com.eolentislabs.eolent.web.security
 
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.access.DepartmentMembership
 import com.eolentislabs.eolent.kernel.access.FeatureCatalog
 import com.eolentislabs.eolent.kernel.access.FeatureName
 import com.eolentislabs.eolent.kernel.access.FeatureValue
 import com.eolentislabs.eolent.kernel.access.PermissionCatalog
 import com.eolentislabs.eolent.kernel.access.PermissionName
+import com.eolentislabs.eolent.kernel.access.RecordScope
+import com.eolentislabs.eolent.kernel.access.RecordScopes
 import com.eolentislabs.eolent.kernel.audit.AuditOperation
 import com.eolentislabs.eolent.kernel.audit.DeniedAttempt
 import com.eolentislabs.eolent.kernel.audit.DeniedAuditRecorder
@@ -49,6 +52,26 @@ public class SecurityAudit(
     public val tenantSwitches: TenantSwitchAuditor? = null,
 )
 
+/**
+ * The [RecordScope] of a request (hub `spec/record-access.md`): the person, their departments (asked only when an entity
+ * has the department rule) and the tenant permissions they hold, which each owned entity reads for its own `readAll`
+ * and `writeAll`. An agent is the user it acts for.
+ */
+public class RecordScopeResolver(
+    private val access: AccessEvaluator,
+    private val departments: DepartmentMembership,
+    private val needsDepartments: Boolean,
+) {
+    public fun resolve(
+        caller: Caller,
+        tenantId: UUID,
+    ): RecordScope {
+        val person = caller.onBehalfOf ?: caller.id
+        val held = access.effectivePermissions(caller, tenantId).mapTo(HashSet()) { it.value }
+        return RecordScope(person, if (needsDepartments) departments.departmentsOf(person) else emptySet(), held)
+    }
+}
+
 /** What the filter uses, together. */
 public class RequestChecks(
     public val operations: (HttpServletRequest) -> OperationRequirements?,
@@ -60,6 +83,8 @@ public class RequestChecks(
     public val features: FeatureCatalog,
     public val tenantFeatures: TenantFeatures,
     public val audit: SecurityAudit,
+    /** Binds the record scope of an application that has an entity with `recordAccess`; null otherwise. */
+    public val recordScopes: RecordScopeResolver? = null,
 )
 
 /**
@@ -150,7 +175,12 @@ public class EolentRequestFilter(
                 return
             }
         }
-        chain.doFilter(request, response)
+        val resolver = checks.recordScopes
+        if (resolver != null && caller != null && tenantId != null) {
+            RecordScopes.run(resolver.resolve(caller, tenantId)) { chain.doFilter(request, response) }
+        } else {
+            chain.doFilter(request, response)
+        }
     }
 
     // The permission first, so that a caller without it gets the same answer whatever the feature's state.
