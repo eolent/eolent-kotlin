@@ -34,6 +34,14 @@ application's `src/test/kotlin/`.
      whose key is unique only within its parent. The table gets a unique index on (tenant, [parent,] key) and the store
      `findByKey` and `remove`. With `--no-create --no-update` the entity is a **mirror**: a sync (a job or an action)
      writes it through the store, in one unit of work.
+   - Rows that belong to somebody (hub `spec/record-access.md`): `--owned person` shows each person the rows they made,
+     `--owned department` the rows of the departments they belong to (the client names it in `departmentId`; a person of
+     one department need not). The row class extends `PersonOwnedEntity` or `DepartmentOwnedEntity` and carries the filter;
+     `<Module>.<Plural>.ReadAll` and `.WriteAll` lift the rule (the tenant administrator holds both; give `WriteAll` only
+     with `ReadAll`). A row that is not visible is a 404, a change of what is not yours without `WriteAll` a 403. Code with
+     no caller (a job, an event handler, a sync) sees no owned row until it says `RecordScopes.runAsSystem { }`; change
+     owned rows through the entity, never with a bulk HQL `update` or `delete`, which is not checked for `WriteAll`.
+     Departments are the identity module's (`/api/v1/departments`). Not for a lookup; `--owned department` needs the native create.
    - Each entity gets `Memory<Entity>Store` in the application's `src/test/kotlin/`: the store as a list in memory, shared
      by the tests of the use cases; a query added to the store goes there once.
 2. **The screens of an entity made before the web project existed**: run the same `entity add` again, with the same

@@ -41,7 +41,7 @@ class {{ActionClass}}Test
         // A {{entityWords}} of the development tenant, made by its use case.
         private fun row(): String {
             val body = mapOf<String, Any?>({{TestCreateBody}})
-            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{plural}}.create(body) }.id.toString()
+            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{CreateCall}} }.id.toString()
         }
 
         private fun run(

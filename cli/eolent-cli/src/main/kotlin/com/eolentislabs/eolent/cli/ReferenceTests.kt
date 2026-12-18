@@ -12,6 +12,8 @@ internal data class ReferredEntity(
     val fields: List<EntityField>,
     /** The natural key (`--key`): a new value in every row the test makes, so the unique index never refuses one. */
     val key: String? = null,
+    /** The rule of `--owned` (`person` or `department`), or null: a row is made as a person of its own, never as the system. */
+    val owned: String? = null,
 )
 
 /**
@@ -67,6 +69,7 @@ internal class ReferenceTests(
         val required = own.fields.firstOrNull { it.reference != null && it.required }
         return mapOf(
             "TestCreateBody" to body(own.fields, own.key),
+            "CreateCall" to createCall(own.plural.replaceFirstChar { it.lowercase(Locale.ROOT) }, own),
             "TestImports" to useCases.values.sorted().joinToString("\n") { "import $pkg.application.$it" },
             "TestInjections" to useCases.entries.joinToString("\n") { (variable, type) -> "        private val $variable: $type," },
             "TestHelpers" to helpers.values.joinToString("\n\n") { helper(it) },
@@ -82,6 +85,18 @@ internal class ReferenceTests(
             "CreateRequiredReference".takeIf { create && own.fields.any { it.reference != null && it.required } },
         )
 
+    // A row of an owned entity is made by a person who belongs to a department of their own, as a request makes it.
+    private fun createCall(
+        variable: String,
+        target: ReferredEntity,
+    ): String =
+        if (target.owned == null) {
+            "$variable.create(body)"
+        } else {
+            "com.eolentislabs.eolent.kernel.access.RecordScopes.run(" +
+                "com.eolentislabs.eolent.kernel.access.RecordScope(UUID.randomUUID(), setOf(UUID.randomUUID()))) { $variable.create(body) }"
+        }
+
     private fun helper(target: ReferredEntity): String {
         val variable = target.plural.replaceFirstChar { it.lowercase(Locale.ROOT) }
         return """
@@ -90,7 +105,7 @@ internal class ReferenceTests(
         ).joinToString(" ")} of the development tenant, made by its use case, for a reference to point at.
             |        private fun new${target.entity}(): String {
             |            val body = mapOf<String, Any?>(${body(target.fields, target.key)})
-            |            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { $variable.create(body) }.id.toString()
+            |            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { ${createCall(variable, target)} }.id.toString()
             |        }
             """.trimMargin()
     }
@@ -143,7 +158,15 @@ internal object DefinitionReader {
             }
         // The key is not in the definition (@eolent/web has no such property): the store's findByKey names it last.
         val key = store?.let { Regex("""fun findByKey\([^)]*?(\w+): \w+\)""").find(it)?.groupValues?.get(1) }
-        return ReferredEntity(entity, definition["plural"].asString(), fields, key)
+        val owned =
+            store?.let {
+                Regex("""\) : (Person|Department)OwnedEntity\(\)""")
+                    .find(it)
+                    ?.groupValues
+                    ?.get(1)
+                    ?.lowercase(Locale.ROOT)
+            }
+        return ReferredEntity(entity, definition["plural"].asString(), fields, key, owned)
     }
 
     // The definition (definition.schema.json of @eolent/web) has no precision and scale, so a decimal's are read from its

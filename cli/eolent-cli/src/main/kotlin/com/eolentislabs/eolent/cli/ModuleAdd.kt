@@ -276,13 +276,21 @@ internal class EntityAdd(
     private val guessed = mutableListOf<String>()
     private val operations = EntityOperations.of(args)
     private val lookup = args.flag("lookup")
+    private val owned = args.option("owned")
     private val attachments = args.flag("attachments")
     private var attachmentsNext: List<String> = emptyList()
 
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
         val plural = args.option("plural") ?: entity?.let { "${it}s" }
-        val (fields, key, fieldProblem) = EntityKeys.read(fields(), args, lookup)
+        val parsed = fields()
+        val ownedProblem = if (parsed.second == null) ownedProblem(parsed.first) else null
+        val (fields, key, fieldProblem) =
+            when {
+                parsed.second != null || ownedProblem != null -> EntityKeys.Read(emptyList(), null, parsed.second ?: ownedProblem)
+                owned != null -> EntityKeys.read(parsed.first + EntityField.ownerOf(owned) to null, args, lookup)
+                else -> EntityKeys.read(parsed, args, lookup)
+            }
         val (rows, rowProblem) = Lookups.rows(args.options("row"))
         val problem = problem(entity, plural, fieldProblem ?: rowProblem)
         if (problem != null) return failed(problem)
@@ -298,12 +306,13 @@ internal class EntityAdd(
                         module.manifest,
                     )}): eolent module add ${module.pascal} first",
                 )
-        val code = EntityCode(entity!!, fields, key)
+        val code = EntityCode(entity!!, fields, key, owned)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
         val isolationSeeded = Isolation.seeded(module.app)
         planFiles(module, manifest, entity, plural, code, rows, isolationSeeded)
         EntityKeys.noteMirror(plan, workingDirectory, module, entity, key, operations)
+        owned?.let { EntityKeys.noteOwned(plan, workingDirectory, module, entity, plural, it) }
         val definitionPath = EntityDefinitions.path(module, entity)
         val guesses =
             guessed.map {
@@ -340,7 +349,68 @@ internal class EntityAdd(
             listOf(
                 "./gradlew build    (the generated test runs on a real database)",
                 "grant ${operations.permissions().joinToString { "${module.pascal}.$plural.$it" }} to the roles that need them",
-            )
+            ) + ownedNext(module, plural)
+
+    private fun ownedNext(
+        module: ModuleNames,
+        plural: String,
+    ): List<String> =
+        when (owned) {
+            null -> {
+                emptyList()
+            }
+
+            EntityField.OWNED_PERSON -> {
+                listOf(ownedGrants(module, plural))
+            }
+
+            else -> {
+                listOf(
+                    ownedGrants(module, plural),
+                    "a person sees a row of ${module.pascal}.$plural through a department: create departments " +
+                        "(POST /api/v1/departments) and add people (PUT /api/v1/departments/{departmentId}/members/{userId})",
+                )
+            }
+        }
+
+    private fun ownedGrants(
+        module: ModuleNames,
+        plural: String,
+    ): String =
+        "${module.pascal}.$plural.ReadAll and .WriteAll lift the owned rule (the tenant administrator holds both): " +
+            "grant ReadAll only to roles that see every row, and WriteAll only together with ReadAll"
+
+    // The refusals of --owned, checked before the fields are marked (--server names the owner column too).
+    private fun ownedProblem(fields: List<EntityField>): String? {
+        val rule = owned ?: return null
+        val ownerField = if (rule in OWNED_RULES) EntityField.ownerOf(rule) else null
+        return when {
+            ownerField == null -> {
+                "--owned is person (each person sees their own rows) or department (each person sees the rows of their departments)"
+            }
+
+            lookup -> {
+                "a lookup is shared by everybody: --owned does not fit it"
+            }
+
+            rule == EntityField.OWNED_DEPARTMENT && !operations.create -> {
+                "--owned department with --no-create: no client could name the department of a row; use --owned person, " +
+                    "or leave out --no-create"
+            }
+
+            fields.any { it.name.equals(ownerField.name, ignoreCase = true) } -> {
+                "--owned $rule adds the field ${ownerField.name} itself: remove the --field ${ownerField.name} of your own"
+            }
+
+            rule == EntityField.OWNED_DEPARTMENT && args.options("server").any { it.equals(ownerField.name, ignoreCase = true) } -> {
+                "--owned department: the client names the department of a row, so ${ownerField.name} cannot be a --server field"
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
 
     /** The entity's files from the template, and the manifest's and catalogs' changes. */
     private fun planFiles(
@@ -354,16 +424,16 @@ internal class EntityAdd(
     ) {
         val fields = code.fields
         val tests =
-            ReferenceTests(ReferredEntity(entity, plural, fields, code.key?.field?.name), module.pkg, operations.create) {
+            ReferenceTests(ReferredEntity(entity, plural, fields, code.key?.field?.name, owned), module.pkg, operations.create) {
                 DefinitionReader.referred(module, manifest, it)
             }
         val values =
             module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values() +
-                Lookups.values(rows) + ("PositionSize" to if (lookup) "4" else "3")
+                Lookups.values(rows) + ("PositionSize" to if (lookup) "4" else "3") + ownedValues(module, plural, tests)
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
-        Manifests.addEntity(manifest, module, entity, plural, operations, code.secrets.map { it.name })
+        Manifests.addEntity(manifest, module, entity, plural, operations, code.secrets.map { it.name }, owned)
         if (attachments) {
             val path = EntityDefinitions.apiPath(plural)
             attachmentsNext =
@@ -375,7 +445,7 @@ internal class EntityAdd(
                     entity,
                     plural,
                     path,
-                    ReferredEntity(entity, plural, fields, code.key?.field?.name),
+                    ReferredEntity(entity, plural, fields, code.key?.field?.name, owned),
                     writeManifest = false,
                 ) { DefinitionReader.referred(module, manifest, it) }
         }
@@ -385,6 +455,53 @@ internal class EntityAdd(
             Manifests.text(manifest),
             "the entity $entity, its permissions and operations",
         )
+    }
+
+    /**
+     * The values of an owned entity's templates (empty for others): the permissions that lift the rule, the row class's base
+     * and the owner column, and the create body of the generated test, which names the department it makes.
+     */
+    private fun ownedValues(
+        module: ModuleNames,
+        plural: String,
+        tests: ReferenceTests,
+    ): Map<String, String> {
+        val group = "${module.pascal}.$plural"
+        val column = owned?.let { EntityField.ownerOf(it).column } ?: ""
+        val base =
+            when (owned) {
+                EntityField.OWNED_PERSON -> "PersonOwnedEntity"
+                EntityField.OWNED_DEPARTMENT -> "DepartmentOwnedEntity"
+                else -> "TenantScopedEntity"
+            }
+        val variable = plural.replaceFirstChar { it.lowercase(Locale.ROOT) }
+        val fixed =
+            mapOf(
+                "ReadAll" to "$group.ReadAll",
+                "WriteAll" to "$group.WriteAll",
+                "ownerColumn" to column,
+                "RowBase" to base,
+                "DepartmentsArgument" to if (owned == EntityField.OWNED_DEPARTMENT) ", departments" else "",
+                "ownerField" to (owned?.let { EntityField.ownerOf(it).name } ?: ""),
+                // The test's administrator owns the rows it makes through the API; a row made by the application's code (no create
+                // in the API) has no caller, so it is made as the system and has no owner.
+                "OwnerExpected" to
+                    when {
+                        owned == EntityField.OWNED_DEPARTMENT -> "department"
+                        owned != null && operations.create -> "DevTokens.ADMINISTRATOR"
+                        else -> "null"
+                    },
+                "OwnedBody" to tests.values().getValue("TestCreateBody"),
+                "NoCreateCall" to
+                    if (owned == EntityField.OWNED_PERSON) {
+                        "RecordScopes.runAsSystem { $variable.create(body) }"
+                    } else {
+                        "$variable.create(body)"
+                    },
+            )
+        // The administrator of the test names the department it made (the test's `department`), as a client must.
+        if (owned != EntityField.OWNED_DEPARTMENT) return fixed
+        return fixed + ("TestCreateBody" to tests.values().getValue("TestCreateBody") + ", \"departmentId\" to department")
     }
 
     /** The fields of `--field`, or a lookup's own (`--lookup`, which takes no `--field`; `--row` needs it). */
@@ -426,6 +543,12 @@ internal class EntityAdd(
             "Key".takeIf { code.key != null },
             "Remove".takeIf { code.key != null || operations.delete },
             "DisplayIndexed".takeIf { code.displayIndexed },
+            "Owned".takeIf { owned != null },
+            "OwnedPerson".takeIf { owned == EntityField.OWNED_PERSON },
+            "OwnedDepartment".takeIf { owned == EntityField.OWNED_DEPARTMENT },
+            "OwnedUpdate".takeIf { owned != null && operations.update },
+            "OwnedDelete".takeIf { owned != null && operations.delete },
+            "OwnedDepartmentUpdate".takeIf { owned == EntityField.OWNED_DEPARTMENT && operations.update },
         ) + operations.flags()
     }
 
@@ -532,6 +655,7 @@ internal class EntityAdd(
         /** `entity`, `add`, the name. */
         const val WORDS = 3
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
+        val OWNED_RULES = setOf(EntityField.OWNED_PERSON, EntityField.OWNED_DEPARTMENT)
     }
 }
 
@@ -625,6 +749,7 @@ internal object Manifests {
         plural: String,
         operations: EntityOperations = EntityOperations(),
         sensitive: List<String> = emptyList(),
+        owned: String? = null,
     ) {
         val group = "${module.pascal}.$plural"
         val permissions = manifest.withArray("permissions")
@@ -632,7 +757,19 @@ internal object Manifests {
         for (action in operations.permissions()) {
             addOnce(permissions, "name", nodes.objectNode().put("name", "$group.$action").put("parent", group))
         }
+        if (owned != null) {
+            addOnce(permissions, "name", nodes.objectNode().put("name", "$group.ReadAll").put("parent", group))
+            addOnce(permissions, "name", nodes.objectNode().put("name", "$group.WriteAll").put("parent", group))
+        }
         val declared = nodes.objectNode().put("name", entity)
+        if (owned != null) {
+            declared.put("tenancy", "tenantScoped")
+            declared
+                .putObject("recordAccess")
+                .put("rule", owned)
+                .put("readAll", "$group.ReadAll")
+                .put("writeAll", "$group.WriteAll")
+        }
         if (sensitive.isNotEmpty()) sensitive.forEach(declared.putArray("sensitiveProperties")::add)
         addOnce(manifest.withArray("entities"), "name", declared)
         val prefix = EntityNames.camel(module.kebab) + plural

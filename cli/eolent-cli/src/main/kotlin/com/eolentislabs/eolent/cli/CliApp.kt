@@ -188,7 +188,7 @@ class CliApp internal constructor(
               module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
@@ -219,6 +219,11 @@ class CliApp internal constructor(
                          required string, int, long or guid without values, not server), --key-within <field> the parent
                          id it is unique within: a unique index on (tenant, [parent,] key) and the store's findByKey and
                          remove. With --no-create --no-update the entity is a mirror that a sync writes through its store.
+                         --owned person|department shows each person only the rows that are theirs (hub spec/record-access.md):
+                         person, the rows they created; department, the rows of the departments they belong to (the
+                         client names the department, `departmentId`). Two permissions are added, <Module>.<Plural>.ReadAll
+                         and .WriteAll, that lift the rule (the tenant administrator holds both); a row that is not visible is
+                         a 404. Not for a lookup; --owned department needs the native create (the client names the department).
 
               action add <Module> <Entity> <verb> [--request <field>,...] [--response entity|<Record>]
                          An action on one row: POST /api/v1/<plural>/{id}/actions/<verb> (verb one word or words joined
@@ -326,6 +331,7 @@ internal data class Args(
                 "--server",
                 "--request",
                 "--response",
+                "--owned",
             )
 
         fun parse(words: List<String>): Args {

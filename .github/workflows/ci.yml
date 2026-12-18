@@ -291,6 +291,19 @@ jobs:
           java eolent/Eolent.java attachments add Supply Booking --json > "$RUNNER_TEMP/attachments.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/attachments.json"
           if java eolent/Eolent.java attachments add Supply Supplier; then echo "a mirror without update must be refused"; exit 1; fi
+      - name: Own records (an entity owned by a person and one by a department, with files and a reference to an owned one; their tests run in the build below)
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java eolent/Eolent.java entity add Ledger --module Tracker --field title:string:required:120 --owned person --delete
+          java eolent/Eolent.java entity add Folder --module Tracker --field title:string:required:120 --owned department --delete --attachments
+          java eolent/Eolent.java entity add Dossier --module Tracker --field title:string:required:120 --field ledgerId:guid:ref=Ledger --owned department
+          grep -q 'PersonOwnedEntity' modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaLedgerStore.kt
+          grep -q 'DepartmentOwnedEntity' modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaFolderStore.kt
+          grep -q '"recordAccess"' modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json
+          java eolent/Eolent.java entity add Ledger --module Tracker --field title:string:required:120 --owned person --delete --json > "$RUNNER_TEMP/owned.json"
+          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/owned.json"
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy
