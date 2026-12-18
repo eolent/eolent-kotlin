@@ -4,10 +4,12 @@ import com.eolentislabs.eolent.audit.application.AuditFilter
 import com.eolentislabs.eolent.audit.application.AuditLogReader
 import com.eolentislabs.eolent.audit.application.AuditPosition
 import com.eolentislabs.eolent.audit.application.AuditRange
+import com.eolentislabs.eolent.kernel.access.RecordScopes
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
@@ -67,6 +69,7 @@ public data class AuditEntryPage(
 public class AuditLogController(
     private val reader: AuditLogReader,
     private val cursors: ListCursors,
+    private val modules: ModuleSet,
 ) {
     private val mapper = JsonMapper.builder().build()
 
@@ -103,6 +106,7 @@ public class AuditLogController(
             AuditFilter(
                 equal = request.equal.mapValues { (_, values) -> values.map(Any::toString) },
                 occurredAt = request.ranges.map { AuditRange(it.operator, it.value as Instant) },
+                hiddenResourceTypes = hiddenResourceTypes(),
             )
         val after = request.after.takeIf { it.isNotEmpty() }?.let(::position)
         val total = if (request.includeTotal) reader.count(tenant, filter) else null
@@ -129,8 +133,21 @@ public class AuditLogController(
         noStore(response)
         val entryId =
             runCatching { UUID.fromString(id) }.getOrNull()?.takeIf { it.toString() == id.lowercase() } ?: throw NotFoundException()
-        val entry = reader.get(TenantContext.requireTenantId(), entryId) ?: throw NotFoundException()
+        val entry = reader.get(TenantContext.requireTenantId(), entryId, hiddenResourceTypes()) ?: throw NotFoundException()
         return mapper.readTree(entry)
+    }
+
+    // An entry about a record of an entity with record access is shown only to a reader who also holds that entity's
+    // readAll (hub ADR 0034, spec/audit.md section 6): the types of the others are left out. With no record scope bound
+    // the reader holds nothing, so nothing of those entities is shown.
+    private fun hiddenResourceTypes(): Set<String> {
+        val scope = RecordScopes.current
+        return modules.manifests
+            .flatMap { manifest ->
+                manifest.entities.mapNotNull { entity ->
+                    entity.recordAccess?.takeIf { scope?.holds(it.readAll) != true }?.let { "${manifest.pascalName}.${entity.name}" }
+                }
+            }.toSet()
     }
 
     private fun noStore(response: HttpServletResponse) {

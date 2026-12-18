@@ -81,10 +81,11 @@ public class JdbcAuditLog(
     override fun get(
         tenantId: UUID,
         id: UUID,
+        hiddenResourceTypes: Set<String>,
     ): String? =
         jdbc
-            .sql("select entry from $TABLE where tenant_id = ? and id = ?")
-            .params(listOf(vendor.uuid(tenantId), vendor.uuid(id)))
+            .sql("select entry from $TABLE where tenant_id = ? and id = ?${hidden(hiddenResourceTypes)}")
+            .params(listOf(vendor.uuid(tenantId), vendor.uuid(id)) + hiddenResourceTypes.sorted())
             .query(String::class.java)
             .optional()
             .orElse(null)
@@ -136,12 +137,20 @@ public class JdbcAuditLog(
             clauses += "$column in (${accepted.joinToString(", ") { "?" }})"
             values.addAll(accepted.map { if (property in UUID_FILTERS) vendor.uuid(UUID.fromString(it)) else it })
         }
+        if (filter.hiddenResourceTypes.isNotEmpty()) {
+            clauses += hidden(filter.hiddenResourceTypes).removePrefix(" and ")
+            values.addAll(filter.hiddenResourceTypes.sorted())
+        }
         for (range in filter.occurredAt) {
             clauses += "occurred_at ${OPERATORS.getValue(range.operator)} ?"
             values += vendor.instant(range.value)
         }
         return clauses.joinToString(" and ") to values
     }
+
+    // An entry with no resource is never hidden: the types name what a reader may not see.
+    private fun hidden(types: Set<String>): String =
+        if (types.isEmpty()) "" else " and (resource_type is null or resource_type not in (${types.joinToString(", ") { "?" }}))"
 
     private fun keyset(
         after: AuditPosition?,
