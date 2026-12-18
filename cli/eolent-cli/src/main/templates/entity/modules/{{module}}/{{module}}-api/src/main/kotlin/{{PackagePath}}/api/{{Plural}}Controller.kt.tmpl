@@ -71,9 +71,9 @@ class {{Plural}}Controller(
             {{Entity}}Query(
                 {{display}}s = request.equal["{{display}}"].orEmpty().map { it.toString() },
                 ids = request.equal["id"].orEmpty().map { it as UUID },
-{{#References}}
+{{#Filters}}
 {{ReferenceFilterArguments}}
-{{/References}}
+{{/Filters}}
                 search = request.search,
                 sort = request.sort.map { {{Entity}}Sort(it.property, it.descending) },
                 after = after,

@@ -25,6 +25,8 @@ import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
+import com.eolentislabs.eolent.web.api.ListFilter
+import com.eolentislabs.eolent.web.api.ListFilterType
 import com.eolentislabs.eolent.web.api.ListPage
 import com.eolentislabs.eolent.web.api.ListRequest
 import com.eolentislabs.eolent.web.api.Versions
@@ -208,18 +210,24 @@ class RegistersController(
 ) {
     @GetMapping("/api/v1/registers")
     @EolentOperation("registersRegistersList")
-    @EolentList(sortable = ["createdAt"], defaultSort = "createdAt")
+    @EolentList(sortable = ["createdAt"], defaultSort = "createdAt", filters = [ListFilter("departmentId", ListFilterType.UUID)])
     fun list(request: ListRequest): ListPage<Register> {
         // A sample: the registers the caller sees are few, so they are read whole and ordered here.
         val all =
-            unitOfWork.run {
-                em
-                    .createQuery(
-                        "select r from RegisterRow r",
-                        RegisterRow::class.java,
-                    ).resultList
-                    .map { it.toRegister() }
-            }
+            unitOfWork
+                .run {
+                    em
+                        .createQuery(
+                            "select r from RegisterRow r",
+                            RegisterRow::class.java,
+                        ).resultList
+                        .map { it.toRegister() }
+                }.filter { register ->
+                    request.equal["departmentId"].let {
+                        it.isNullOrEmpty() ||
+                            register.departmentId?.let { id -> id in it } ?: false
+                    }
+                }
         return visiblePage(cursors, request, all, { it.createdAt }, { it.id })
     }
 
@@ -406,9 +414,17 @@ class TicketsController(
 ) {
     @GetMapping("/api/v1/tickets")
     @EolentOperation("registersTicketsList")
-    @EolentList(sortable = ["createdAt"], defaultSort = "createdAt")
+    @EolentList(sortable = ["createdAt"], defaultSort = "createdAt", filters = [ListFilter("ownerUserId", ListFilterType.UUID)])
     fun list(request: ListRequest): ListPage<Ticket> {
-        val all = unitOfWork.run { em.createQuery("select t from TicketRow t", TicketRow::class.java).resultList.map { it.toTicket() } }
+        val all =
+            unitOfWork
+                .run { em.createQuery("select t from TicketRow t", TicketRow::class.java).resultList.map { it.toTicket() } }
+                .filter { ticket ->
+                    request.equal["ownerUserId"].let {
+                        it.isNullOrEmpty() ||
+                            ticket.ownerUserId?.let { id -> id in it } ?: false
+                    }
+                }
         return visiblePage(cursors, request, all, { it.createdAt }, { it.id })
     }
 

@@ -533,7 +533,8 @@ internal class EntityCode(
 
     /** The values of the reference fields: each is a list filter, and a required one must name a row of the tenant. */
     private fun referenceValues(): Map<String, String> {
-        val referring = fields.filter { it.reference != null }
+        // The owner's column (--owned) is a list filter like a reference, so that Mine can be a filter of the server.
+        val referring = fields.filter { it.reference != null || it.owner }
         return mapOf(
             "ReferenceFilters" to referring.joinToString("") { ", ListFilter(\"${it.name}\", ListFilterType.UUID)" },
             "ReferenceFilterArguments" to

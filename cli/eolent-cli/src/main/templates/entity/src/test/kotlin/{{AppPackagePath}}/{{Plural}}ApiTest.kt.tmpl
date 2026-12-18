@@ -525,6 +525,16 @@ class {{Plural}}ApiTest
             assertEquals(id, OwnedTenant.inTenant(ownedTenant) { RecordScopes.runAsSystem { ownedRows.get(id.toString()) } }.id)
         }
 
+        @Test
+        fun `the list filters by the owner column, which a client that holds readAll uses for Mine`() {
+            val made = asPerson(ann) { ownedRows.create(ownedBody("{{TestIsolated}}")) }
+            val owner = assertNotNull(made.{{ownerField}})
+            val mine = {{Package}}.application.{{Entity}}Query({{ownerField}}s = listOf(owner))
+            assertEquals(listOf(made.id), asPerson(head) { ownedRows.list(mine, true) }.first.map { it.id })
+            val other = {{Package}}.application.{{Entity}}Query({{ownerField}}s = listOf(UUID.randomUUID()))
+            assertEquals(emptyList(), asPerson(head) { ownedRows.list(other, true) }.first)
+        }
+
 {{/Owned}}{{#OwnedUpdate}}        @Test
         fun `readAll alone does not change a row that is not the caller's, and writeAll does`() {
             val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestChanging}}")) }.id.toString()

@@ -538,6 +538,7 @@ internal class EntityAdd(
             "Secrets".takeIf { code.secrets.isNotEmpty() },
             "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
             "References".takeIf { references },
+            "Filters".takeIf { references || owned != null },
             "CreateReferences".takeIf { references && operations.create },
             "CreateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.create },
             "UpdateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.update },

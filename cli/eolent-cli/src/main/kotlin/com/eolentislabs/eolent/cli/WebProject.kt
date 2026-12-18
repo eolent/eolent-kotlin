@@ -79,7 +79,8 @@ internal object EntityDefinitions {
         val array = definition.putArray("fields")
         // A server field is left out: the definition (version 2) has no read-only field yet, and the screens would put it
         // into the create and edit forms. The API still answers it.
-        for (field in fields.filter { !it.server }) {
+        // The owner's property (--owned) is left out too: the definition's `owner` block below says it, and the screens take it from there.
+        for (field in fields.filter { !it.server && !it.owner }) {
             val node =
                 array
                     .addObject()
@@ -94,6 +95,7 @@ internal object EntityDefinitions {
             }
             field.default?.let { node.put("default", it) }
         }
+        code.owned?.let { putOwner(definition, it) }
         definition
             .put("create", operations.create)
             .put("update", operations.update)
@@ -101,6 +103,18 @@ internal object EntityDefinitions {
             .put("deletePermission", operations.deletePermission)
         definition.set("references", references)
         return definition to null
+    }
+
+    // The owner block of --owned: the rule and the last parts of the entity's ReadAll and WriteAll permissions.
+    private fun putOwner(
+        definition: ObjectNode,
+        rule: String,
+    ) {
+        definition
+            .putObject("owner")
+            .put("rule", rule)
+            .put("readAllPermission", "ReadAll")
+            .put("writeAllPermission", "WriteAll")
     }
 
     // Another entity's list path, naming field and plural: from its definition, else (without strict) from the manifest

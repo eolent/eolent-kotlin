@@ -435,6 +435,12 @@ jobs:
           jq -e '.ok and ([.steps[] | select(.action == "edit") | .status] | unique == ["skipped"])' "$RUNNER_TEMP/repeat.json"
           java eolent/Eolent.java entity add Comment --module TimeTracking --field body:string:required:500 \
             --field ticketId:guid:required:ref=Ticket --delete --ui
+          # Owned entities (hub ADR 0034): the definition's owner block, a list filter on the owner column and a department
+          # picker, checked by web sync, the type check and the tests below.
+          java eolent/Eolent.java entity add Note --module TimeTracking --field title:string:required:120 --owned person --ui
+          java eolent/Eolent.java entity add Folder --module TimeTracking --field title:string:required:120 --owned department --ui
+          jq -e '.owner.rule == "person" and .owner.readAllPermission == "ReadAll" and (.fields | map(.name) | index("ownerUserId") | not)' \
+            modules/time-tracking/entities/Note.json
           # The section is written and mounted on the ticket's page (on both sign-ins; the browser check proves it works).
           test -f web/src/modules/time-tracking/ticket-comments.tsx
           grep -q '<TicketComments ticketId={ticket.id} />' web/src/modules/time-tracking/ticket.tsx

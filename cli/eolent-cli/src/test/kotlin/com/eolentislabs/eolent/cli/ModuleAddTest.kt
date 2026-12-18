@@ -649,6 +649,18 @@ class ModuleAddTest {
         assertFalse(useCase.contains("body, \"ownerUserId\""), "the owner is never read from a body")
         val definition = app.resolve("modules/tracker/entities/Memo.json").readText().replace("\r\n", "\n")
         assertFalse(definition.contains("ownerUserId"), "the owner is written by the module only: not in the web definition")
+        val owner = mapper.readTree(definition)["owner"]
+        assertEquals("person", owner["rule"].asString())
+        assertEquals("ReadAll", owner["readAllPermission"].asString())
+        assertEquals("WriteAll", owner["writeAllPermission"].asString())
+        val api =
+            app
+                .resolve("modules/tracker/tracker-api/src/main/kotlin/com/example/tickets/tracker/api/MemosController.kt")
+                .readText()
+                .replace("\r\n", "\n")
+        assertTrue(api.contains("ListFilter(\"ownerUserId\", ListFilterType.UUID)"), "Mine is a filter of the server: $api")
+        assertTrue(api.contains("ownerUserIds = request.equal[\"ownerUserId\"].orEmpty().map { it as UUID },"), api)
+        assertTrue(store.contains("r.ownerUserId in :ownerUserIds"), "the filter reaches the query")
         val test = app.resolve("src/test/kotlin/com/example/tickets/MemosApiTest.kt").readText().replace("\r\n", "\n")
         assertTrue(
             test.contains("a second person gets 404") && test.contains("assertFailsWith<NotFoundException>"),
@@ -707,7 +719,18 @@ class ModuleAddTest {
             )
         assertEquals("department", manifest["entities"][0]["recordAccess"]["rule"].asString())
         val definition = app.resolve("modules/tracker/entities/Folder.json").readText().replace("\r\n", "\n")
-        assertTrue(definition.contains("\"departmentId\""), "a client names the department: it is a field of the web definition")
+        val tree = mapper.readTree(definition)
+        assertFalse(tree["fields"].any { it["name"].asString() == "departmentId" }, "the owner block replaces the plain field")
+        assertEquals("department", tree["owner"]["rule"].asString())
+        assertEquals("ReadAll", tree["owner"]["readAllPermission"].asString())
+        assertEquals("WriteAll", tree["owner"]["writeAllPermission"].asString())
+        val filter = "ListFilter(\"departmentId\", ListFilterType.UUID)"
+        assertTrue(
+            app
+                .resolve("modules/tracker/tracker-api/src/main/kotlin/com/example/tickets/tracker/api/FoldersController.kt")
+                .readText()
+                .contains(filter),
+        )
         assertTrue(
             app
                 .resolve(
