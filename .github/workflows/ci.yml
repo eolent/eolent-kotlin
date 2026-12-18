@@ -301,6 +301,23 @@ jobs:
           java eolent/Eolent.java entity add Dossier --module Supply --field title:string:required:120 --field ledgerId:guid:ref=Ledger --owned department
           grep -q 'PersonOwnedEntity' modules/supply/supply-infrastructure/src/main/kotlin/com/example/tickets/supply/infrastructure/JpaLedgerStore.kt
           grep -q 'DepartmentOwnedEntity' modules/supply/supply-infrastructure/src/main/kotlin/com/example/tickets/supply/infrastructure/JpaFolderStore.kt
+          # A natural key on owned entities (with a status of fixed values): a repeat is 409 <Module>.<Plural>.<Field>Taken, also for a row
+          # the caller cannot see, with its texts in both languages; the generated tests prove it in the build below.
+          java eolent/Eolent.java entity add Contract --module Supply --field contractNumber:string:required:40 \
+            --field 'status:string:required:20:values=Open|Closed:default=Open' --key contractNumber --owned department
+          java eolent/Eolent.java entity add Deal --module Supply --field dealNumber:string:required:12 \
+            --field 'status:string:required:20:values=Open|Closed:default=Open' --key dealNumber --owned person --delete
+          # A key that is not the naming field, owned or not: every row of the generated tests gets a new key value.
+          java eolent/Eolent.java entity add Invoice --module Supply --field title:string:required:120 --field invoiceNo:string:required:20 --key invoiceNo
+          java eolent/Eolent.java entity add Receipt --module Supply --field title:string:required:120 --field receiptNo:string:required:20 \
+            --key receiptNo --owned person
+          java eolent/Eolent.java entity add Voucher --module Supply --field title:string:required:120 --field voucherNo:string:required:20 \
+            --key voucherNo --owned department
+          grep -q 'Supply.Contracts.ContractNumberTaken' modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/module.json
+          for culture in en cs; do
+            jq -e '."Supply.Deals.DealNumberTaken.Title" and ."Supply.Deals.DealNumberTaken.Detail"' \
+              modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/i18n/$culture.json
+          done
           grep -q '"recordAccess"' modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/module.json
           java eolent/Eolent.java entity add Ledger --module Supply --field title:string:required:120 --owned person --delete --json > "$RUNNER_TEMP/owned.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/owned.json"
@@ -439,6 +456,10 @@ jobs:
           # picker, checked by web sync, the type check and the tests below.
           java eolent/Eolent.java entity add Note --module TimeTracking --field title:string:required:120 --owned person --ui
           java eolent/Eolent.java entity add Folder --module TimeTracking --field title:string:required:120 --owned department --ui
+          # A key and an owner with a status of fixed values: the record page has a select for the status, and no select for the department
+          # of a person who may not give records away (the kit's owner test names the department's own field).
+          java eolent/Eolent.java entity add Contract --module TimeTracking --field contractNumber:string:required:40 \
+            --field 'status:string:required:20:values=Open|Closed:default=Open' --key contractNumber --owned department --ui
           jq -e '.owner.rule == "person" and .owner.readAllPermission == "ReadAll" and (.fields | map(.name) | index("ownerUserId") | not)' \
             modules/time-tracking/entities/Note.json
           # The section is written and mounted on the ticket's page (on both sign-ins; the browser check proves it works).

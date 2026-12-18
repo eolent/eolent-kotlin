@@ -257,6 +257,8 @@ internal class KeyCode(
                 "\n    override fun findByKey($params): $entity? =\n" +
                 "        rows.firstOrNull { ${parts.joinToString(" && ") { "it.${it.name} == ${it.name}" }} }\n",
             "KeyTestArgs" to parts.joinToString(", ") { shownValue(it) },
+            "KeyMadeCopy" to
+                parts.joinToString(", ") { "\"${it.name}\" to made.${it.name}" + if (it.type == FieldType.GUID) ".toString()" else "" },
             "KeyTestCopy" to parts.joinToString(", ") { "\"${it.name}\" to shown[\"${it.name}\"]" },
             "keyColumn" to key.field.column,
             "keyColumns" to (listOf("tenant_id") + parts.map { it.column }).joinToString(", "),
@@ -273,7 +275,8 @@ internal class KeyCode(
         }
 
     companion object {
-        private val PARTS = listOf("KeyStorePort", "KeyStore", "MemoryKey", "keyColumn", "keyColumns", "KeyTestArgs", "KeyTestCopy")
+        private val PARTS =
+            listOf("KeyStorePort", "KeyStore", "MemoryKey", "keyColumn", "keyColumns", "KeyTestArgs", "KeyTestCopy", "KeyMadeCopy")
 
         /** Where a server field starts in a new row: its default, else the type's when it is required, else null. */
         fun serverStart(field: EntityField): String =

@@ -6,9 +6,17 @@ import com.eolentislabs.eolent.kernel.access.RecordOwnership
 {{/OwnedPerson}}import com.eolentislabs.eolent.kernel.audit.AuditChanges
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
+{{#KeyTaken}}
+import com.eolentislabs.eolent.kernel.errors.ErrorCode
+import com.eolentislabs.eolent.kernel.errors.ErrorType
+import com.eolentislabs.eolent.kernel.errors.ModuleException
+{{/KeyTaken}}
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.outbox.Outbox
+{{#KeyTaken}}
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
+{{/KeyTaken}}
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 {{#Secrets}}
 import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
@@ -43,7 +51,12 @@ class {{Plural}}(
 {{/OwnedDepartment}}) {
     fun create(body: Map<String, Any?>): {{Entity}} {
         val created = newRow(body)
+{{#KeyTaken}}
+        return keyed { unitOfWork.run { outbox -> add(created, outbox) } }
+{{/KeyTaken}}
+{{^KeyTaken}}
         return unitOfWork.run { outbox -> add(created, outbox) }
+{{/KeyTaken}}
     }
 
     fun get(id: String): {{Entity}} = unitOfWork.run { find(id) }
@@ -53,7 +66,18 @@ class {{Plural}}(
         id: String,
         patch: Map<String, Any?>,
         ifMatch: ({{Entity}}) -> Unit,
+{{#KeyTaken}}
+    ): {{Entity}} = keyed { change(id, patch, ifMatch) }
+
+    private fun change(
+        id: String,
+        patch: Map<String, Any?>,
+        ifMatch: ({{Entity}}) -> Unit,
     ): {{Entity}} =
+{{/KeyTaken}}
+{{^KeyTaken}}
+    ): {{Entity}} =
+{{/KeyTaken}}
         unitOfWork.run { outbox ->
             val before = find(id)
             ifMatch(before)
@@ -140,6 +164,20 @@ class {{Plural}}(
 {{ReferenceChecks}}
     }
 
+{{#KeyTaken}}
+    // A unique index refused the save: the {{keyWords}} is taken. The answer is the same 409 whether or not the caller sees the row
+    // that has it (hub spec/record-access.md rule R4), so it names no row and says nothing of the other row.
+    private fun <T> keyed(work: () -> T): T =
+        try {
+            work()
+        } catch (violation: UniqueViolationException) {
+            // Only the key's own index: a violation of another unique index, or one whose name the database did not give, is not
+            // turned into this 409 (it would hide a different clash behind a message about the key), it stays what it is.
+            if (violation.constraintName == KEY_CONSTRAINT) throw ModuleException(KEY_TAKEN, "The {{keyWords}} is taken.")
+            throw violation
+        }
+
+{{/KeyTaken}}
     private fun find(id: String): {{Entity}} =
         runCatching { UUID.fromString(id) }.getOrNull()?.let(store::find) ?: throw NotFoundException()
 
@@ -158,6 +196,10 @@ class {{Plural}}(
     private companion object {
         const val MODULE = "{{moduleName}}"
         const val ENTITY = "{{Entity}}"
+{{#KeyTaken}}
+        const val KEY_CONSTRAINT = "ux_{{table}}_{{keyColumn}}"
+        val KEY_TAKEN = ErrorType(ErrorCode.module("{{Module}}", "{{Plural}}", "{{KeyField}}Taken"), 409)
+{{/KeyTaken}}
 {{#OwnedDepartment}}
         /** The permission that lifts the rule for writing: it names any active department and gives a row away. */
         const val WRITE_ALL = "{{WriteAll}}"

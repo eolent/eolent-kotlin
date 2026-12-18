@@ -271,6 +271,154 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `a unique key answers 409 with a code of the entity, declared in the manifest and written in both languages`() {
+        val (code, report) =
+            eolent(
+                app,
+                "module",
+                "add",
+                "Contracts",
+                "--entity",
+                "Contract",
+                "--field",
+                "contractNumber:string:required:40",
+                "--key",
+                "contractNumber",
+                "--owned",
+                "department",
+            )
+        assertEquals(0, code, report.toString())
+        val useCase =
+            app
+                .resolve("modules/contracts/contracts-application/src/main/kotlin/com/example/tickets/contracts/application/Contracts.kt")
+                .readText()
+                .replace("\r\n", "\n")
+        assertTrue(
+            useCase.contains("val KEY_TAKEN = ErrorType(ErrorCode.module(\"Contracts\", \"Contracts\", \"ContractNumberTaken\"), 409)"),
+            useCase,
+        )
+        assertTrue(useCase.contains("const val KEY_CONSTRAINT = \"ux_contracts_contract_contract_number\""), useCase)
+        assertTrue(useCase.contains("fun <T> keyed(work: () -> T): T"), useCase)
+        val module = app.resolve("modules/contracts/contracts-api/src/main/resources/META-INF/eolent/modules/contracts")
+        val manifest = mapper.readTree(module.resolve("module.json").readText())
+        assertEquals("Contracts.Contracts.ContractNumberTaken", manifest["errors"][0]["code"].asString())
+        assertEquals(409, manifest["errors"][0]["status"].asInt())
+        for (culture in listOf("en", "cs")) {
+            val messages = mapper.readTree(module.resolve("i18n/$culture.json").readText())
+            assertTrue(messages.has("Contracts.Contracts.ContractNumberTaken.Title"), "$culture title")
+            assertTrue(messages.has("Contracts.Contracts.ContractNumberTaken.Detail"), "$culture detail")
+        }
+        assertEquals(
+            "[\"i18n/en.json\",\"i18n/cs.json\"]",
+            manifest["localization"]["resources"].toString(),
+        )
+    }
+
+    @Test
+    fun `the tests of a key on an owned entity give each row its own text and prove the 409 for a row nobody sees`() {
+        eolent(
+            app,
+            "module",
+            "add",
+            "Contracts",
+            "--entity",
+            "Contract",
+            "--field",
+            "contractNumber:string:required:40",
+            "--key",
+            "contractNumber",
+            "--owned",
+            "department",
+        )
+        // The generated tests: each row has its own text, and the key test runs as the system for an owned entity.
+        val test =
+            app
+                .resolve("src/test/kotlin/com/example/tickets/ContractsApiTest.kt")
+                .readText()
+                .replace("\r\n", "\n")
+        assertTrue(test.contains("a repeated key is the same 409 for a row the caller cannot see"), test)
+        assertTrue(test.contains("RecordScopes.runAsSystem { keyUnitOfWork.run { work() } }"), test)
+    }
+
+    @Test
+    fun `a mirror has no 409, it keeps the raw unique violation of its store`() {
+        eolent(app, "module", "add", "Contracts", "--entity", "Contract", "--field", "name:string:required")
+        // A mirror (no create, no update) has no API to answer 409 on: it keeps the raw unique violation of the store.
+        eolent(
+            app,
+            "entity",
+            "add",
+            "Warehouse",
+            "--module",
+            "Contracts",
+            "--field",
+            "code:string:required:40",
+            "--key",
+            "code",
+            "--no-create",
+            "--no-update",
+        )
+        assertFalse(
+            app
+                .resolve("modules/contracts/contracts-application/src/main/kotlin/com/example/tickets/contracts/application/Warehouses.kt")
+                .readText()
+                .contains("KEY_TAKEN"),
+        )
+    }
+
+    @Test
+    fun `a key whose index name would pass the 63 bytes of PostgreSQL is refused before anything is written`() {
+        val (code, report) =
+            eolent(
+                app,
+                "module",
+                "add",
+                "VeryLongModuleNameForTheCheck",
+                "--entity",
+                "VeryLongEntityNameForTheCheck",
+                "--field",
+                "name:string:required",
+                "--field",
+                "someQuiteLongKeyFieldName:string:required:40",
+                "--key",
+                "someQuiteLongKeyFieldName",
+            )
+        assertEquals(1, code, report.toString())
+        assertTrue(report["error"].asString().contains("at most 63"), report.toString())
+        assertFalse(app.resolve("modules/very-long-module-name-for-the-check").toFile().exists(), "nothing is written")
+    }
+
+    @Test
+    fun `a key that is not the naming field gets a new value in every row the test makes, owned or not`() {
+        for ((module, owned) in listOf(
+            "Plain" to emptyList(),
+            "Mine" to listOf("--owned", "person"),
+            "Theirs" to listOf("--owned", "department"),
+        )) {
+            val (code, report) =
+                eolent(
+                    app,
+                    "module",
+                    "add",
+                    module,
+                    "--entity",
+                    "${module}Account",
+                    "--field",
+                    "title:string:required:120",
+                    "--field",
+                    "accountNo:string:required:20",
+                    "--key",
+                    "accountNo",
+                    *owned.toTypedArray(),
+                )
+            assertEquals(0, code, report.toString())
+            val test = app.resolve("src/test/kotlin/com/example/tickets/${module}AccountsApiTest.kt").readText()
+            assertTrue(test.contains("\"accountNo\" to UUID.randomUUID().toString().take(20)"), "$module: ${test.take(3000)}")
+            assertFalse(test.contains("\"accountNo\" to \"a "), module)
+        }
+    }
+
+    @Test
     fun `a key or server field that cannot work is refused before anything is written`() {
         eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
         val cases =
