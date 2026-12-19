@@ -224,7 +224,11 @@ public object SignInRefusal {
         /** The address is the user's, who is bound to another issuer than the token's, and no former-issuer rule applies. */
         OTHER_ISSUER("other-issuer"),
 
-        /** The address belongs to another user of the same issuer (another subject), or to a user whose id the log names. */
+        /**
+         * The address belongs to another user of the same issuer, who is bound to another subject than the token's (the
+         * user the log names). In `provision()` this is reached only on a race: `bind()` takes every verified holder of
+         * the address first, so a holder found there was created for another subject by a parallel request between the two reads.
+         */
         ADDRESS_TAKEN("address-taken"),
 
         /** The former-issuer rule is configured but its end date has passed (the user is bound to the former issuer). */

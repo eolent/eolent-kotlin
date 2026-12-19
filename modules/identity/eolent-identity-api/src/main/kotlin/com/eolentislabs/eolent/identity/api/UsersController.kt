@@ -186,9 +186,9 @@ public class UsersController(
     @ApiResponse(
         responseCode = "409",
         description =
-            "Problem details: Identity.Users.ResetSelf (the caller is the user), Identity.Users.ResetDisabled (the user is disabled), " +
-                "Identity.Roles.LastAdministrator (the user is the last active administrator) or " +
-                "Identity.Users.EmailTaken (the new address belongs to another user of the tenant).",
+            "Refused with 409 Identity.Users.ResetSelf for oneself, Identity.Users.ResetDisabled for a disabled user, " +
+                "Identity.Roles.LastAdministrator for the last active administrator and Identity.Users.EmailTaken for an address " +
+                "another user has.",
         content = [Content(mediaType = "application/problem+json", schema = Schema(ref = "#/components/schemas/Problem"))],
     )
     public fun resetSignIn(

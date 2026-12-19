@@ -171,13 +171,8 @@ public class SignInResolver(
         if (invited.status != PrincipalStatus.INVITED || invited.subject != null) {
             // The address belongs to a person who is bound already (another account) or disabled: no second way in.
             val reason = SignInRefusal.whyNotMoved(invited, signIn, settings.formerIssuer, rules.now())
-            return if (invited.status ==
-                PrincipalStatus.DISABLED
-            ) {
-                budget.refuseKnown(reason, invited.id)
-            } else {
-                budget.refuse(reason, invited.id)
-            }
+            val disabled = invited.status == PrincipalStatus.DISABLED
+            return if (disabled) budget.refuseKnown(reason, invited.id) else budget.refuse(reason, invited.id)
         }
         val before = rules.shown(invited)
         invited.issuer = signIn.issuer

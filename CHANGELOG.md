@@ -7,6 +7,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 **Added:** the reason of a refused sign-in is in the log. The identity module still answers every refusal with the same plain `401`, but the logger `com.eolentislabs.eolent.identity.application.SignInResolver` now writes one info line per refused request, `Sign-in refused: reason=<code> issuer=<iss> tenant=<id> user=<id or ->`, with the codes `no-user`, `address-not-verified`, `user-disabled`, `other-issuer`, `address-taken`, `subject-unusable` and, while a change of identity provider is on, `former-issuer-until-passed`, `former-issuer-not-bound`, `former-issuer-administrator-not-listed` and `former-issuer-user-not-active`. No address, subject, name or token is written and there is no setting ([why a sign-in was refused](docs/configuration.md#why-a-sign-in-was-refused)). `SignInResolver` takes an optional `logger` as its last parameter.
 
+**Changed:** the description of `identityUsersResetSignIn` (module manifest and OpenAPI `409`) now reads as the .NET one; no code or status changed.
+
 ## 0.2.0-alpha.13
 
 Own records (rows that belong to a person or a department, hub ADR 0034), a change of identity provider that keeps the people (hub ADR 0037), files in an S3-compatible bucket with a deployment kit that backs the files up, and two fixes: a repeated unique value is a `409`, and the group-mapping report is complete.
