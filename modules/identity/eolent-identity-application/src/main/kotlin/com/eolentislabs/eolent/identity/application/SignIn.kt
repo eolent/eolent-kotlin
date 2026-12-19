@@ -225,9 +225,10 @@ public object SignInRefusal {
         OTHER_ISSUER("other-issuer"),
 
         /**
-         * The address belongs to another user of the same issuer, who is bound to another subject than the token's (the
-         * user the log names). In `provision()` this is reached only on a race: `bind()` takes every verified holder of
-         * the address first, so a holder found there was created for another subject by a parallel request between the two reads.
+         * The address belongs to another user (the one the log names) whose sign-in is not this token's: a user of another
+         * issuer, or one bound to another subject of the same issuer. In `provision()` this is reached only on a race,
+         * because `bind()` takes every verified holder of the address first; a holder found there was created by a
+         * parallel request between the two reads.
          */
         ADDRESS_TAKEN("address-taken"),
 

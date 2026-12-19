@@ -12,11 +12,6 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import java.time.Instant
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.logging.Handler
-import java.util.logging.Level
-import java.util.logging.LogRecord
-import java.util.logging.Logger
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -76,30 +71,8 @@ class FormerIssuerRestartTest {
     }
 
     /** The reasons the sign-in logs while [block] runs. */
-    private fun reasonsOf(block: () -> Unit): List<String> {
-        val written = CopyOnWriteArrayList<String>()
-        val handler =
-            object : Handler() {
-                override fun publish(record: LogRecord) {
-                    written += record.message
-                }
-
-                override fun flush() = Unit
-
-                override fun close() = Unit
-            }
-        val logger = Logger.getLogger("com.eolentislabs.eolent.identity.application.SignInResolver")
-        val before = logger.level
-        logger.level = Level.INFO
-        logger.addHandler(handler)
-        try {
-            block()
-        } finally {
-            logger.removeHandler(handler)
-            logger.level = before
-        }
-        return written.mapNotNull { Regex("reason=([a-z-]+)").find(it)?.groupValues?.get(1) }
-    }
+    private fun reasonsOf(block: () -> Unit): List<String> =
+        signInLog(block).mapNotNull { Regex("reason=([a-z-]+)").find(it)?.groupValues?.get(1) }
 
     private fun userOf(
         run: Run,
@@ -128,6 +101,7 @@ class FormerIssuerRestartTest {
             first.context.close()
         }
 
+        // The listed address is matched like the user's own (trimmed, case-insensitive), so upper case lists the same person.
         val second = start("--eolent.identity.sign-in.former-issuer.administrators[0]=${BOSS.uppercase()}")
         try {
             assertEquals(200, get(second, "/api/v1/me/access", newToken).first)
