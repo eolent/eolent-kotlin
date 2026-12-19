@@ -237,6 +237,8 @@ class ResetSignInApiTest
         fun `the description declares the 409 and the four codes the operation answers`() {
             val description = call("GET", "/openapi/v1.json").body!!
             val operation = description.at("/paths/~1api~1v1~1users~1{userId}~1actions~1reset-sign-in/post")
+            // Declaring the 409 keeps the success response and its body.
+            assertTrue(operation.at("/responses/200/content/application~1json/schema").size() > 0)
             val declared = operation.at("/responses/409")
             assertEquals("Problem", declared.at("/content/application~1problem+json/schema/\$ref").stringValue().substringAfterLast('/'))
             val codes =
@@ -248,7 +250,14 @@ class ResetSignInApiTest
                 )
             codes.forEach { assertTrue(declared.get("description").stringValue().contains(it), "the 409 names $it") }
             // Every status the operation answers is declared: the refusals the test above provokes are the declared codes.
-            assertEquals(setOf("403", "409"), operation.get("responses").propertyNames().toSet().intersect(setOf("403", "409")))
+            assertEquals(
+                setOf("403", "409"),
+                operation
+                    .get("responses")
+                    .propertyNames()
+                    .toSet()
+                    .intersect(setOf("403", "409")),
+            )
         }
 
         companion object {

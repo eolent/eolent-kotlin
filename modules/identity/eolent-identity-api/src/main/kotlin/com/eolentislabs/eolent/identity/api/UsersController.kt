@@ -178,6 +178,11 @@ public class UsersController(
 
     @PostMapping("/api/v1/users/{userId}/actions/reset-sign-in")
     @EolentOperation("identityUsersResetSignIn")
+    // Naming any response drops springdoc's own 200: it is named here with the user's representation.
+    @ApiResponse(
+        responseCode = "200",
+        content = [Content(mediaType = "application/json", schema = Schema(implementation = UserResponse::class))],
+    )
     @ApiResponse(
         responseCode = "409",
         description =
