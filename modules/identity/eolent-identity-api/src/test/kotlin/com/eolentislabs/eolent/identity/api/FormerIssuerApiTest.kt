@@ -29,7 +29,12 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.Callable
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import javax.sql.DataSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -106,6 +111,58 @@ class FormerIssuerApiTest
         @AfterEach
         fun putClockBack() {
             clock.offset = Duration.ZERO
+        }
+
+        private fun accessAnswer(token: String): Pair<Int, String?> =
+            client
+                .get()
+                .uri("/api/v1/me/access")
+                .headers { it.setBearerAuth(token) }
+                .exchange()
+                .returnResult(String::class.java)
+                // The trace id is the request's own.
+                .let { it.status.value() to it.responseBody?.replace(Regex("\"traceId\":\"[0-9a-f]+\""), "") }
+
+        /** The lines the sign-in writes while [block] runs (System.Logger of the JDK writes to java.util.logging here). */
+        private fun linesOf(block: () -> Unit): List<String> {
+            val written = CopyOnWriteArrayList<String>()
+            val handler =
+                object : Handler() {
+                    override fun publish(record: LogRecord) {
+                        written += "${record.level}: ${record.message}"
+                    }
+
+                    override fun flush() = Unit
+
+                    override fun close() = Unit
+                }
+            val logger = Logger.getLogger("com.eolentislabs.eolent.identity.application.SignInResolver")
+            val before = logger.level
+            logger.level = Level.INFO
+            logger.addHandler(handler)
+            try {
+                block()
+            } finally {
+                logger.removeHandler(handler)
+                logger.level = before
+            }
+            return written
+        }
+
+        private fun refusedWith(
+            reason: String,
+            user: String? = null,
+            issuer: String = NEW,
+            attempt: () -> Int,
+        ) {
+            var status = 0
+            val lines = linesOf { status = attempt() }
+            assertEquals(401, status, reason)
+            assertEquals(
+                listOf("INFO: Sign-in refused: reason=$reason issuer=$issuer tenant=$TENANT user=${user ?: "-"}"),
+                lines,
+                reason,
+            )
         }
 
         private fun access(token: String): Int =
@@ -247,6 +304,48 @@ class FormerIssuerApiTest
             }
             assertEquals("disabled", user(disabled).get("status").stringValue())
             assertEquals(THIRD, binding(third).first)
+        }
+
+        @Test
+        fun `every refusal says why in the log - one line with the reason, the issuer, the tenant and the user - and answers alike`() {
+            // No invitation and no auto-provisioning; an address the issuer did not verify.
+            refusedWith("no-user") { move("zed-new", "zed@alpha.example") }
+            val (unverified, _) = bound("una@alpha.example")
+            refusedWith("address-not-verified") { move("una-new", "una@alpha.example", verified = false) }
+            // The rule is on, and a condition of it fails.
+            val (third, _) = bound("eva@alpha.example", issuer = THIRD)
+            refusedWith("former-issuer-not-bound", third) { move("eva-new", "eva@alpha.example") }
+            val (admin, _) = bound("gina@alpha.example", role = administratorRole())
+            refusedWith("former-issuer-administrator-not-listed", admin) { move("gina-new", "gina@alpha.example") }
+            val (inactive, _) = bound("fred@alpha.example")
+            assertEquals(200, call("POST", "/api/v1/users/$inactive/actions/disable").first)
+            refusedWith("former-issuer-user-not-active", inactive) { move("fred-new", "fred@alpha.example") }
+            // A second account of the issuer with an address that is bound; the user bound to the pair that is disabled.
+            val (owner, _) = bound("ida@alpha.example", issuer = NEW, subject = "ida-first")
+            refusedWith("address-taken", owner) { move("ida-second", "ida@alpha.example") }
+            val (gone, goneSubject) = bound("kay@alpha.example", issuer = NEW)
+            assertEquals(200, call("POST", "/api/v1/users/$gone/actions/disable").first)
+            refusedWith("user-disabled", gone) { move(goneSubject, "kay@alpha.example") }
+            // No user could be bound to a subject longer than the column.
+            refusedWith("subject-unusable") { move("s".repeat(201), "long@alpha.example") }
+            // After the end date: the former issuer's user stays, and a third issuer's user is just bound elsewhere.
+            val (late, _) = bound("hal@alpha.example")
+            val (elsewhere, _) = bound("ivy@alpha.example", issuer = THIRD)
+            clock.offset = Duration.between(Instant.now(), UNTIL).plusSeconds(1)
+            refusedWith("former-issuer-until-passed", late) { move("hal-new", "hal@alpha.example") }
+            refusedWith("other-issuer", elsewhere) { move("ivy-new", "ivy@alpha.example") }
+            clock.offset = Duration.ZERO
+
+            // The caller learns nothing: the answers of two different reasons are the same.
+            val a = accessAnswer(providerToken("zed-new", "zed@alpha.example", verified = true, issuer = NEW, lifetimeSeconds = 30))
+            val b = accessAnswer(providerToken("eva-new", "eva@alpha.example", verified = true, issuer = NEW, lifetimeSeconds = 30))
+            assertEquals(a, b)
+            assertEquals(401, a.first)
+            // Nothing personal is in a line, and a person who is let in writes none.
+            val ok = bound("ola@alpha.example").first
+            assertEquals(emptyList(), linesOf { assertEquals(200, move("ola-new", "ola@alpha.example")) })
+            assertEquals(NEW, binding(ok).first)
+            assertEquals(OLD, binding(unverified).first)
         }
 
         @Test
