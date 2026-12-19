@@ -388,6 +388,7 @@ class UsersApiTest
             assertEquals(403, call("POST", path, mapOf("email" to "x@example.com"), ROLE_MANAGER).status, "a tenant user cannot")
             assertEquals(listOf("Eolent.Validation.Required" to "/email"), call("POST", path, mapOf<String, String>(), OPERATOR).items())
             dispatcher.dispatchDue()
+            // A refused call of another test (a denied entry) is of kind action too, and has no action of its own.
             val actions =
                 call(
                     "GET",

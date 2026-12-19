@@ -130,9 +130,20 @@ for (const [id, ref] of expected) {
   // A host may describe more problem statuses than the reference (an error it does answer); every other difference counts.
   same(id, "responses", responses(ref), responses(mine, new Set(Object.keys(ref.op.responses ?? {}))));
 }
-const referenceText = JSON.stringify(reference);
+// Whether the reference describes [name] as a schema property or as a filterable name, structurally.
+function referenceHas(kind, name) {
+  const walk = (node) => {
+    if (Array.isArray(node)) return node.some(walk);
+    if (node === null || typeof node !== "object") return false;
+    if (kind === "property" && node.properties && typeof node.properties === "object" && name in node.properties) return true;
+    if (kind === "filter" && Array.isArray(node["x-eolent-filterable"]) && node["x-eolent-filterable"].includes(name)) return true;
+    return Object.values(node).some(walk);
+  };
+  return walk(reference);
+}
 for (const a of ahead) {
-  if (referenceText.includes(`"${a.replace(/^[a-z]+:/, "")}"`)) differences.push(`${a}: the reference has it now, so it is no longer ahead; remove it from the ahead file`);
+  const [kind, name] = a.split(":");
+  if (referenceHas(kind, name)) differences.push(`${a}: the reference has it now, so it is no longer ahead; remove it from the ahead file`);
 }
 for (const id of pending) if (!expected.has(id)) differences.push(`${id}: in pending.txt but not a platform operation`);
 
