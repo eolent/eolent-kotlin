@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "registers",
-  "version": "0.2.0-alpha.12",
+  "version": "0.2.0-alpha.13",
   "displayName": "Registers",
   "description": "The conformance sample's two owned entities (hub spec/record-access.md): a register belongs to a department, a ticket to a person.",
   "dependencies": [

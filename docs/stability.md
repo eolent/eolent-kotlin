@@ -25,12 +25,11 @@ The artifacts follow [Semantic Versioning](https://semver.org) and share one ver
 
 ## 4. Known limitations of the first alphas
 
-As of 2026-12-17, `0.2.0-alpha.12`.
+As of 2026-12-19, `0.2.0-alpha.13`.
 
 - The javadoc jar points at the KDoc in the sources jar; there is no generated API documentation yet, and no documentation site.
 - PostgreSQL 17 and 18 and MySQL 8.4 and 9.7 are tested; other databases are not supported.
 - The add-on modules live in their own repositories. Parties has a Kotlin implementation, [eolent-parties-kotlin](https://github.com/eolent/eolent-parties-kotlin) (PostgreSQL and MySQL; the same operations and OpenAPI contract as the .NET module), which is in development and not released yet; Invoicing has no Kotlin implementation yet.
-- There is no files module.
 - Each instance remembers which user a token belongs to for up to 60 seconds (30 by default): another instance keeps admitting a disabled user for up to that long.
 - There has been no outside security review.
 
