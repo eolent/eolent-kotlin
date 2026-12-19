@@ -184,11 +184,10 @@ public class UserService(
                     val target = address?.takeIf { it != user.email }
                     val changes = target != null
                     if (changes) stores.roles.administrator()?.let { rules.requireHeld(held, listOf(it)) }
-                    if (callerId == user.id) throw ModuleException(RESET_SELF, "A user does not reset their own sign-in.")
-                    if (user.status == PrincipalStatus.DISABLED) throw ModuleException(RESET_DISABLED, "Enable the user first.")
+                    requireResettable(user, callerId)
                     if (user.status == PrincipalStatus.ACTIVE) rules.ensureAnotherAdministrator(user)
                     if (target != null && stores.principals.findByEmail(target) != null) throw rules.emailTaken(target)
-                    val before = rules.shownWithBinding(user)
+                    val before = rules.shown(user, binding = true)
                     user.issuer = null
                     user.subject = null
                     user.status = PrincipalStatus.INVITED
@@ -199,10 +198,19 @@ public class UserService(
                         UserSignInResetEventData(user.id, changes),
                         user.id.toString(),
                     )
-                    rules.recordWithBinding(outbox, user, before)
+                    rules.record(outbox, AuditKind.UPDATE, user, before, binding = true)
                     user
                 }.also { cache?.invalidate(it.id) }
         }
+    }
+
+    // Not oneself, and not a disabled user, whose sign-in is refused anyway: enable first.
+    private fun requireResettable(
+        user: Principal,
+        callerId: UUID?,
+    ) {
+        if (callerId == user.id) throw ModuleException(RESET_SELF, "A user does not reset their own sign-in.")
+        if (user.status == PrincipalStatus.DISABLED) throw ModuleException(RESET_DISABLED, "Enable the user first.")
     }
 
     // Where grants come from an external source, an invitation that names roles would give data that decides nothing.

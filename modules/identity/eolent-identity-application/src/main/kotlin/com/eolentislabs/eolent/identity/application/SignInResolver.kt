@@ -148,13 +148,13 @@ public class SignInResolver(
         user: Principal,
         signIn: SignIn,
     ): SignInResult {
-        val before = rules.shownWithBinding(user)
+        val before = rules.shown(user, binding = true)
         user.issuer = signIn.issuer
         user.subject = signIn.subject
         user.lastSeenAt = rules.now()
         rules.save(user)
         outbox.publish(IdentityEvents.USER_MOVED, UserEventData(user.id), user.id.toString())
-        rules.recordWithBinding(outbox, user, before)
+        rules.record(outbox, AuditKind.UPDATE, user, before, binding = true)
         return SignInResult(user.id)
     }
 

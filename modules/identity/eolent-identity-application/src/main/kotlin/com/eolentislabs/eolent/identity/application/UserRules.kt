@@ -128,6 +128,7 @@ public class UserRules(
         before: ObjectNode?,
         roleIds: List<UUID>? = null,
         actorExtensions: Map<String, String> = emptyMap(),
+        binding: Boolean = false,
     ) {
         audit?.recordChange(
             outbox,
@@ -135,34 +136,8 @@ public class UserRules(
             ENTITY,
             kind,
             user.id.toString(),
-            AuditChanges.between(before, shown(user, roleIds)),
+            AuditChanges.between(before, shown(user, roleIds, binding)),
             actorExtensions = actorExtensions,
-        )
-    }
-
-    /**
-     * What the audit entry of a move or a reset shows: [shown] with the issuer and subject, which the API does not show.
-     * They are in the entry so that it says where the person was and where they went.
-     */
-    internal fun shownWithBinding(user: Principal): ObjectNode =
-        shown(user).also { node ->
-            node.put("issuer", user.issuer)
-            node.put("subject", user.subject)
-        }
-
-    /** The audit entry of a change of [user] that includes its binding to the identity provider. */
-    internal fun recordWithBinding(
-        outbox: Outbox,
-        user: Principal,
-        before: ObjectNode,
-    ) {
-        audit?.recordChange(
-            outbox,
-            MODULE,
-            ENTITY,
-            AuditKind.UPDATE,
-            user.id.toString(),
-            AuditChanges.between(before, shownWithBinding(user)),
         )
     }
 
@@ -170,6 +145,7 @@ public class UserRules(
     internal fun shown(
         user: Principal,
         roleIds: List<UUID>? = null,
+        binding: Boolean = false,
     ): ObjectNode {
         val node =
             JsonNodeFactory.instance
@@ -181,6 +157,8 @@ public class UserRules(
                 .put("source", user.source)
                 .put("createdAt", user.createdAt.toString())
         val roles = roleIds ?: stores.assignments.roleIdsOf(listOf(user.id))[user.id].orEmpty()
+        // The entry of a move or a reset says where the person was and where they went, which the API does not show.
+        if (binding) node.put("issuer", user.issuer).put("subject", user.subject)
         node.putArray("roleIds").also { array -> roles.forEach { array.add(it.toString()) } }
         return node
     }

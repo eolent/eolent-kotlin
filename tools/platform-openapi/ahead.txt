@@ -1,0 +1,4 @@
+# What this host describes before eolent-react's platform.v1.json does (hub plan change-of-issuer, step C3; the kit follows in
+# C4). Each line is removed when the kit's description has it.
+property:awaitingMove
+filter:awaitingMove

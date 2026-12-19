@@ -393,7 +393,7 @@ class UsersApiTest
                     "GET",
                     "/api/v1/audit-logs?filter[kind]=action",
                     caller = ADMIN,
-                ).body!!.get("items").items().map { it.get("action").stringValue() }
+                ).body!!.get("items").items().mapNotNull { it.get("action")?.stringValue() }
             assertTrue("invite-administrator" in actions, actions.toString())
             assertFalse(boss.get("status").stringValue() == "active")
             assertNull(boss.get("lastSeenAt").takeUnless { it.isNull })
