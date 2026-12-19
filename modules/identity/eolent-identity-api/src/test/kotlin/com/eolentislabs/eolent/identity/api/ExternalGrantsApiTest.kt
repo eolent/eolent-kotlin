@@ -84,6 +84,9 @@ private object PermissionService {
         "eolent.identity.external-grants.mapping[1].verb=manage",
         "eolent.identity.external-grants.mapping[1].grants=Identity.HostOperators.Manage",
         "eolent.identity.external-grants.mapping[1].scope=host",
+        "eolent.identity.external-grants.mapping[2].resource=resets",
+        "eolent.identity.external-grants.mapping[2].verb=do",
+        "eolent.identity.external-grants.mapping[2].grants=Identity.Users.ResetSignIn",
     ],
 )
 @AutoConfigureRestTestClient
@@ -145,6 +148,52 @@ class ExternalGrantsApiTest
             assertEquals(200, status(token, "/api/v1/users"))
             PermissionService.allowed.clear()
             assertEquals(403, status(token, "/api/v1/users"), "taken away at the source: refused again")
+        }
+
+        @Test
+        fun `a reset needs the permissions the person holds at the source too, and changes no role`() {
+            val target = person()
+            assertEquals(403, status(providerToken(target, "$target@alpha.example", verified = true), "/api/v1/users"))
+            PermissionService.allowed += "$target|users|view"
+            val users =
+                mapper.readTree(
+                    client
+                        .get()
+                        .uri("/api/v1/users?q=$target")
+                        .headers { it.setBearerAuth(tokens.issue(ADMIN)) }
+                        .exchange()
+                        .returnResult(String::class.java)
+                        .responseBody,
+                )
+            val id =
+                users
+                    .get("items")
+                    .get(0)
+                    .get("id")
+                    .stringValue()
+            val caller = person()
+            val callerToken = providerToken(caller, "$caller@alpha.example", verified = true)
+            PermissionService.allowed += "$caller|resets|do"
+
+            fun reset(): Pair<Int, String?> {
+                val result =
+                    client
+                        .post()
+                        .uri("/api/v1/users/$id/actions/reset-sign-in")
+                        .headers { it.setBearerAuth(callerToken) }
+                        .exchange()
+                        .returnResult(String::class.java)
+                return result.status.value() to
+                    result.responseBody?.takeIf { it.isNotEmpty() }?.let { mapper.readTree(it).get("code")?.stringValue() }
+            }
+            assertEquals(
+                403 to "Eolent.PermissionNotHeld",
+                reset(),
+                "the target holds Identity.Users.Read at the source, the caller does not",
+            )
+            PermissionService.allowed += "$caller|users|view"
+            // No roles are named, so the externally-managed refusal does not apply.
+            assertEquals(200, reset().first)
         }
 
         @Test

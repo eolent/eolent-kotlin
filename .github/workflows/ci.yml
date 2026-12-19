@@ -926,7 +926,7 @@ jobs:
           ref=$(tr -d '[:space:]' < react-ref.txt)
           curl -sf "https://raw.githubusercontent.com/eolent/eolent-react/$ref/packages/api-client/openapi/platform.v1.json" -o "$RUNNER_TEMP/platform.v1.json"
           curl -sf http://localhost:8080/openapi/v1.json -o "$RUNNER_TEMP/host.json"
-          node tools/platform-openapi/compare.mjs "$RUNNER_TEMP/platform.v1.json" "$RUNNER_TEMP/host.json" tools/platform-openapi/pending.txt tools/platform-openapi/ahead.txt
+          node tools/platform-openapi/compare.mjs "$RUNNER_TEMP/platform.v1.json" "$RUNNER_TEMP/host.json" tools/platform-openapi/pending.txt
       # The single profile (hub ADR 0017, plan K-S4): the same host as a single deployment, on the same database. One built-in
       # tenant (the hub's tenant "a"), no tenants module, no host principals; its people's tokens carry no tenant_id. Its
       # fixtures claim deployment.tenancy single and hostOnlyPaths, so the suite's single-mode category runs, with every
