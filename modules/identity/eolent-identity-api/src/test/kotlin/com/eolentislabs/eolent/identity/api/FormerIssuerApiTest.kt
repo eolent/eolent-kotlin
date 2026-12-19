@@ -123,31 +123,7 @@ class FormerIssuerApiTest
                 // The trace id is the request's own.
                 .let { it.status.value() to it.responseBody?.replace(Regex("\"traceId\":\"[0-9a-f]+\""), "") }
 
-        /** The lines the sign-in writes while [block] runs (System.Logger of the JDK writes to java.util.logging here). */
-        private fun linesOf(block: () -> Unit): List<String> {
-            val written = CopyOnWriteArrayList<String>()
-            val handler =
-                object : Handler() {
-                    override fun publish(record: LogRecord) {
-                        written += "${record.level}: ${record.message}"
-                    }
-
-                    override fun flush() = Unit
-
-                    override fun close() = Unit
-                }
-            val logger = Logger.getLogger("com.eolentislabs.eolent.identity.application.SignInResolver")
-            val before = logger.level
-            logger.level = Level.INFO
-            logger.addHandler(handler)
-            try {
-                block()
-            } finally {
-                logger.removeHandler(handler)
-                logger.level = before
-            }
-            return written
-        }
+        private fun linesOf(block: () -> Unit): List<String> = signInLog(block)
 
         private fun refusedWith(
             reason: String,
@@ -527,3 +503,29 @@ class FormerIssuerApiTest
             }
         }
     }
+
+/** The lines the sign-in writes while [block] runs (System.Logger of the JDK writes to java.util.logging here). */
+internal fun signInLog(block: () -> Unit): List<String> {
+    val written = CopyOnWriteArrayList<String>()
+    val handler =
+        object : Handler() {
+            override fun publish(record: LogRecord) {
+                written += "${record.level}: ${record.message}"
+            }
+
+            override fun flush() = Unit
+
+            override fun close() = Unit
+        }
+    val logger = Logger.getLogger("com.eolentislabs.eolent.identity.application.SignInResolver")
+    val before = logger.level
+    logger.level = Level.INFO
+    logger.addHandler(handler)
+    try {
+        block()
+    } finally {
+        logger.removeHandler(handler)
+        logger.level = before
+    }
+    return written
+}
