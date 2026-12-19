@@ -33,6 +33,7 @@ import com.fasterxml.jackson.annotation.JsonSetter
 import com.fasterxml.jackson.annotation.Nulls
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.responses.ApiResponse
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.HttpStatus
@@ -177,6 +178,14 @@ public class UsersController(
 
     @PostMapping("/api/v1/users/{userId}/actions/reset-sign-in")
     @EolentOperation("identityUsersResetSignIn")
+    @ApiResponse(
+        responseCode = "409",
+        description =
+            "Problem details: Identity.Users.ResetSelf (the caller is the user), Identity.Users.ResetDisabled (the user is disabled), " +
+                "Identity.Roles.LastAdministrator (the user is the last active administrator) or " +
+                "Identity.Users.EmailTaken (the new address belongs to another user of the tenant).",
+        content = [Content(mediaType = "application/problem+json", schema = Schema(ref = "#/components/schemas/Problem"))],
+    )
     public fun resetSignIn(
         @PathVariable userId: String,
         @RequestBody(required = false) body: ResetSignInBody?,
