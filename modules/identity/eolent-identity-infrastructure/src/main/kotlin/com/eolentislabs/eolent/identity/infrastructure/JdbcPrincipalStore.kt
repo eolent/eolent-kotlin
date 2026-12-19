@@ -170,11 +170,15 @@ public class JdbcPrincipalStore(
         filter.awaitingMove?.let { awaiting ->
             val issuer = awaiting.issuer
             when {
-                issuer == null -> if (awaiting.waiting) clauses += "1 = 0"
+                issuer == null -> {
+                    if (awaiting.waiting) clauses += "1 = 0"
+                }
+
                 awaiting.waiting -> {
                     clauses += "issuer = ?"
                     values += issuer
                 }
+
                 else -> {
                     clauses += "(issuer is null or issuer <> ?)"
                     values += issuer
