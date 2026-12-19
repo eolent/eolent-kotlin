@@ -149,6 +149,29 @@ With `eolent-kernel-http` (`docs/integrations.md`): the check of outgoing addres
 
 A seed entry without its required settings stops the host at startup with a message that names them.
 
+### Why a sign-in was refused
+
+A refused sign-in answers every caller the same way, `401 Eolent.Unauthenticated`, so nobody learns from the answer whether an address is known. The reason is in the log of the host instead: the logger `com.eolentislabs.eolent.identity.application.SignInResolver` writes one line at info level for each refused request (a person who is refused and tries again writes a line every time, so a user who is disabled and a program that keeps calling write many; filter on the text). There is no setting for it, and the line has no address, subject, name or token:
+
+```
+Sign-in refused: reason=<code> issuer=<the token's iss> tenant=<tenant id> user=<user id, or - when no user is concerned>
+```
+
+| `reason` | What it says | What to do |
+|---|---|---|
+| `no-user` | no user is bound to the token's issuer and subject, there is no invitation for its address and auto-provisioning is off | invite the person, or turn on `auto-provision` |
+| `address-not-verified` | the token has no address, or its issuer did not mark it as verified (`email_verified`), so no invitation can be found | make the provider send a verified address |
+| `user-disabled` | the user (named by `user`) is disabled | enable the user |
+| `other-issuer` | the address is the user's (`user`), who is bound to another issuer than the token's, and no former-issuer rule applies | change of issuer: see `former-issuer`; or reset the user's sign-in |
+| `address-taken` | the address belongs to another user (`user`) of the same issuer, who signed in with another subject, or was created by a parallel request | find out which account the person uses; reset the one that is wrong |
+| `former-issuer-until-passed` | the user (`user`) is bound to the former issuer and the end date of the rule has passed | reset the user's sign-in |
+| `former-issuer-not-bound` | the rule is on, and the user (`user`) who has the address is not bound to exactly the former issuer (to a third issuer, say) | check the former issuer's setting against the user's issuer (`awaitingMove`); reset the user's sign-in |
+| `former-issuer-administrator-not-listed` | the rule is on, the user (`user`) is bound to the former issuer and is a tenant administrator whose address is not in `former-issuer.administrators` | list the address, or reset the user's sign-in |
+| `former-issuer-user-not-active` | the rule is on, the user (`user`) is bound to the former issuer and is disabled | enable the user |
+| `subject-unusable` | the token's issuer or subject is empty or longer than the columns (500 and 200 characters) | none; the provider's token is wrong |
+
+What the log cannot tell apart: whether the token had no address or an unverified one (`address-not-verified` for both); that the address of a token is not the user's (the user is found by the address, so it is always the user's); and a refusal answered from the principal cache (a disabled user within `principal-cache-duration`, which writes no line again, as the database is not read) and a token whose tenant does not exist or is malformed (refused before the sign-in, no line). A sign-in that is answered `429 Eolent.RateLimited` (auto-provisioning over its limit) is no refusal and writes no line.
+
 ## Localization
 
 The localization module declares the setting `Localization.DefaultCulture` (default `en`, a tenant may override it). Its values are stored in the application's database (table `eolent_setting`); there is no API to change them yet.

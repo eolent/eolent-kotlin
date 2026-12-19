@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.identity.application
 
 import com.eolentislabs.eolent.identity.domain.Principal
+import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Duration
@@ -196,4 +197,109 @@ public object PlaceholderAddress {
 
     /** Whether [email] fits a stored address. */
     internal fun fits(email: String): Boolean = email.length <= Principal.EMAIL_LENGTH
+}
+
+/**
+ * The reason a sign-in was refused, told in the log only: the caller's answer is the same `401` for every reason, so
+ * nobody learns from it whether an address is known. One line per refused request, at info, with the reason, the issuer
+ * string, the tenant id and the user id where a user exists; never an address, a subject, a name or a token.
+ */
+public object SignInRefusal {
+    /** The reasons the code can tell apart; [code] is what the log line carries (the same words in every Eolent backend). */
+    public enum class Reason(
+        public val code: String,
+    ) {
+        /** The issuer or the subject is empty or longer than a stored column, so no user could be bound to it. */
+        SUBJECT_UNUSABLE("subject-unusable"),
+
+        /** No user is bound to the issuer and subject and no invitation or auto-provisioning lets the person in. */
+        NO_USER("no-user"),
+
+        /** The user is disabled. */
+        USER_DISABLED("user-disabled"),
+
+        /** The token has no address, or its issuer did not verify it, so no invitation could be found. */
+        ADDRESS_NOT_VERIFIED("address-not-verified"),
+
+        /** The address is the user's, who is bound to another issuer than the token's, and no former-issuer rule applies. */
+        OTHER_ISSUER("other-issuer"),
+
+        /** The address belongs to another user of the same issuer (another subject), or to a user whose id the log names. */
+        ADDRESS_TAKEN("address-taken"),
+
+        /** The former-issuer rule is configured but its end date has passed (the user is bound to the former issuer). */
+        FORMER_ISSUER_UNTIL_PASSED("former-issuer-until-passed"),
+
+        /** The former-issuer rule is on, and the user holding the address is not bound to exactly the former issuer. */
+        FORMER_ISSUER_NOT_BOUND("former-issuer-not-bound"),
+
+        /** The former-issuer rule is on, the user is bound to the former issuer and is a tenant administrator not on the list. */
+        FORMER_ISSUER_ADMINISTRATOR_NOT_LISTED("former-issuer-administrator-not-listed"),
+
+        /** The former-issuer rule is on, the user is bound to the former issuer, but is not active (disabled). */
+        FORMER_ISSUER_USER_NOT_ACTIVE("former-issuer-user-not-active"),
+    }
+
+    /** A refusal: its [reason] and the [userId] of the user the person was refused for, where one exists. */
+    public data class Refusal(
+        val reason: Reason,
+        val userId: UUID? = null,
+    )
+
+    /** Writes the line for [refusal] to [logger]: `Sign-in refused: reason=... issuer=... tenant=... user=...`, `-` where unknown. */
+    public fun log(
+        logger: System.Logger,
+        refusal: Refusal,
+        issuer: String,
+        tenantId: UUID?,
+    ) {
+        if (!logger.isLoggable(System.Logger.Level.INFO)) return
+        logger.log(
+            System.Logger.Level.INFO,
+            "Sign-in refused: reason=${refusal.reason.code} issuer=${issuer.take(
+                Principal.ISSUER_LENGTH,
+            ).ifEmpty { "-" }} tenant=${tenantId ?: "-"} user=${refusal.userId ?: "-"}",
+        )
+    }
+
+    /**
+     * Why [user], who holds the address of the token and could not be moved, has no way in for [signIn] (read after the
+     * rule of hub `spec/tokens.md` section 5b said no): conditions 4, 3 and 5 for a user of the former issuer in the
+     * order the rule lists them, otherwise the state of the user. Condition 2 (the address is the user's) always holds,
+     * as the user is found by it, so it has no reason.
+     */
+    internal fun whyNotMoved(
+        user: Principal,
+        signIn: SignIn,
+        former: FormerIssuer?,
+        now: java.time.Instant,
+    ): Reason {
+        val on = former?.isOn(now) == true
+        return when {
+            former != null && user.issuer == former.issuer && user.subject != null -> {
+                when {
+                    !on -> Reason.FORMER_ISSUER_UNTIL_PASSED
+                    user.status != PrincipalStatus.ACTIVE -> Reason.FORMER_ISSUER_USER_NOT_ACTIVE
+                    else -> Reason.FORMER_ISSUER_ADMINISTRATOR_NOT_LISTED
+                }
+            }
+
+            user.status == PrincipalStatus.DISABLED -> {
+                Reason.USER_DISABLED
+            }
+
+            // The same issuer, another subject: a second account of the issuer with the address of this user.
+            user.issuer == signIn.issuer -> {
+                Reason.ADDRESS_TAKEN
+            }
+
+            on -> {
+                Reason.FORMER_ISSUER_NOT_BOUND
+            }
+
+            else -> {
+                Reason.OTHER_ISSUER
+            }
+        }
+    }
 }

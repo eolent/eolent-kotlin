@@ -32,14 +32,25 @@ public class SignInResolver(
     private val limiter: AutoProvisionLimiter,
     /** Told after a user was moved to a new issuer and subject, so the caller can forget what it remembers of the user. */
     private val onMoved: (UUID) -> Unit = {},
+    /** Where the reason of a refused sign-in is told (once per refused request, at info); see [SignInRefusal]. */
+    private val logger: System.Logger = System.getLogger(SignInResolver::class.java.name),
 ) {
     /** Resolves [signIn]; see the type. */
     public fun resolve(signIn: SignIn): SignInResult {
-        // Longer than the columns, or empty: no user could be bound to it.
-        if (signIn.issuer.isEmpty() || signIn.subject.isEmpty()) return SignInResult.REFUSED
-        if (signIn.issuer.length > Principal.ISSUER_LENGTH || signIn.subject.length > Principal.SUBJECT_LENGTH) return SignInResult.REFUSED
         // The auto-provisioning budget is spent once per sign-in, not once per attempt.
         val budget = Budget()
+        val result = resolveOnce(signIn, budget)
+        // The caller answers every refusal alike; only this line says why.
+        if (result.principalId == null) budget.refusal?.let { SignInRefusal.log(logger, it, signIn.issuer, TenantContext.currentTenantId) }
+        return result
+    }
+
+    private fun resolveOnce(
+        signIn: SignIn,
+        budget: Budget,
+    ): SignInResult {
+        // Longer than the columns, or empty: no user could be bound to it.
+        if (unusable(signIn)) return budget.refuse(SignInRefusal.Reason.SUBJECT_UNUSABLE)
         repeat(ATTEMPTS) {
             try {
                 return attempt(signIn, budget).also { budget.moved?.let(onMoved) }
@@ -51,12 +62,21 @@ public class SignInResolver(
         }
         // Every attempt lost a race, so another request of the same person bound or created the user: the person is
         // the user found now, without a change of its own. Only a person nobody bound is refused.
-        return winner(signIn)
+        return winner(signIn, budget)
     }
 
-    private fun winner(signIn: SignIn): SignInResult {
-        val user = stores.principals.findBySubject(signIn.issuer, signIn.subject) ?: return SignInResult.REFUSED
-        return if (user.status == PrincipalStatus.DISABLED) SignInResult(null, user.id) else SignInResult(user.id)
+    private fun winner(
+        signIn: SignIn,
+        budget: Budget,
+    ): SignInResult {
+        val user = stores.principals.findBySubject(signIn.issuer, signIn.subject) ?: return budget.refuse(SignInRefusal.Reason.NO_USER)
+        return if (user.status ==
+            PrincipalStatus.DISABLED
+        ) {
+            budget.refuseKnown(SignInRefusal.Reason.USER_DISABLED, user.id)
+        } else {
+            SignInResult(user.id)
+        }
     }
 
     private class Budget {
@@ -64,6 +84,27 @@ public class SignInResolver(
 
         /** The user this sign-in moved, once the move is saved. */
         var moved: UUID? = null
+
+        /** Why the last attempt refused the person, told in the log; a later attempt overwrites an earlier one. */
+        var refusal: SignInRefusal.Refusal? = null
+
+        /** Remembers why the person has no way in and answers so; [userId] only goes to the log. */
+        fun refuse(
+            reason: SignInRefusal.Reason,
+            userId: UUID? = null,
+        ): SignInResult {
+            refusal = SignInRefusal.Refusal(reason, userId)
+            return SignInResult.REFUSED
+        }
+
+        /** As [refuse] for the user that is disabled: the answer names it, so the caller can remember it (as before). */
+        fun refuseKnown(
+            reason: SignInRefusal.Reason,
+            userId: UUID,
+        ): SignInResult {
+            refusal = SignInRefusal.Refusal(reason, userId)
+            return SignInResult(null, userId)
+        }
     }
 
     private fun attempt(
@@ -78,10 +119,16 @@ public class SignInResolver(
             val verified = email?.takeIf { signIn.emailVerified }
             val bound = stores.principals.findBySubject(signIn.issuer, signIn.subject)
             when {
-                bound != null -> signedInAgain(outbox, bound, verified)
+                bound != null -> signedInAgain(outbox, bound, verified, budget)
+
                 verified != null && stores.principals.findByEmail(verified) != null -> bind(outbox, verified, signIn, budget)
+
                 settings.autoProvision -> provision(outbox, signIn, verified, budget)
-                else -> SignInResult.REFUSED
+
+                // Without a verified address no invitation can be found; with one, there is none and nobody is provisioned.
+                verified == null -> budget.refuse(SignInRefusal.Reason.ADDRESS_NOT_VERIFIED)
+
+                else -> budget.refuse(SignInRefusal.Reason.NO_USER)
             }
         }
 
@@ -89,8 +136,9 @@ public class SignInResolver(
         outbox: Outbox,
         user: Principal,
         verified: String?,
+        budget: Budget,
     ): SignInResult {
-        if (user.status == PrincipalStatus.DISABLED) return SignInResult(null, user.id)
+        if (user.status == PrincipalStatus.DISABLED) return budget.refuseKnown(SignInRefusal.Reason.USER_DISABLED, user.id)
         val now = rules.now()
         if (verified != null && merge(outbox, user, verified)) return SignInResult(user.id)
         val last = user.lastSeenAt
@@ -103,7 +151,7 @@ public class SignInResolver(
                     ?.status
                     .let { it == null || it == PrincipalStatus.DISABLED }
             ) {
-                return SignInResult(null, user.id)
+                return budget.refuseKnown(SignInRefusal.Reason.USER_DISABLED, user.id)
             }
         }
         return SignInResult(user.id)
@@ -117,12 +165,19 @@ public class SignInResolver(
     ): SignInResult {
         val invited = checkNotNull(stores.principals.findByEmail(email))
         // A parallel first request of the same person bound it between this request's two reads: it is this person's.
-        if (invited.issuer == signIn.issuer && invited.subject == signIn.subject) return signedInAgain(outbox, invited, null)
+        if (invited.issuer == signIn.issuer && invited.subject == signIn.subject) return signedInAgain(outbox, invited, null, budget)
         // A user of the former issuer moves, when all five conditions of hub spec/tokens.md section 5b hold.
         if (mayMove(invited)) return move(outbox, invited, signIn, budget)
         if (invited.status != PrincipalStatus.INVITED || invited.subject != null) {
             // The address belongs to a person who is bound already (another account) or disabled: no second way in.
-            return if (invited.status == PrincipalStatus.DISABLED) SignInResult(null, invited.id) else SignInResult.REFUSED
+            val reason = SignInRefusal.whyNotMoved(invited, signIn, settings.formerIssuer, rules.now())
+            return if (invited.status ==
+                PrincipalStatus.DISABLED
+            ) {
+                budget.refuseKnown(reason, invited.id)
+            } else {
+                budget.refuse(reason, invited.id)
+            }
         }
         val before = rules.shown(invited)
         invited.issuer = signIn.issuer
@@ -180,7 +235,7 @@ public class SignInResolver(
         stores.principals.findByEmail(address)?.let { holder ->
             // A parallel first request of the same person created it between this request's two reads.
             val ours = holder.issuer == signIn.issuer && holder.subject == signIn.subject
-            return if (ours) signedInAgain(outbox, holder, null) else SignInResult.REFUSED
+            return if (ours) signedInAgain(outbox, holder, null, budget) else budget.refuse(SignInRefusal.Reason.ADDRESS_TAKEN, holder.id)
         }
         // The budget is spent where a user is about to be created, not on a sign-in refused for its address.
         // Over the limit the person is not refused as unknown: the sign-in is answered `429 Eolent.RateLimited`, to try later.
@@ -253,9 +308,13 @@ public class SignInResolver(
         return true
     }
 
-    private fun clean(name: String?): String? = name?.trim()?.takeIf { it.isNotEmpty() }?.take(Principal.DISPLAY_NAME_LENGTH)
-
     private companion object {
+        fun clean(name: String?): String? = name?.trim()?.takeIf { it.isNotEmpty() }?.take(Principal.DISPLAY_NAME_LENGTH)
+
+        fun unusable(signIn: SignIn): Boolean =
+            signIn.issuer.isEmpty() || signIn.subject.isEmpty() ||
+                signIn.issuer.length > Principal.ISSUER_LENGTH || signIn.subject.length > Principal.SUBJECT_LENGTH
+
         const val ATTEMPTS = 3
         val RACES = setOf(PrincipalStore.EMAIL_CONSTRAINT, PrincipalStore.SUBJECT_CONSTRAINT)
     }
