@@ -13,6 +13,7 @@ import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import java.util.UUID
 
 /**
  * Maps a person who signed in at the identity provider to a user of the current tenant (the caller establishes the
@@ -29,6 +30,8 @@ public class SignInResolver(
     private val rules: UserRules,
     private val settings: SignInSettings,
     private val limiter: AutoProvisionLimiter,
+    /** Told after a user was moved to a new issuer and subject, so the caller can forget what it remembers of the user. */
+    private val onMoved: (UUID) -> Unit = {},
 ) {
     /** Resolves [signIn]; see the type. */
     public fun resolve(signIn: SignIn): SignInResult {
@@ -39,7 +42,7 @@ public class SignInResolver(
         val budget = Budget()
         repeat(ATTEMPTS) {
             try {
-                return attempt(signIn, budget)
+                return attempt(signIn, budget).also { budget.moved?.let(onMoved) }
             } catch (lost: UniqueViolationException) {
                 if (lost.constraintName !in RACES) throw lost
             } catch (_: ConcurrencyConflictException) {
@@ -58,6 +61,9 @@ public class SignInResolver(
 
     private class Budget {
         var spent: Boolean = false
+
+        /** The user this sign-in moved, once the move is saved. */
+        var moved: UUID? = null
     }
 
     private fun attempt(
@@ -73,7 +79,7 @@ public class SignInResolver(
             val bound = stores.principals.findBySubject(signIn.issuer, signIn.subject)
             when {
                 bound != null -> signedInAgain(outbox, bound, verified)
-                verified != null && stores.principals.findByEmail(verified) != null -> bind(outbox, verified, signIn)
+                verified != null && stores.principals.findByEmail(verified) != null -> bind(outbox, verified, signIn, budget)
                 settings.autoProvision -> provision(outbox, signIn, verified, budget)
                 else -> SignInResult.REFUSED
             }
@@ -107,12 +113,13 @@ public class SignInResolver(
         outbox: Outbox,
         email: String,
         signIn: SignIn,
+        budget: Budget,
     ): SignInResult {
         val invited = checkNotNull(stores.principals.findByEmail(email))
         // A parallel first request of the same person bound it between this request's two reads: it is this person's.
         if (invited.issuer == signIn.issuer && invited.subject == signIn.subject) return signedInAgain(outbox, invited, null)
         // A user of the former issuer moves, when all five conditions of hub spec/tokens.md section 5b hold.
-        if (mayMove(invited)) return move(outbox, invited, signIn)
+        if (mayMove(invited)) return move(outbox, invited, signIn, budget)
         if (invited.status != PrincipalStatus.INVITED || invited.subject != null) {
             // The address belongs to a person who is bound already (another account) or disabled: no second way in.
             return if (invited.status == PrincipalStatus.DISABLED) SignInResult(null, invited.id) else SignInResult.REFUSED
@@ -147,6 +154,7 @@ public class SignInResolver(
         outbox: Outbox,
         user: Principal,
         signIn: SignIn,
+        budget: Budget,
     ): SignInResult {
         val before = rules.shown(user, binding = true)
         user.issuer = signIn.issuer
@@ -155,6 +163,7 @@ public class SignInResolver(
         rules.save(user)
         outbox.publish(IdentityEvents.USER_MOVED, UserEventData(user.id), user.id.toString())
         rules.record(outbox, AuditKind.UPDATE, user, before, binding = true)
+        budget.moved = user.id
         return SignInResult(user.id)
     }
 

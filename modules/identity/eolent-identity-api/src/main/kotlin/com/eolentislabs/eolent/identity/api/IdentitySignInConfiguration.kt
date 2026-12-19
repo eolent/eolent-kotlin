@@ -51,6 +51,7 @@ public class IdentitySignInConfiguration {
     @ConditionalOnMissingBean
     public fun eolentSignInResolver(
         stores: IdentityStores,
+        cache: PrincipalCache,
         unitOfWork: UnitOfWork,
         ids: IdGenerator,
         rules: UserRules,
@@ -70,6 +71,8 @@ public class IdentitySignInConfiguration {
                 signIn.formerIssuer.rule(),
             ),
             AutoProvisionLimiter(signIn.autoProvisionLimitPerMinute, clock.getIfAvailable { Clock.systemUTC() }),
+            // The old pair of a moved user is refused at once on this instance, as a disabled user is.
+            cache::invalidate,
         )
     }
 
