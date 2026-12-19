@@ -31,6 +31,20 @@ public data class SignInResult(
     }
 }
 
+/**
+ * The former issuer of a deployment that changes its identity provider (hub ADR 0037, `spec/tokens.md` section 5b): users
+ * bound to [issuer] move to the token's issuer and subject at their first sign-in, until [until]. [administrators] are the
+ * addresses (trimmed, lower case) of the tenant administrators who may move.
+ */
+public data class FormerIssuer(
+    val issuer: String,
+    val until: java.time.Instant,
+    val administrators: Set<String> = emptySet(),
+) {
+    /** Whether the rule is on at [now]. */
+    public fun isOn(now: java.time.Instant): Boolean = now.isBefore(until)
+}
+
 /** The settings of sign-in that the use case reads. */
 public data class SignInSettings(
     /** Whether a person who signs in with no invitation gets a user with no role (off: only invited people sign in). */
@@ -39,6 +53,8 @@ public data class SignInSettings(
     val autoProvisionLimitPerMinute: Int = 60,
     /** How rarely the time of a user's last sign-in is written. */
     val lastSeenInterval: Duration = Duration.ofHours(1),
+    /** The rule for a change of identity provider; null: off. */
+    val formerIssuer: FormerIssuer? = null,
 )
 
 /** Limits how many users auto-provisioning creates per tenant per minute, in memory, per instance. */

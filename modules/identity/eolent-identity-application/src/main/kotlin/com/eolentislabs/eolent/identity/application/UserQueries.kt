@@ -16,7 +16,13 @@ import java.util.UUID
 /** The reads of the users of the current tenant. They go to the stores directly. */
 public class UserQueries(
     private val stores: IdentityStores,
+    /** The rule for a change of identity provider, for `awaitingMove`; null: off. */
+    private val formerIssuer: FormerIssuer? = null,
+    private val clock: java.time.Clock = java.time.Clock.systemUTC(),
 ) {
+    /** The former issuer while the rule is on (before its end date), or null: users bound to it await a move. */
+    public fun awaitingIssuer(): String? = formerIssuer?.takeIf { it.isOn(clock.instant()) }?.issuer
+
     /** One user; `404` when the tenant has none with [id]. */
     public fun get(id: UUID): Principal = stores.principals.get(id) ?: throw NotFoundException()
 

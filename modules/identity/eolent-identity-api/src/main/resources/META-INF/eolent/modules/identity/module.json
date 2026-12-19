@@ -41,6 +41,11 @@
       "parent": "Identity.Users"
     },
     {
+      "name": "Identity.Users.ResetSignIn",
+      "displayName": "Reset the sign-in of a user",
+      "parent": "Identity.Users"
+    },
+    {
       "name": "Identity.Roles",
       "displayName": "Role management"
     },
@@ -223,6 +228,18 @@
       "direction": "publishes",
       "entity": "Principal",
       "description": "A user was enabled again."
+    },
+    {
+      "name": "identity.user.moved",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "At sign-in, a user of the former issuer was moved to the token's issuer and subject (the user's id only)."
+    },
+    {
+      "name": "identity.user.sign-in-reset",
+      "direction": "publishes",
+      "entity": "Principal",
+      "description": "An administrator took a user's issuer and subject away and invited the person again; emailChanged says whether the address changed."
     },
     {
       "name": "identity.role.created",
@@ -563,6 +580,15 @@
       "entity": "Principal"
     },
     {
+      "operationId": "identityUsersResetSignIn",
+      "method": "POST",
+      "path": "/api/v1/users/{userId}/actions/reset-sign-in",
+      "description": "Take a user's issuer and subject away and invite the person again, with the same id and roles; an optional new e-mail address, which only a tenant administrator may give. Not for oneself, a disabled user or the last active administrator.",
+      "permission": "Identity.Users.ResetSignIn",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
       "operationId": "identityUsersDisable",
       "method": "POST",
       "path": "/api/v1/users/{userId}/actions/disable",
@@ -607,6 +633,16 @@
       "arguments": [
         "email"
       ]
+    },
+    {
+      "code": "Identity.Users.ResetSelf",
+      "status": 409,
+      "description": "A user does not reset their own sign-in."
+    },
+    {
+      "code": "Identity.Users.ResetDisabled",
+      "status": 409,
+      "description": "The sign-in of a disabled user is not reset: enable the user first."
     },
     {
       "code": "Identity.Roles.NameTaken",

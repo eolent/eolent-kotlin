@@ -20,5 +20,9 @@
   "Identity.HostRoles.InUse.Title": "The host role is in use",
   "Identity.HostRoles.InUse.Detail": "Take the role from the host operators that hold it before deleting it.",
   "Identity.HostRoles.LastAdministrator.Title": "The last host administrator cannot be removed",
-  "Identity.HostRoles.LastAdministrator.Detail": "The deployment needs at least one active host administrator."
+  "Identity.HostRoles.LastAdministrator.Detail": "The deployment needs at least one active host administrator.",
+  "Identity.Users.ResetSelf.Title": "Resetting your own sign-in is not possible",
+  "Identity.Users.ResetSelf.Detail": "Ask another administrator to reset it.",
+  "Identity.Users.ResetDisabled.Title": "The user is disabled",
+  "Identity.Users.ResetDisabled.Detail": "Enable the user first, then reset the sign-in."
 }

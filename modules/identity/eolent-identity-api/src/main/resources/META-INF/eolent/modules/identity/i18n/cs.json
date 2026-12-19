@@ -20,5 +20,9 @@
   "Identity.HostRoles.InUse.Title": "Role správce platformy se používá",
   "Identity.HostRoles.InUse.Detail": "Před smazáním roli odeberte správcům, kteří ji mají.",
   "Identity.HostRoles.LastAdministrator.Title": "Posledního hlavního správce platformy nelze odebrat",
-  "Identity.HostRoles.LastAdministrator.Detail": "Platforma potřebuje alespoň jednoho aktivního hlavního správce."
+  "Identity.HostRoles.LastAdministrator.Detail": "Platforma potřebuje alespoň jednoho aktivního hlavního správce.",
+  "Identity.Users.ResetSelf.Title": "Vlastní přihlášení nelze obnovit",
+  "Identity.Users.ResetSelf.Detail": "Požádejte jiného administrátora, aby ho obnovil.",
+  "Identity.Users.ResetDisabled.Title": "Uživatel je zakázaný",
+  "Identity.Users.ResetDisabled.Detail": "Nejdřív uživatele povolte, potom obnovte přihlášení."
 }

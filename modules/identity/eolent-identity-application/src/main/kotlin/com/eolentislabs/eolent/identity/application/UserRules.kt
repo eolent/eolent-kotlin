@@ -140,6 +140,32 @@ public class UserRules(
         )
     }
 
+    /**
+     * What the audit entry of a move or a reset shows: [shown] with the issuer and subject, which the API does not show.
+     * They are in the entry so that it says where the person was and where they went.
+     */
+    internal fun shownWithBinding(user: Principal): ObjectNode =
+        shown(user).also { node ->
+            node.put("issuer", user.issuer)
+            node.put("subject", user.subject)
+        }
+
+    /** The audit entry of a change of [user] that includes its binding to the identity provider. */
+    internal fun recordWithBinding(
+        outbox: Outbox,
+        user: Principal,
+        before: ObjectNode,
+    ) {
+        audit?.recordChange(
+            outbox,
+            MODULE,
+            ENTITY,
+            AuditKind.UPDATE,
+            user.id.toString(),
+            AuditChanges.between(before, shownWithBinding(user)),
+        )
+    }
+
     /** What the API shows of [user], with its roles ([roleIds], or read from the store). */
     internal fun shown(
         user: Principal,

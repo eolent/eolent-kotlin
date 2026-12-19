@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.identity.api
 
+import com.eolentislabs.eolent.identity.application.AwaitingMove
 import com.eolentislabs.eolent.identity.application.InviteUser
 import com.eolentislabs.eolent.identity.application.PrincipalFilter
 import com.eolentislabs.eolent.identity.application.PrincipalPosition
@@ -16,6 +17,8 @@ import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
@@ -54,6 +57,8 @@ public data class UserResponse(
     val status: String,
     val source: String,
     val roleIds: List<UUID>,
+    /** True for a user still bound to the former issuer while the deployment's rule for a change of provider is on. */
+    val awaitingMove: Boolean,
     val lastSeenAt: Instant?,
     val version: String,
     val createdAt: Instant,
@@ -67,6 +72,11 @@ public data class InviteUserBody(
     // A null or empty id is refused where it stands (400 at /roleIds/<index>), never handed on as a null.
     @param:JsonSetter(contentNulls = Nulls.FAIL)
     val roleIds: List<UUID>? = null,
+)
+
+/** The body of `identityUsersResetSignIn`; without an `email` the user keeps its address. */
+public data class ResetSignInBody(
+    val email: String? = null,
 )
 
 /** The body of `identityUsersUpdate` (JSON Merge Patch): only what it describes; the handler reads the patch itself. */
@@ -87,19 +97,26 @@ public class UsersController(
     private val queries: UserQueries,
     private val access: AccessEvaluator,
     private val cursors: ListCursors,
+    private val properties: IdentityProperties,
 ) {
     @GetMapping("/api/v1/users")
     @EolentOperation("identityUsersList")
-    @EolentList(filters = [ListFilter("status")], sortable = ["createdAt"], defaultSort = "-createdAt", searchable = true)
+    @EolentList(
+        filters = [ListFilter("status"), ListFilter("awaitingMove")],
+        sortable = ["createdAt"],
+        defaultSort = "-createdAt",
+        searchable = true,
+    )
     public fun list(request: ListRequest): ListPage<UserResponse> {
         val sort = request.sort.singleOrNull() ?: throw invalid("sort")
         val after = request.after.takeIf { it.isNotEmpty() }?.let(::position)
-        val filter = PrincipalFilter(statuses(request), request.search)
+        val filter = PrincipalFilter(statuses(request), request.search, awaitingMove(request, queries))
+        val waiting = queries.awaitingIssuer()
         val total = if (request.includeTotal) queries.count(filter).toLong() else null
         val page = queries.list(request.limit, after, ascending = !sort.descending, filter)
         val roles = queries.roleIdsOf(page.items)
         val position = { u: UserResponse -> listOf(u.createdAt.toString(), u.id.toString()) }
-        return cursors.page(page.items.map { show(it, roles) }, request, page.hasMore, position, total)
+        return cursors.page(page.items.map { show(it, roles, waiting) }, request, page.hasMore, position, total)
     }
 
     @PostMapping("/api/v1/users")
@@ -158,6 +175,28 @@ public class UsersController(
         response: HttpServletResponse,
     ): UserResponse = shown(users.enable(id(userId), held()), response)
 
+    @PostMapping("/api/v1/users/{userId}/actions/reset-sign-in")
+    @EolentOperation("identityUsersResetSignIn")
+    public fun resetSignIn(
+        @PathVariable userId: String,
+        @RequestBody(required = false) body: ResetSignInBody?,
+        response: HttpServletResponse,
+    ): UserResponse {
+        val id = id(userId)
+        val caller = checkNotNull(TenantContext.currentCaller)
+        // Grants from an external source are not in the roles the module keeps: the user's own permissions count too.
+        val external =
+            if (properties.externalGrants.enabled) {
+                access.effectivePermissions(
+                    Caller(PrincipalKind.USER, id, TenantContext.requireTenantId()),
+                    TenantContext.requireTenantId(),
+                )
+            } else {
+                emptySet()
+            }
+        return shown(users.resetSignIn(id, body?.email, caller.id, held(), external), response)
+    }
+
     @PutMapping("/api/v1/users/{userId}/roles/{roleId}")
     @EolentOperation("identityUsersRolesAssign")
     public fun assign(
@@ -185,7 +224,7 @@ public class UsersController(
         response: HttpServletResponse,
     ): UserResponse {
         Versions.setETag(response, user.version)
-        return show(user, queries.roleIdsOf(listOf(user)))
+        return show(user, queries.roleIdsOf(listOf(user)), queries.awaitingIssuer())
     }
 }
 
@@ -208,6 +247,7 @@ public class TenantAdministratorsController(
 private fun show(
     user: Principal,
     roles: Map<UUID, List<UUID>>,
+    awaitingIssuer: String?,
 ): UserResponse =
     UserResponse(
         user.id,
@@ -216,6 +256,7 @@ private fun show(
         user.status.apiName,
         user.source,
         roles[user.id].orEmpty(),
+        awaitingIssuer != null && user.issuer == awaitingIssuer,
         user.lastSeenAt,
         user.version,
         user.createdAt,
@@ -228,6 +269,15 @@ private fun statuses(request: ListRequest): Set<PrincipalStatus> =
         .orEmpty()
         .map { PrincipalStatus.of(it.toString()) ?: throw invalid("filter[status]") }
         .toSet()
+
+// filter[awaitingMove]: true lists the users who wait for a move, false the others; while no rule is on, nobody waits.
+private fun awaitingMove(
+    request: ListRequest,
+    queries: UserQueries,
+): AwaitingMove? =
+    request.equal["awaitingMove"]?.singleOrNull()?.toString()?.let {
+        AwaitingMove(queries.awaitingIssuer(), it.toBooleanStrictOrNull() ?: throw invalid("filter[awaitingMove]"))
+    }
 
 // An id that is not a UUID names nothing: the same 404.
 private fun id(text: String): UUID =

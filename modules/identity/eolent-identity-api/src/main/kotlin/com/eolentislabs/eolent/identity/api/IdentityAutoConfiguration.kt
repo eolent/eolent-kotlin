@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.identity.application.ExternalCheck
 import com.eolentislabs.eolent.identity.application.ExternalGrantRow
 import com.eolentislabs.eolent.identity.application.ExternalRoleGrants
 import com.eolentislabs.eolent.identity.application.ExternalScope
+import com.eolentislabs.eolent.identity.application.FormerIssuer
 import com.eolentislabs.eolent.identity.application.GroupMappingCounts
 import com.eolentislabs.eolent.identity.application.GroupMappingRecorder
 import com.eolentislabs.eolent.identity.application.GroupMappingReports
@@ -25,6 +26,7 @@ import com.eolentislabs.eolent.identity.application.UserQueries
 import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.identity.application.UserService
 import com.eolentislabs.eolent.identity.application.isInvitableAddress
+import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
 import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupMappingCounts
 import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupRoleStore
@@ -62,6 +64,7 @@ import org.springframework.core.env.Profiles
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -253,7 +256,11 @@ public class IdentityUsersConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public fun eolentUserQueries(stores: IdentityStores): UserQueries = UserQueries(stores)
+    public fun eolentUserQueries(
+        stores: IdentityStores,
+        properties: IdentityProperties,
+        clock: ObjectProvider<Clock>,
+    ): UserQueries = UserQueries(stores, properties.signIn.formerIssuer.rule(), clock.getIfAvailable { Clock.systemUTC() })
 
     @Bean
     @ConditionalOnMissingBean
@@ -480,7 +487,32 @@ public data class IdentityProperties(
         val claims: ClaimNames = ClaimNames(),
         /** Assignments from groups; off by default. */
         val groupRoles: GroupRoleMapping = GroupRoleMapping(),
+        /** The rule for a change of identity provider (hub ADR 0037); off while unset. */
+        val formerIssuer: FormerIssuerSettings = FormerIssuerSettings(),
     )
+
+    /**
+     * A deployment that changes its identity provider moves the people of the former issuer at their first sign-in
+     * (`eolent.identity.sign-in.former-issuer`, hub `spec/tokens.md` section 5b): [issuer] is the exact `iss` they are bound
+     * to now, [until] a UTC time at most 90 days ahead, and [administrators] the addresses of the tenant administrators who
+     * may move. Set by configuration only, never through the API.
+     */
+    public data class FormerIssuerSettings(
+        val issuer: String? = null,
+        val until: Instant? = null,
+        val administrators: List<String> = emptyList(),
+    ) {
+        /** The issuer really set: empty, as an unset environment variable leaves it, is none. */
+        public fun configuredIssuer(): String? = issuer?.takeIf { it.isNotBlank() }
+
+        /** The addresses really listed, trimmed and in lower case, as an invitation compares them. */
+        public fun configuredAdministrators(): Set<String> =
+            administrators.filter { it.isNotBlank() }.map(Principal::normalizeEmail).toSet()
+
+        /** The rule for the sign-in; null while either of issuer and end date is not set. */
+        public fun rule(): FormerIssuer? =
+            configuredIssuer()?.let { issuer -> until?.let { FormerIssuer(issuer, it, configuredAdministrators()) } }
+    }
 
     /** The names of the claims of an identity provider's token; the standard ones and `tenant_id` by default. */
     public data class ClaimNames(
