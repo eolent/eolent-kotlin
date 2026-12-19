@@ -2,8 +2,11 @@ package com.eolentislabs.eolent.identity.application
 
 import com.eolentislabs.eolent.identity.contracts.IdentityEvents
 import com.eolentislabs.eolent.identity.contracts.UserEventData
+import com.eolentislabs.eolent.identity.contracts.UserSignInResetEventData
 import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.domain.PrincipalStatus
+import com.eolentislabs.eolent.kernel.access.GivenPermission
+import com.eolentislabs.eolent.kernel.access.GrantRule
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
@@ -153,6 +156,63 @@ public class UserService(
                 user
             }.also { cache?.invalidate(it.id) }
 
+    /**
+     * Resets one person's sign-in (hub ADR 0037, `spec/permissions.md` section 2): the user loses issuer and subject, gets
+     * [email] when one is given, and is invited again with the same id and roles; the person accepts by verified address.
+     * Guarded like a grant, in this order: the caller ([held], and [alsoHeld]: what the user holds beyond the roles the
+     * module keeps, for grants from an external source) holds every permission of the user's roles
+     * (`403 Eolent.PermissionNotHeld`); only a tenant administrator, who holds every tenant permission, gives a new address
+     * (the same `403`); then `409` for oneself ([callerId]), for a disabled user, for the last active administrator and for
+     * an address another user has. One serializable transaction, so two resets cannot both pass the last-administrator check.
+     */
+    public fun resetSignIn(
+        id: UUID,
+        email: String?,
+        callerId: UUID?,
+        held: Set<PermissionName>,
+        alsoHeld: Set<PermissionName> = emptySet(),
+    ): Principal {
+        if (email != null) UserValidation.invite(InviteUser(email))
+        val address = email?.let(Principal::normalizeEmail)
+        return emailDecides(address.orEmpty()) {
+            rules
+                .serializable(unitOfWork) { outbox ->
+                    val user = stores.principals.get(id) ?: throw NotFoundException()
+                    val roleIds = stores.assignments.roleIdsOf(listOf(user.id))[user.id].orEmpty()
+                    rules.requireHeld(held, roleIds.mapNotNull(stores.roles::get))
+                    GrantRule.requireHeld(held, alsoHeld.map { GivenPermission(it) })
+                    val target = address?.takeIf { it != user.email }
+                    val changes = target != null
+                    if (changes) stores.roles.administrator()?.let { rules.requireHeld(held, listOf(it)) }
+                    requireResettable(user, callerId)
+                    if (user.status == PrincipalStatus.ACTIVE) rules.ensureAnotherAdministrator(user)
+                    if (target != null && stores.principals.findByEmail(target) != null) throw rules.emailTaken(target)
+                    val before = rules.shown(user, binding = true)
+                    user.issuer = null
+                    user.subject = null
+                    user.status = PrincipalStatus.INVITED
+                    if (target != null) user.email = target
+                    rules.save(user)
+                    outbox.publish(
+                        IdentityEvents.USER_SIGN_IN_RESET,
+                        UserSignInResetEventData(user.id, changes),
+                        user.id.toString(),
+                    )
+                    rules.record(outbox, AuditKind.UPDATE, user, before, binding = true)
+                    user
+                }.also { cache?.invalidate(it.id) }
+        }
+    }
+
+    // Not oneself, and not a disabled user, whose sign-in is refused anyway: enable first.
+    private fun requireResettable(
+        user: Principal,
+        callerId: UUID?,
+    ) {
+        if (callerId == user.id) throw ModuleException(RESET_SELF, "A user does not reset their own sign-in.")
+        if (user.status == PrincipalStatus.DISABLED) throw ModuleException(RESET_DISABLED, "Enable the user first.")
+    }
+
     // Where grants come from an external source, an invitation that names roles would give data that decides nothing.
     private fun requireRolesHere(request: InviteUser) {
         if (rolesManagedExternally && !request.roleIds.isNullOrEmpty()) {
@@ -191,6 +251,12 @@ public class UserService(
 
         /** The change would leave the tenant without an administrator who can act. */
         public val LAST_ADMINISTRATOR: ErrorType = ErrorType(ErrorCode.module("Identity", "Roles", "LastAdministrator"), 409)
+
+        /** A user cannot reset their own sign-in. */
+        public val RESET_SELF: ErrorType = ErrorType(ErrorCode.module("Identity", "Users", "ResetSelf"), 409)
+
+        /** A disabled user's sign-in is not reset: enable the user first. */
+        public val RESET_DISABLED: ErrorType = ErrorType(ErrorCode.module("Identity", "Users", "ResetDisabled"), 409)
 
         internal fun lastAdministrator() = ModuleException(LAST_ADMINISTRATOR)
     }

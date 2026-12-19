@@ -167,6 +167,24 @@ public class JdbcPrincipalStore(
             values += pattern
             values += pattern
         }
+        filter.awaitingMove?.let { awaiting ->
+            val issuer = awaiting.issuer
+            when {
+                issuer == null -> {
+                    if (awaiting.waiting) clauses += "1 = 0"
+                }
+
+                awaiting.waiting -> {
+                    clauses += "issuer = ?"
+                    values += issuer
+                }
+
+                else -> {
+                    clauses += "(issuer is null or issuer <> ?)"
+                    values += issuer
+                }
+            }
+        }
         return clauses.joinToString(" and ") to values
     }
 

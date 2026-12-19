@@ -56,6 +56,7 @@ private val HELD =
         "Identity.Users.Invite",
         "Identity.Users.Disable",
         "Identity.Users.AssignRoles",
+        "Identity.Users.ResetSignIn",
         "Audit.AuditLogs.Read",
     ).map(::PermissionName)
         .toSet()

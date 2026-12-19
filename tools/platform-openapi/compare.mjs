@@ -6,18 +6,28 @@
 // not matter; nor do the filter[...] parameters (x-eolent-filterable says the same) and problem statuses the host adds.
 // Integer formats are compared as integers: int32 or int64 is a server detail, a client reads a JSON number.
 //
-//   node compare.mjs <reference platform.v1.json> <host openapi.json> <pending.txt>
+//   node compare.mjs <reference platform.v1.json> <host openapi.json> <pending.txt> [ahead.txt]
+//
+// ahead.txt (optional) lists what this host describes before the reference does, one entry per line: `property:<name>`
+// (a response or request property) or `filter:<name>` (an x-eolent-filterable entry). They are left out of the host's side;
+// the check fails once the reference has them too, so the entry is removed when the kit's description catches up.
 //
 // pending.txt lists the operationIds not built yet, one per line; the check fails when one of them is described, and
 // when any other reference operation is missing or differs.
 import { readFileSync } from "node:fs";
 
-const [referenceFile, hostFile, pendingFile] = process.argv.slice(2);
+const [referenceFile, hostFile, pendingFile, aheadFile] = process.argv.slice(2);
 const reference = JSON.parse(readFileSync(referenceFile, "utf8"));
 const host = JSON.parse(readFileSync(hostFile, "utf8"));
 const pending = new Set(
   readFileSync(pendingFile, "utf8").split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean),
 );
+
+const ahead = new Set(
+  aheadFile ? readFileSync(aheadFile, "utf8").split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean) : [],
+);
+const aheadProperties = new Set([...ahead].filter((a) => a.startsWith("property:")).map((a) => a.slice("property:".length)));
+const aheadFilters = new Set([...ahead].filter((a) => a.startsWith("filter:")).map((a) => a.slice("filter:".length)));
 
 const METHODS = ["get", "put", "post", "delete", "patch"];
 const EXTENSIONS = ["x-eolent-permission", "x-eolent-tenancy", "x-eolent-sortable", "x-eolent-filterable", "x-eolent-searchable"];
@@ -41,6 +51,7 @@ function resolve(doc, schema) {
 
 // The shape of a schema as a client sees it.
 function shape(doc, schema, depth = 0) {
+  const own = doc === host;
   const s = resolve(doc, schema);
   if (depth > 12) return "…";
   let types = Array.isArray(s.type) ? [...s.type] : s.type ? [s.type] : [];
@@ -57,8 +68,8 @@ function shape(doc, schema, depth = 0) {
   if (s.format && type !== "object" && type !== "integer") out.format = s.format;
   if (s.enum) out.enum = [...s.enum].filter((v) => v !== null).sort();
   if (type === "object") {
-    out.properties = Object.fromEntries(Object.entries(s.properties ?? {}).sort().map(([k, v]) => [k, shape(doc, v, depth + 1)]));
-    out.required = [...(s.required ?? [])].sort();
+    out.properties = Object.fromEntries(Object.entries(s.properties ?? {}).filter(([k]) => !(own && aheadProperties.has(k))).sort().map(([k, v]) => [k, shape(doc, v, depth + 1)]));
+    out.required = [...(s.required ?? [])].filter((k) => !(own && aheadProperties.has(k))).sort();
   }
   if (type === "array") out.items = shape(doc, s.items ?? {}, depth + 1);
   return out;
@@ -110,11 +121,29 @@ for (const [id, ref] of expected) {
   if (pending.has(id)) differences.push(`${id}: described, so it is no longer pending; remove it from pending.txt`);
   compared++;
   same(id, "method and path", `${ref.method.toUpperCase()} ${ref.path}`, `${mine.method.toUpperCase()} ${mine.path}`);
-  for (const x of EXTENSIONS) same(id, x, ref.op[x] ?? null, mine.op[x] ?? null);
+  for (const x of EXTENSIONS) {
+    const own = Array.isArray(mine.op[x]) ? mine.op[x].filter((v) => !(x === "x-eolent-filterable" && aheadFilters.has(v))) : mine.op[x];
+    same(id, x, ref.op[x] ?? null, own ?? null);
+  }
   same(id, "parameters", parameters(ref), parameters(mine));
   same(id, "request body", body(ref), body(mine));
   // A host may describe more problem statuses than the reference (an error it does answer); every other difference counts.
   same(id, "responses", responses(ref), responses(mine, new Set(Object.keys(ref.op.responses ?? {}))));
+}
+// Whether the reference describes [name] as a schema property or as a filterable name, structurally.
+function referenceHas(kind, name) {
+  const walk = (node) => {
+    if (Array.isArray(node)) return node.some(walk);
+    if (node === null || typeof node !== "object") return false;
+    if (kind === "property" && node.properties && typeof node.properties === "object" && name in node.properties) return true;
+    if (kind === "filter" && Array.isArray(node["x-eolent-filterable"]) && node["x-eolent-filterable"].includes(name)) return true;
+    return Object.values(node).some(walk);
+  };
+  return walk(reference);
+}
+for (const a of ahead) {
+  const [kind, name] = a.split(":");
+  if (referenceHas(kind, name)) differences.push(`${a}: the reference has it now, so it is no longer ahead; remove it from the ahead file`);
 }
 for (const id of pending) if (!expected.has(id)) differences.push(`${id}: in pending.txt but not a platform operation`);
 

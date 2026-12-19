@@ -46,15 +46,17 @@ internal fun providerToken(
     tenant: String? = TENANT.toString(),
     name: String? = null,
     extra: Map<String, Any> = emptyMap(),
+    issuer: String = PROVIDER,
+    lifetimeSeconds: Long = 3600,
 ): String {
     val now = Instant.now()
     val claims =
         JWTClaimsSet
             .Builder()
-            .issuer(PROVIDER)
+            .issuer(issuer)
             .subject(subject)
             .issueTime(Date.from(now))
-            .expirationTime(Date.from(now.plusSeconds(3600)))
+            .expirationTime(Date.from(now.plusSeconds(lifetimeSeconds)))
             .claim("email_verified", verified)
             .apply {
                 email?.let { claim("email", it) }

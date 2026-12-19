@@ -21,6 +21,16 @@ public data class PrincipalPage(
 public data class PrincipalFilter(
     val statuses: Set<PrincipalStatus> = emptySet(),
     val text: String? = null,
+    val awaitingMove: AwaitingMove? = null,
+)
+
+/**
+ * Whether a user waits for a move to a new issuer: bound to [issuer], the former issuer in force, compared exactly.
+ * [issuer] null: no rule is on, nobody waits. [waiting] true lists those who wait, false the others.
+ */
+public data class AwaitingMove(
+    val issuer: String?,
+    val waiting: Boolean,
 )
 
 /** The users of the current tenant. Writes join the transaction of the unit of work they run in. */
