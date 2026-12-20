@@ -52,6 +52,18 @@ Build and tag the image of a release (`APP_VERSION=1.2.0 docker compose build`),
 
 **A new version of the web project reaches an open page** (this applies once the application has a web project: `eolent web add`). From the kit release that carries the notice, the kit's shell shows a "new version available" notice with a _Reload_ button when the page runs an older build than the deployed one: the web template writes a build id into the bundle and into `version.json`, and the page reads that file (never from a cache) when its tab is visible again and every ten minutes. From the kit release that carries the notice, the `web/Caddyfile` of the web project (not `deploy/Caddyfile`, which only proxies the API) makes this work: it revalidates everything but `/assets/` (`Cache-Control: no-cache`) and keeps the hashed files under `/assets/` for a year (`immutable`). If a proxy or CDN of your own sits in front of the site, it must pass those headers as they are, or revalidate `index.html` and `version.json`, and must never cache either of them; a shared cache that holds an old `index.html` would also hold an old `version.json`, and the notice would never appear. Before that release nothing changes: an open page keeps the old build until it is reloaded, as today. The changelog of the web template says which release carries the notice, and then `eolent-web upgrade` moves the changed template files (`Caddyfile`, `vite.config.ts`, `src/App.tsx`, `src/vite-env.d.ts`) when you have not edited them and lists the ones you have.
 
+## Deploy to a hosting Console instead
+
+If a hosting Console runs your applications (you have its address and an account there), the command line deploys without a machine of your own:
+
+```bash
+java eolent/Eolent.java login <Console address>      # once: shows an address and a code to enter in a browser
+java eolent/Eolent.java deploy --dry-run             # packs the folder, says what it leaves out, changes nothing
+java eolent/Eolent.java deploy --app <short name> --set NAME=value --secret NAME
+```
+
+`deploy` packs this folder (without `.git`, build output, `node_modules`, `.env` files, keys, databases, logs and files over 20 MB), finds or creates the application at the Console, sets the values you give, uploads the source, starts the deployment and follows it until the application is online or has failed (the failing step and the end of its log are shown). The short name is kept in `eolent.json` (`hosting.application`) after the first success, and never changes. A secret's value is read from the environment variable of its name, never from an argument. Exit codes: 0 online, 1 failed, 2 wrong command line, 3 not signed in or refused. A build server sets `EOLENT_TOKEN` and `EOLENT_SERVER` instead of signing in. This is another way to run the application, not an addition to the steps above: the Console builds and runs it for you.
+
 ## 5. Backups, and proof that they can be restored
 
 Run these in `deploy/` (with `bash`: the files may not be executable after generation).

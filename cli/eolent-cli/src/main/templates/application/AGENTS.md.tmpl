@@ -95,6 +95,10 @@ already allocated, another database holds it: set the same `DB_PORT` (a free por
 `docker compose`, the migrations and the host. This application uses only the database its own compose project
 started: never another one that happens to answer on the port, and never change rows by hand (SQL) to make a step work.
 
+## Deploying with the command line
+
+`login_status` and `deploy` of the MCP server (`eolent login status`, `eolent deploy`) put this application online at a hosting Console. Check `login_status` first; signing in (`eolent login <Console address>`) needs the person at a browser, so ask them to run it. Never call `deploy` without their go-ahead for that Console and that application name, and never put a secret's value in an argument: it comes from the environment variable of its name. `DEPLOYMENT.md` has the details.
+
 ## Sign in in production
 
 `DEPLOYMENT.md` deploys the application; this is what the identity provider must do for it. The reference provider is
