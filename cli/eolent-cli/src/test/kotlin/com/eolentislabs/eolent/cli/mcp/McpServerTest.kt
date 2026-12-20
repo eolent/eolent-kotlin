@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.cli.mcp
 
 import com.eolentislabs.eolent.cli.ToolResult
 import com.eolentislabs.eolent.cli.ToolRunner
+import com.eolentislabs.eolent.cli.hosting.HostingEnvironment
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper
 import io.modelcontextprotocol.spec.McpSchema
 import tools.jackson.databind.JsonNode
@@ -17,6 +18,7 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -48,7 +50,10 @@ class McpServerTest {
         work.toFile().deleteRecursively()
     }
 
-    private fun server(allowDatabase: Boolean = false) = McpCommand(app, allowDatabase, runner)
+    // The sign-ins of the tests are in a folder of their own, never the person's ~/.eolent.
+    private val hosting = HostingEnvironment(homeFolder = work.resolve("home"), variable = { null })
+
+    private fun server(allowDatabase: Boolean = false) = McpCommand(app, allowDatabase, runner, hosting)
 
     private fun call(
         name: String,
@@ -89,11 +94,38 @@ class McpServerTest {
         val json = JacksonMcpJsonMapper(mapper)
         val served = mapper.readTree(json.writeValueAsString(server().tools()))
         assertEquals(contract(hub), contract(served))
-        assertEquals(16, served.size())
+        assertEquals(18, served.size())
         val withDatabase = server(allowDatabase = true).tools().map { it.name() }
         assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
         val (refused, _) = call("apply_migrations")
         assertTrue(refused, "not offered, not answered")
+    }
+
+    @Test
+    fun `login_status is read only and says nobody is signed in, and deploy refuses what the command line refuses`() {
+        val tools = mapper.readTree(JsonMapper.builder().build().writeValueAsString(server().tools()))
+        val loginStatus = tools.single { it["name"].asString() == "login_status" }["annotations"]
+        assertTrue(loginStatus["readOnlyHint"].asBoolean())
+        val deployAnnotations = tools.single { it["name"].asString() == "deploy" }["annotations"]
+        assertTrue(deployAnnotations["destructiveHint"].asBoolean() && deployAnnotations["openWorldHint"].asBoolean())
+        assertFalse(deployAnnotations["idempotentHint"].asBoolean() || deployAnnotations["readOnlyHint"].asBoolean())
+
+        val (status, report) = call("login_status")
+        assertFalse(status)
+        assertContains(report!!["error"].asString(), "Not signed in")
+        assertFalse(report.toString().contains("token", ignoreCase = true) && report.toString().contains("eyJ"))
+
+        val (refused, why) = call("deploy", mapOf("app" to "Console", "dryRun" to true))
+        assertTrue(refused)
+        assertContains(why!!["error"].asString(), "short name")
+        val (badList, _) = call("deploy", mapOf("settings" to listOf("--server=x")))
+        assertTrue(badList)
+        assertTrue(runs.isEmpty())
+
+        val (planned, plan) = call("deploy", mapOf("app" to "tickets", "server" to "https://console.example.test", "dryRun" to true))
+        assertFalse(planned, plan.toString())
+        assertTrue(plan!!["dryRun"].asBoolean())
+        assertContains(plan.toString(), "console.example.test")
     }
 
     @Test
@@ -454,7 +486,7 @@ class McpServerTest {
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
         stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
         assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
-        assertEquals(16, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(18, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
             process.errorStream

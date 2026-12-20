@@ -7,6 +7,7 @@ import io.modelcontextprotocol.spec.McpSchema
  * required) and annotations are the cross-stack contract, the hub's spec/tooling/tools.v1.json, which the .NET server
  * serves too; the descriptions are this stack's own. Fixed text: never built from the repository's files.
  */
+@Suppress("LargeClass")
 internal object ToolSpecs {
     private const val DRY_RUN = "List the steps without doing them."
     private const val MODULE = "The module: its folder (time-tracking), its manifest name or its PascalCase name (TimeTracking)."
@@ -19,8 +20,10 @@ internal object ToolSpecs {
             "call or with what arguments. The tools and the command line do the same work (new_application = eolent new, add_module = " +
             "eolent module add, add_entity = eolent entity add, add_migration = eolent migrations add, add_web_project = eolent web " +
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
-            "eolent client add, add_attachments = eolent attachments add): a guide that " +
-            "names a command means the tool beside it. Applying migrations " +
+            "eolent client add, add_attachments = eolent attachments add, login_status = eolent login status, deploy = eolent deploy): " +
+            "a guide that names a command means the tool beside it. Signing in (eolent login) needs a person at a browser, so there " +
+            "is no tool for it: when login_status says nobody is signed in, ask the person to run it. deploy changes a remote " +
+            "Console: never call it without the person's go-ahead for that Console and that application name. Applying migrations " +
             "(eolent migrations apply, tool apply_migrations) is withheld unless the server was started with --allow-database: " +
             "without it, ask the person to run the command."
 
@@ -59,10 +62,19 @@ internal object ToolSpecs {
         McpSchema.Tool
             .builder(name, schema)
             .description(description)
-            .annotations(McpSchema.ToolAnnotations(null, kind == Kind.READ, kind == Kind.DESTRUCTIVE, kind == Kind.WRITE, false, null))
-            .build()
+            .annotations(
+                McpSchema.ToolAnnotations(
+                    null,
+                    kind == Kind.READ,
+                    kind == Kind.DESTRUCTIVE || kind == Kind.DEPLOY,
+                    kind == Kind.WRITE,
+                    kind == Kind.DEPLOY,
+                    null,
+                ),
+            ).build()
 
-    private enum class Kind { READ, WRITE, DESTRUCTIVE }
+    // DEPLOY: replaces a running deployment at a remote Console (destructive and open world, never idempotent).
+    private enum class Kind { READ, WRITE, DESTRUCTIVE, DEPLOY }
 
     private val fields =
         mapOf(
@@ -179,6 +191,14 @@ internal object ToolSpecs {
                         ),
                     "required" to listOf("code"),
                 ),
+            "default" to null,
+        )
+
+    private fun optionalTexts(description: String) =
+        mapOf(
+            "description" to description,
+            "type" to listOf("array", "null"),
+            "items" to mapOf("type" to listOf("string", "null")),
             "default" to null,
         )
 
@@ -514,6 +534,73 @@ internal object ToolSpecs {
                     "from it. Run it after add_entity with ui. Needs npm install done in web/.",
                 schema(mapOf("dryRun" to flag(DRY_RUN))),
                 Kind.WRITE,
+            ),
+            tool(
+                "login_status",
+                "Says where the person is signed in to a hosting Console (eolent login status): the Console addresses and whether each " +
+                    "sign-in is still valid. Reads only the person's credentials file and whether EOLENT_TOKEN is set " +
+                    "(never its value): it " +
+                    "says for each Console whether the stored access token has ended, " +
+                    "without contacting the Console, and never returns a token.",
+                schema(emptyMap()),
+                Kind.READ,
+            ),
+            tool(
+                "deploy",
+                "Puts this application online at the hosting Console the person is " +
+                    "signed in at (eolent deploy): packs the folder (without " +
+                    ".git, build output, installed packages, .env files, keys, databases, " +
+                    "logs and files over 20 MB), finds or creates the " +
+                    "application, sets the settings and secrets given, uploads the " +
+                    "source, starts the deployment and, with wait, follows it " +
+                    "until the application is online or failed; the answer names the " +
+                    "failing step and the end of its log, or the address. " +
+                    "Check login_status first: without a sign-in the answer is exit code " +
+                    "3 and the person has to run eolent login. It talks " +
+                    "to a remote Console and replaces the application's running " +
+                    "deployment (it can roll one back), so never call it without " +
+                    "the person's go-ahead for this Console and this application name. A " +
+                    "new application has the settings it needs listed in " +
+                    "the refusal; ask the person for their values, never invent them.",
+                schema(
+                    mapOf(
+                        "app" to
+                            optionalText(
+                                "The application's short name: 2 to 40 lower-case letters, digits and hyphens, starting with a letter. " +
+                                    "Omit to use eolent.json (hosting.application) or the folder's name.",
+                            ),
+                        "server" to optionalText("The Console's address, when the person is signed in at more than one."),
+                        "settings" to optionalTexts("Settings as NAME=value, values that the person gave and that are not secret."),
+                        "secrets" to
+                            optionalTexts(
+                                "Names of secrets. The value is read from the environment variable of that name in this server's " +
+                                    "environment and is never taken from an argument; a missing variable is an error.",
+                            ),
+                        "confirmMigrations" to
+                            flag(
+                                "Confirm a rollback that has newer migrations behind it, only when the person said so.",
+                            ),
+                        "noCreate" to flag("Refuse to create the application when it does not exist."),
+                        "includeLarge" to flag("Pack files larger than 20 MB too."),
+                        "wait" to
+                            mapOf(
+                                "description" to
+                                    "Follow the deployment until it ends. With false the call returns " +
+                                    "when the deployment has started, with its id.",
+                                "type" to "boolean",
+                                "default" to true,
+                            ),
+                        "timeoutMinutes" to
+                            mapOf(
+                                "description" to
+                                    "The longest to follow a deployment, in minutes (the command line defaults to 30, a tool call to 10).",
+                                "type" to "integer",
+                                "default" to 10,
+                            ),
+                        "dryRun" to flag("Pack and check without changing anything."),
+                    ),
+                ),
+                Kind.DEPLOY,
             ),
             tool(
                 "add_migration",

@@ -1,7 +1,12 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.hosting.DeployCommand
+import com.eolentislabs.eolent.cli.hosting.DeployOptions
+import com.eolentislabs.eolent.cli.hosting.HostingEnvironment
+import com.eolentislabs.eolent.cli.hosting.LoginCommands
 import java.io.PrintStream
 import java.nio.file.Path
+import java.time.Duration
 import java.util.Properties
 
 /**
@@ -13,6 +18,7 @@ class CliApp internal constructor(
     private val out: PrintStream,
     private val err: PrintStream,
     private val runner: ToolRunner,
+    private val hosting: HostingEnvironment = HostingEnvironment(prompt = err),
 ) {
     constructor(out: PrintStream, err: PrintStream) : this(out, err, ProcessRunner)
 
@@ -42,6 +48,7 @@ class CliApp internal constructor(
             }
         write(report, args.json)
         return when {
+            report.exitCode != null -> report.exitCode
             report.ok -> 0
             report.command == USAGE_ERROR -> 2
             else -> 1
@@ -61,6 +68,7 @@ class CliApp internal constructor(
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
 
+    @Suppress("CyclomaticComplexMethod")
     private fun command(
         args: Args,
         workingDirectory: Path,
@@ -101,6 +109,14 @@ class CliApp internal constructor(
                 )
             }
 
+            args.positional.first() == "login" || args.positional.first() == "logout" -> {
+                login(args)
+            }
+
+            args.positional.first() == "deploy" -> {
+                deploy(args, workingDirectory)
+            }
+
             args.positional.first() == "migrations" -> {
                 MigrationsCommand(args, workingDirectory, runner).run()
             }
@@ -113,6 +129,66 @@ class CliApp internal constructor(
                 usageError(args, "unknown command '$words'")
             }
         }
+    }
+
+    // eolent login <Console address> | eolent login status | eolent logout [<Console address>]
+    private fun login(args: Args): Report {
+        val words = args.positional
+        val commands = LoginCommands(hosting)
+        return when {
+            words[0] == "logout" && words.size <= 2 -> {
+                commands.logout(words.getOrNull(1), args.dryRun)
+            }
+
+            words[0] == "login" && words == listOf("login", "status") -> {
+                commands.status()
+            }
+
+            words[0] == "login" && words.size == 2 -> {
+                commands.login(words[1], args.dryRun)
+            }
+
+            else -> {
+                usageError(
+                    args,
+                    if (words[0] ==
+                        "login"
+                    ) {
+                        "eolent login takes a Console address, or status"
+                    } else {
+                        "eolent logout takes at most a Console address"
+                    },
+                )
+            }
+        }
+    }
+
+    // eolent deploy [<folder>] [--server ...] [--app ...] [--set NAME=value]... [--secret NAME]... and the flags
+    private fun deploy(
+        args: Args,
+        workingDirectory: Path,
+    ): Report {
+        if (args.positional.size > 2) return usageError(args, "eolent deploy takes at most one folder")
+        val minutes =
+            args.option("timeout")?.let {
+                it.toLongOrNull()?.takeIf { value -> value >= 0 && it.all(Char::isDigit) }
+                    ?: return usageError(args, "--timeout is a number of minutes")
+            }
+        val options =
+            DeployOptions(
+                folder = args.positional.getOrNull(1)?.let { workingDirectory.resolve(it).normalize() } ?: workingDirectory,
+                server = args.option("server"),
+                app = args.option("app"),
+                settings = args.options("set"),
+                secrets = args.options("secret"),
+                confirmMigrations = args.flag("confirm-migrations"),
+                noWait = args.flag("no-wait"),
+                noCreate = args.flag("no-create"),
+                includeLarge = args.flag("include-large"),
+                timeout = Duration.ofMinutes(maxOf(1L, minutes ?: DeployOptions.DEFAULT_MINUTES)),
+                dryRun = args.dryRun,
+            )
+        return DeployCommand(hosting).run(options)
     }
 
     private fun help(args: Args): Report {
@@ -263,6 +339,23 @@ class CliApp internal constructor(
               web sync   Writes the host's API description (./gradlew eolentOpenApi, no database) and regenerates the web
                          project's typed client from it. Run it after every change of the API.
 
+              deploy [<folder>] [--server <Console address>] [--app <short name>] [--set NAME=value]... [--secret NAME]...
+                     [--confirm-migrations] [--no-wait] [--no-create] [--include-large] [--timeout <minutes>]
+                         Packs the application's folder (without .git, build output, installed packages, .env files, keys,
+                         databases, logs and files over 20 MB, and says what it left out), finds or creates the application
+                         at the Console you are signed in at, sets the values you give, uploads the source, starts the
+                         deployment and follows it until the application is online or has failed (the failing step and the
+                         end of its log are in the report). The short name comes from --app, else eolent.json
+                         (hosting.application, written after the first success), else the folder's name when that is a
+                         valid short name. A secret's value is read from the environment variable of its name, or asked
+                         for, never taken from an argument. Exit codes: 0 online, 1 failed, 2 wrong command line,
+                         3 not signed in or refused. With EOLENT_TOKEN and EOLENT_SERVER set no sign-in is needed.
+              login <Console address> | login status | logout [<Console address>]
+                         Signs in at a Console with the identity provider's device flow (an address and a code to enter in
+                         a browser, on any computer) and keeps the sign-in in ~/.eolent/credentials.json, which only you
+                         can read (the .NET command line reads the same file); it is renewed without asking. `login status`
+                         says where you are signed in, `logout` forgets a sign-in. A build server sets EOLENT_TOKEN instead.
+
               mcp [--root <folder>] [--allow-database]
                          The development-time MCP server over stdin and stdout: tools to list the modules, manifests and
                          operations, search and read the documents, and run the commands above. --allow-database adds the
@@ -307,6 +400,9 @@ internal data class Args(
                 "--lookup",
                 "--no-run-permission",
                 "--attachments",
+                "--confirm-migrations",
+                "--no-wait",
+                "--include-large",
             )
         private val knownOptions =
             setOf(
@@ -332,6 +428,10 @@ internal data class Args(
                 "--request",
                 "--response",
                 "--owned",
+                "--app",
+                "--set",
+                "--secret",
+                "--timeout",
             )
 
         fun parse(words: List<String>): Args {

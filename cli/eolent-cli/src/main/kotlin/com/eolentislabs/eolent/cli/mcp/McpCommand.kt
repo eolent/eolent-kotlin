@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.cli.mcp
 
 import com.eolentislabs.eolent.cli.CliApp
 import com.eolentislabs.eolent.cli.ToolRunner
+import com.eolentislabs.eolent.cli.hosting.HostingEnvironment
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper
 import io.modelcontextprotocol.server.McpServer
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider
@@ -28,6 +29,7 @@ internal class McpCommand(
     private val root: Path,
     private val allowDatabase: Boolean,
     private val runner: ToolRunner,
+    private val hosting: HostingEnvironment = HostingEnvironment.withoutAsking(),
 ) {
     // Every call holds the read lock; the end of input takes the write lock, so a write tool in progress (files half
     // written, npm running) finishes before the process exits.
@@ -49,7 +51,7 @@ internal class McpCommand(
         val given = arguments.orEmpty()
         return when {
             ToolSpecs.read.any { it.name() == name } -> ReadTools(files) { DocIndex(files.appRoot) }.call(name, given)
-            tools().any { it.name() == name } -> WriteTools(files, runner, allowDatabase).call(name, given)
+            tools().any { it.name() == name } -> WriteTools(files, runner, allowDatabase, hosting).call(name, given)
             else -> Results.failed("no tool \"$name\"")
         }
     }

@@ -763,6 +763,95 @@
     }
   },
   {
+    "name": "deploy",
+    "description": "Puts this application online at the hosting Console the person is signed in at (eolent deploy): packs the folder (without .git, bin, obj, node_modules, .env files, keys, databases, logs and files over 20 MB), finds or creates the application, sets the settings and secrets given, uploads the source, starts the deployment and, with wait, follows it until the application is online or failed; the answer names the failing step and the end of its log, or the address. Check login_status first: without a sign-in the answer is exit code 3 and the person has to run eolent login. It talks to a remote Console and replaces the application\u0027s running deployment (it can roll one back), so never call it without the person\u0027s go-ahead for this Console and this application name. A new application has the settings it needs listed in the refusal; ask the person for their values, never invent them.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "description": "The application\u0027s short name: 2 to 40 lower-case letters, digits and hyphens, starting with a letter. Omit to use eolent.json (hosting.application) or the folder\u0027s name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "server": {
+          "description": "The Console\u0027s address, when the person is signed in at more than one.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "settings": {
+          "description": "Settings as NAME=value, values that the person gave and that are not secret.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default": null
+        },
+        "secrets": {
+          "description": "Names of secrets. The value is read from the environment variable of that name in this server\u0027s environment and is never taken from an argument; a missing variable is an error.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default": null
+        },
+        "confirmMigrations": {
+          "description": "Confirm a rollback that has newer migrations behind it, only when the person said so.",
+          "type": "boolean",
+          "default": false
+        },
+        "noCreate": {
+          "description": "Refuse to create the application when it does not exist.",
+          "type": "boolean",
+          "default": false
+        },
+        "includeLarge": {
+          "description": "Pack files larger than 20 MB too.",
+          "type": "boolean",
+          "default": false
+        },
+        "wait": {
+          "description": "Follow the deployment until it ends. With false the call returns when the deployment has started, with its id.",
+          "type": "boolean",
+          "default": true
+        },
+        "timeoutMinutes": {
+          "description": "The longest to follow a deployment, in minutes.",
+          "type": "integer",
+          "default": 10
+        },
+        "dryRun": {
+          "description": "Pack and check without changing anything.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    }
+  },
+  {
     "name": "get_manifest",
     "description": "The module.json of a module as written: permissions, entities, events and operations.",
     "inputSchema": {
@@ -851,6 +940,20 @@
           "default": null
         }
       }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "login_status",
+    "description": "Says where the person is signed in to a hosting Console (eolent login status): the Console addresses and whether each sign-in is still valid. Reads only the person\u0027s credentials file and whether EOLENT_TOKEN is set (never its value): it says for each Console whether the stored access token has ended, without contacting the Console, and never returns a token.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
     },
     "annotations": {
       "destructiveHint": false,

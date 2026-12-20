@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.cli.mcp
 import com.eolentislabs.eolent.cli.CliApp
 import com.eolentislabs.eolent.cli.ToolRunner
 import com.eolentislabs.eolent.cli.WebTool
+import com.eolentislabs.eolent.cli.hosting.HostingEnvironment
 import io.modelcontextprotocol.spec.McpSchema
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ArrayNode
@@ -16,10 +17,13 @@ import java.nio.file.Path
  * root for new_application), and answers its JSON report with the secrets taken out. A report's command lines also name
  * the tool that does the same.
  */
+@Suppress("CyclomaticComplexMethod", "TooManyFunctions")
 internal class WriteTools(
     private val files: AppFiles,
     private val runner: ToolRunner,
     private val allowDatabase: Boolean = false,
+    // The sign-in and the Console are the person's: this server never asks anyone for a secret (its input is the protocol).
+    private val hosting: HostingEnvironment = HostingEnvironment.withoutAsking(),
 ) {
     fun call(
         name: String,
@@ -83,6 +87,14 @@ internal class WriteTools(
                     listOf("client", "add", text("service")!!, "--module", text("module")!!) + Inputs.optionWords(name, arguments)
                 }
 
+                "login_status" -> {
+                    listOf("login", "status")
+                }
+
+                "deploy" -> {
+                    listOf("deploy") + Inputs.deployWords(arguments)
+                }
+
                 else -> {
                     plainWords(name, text("name")) ?: return null to "no tool \"$name\""
                 }
@@ -111,7 +123,7 @@ internal class WriteTools(
     ): McpSchema.CallToolResult {
         val out = ByteArrayOutputStream()
         val all = words + "--json" + (if (dryRun) listOf("--dry-run") else emptyList())
-        val code = CliApp(PrintStream(out, true, Charsets.UTF_8), PrintStream(ByteArrayOutputStream()), runner).run(all, folder)
+        val code = CliApp(PrintStream(out, true, Charsets.UTF_8), PrintStream(ByteArrayOutputStream()), runner, hosting).run(all, folder)
         val text = Redactor.redact(out.toString(Charsets.UTF_8))
         val report =
             runCatching { AppFiles.mapper.readTree(text) }.getOrNull()
@@ -154,6 +166,8 @@ internal class WriteTools(
                 "eolent client add" to "add_client",
                 "eolent attachments add" to "add_attachments",
                 "eolent new" to "new_application",
+                "eolent login status" to "login_status",
+                "eolent deploy" to "deploy",
             )
 
         /**
@@ -194,12 +208,28 @@ internal class WriteTools(
 }
 
 /** The inputs of the write tools that the command line cannot check itself, and their translation into its words. */
+@Suppress("TooManyFunctions")
 internal object Inputs {
     private val providers = setOf("postgresql", "mysql")
 
     // The boolean inputs of the write tools: a value that is not true, false or null (the text "true", 1) is refused, so
     // a mistyped dryRun never falls back to a real run.
-    private val flags = listOf("dryRun", "web", "here", "ui", "delete", "noCreate", "noUpdate", "lookup", "runPermission", "attachments")
+    private val flags =
+        listOf(
+            "dryRun",
+            "web",
+            "here",
+            "ui",
+            "delete",
+            "noCreate",
+            "noUpdate",
+            "lookup",
+            "runPermission",
+            "attachments",
+            "confirmMigrations",
+            "includeLarge",
+            "wait",
+        )
 
     fun flag(
         arguments: Map<String, Any?>,
@@ -266,11 +296,50 @@ internal object Inputs {
                 LookupInputs.problem(arguments)
             }
 
+            name == "deploy" -> {
+                deployProblem(arguments)
+            }
+
             else -> {
                 null
             }
         }
     }
+
+    /** The command line words of deploy: the strings are passed as values, never joined into one word. */
+    fun deployWords(arguments: Map<String, Any?>): List<String> {
+        val words = mutableListOf<String>()
+        words += listOf("--timeout", (Arguments.number(arguments, "timeoutMinutes") ?: DEFAULT_DEPLOY_MINUTES).coerceAtLeast(1).toString())
+        Arguments.text(arguments, "app")?.let { words += listOf("--app", it) }
+        Arguments.text(arguments, "server")?.let { words += listOf("--server", it) }
+        strings(arguments["settings"]).forEach { words += listOf("--set", it) }
+        strings(arguments["secrets"]).forEach { words += listOf("--secret", it) }
+        for (name in listOf("confirmMigrations", "noCreate", "includeLarge")) words += flag(arguments, name)
+        if (arguments["wait"] == false) words += "--no-wait"
+        return words
+    }
+
+    private fun strings(value: Any?): List<String> = (value as? List<*>).orEmpty().filterIsInstance<String>()
+
+    // The lists of deploy hold texts only, and a name that begins with -- would be read as an option by the command line.
+    @Suppress("CyclomaticComplexMethod")
+    private fun deployProblem(arguments: Map<String, Any?>): String? {
+        for (input in listOf("settings", "secrets")) {
+            val value = arguments[input] ?: continue
+            val list = value as? List<*>
+            if (list == null || list.any { it !is String }) return "$input is a list of texts"
+            if (list.any { (it as String).startsWith("--") }) return "an item of $input cannot start with --"
+        }
+        val minutes = arguments["timeoutMinutes"]
+        return when {
+            arguments["app"] != null && arguments["app"] !is String -> "app is a short name (a text)"
+            arguments["server"] != null && arguments["server"] !is String -> "server is the Console's address (a text)"
+            minutes != null && (minutes !is Number || minutes.toDouble() % 1 != 0.0) -> "timeoutMinutes is a whole number of minutes"
+            else -> null
+        }
+    }
+
+    private const val DEFAULT_DEPLOY_MINUTES = 10
 
     /**
      * The command line words of an entity's options: plural, fields, ui and the native operations left out (noCreate,
