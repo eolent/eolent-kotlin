@@ -3,9 +3,12 @@ package com.eolentislabs.eolent.cli.hosting
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.SerializationFeature
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
@@ -121,7 +124,17 @@ internal class CredentialStore(
             Files.createFile(temporary)
         }
         try {
-            Files.writeString(temporary, hostingJson.writer().with(SerializationFeature.INDENT_OUTPUT).writeValueAsString(array))
+            val bytes =
+                hostingJson
+                    .writer()
+                    .with(SerializationFeature.INDENT_OUTPUT)
+                    .writeValueAsString(array)
+                    .toByteArray(Charsets.UTF_8)
+            // Forced to disk before the move, so that a crash cannot leave an empty file in place of the sign-ins.
+            FileChannel.open(temporary, StandardOpenOption.WRITE).use { channel ->
+                channel.write(ByteBuffer.wrap(bytes))
+                channel.force(true)
+            }
             Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
         } catch (exception: IOException) {
             Files.deleteIfExists(temporary)

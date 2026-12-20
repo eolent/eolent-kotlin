@@ -7,6 +7,7 @@ import io.modelcontextprotocol.spec.McpSchema
  * required) and annotations are the cross-stack contract, the hub's spec/tooling/tools.v1.json, which the .NET server
  * serves too; the descriptions are this stack's own. Fixed text: never built from the repository's files.
  */
+@Suppress("LargeClass")
 internal object ToolSpecs {
     private const val DRY_RUN = "List the steps without doing them."
     private const val MODULE = "The module: its folder (time-tracking), its manifest name or its PascalCase name (TimeTracking)."
@@ -590,7 +591,12 @@ internal object ToolSpecs {
                                 "default" to true,
                             ),
                         "timeoutMinutes" to
-                            mapOf("description" to "The longest to follow a deployment, in minutes.", "type" to "integer", "default" to 10),
+                            mapOf(
+                                "description" to
+                                    "The longest to follow a deployment, in minutes (the command line defaults to 30, a tool call to 10).",
+                                "type" to "integer",
+                                "default" to 10,
+                            ),
                         "dryRun" to flag("Pack and check without changing anything."),
                     ),
                 ),

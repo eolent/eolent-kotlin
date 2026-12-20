@@ -25,7 +25,9 @@ internal class PackedSource(
 internal object SourcePacker {
     const val LARGE_FILE_BYTES: Long = 20L * 1024 * 1024
 
-    private val skippedFolders = setOf(".git", "bin", "obj", "node_modules", ".gradle", ".kotlin", ".vs", ".idea", "backups", "key-backups")
+    // Tool folders and packages at any depth; `bin`, `obj` and backup folders only at the root (elsewhere they may be packages).
+    private val skippedFolders = setOf(".git", "node_modules", ".gradle", ".kotlin", ".vs", ".idea")
+    private val skippedAtRoot = setOf("bin", "obj", "backups", "key-backups")
     private val secretExtensions = listOf(".pem", ".key", ".sqlite", ".db", ".log", ".user")
 
     // 2000-01-01 00:00:00 UTC.
@@ -70,6 +72,14 @@ internal object SourcePacker {
         }
     }
 
+    private fun isNotSource(
+        name: String,
+        parent: String,
+        path: String,
+        folder: Path,
+    ): Boolean =
+        name in skippedFolders || (parent.isEmpty() && name in skippedAtRoot) || path == "web/dist" || isBuildOutput(name, parent, folder)
+
     // Gradle's output: `build` beside a Gradle build file (a package of that name is source), and IntelliJ's `out` at the root.
     private fun isBuildOutput(
         name: String,
@@ -103,7 +113,7 @@ internal object SourcePacker {
                 }
 
                 Files.isDirectory(child) -> {
-                    if (name in skippedFolders || path == "web/dist" || isBuildOutput(name, relative, child)) {
+                    if (isNotSource(name, relative, path, child)) {
                         left += "$path/: not source (built, installed, a tool's folder or a backup)"
                     } else {
                         walk(root, path, includeLarge, files, left)

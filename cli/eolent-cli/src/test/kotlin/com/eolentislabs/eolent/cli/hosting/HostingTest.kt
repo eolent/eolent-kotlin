@@ -494,6 +494,29 @@ class HostingTest {
     }
 
     @Test
+    fun `bin, obj and backups are left out at the root only, where deeper they may be packages`() {
+        for (path in listOf("bin/x.sh", "backups/a.sql", "src/main/kotlin/shop/bin/Tool.kt", "modules/backups/B.kt")) {
+            app.resolve(path).parent.createDirectories()
+            app.resolve(path).writeText("x")
+        }
+        val names = tarNames(SourcePacker.pack(app, false).archive)
+        assertTrue("src/main/kotlin/shop/bin/Tool.kt" in names && "modules/backups/B.kt" in names)
+        assertFalse(names.any { it.startsWith("bin/") || it.startsWith("backups/") })
+    }
+
+    @Test
+    fun `a repeated run starts the deployment with the same key`() {
+        signedIn()
+        console(applications = """{"items":[{"id":"app-1","slug":"shop"}]}""")
+        deploy(DeployOptions(app, noWait = true))
+        deploy(DeployOptions(app, noWait = true))
+        val keys = network.asked("POST $server/api/v1/applications/app-1/deployments").map { it.headers["Idempotency-Key"] }
+        assertEquals(2, keys.size)
+        assertEquals(keys[0], keys[1])
+        assertNotNull(keys[0])
+    }
+
+    @Test
     fun `a long path is kept whole and the archive is a valid tar`() {
         val deep = "d".repeat(60) + "/" + "e".repeat(60) + "/file.txt"
         app.resolve(deep).parent.createDirectories()

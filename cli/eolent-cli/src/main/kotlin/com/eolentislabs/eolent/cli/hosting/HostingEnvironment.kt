@@ -29,12 +29,12 @@ internal fun interface Http {
     ): HttpAnswer
 }
 
-/** [Http] over the JDK's client: 60 seconds for an answer, redirects only from https to https. */
+/** [Http] over the JDK's client: 60 seconds for an answer, and no redirect is followed (a token never goes to a host nobody named). */
 internal class JdkHttp : Http {
     private val client: HttpClient =
         HttpClient
             .newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(TIMEOUT)
             .build()
 

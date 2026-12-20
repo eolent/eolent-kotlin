@@ -356,7 +356,7 @@ internal class DeployCommand(
                     "uploadId" to uploadId,
                     "confirmMigrations" to options.confirmMigrations,
                 ),
-                idempotencyKey = newKey(),
+                idempotencyKey = deploymentKey(uploadId, options.confirmMigrations),
             )
         if (!started.success) {
             if (started.code == "Applications.Deployments.SettingsMissing") {
@@ -516,6 +516,12 @@ internal class DeployCommand(
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+    // Derived from what is deployed, so that a run repeated after a lost answer returns the same deployment.
+    private fun deploymentKey(
+        uploadId: String,
+        confirmMigrations: Boolean,
+    ): String = sha256("deployment:$uploadId:$confirmMigrations".toByteArray()).take(KEY_LENGTH)
+
     private fun newKey(): String = UUID.randomUUID().toString().replace("-", "")
 
     companion object {
@@ -523,6 +529,7 @@ internal class DeployCommand(
         private const val NOT_SIGNED_IN = 3
         private const val KB = 1024
         private const val SHA_SHOWN = 12
+        private const val KEY_LENGTH = 32
         private const val OK = 200
         private const val UNAUTHORIZED = 401
         private const val FORBIDDEN = 403
