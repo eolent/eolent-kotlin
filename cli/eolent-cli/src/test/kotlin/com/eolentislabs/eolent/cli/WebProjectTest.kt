@@ -404,10 +404,11 @@ class WebProjectTest {
     }
 
     @Test
-    fun `action add --ui with a web tool that lacks the command is refused`() {
-        withEntityScreens()
-        val (code, report) = eolent("action", "add", "Tracker", "Project", "sync", "--collection", "--response", "R", "--ui")
-        assertEquals(1, code)
-        assertTrue(report["error"].asString().contains("needs @eolent/web $FIRST_COLLECTION_ACTION_WEB or later"))
+    fun `a web tool older than the command is refused, unless a package is named`() {
+        val tool = WebTool(runner, emptyMap())
+        val old = tool.collectionActionProblem("0.2.0-alpha.13")
+        assertTrue(old != null && old.contains("needs @eolent/web $FIRST_COLLECTION_ACTION_WEB or later"), old.toString())
+        assertEquals(null, tool.collectionActionProblem(FIRST_COLLECTION_ACTION_WEB))
+        assertEquals(null, WebTool(runner, mapOf("EOLENT_WEB_PACKAGE" to "/tmp/x.tgz")).collectionActionProblem("0.2.0-alpha.13"))
     }
 }
