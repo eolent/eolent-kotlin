@@ -40,6 +40,16 @@ jobs:
       - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test -x :modules:jobs:eolent-jobs-api:test -x :modules:settings:eolent-settings-api:test -x :modules:webhooks:eolent-webhooks-api:test
       - name: The image pull retries (tools/cli/retry.sh) against a fake docker
         run: tools/cli/check-retry.sh
+      # The pin check behaves as written, and the bump workflow keeps its shape. The shape check is an aid; the control is the review of every pull request that touches .github/workflows (AGENTS.md).
+      - name: The pin check behaves as written, and the bump workflow keeps its shape
+        run: |
+          tools/cli/check-pin-on-main.sh --self-test
+          triggers=$(awk '/^on:/ {f=1; next} f && /^[^ #]/ {exit} f && /^  [a-z_]+:/ {print $1}' .github/workflows/bump-refs.yml | tr -d ':' | sort | tr '\n' ' ')
+          [[ "$triggers" == "schedule workflow_dispatch " ]] || { echo "bump-refs.yml may be triggered only by schedule and workflow_dispatch (found: $triggers)."; exit 1; }
+          # (The name is written in two pieces so that this file does not name it.)
+          others=$(grep -lE 'BUMP_APP_PRIVATE''_KEY' .github/workflows/* | grep -vxF .github/workflows/bump-refs.yml || true)
+          [[ -z "$others" ]] || { echo "Only bump-refs.yml may use the bump App key (found in: $others)."; exit 1; }
+          grep -qxF '    environment: bump' .github/workflows/bump-refs.yml || { echo "bump-refs.yml must run in the environment bump."; exit 1; }
       - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
         run: ./gradlew checkLicense
       - name: Software bill of materials
@@ -49,6 +59,21 @@ jobs:
           name: sbom
           path: build/reports/cyclonedx/bom.json
           if-no-files-found: error
+
+  # Warns, and never fails: is the commit that a pull request pins in a ref file on the default branch of the sibling? (docs/plans/coupled-pr-ci.md of the hub, sections 4.1 and 6.)
+  pin-on-main:
+    name: pins are on the sibling's main (warning only)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Is each changed pin an ancestor of the sibling's default branch
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: tools/cli/check-pin-on-main.sh "$BASE_SHA" HEAD
 
   launcher-windows:
     name: launcher (windows)
