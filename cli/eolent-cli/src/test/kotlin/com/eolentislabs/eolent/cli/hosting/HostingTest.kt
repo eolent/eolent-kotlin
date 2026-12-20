@@ -139,8 +139,11 @@ class HostingTest {
         val stored = CredentialStore(environment()).find(server)
         assertEquals("access-secret", stored?.accessToken)
         assertFalse(result.steps.any { it.detail.orEmpty().contains("access-secret") })
-        val permissions = Files.getPosixFilePermissions(home.resolve("credentials.json"))
-        assertEquals(setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE), permissions)
+        // Only a POSIX file system has permission bits to read (Windows keeps the file in the user's profile).
+        if (home.fileSystem.supportedFileAttributeViews().contains("posix")) {
+            val permissions = Files.getPosixFilePermissions(home.resolve("credentials.json"))
+            assertEquals(setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE), permissions)
+        }
         assertContains(home.resolve("credentials.json").readText(), "\"server\"")
     }
 
