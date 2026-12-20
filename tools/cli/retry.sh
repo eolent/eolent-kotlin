@@ -28,25 +28,27 @@ pull_image() {
 # that names an earlier stage of the same file, `scratch`, and an image that is an ARG (its value is not known here) are
 # skipped; the build pulls those itself, once, as before.
 pull_dockerfile_images() {
-  local image
-  while IFS= read -r image; do
-    [ -z "$image" ] || pull_image "$image"
-  done < <(awk '
+  local image images
+  images=$(awk '
     toupper($1) == "FROM" {
       i = 2
       while ($i ~ /^--/) i++
       image = $i
       if (image != "scratch" && image !~ /\$/ && !(tolower(image) in stage)) print image
       if (toupper($(i + 1)) == "AS") stage[tolower($(i + 2))] = 1
-    }' "$1")
+    }' "$1") || return 1
+  while IFS= read -r image; do
+    [ -z "$image" ] || pull_image "$image"
+  done <<< "$images"
 }
 
 # pull_compose_images [docker compose arguments]: pull_image of each image of the services that have no `build:` section
 # (a built service's image is made by the build, not pulled), before `docker compose up`. The arguments are those that
 # choose the project and the profiles (--env-file .env, -f file), as `docker compose` takes them before `config`.
 pull_compose_images() {
-  local image
+  local image images
+  images=$(docker compose "$@" config --format json | jq -r '.services[] | select(has("build") | not) | .image // empty' | sort -u) || return 1
   while IFS= read -r image; do
     [ -z "$image" ] || pull_image "$image"
-  done < <(docker compose "$@" config --format json | jq -r '.services[] | select(has("build") | not) | .image // empty' | sort -u)
+  done <<< "$images"
 }

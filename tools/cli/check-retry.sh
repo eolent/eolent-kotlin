@@ -11,6 +11,7 @@ cat > "$work/bin/docker" <<'D'
 # The first $FAKE_FAILURES calls of `docker pull` fail; every call is logged.
 echo "docker $*" >> "$FAKE_LOG"
 if [[ "$1" == compose ]]; then
+  [[ -z "${FAKE_COMPOSE_FAIL:-}" ]] || exit 1
   echo '{"services":{"db":{"image":"postgres:18"},"host":{"image":"app-host:local","build":{"context":".."}},"proxy":{"image":"caddy:2-alpine"},"x":{"build":{"context":"."}}}}'
   exit 0
 fi
@@ -64,3 +65,7 @@ echo "ok    FROM images: node:22 and caddy:2-alpine only"
 : > "$FAKE_LOG"; pull_compose_images --env-file .env
 [[ "$(grep '^docker pull' "$FAKE_LOG" | tr '\n' ' ')" == "docker pull caddy:2-alpine docker pull postgres:18 " ]] || fail "wrong compose images pulled"
 echo "ok    compose images: caddy:2-alpine and postgres:18 only"
+
+# A compose file that cannot be read stops the function: no silent "nothing to pull".
+: > "$FAKE_LOG"; if FAKE_COMPOSE_FAIL=1 pull_compose_images --env-file .env 2> /dev/null; then fail "pull_compose_images passed a compose file that cannot be read"; fi
+echo "ok    compose config failure: the function fails"
