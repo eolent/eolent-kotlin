@@ -46,6 +46,11 @@
       "parent": "Identity.Users"
     },
     {
+      "name": "Identity.Users.ResetSignIn.NewAddress",
+      "displayName": "Give a new e-mail address when resetting a sign-in",
+      "description": "Give a new e-mail address when resetting a sign-in; whoever controls it signs in as that person."
+    },
+    {
       "name": "Identity.Roles",
       "displayName": "Role management"
     },
@@ -583,7 +588,7 @@
       "operationId": "identityUsersResetSignIn",
       "method": "POST",
       "path": "/api/v1/users/{userId}/actions/reset-sign-in",
-      "description": "Take a user's issuer and subject away and invite the person again, with the same id and roles; an optional new e-mail address, which only a tenant administrator may give. Refused with 409 Identity.Users.ResetSelf for oneself, Identity.Users.ResetDisabled for a disabled user, Identity.Roles.LastAdministrator for the last active administrator and Identity.Users.EmailTaken for an address another user has.",
+      "description": "Take a user's issuer and subject away and invite the person again, with the same id and roles; an optional new e-mail address, which needs the permission Identity.Users.ResetSignIn.NewAddress (the tenant administrator holds it). Refused with 409 Identity.Users.ResetSelf for oneself, Identity.Users.ResetDisabled for a disabled user, Identity.Roles.LastAdministrator for the last active administrator and Identity.Users.EmailTaken for an address another user has.",
       "permission": "Identity.Users.ResetSignIn",
       "tenancy": "tenantScoped",
       "entity": "Principal"

@@ -161,8 +161,8 @@ public class UserService(
      * [email] when one is given, and is invited again with the same id and roles; the person accepts by verified address.
      * Guarded like a grant, in this order: the caller ([held], and [alsoHeld]: what the user holds beyond the roles the
      * module keeps, for grants from an external source) holds every permission of the user's roles
-     * (`403 Eolent.PermissionNotHeld`); only a tenant administrator, who holds every tenant permission, gives a new address
-     * (the same `403`); then `409` for oneself ([callerId]), for a disabled user, for the last active administrator and for
+     * (`403 Eolent.PermissionNotHeld`); a new address (one that differs from the user's current one) needs [NEW_ADDRESS] (the same `403`, with an item at `/email`; the
+     * tenant administrator holds it as every tenant permission, an agent only when it was granted it); then `409` for oneself ([callerId]), for a disabled user, for the last active administrator and for
      * an address another user has. One serializable transaction, so two resets cannot both pass the last-administrator check.
      */
     public fun resetSignIn(
@@ -183,7 +183,7 @@ public class UserService(
                     GrantRule.requireHeld(held, alsoHeld.map { GivenPermission(it) })
                     val target = address?.takeIf { it != user.email }
                     val changes = target != null
-                    if (changes) stores.roles.administrator()?.let { rules.requireHeld(held, listOf(it)) }
+                    if (changes) GrantRule.requireHeld(held, listOf(GivenPermission(NEW_ADDRESS, ProblemLocation.Pointer("/email"))))
                     requireResettable(user, callerId)
                     if (user.status == PrincipalStatus.ACTIVE) rules.ensureAnotherAdministrator(user)
                     if (target != null && stores.principals.findByEmail(target) != null) throw rules.emailTaken(target)
@@ -246,6 +246,9 @@ public class UserService(
         }
 
     public companion object {
+        /** The permission to give a new address when resetting a sign-in (hub `spec/permissions.md` section 2); no parent. */
+        public val NEW_ADDRESS: PermissionName = PermissionName("Identity.Users.ResetSignIn.NewAddress")
+
         /** An address another user of the tenant has. */
         public val EMAIL_TAKEN: ErrorType = ErrorType(ErrorCode.module("Identity", "Users", "EmailTaken"), 409)
 
