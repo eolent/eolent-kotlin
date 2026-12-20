@@ -71,6 +71,8 @@ FIRST_ADMINISTRATOR_EMAIL=admin@acme.test
 HOST_OPERATOR_SUBJECT="$(value Identity__Bootstrap__HostOperators__0__Subject)"
 
 # --- 2. a PostgreSQL and the host -----------------------------------------------------------------------------------
+. "$(dirname "${BASH_SOURCE[0]}")/../cli/retry.sh"
+pull_image postgres:18
 docker run -d --name "$pg" -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 127.0.0.1::5432 postgres:18 >/dev/null
 port="$(docker port "$pg" 5432/tcp | head -n 1 | sed 's/.*://')"
 ready=0

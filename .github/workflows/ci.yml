@@ -38,6 +38,8 @@ jobs:
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
       # The data contracts run in the data job below, one per database of the matrix.
       - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test -x :modules:jobs:eolent-jobs-api:test -x :modules:settings:eolent-settings-api:test -x :modules:webhooks:eolent-webhooks-api:test
+      - name: The image pull retries (tools/cli/retry.sh) against a fake docker
+        run: tools/cli/check-retry.sh
       - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
         run: ./gradlew checkLicense
       - name: Software bill of materials
@@ -144,6 +146,8 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
+          . "$GITHUB_WORKSPACE/tools/cli/retry.sh"
+          pull_compose_images
           docker compose up -d
           for attempt in $(seq 1 60); do
             docker compose exec -T database pg_isready -h 127.0.0.1 -U tickets -d tickets >/dev/null 2>&1 && break
@@ -348,6 +352,8 @@ jobs:
         env:
           EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
         run: |
+          . "$GITHUB_WORKSPACE/tools/cli/retry.sh"
+          pull_compose_images
           docker compose up -d
           # compose.yaml names the database, its user and password after the application (tickets). The database has no
           # health check, so wait until it answers over TCP: during its first start each image runs a temporary server on
@@ -524,6 +530,7 @@ jobs:
             EOLENT_JWT_ISSUER_URI=https://idp.example.test WEB_CLIENT_ID=web-client "WEB_SCOPE=openid profile" \
             "EOLENT_KEYS_GID=$(id -g)" >> .env
           . "$GITHUB_WORKSPACE/tools/cli/retry.sh"
+          pull_dockerfile_images ../web/Dockerfile
           retry docker compose build web
           docker run --rm --entrypoint sh tickets-web:local -c 'grep -rlq "https://idp.example.test" /srv/assets'
           sed -i 's/^WEB_CLIENT_ID=.*/WEB_CLIENT_ID=/' .env
@@ -705,6 +712,8 @@ jobs:
       # The sample's database: public development credentials.
       - name: Start PostgreSQL
         run: |
+          . tools/cli/retry.sh
+          pull_image postgres:18
           docker run -d --name db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 postgres:18
           for i in $(seq 1 60); do docker exec db pg_isready -U eolent -d eolent -h 127.0.0.1 > /dev/null 2>&1 && exit 0; sleep 2; done
           docker logs db; exit 1
@@ -851,6 +860,8 @@ jobs:
       # The sample's database: public development credentials.
       - name: Start ${{ matrix.db }}
         run: |
+          . tools/cli/retry.sh
+          pull_image "${{ matrix.db }}"
           if [[ "${{ matrix.db }}" == postgres:* ]]; then
             docker run -d --name db -e POSTGRES_USER=eolent -e POSTGRES_PASSWORD=eolent -e POSTGRES_DB=eolent -p 5432:5432 "${{ matrix.db }}"
             echo "EOLENT_DB_URL=jdbc:postgresql://localhost:5432/eolent" >> "$GITHUB_ENV"

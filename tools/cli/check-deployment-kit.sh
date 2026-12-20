@@ -77,6 +77,9 @@ wait_healthy() {
 }
 
 # Built apart from the start: only the build downloads, so only it is retried (retry.sh).
+pull_dockerfile_images ../Dockerfile
+[[ ! -f ../web/Dockerfile ]] || pull_dockerfile_images ../web/Dockerfile
+pull_compose_images --env-file .env
 retry compose build || fail "the images did not build"
 compose up -d
 wait_healthy
