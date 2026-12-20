@@ -185,14 +185,149 @@ class ResetSignInApiTest
             assertEquals("active", user(id).get("status").stringValue())
         }
 
+        private val newAddress = "Identity.Users.ResetSignIn.NewAddress"
+
+        private fun refusedAt(
+            answer: Answer,
+            permission: String,
+        ) {
+            assertEquals(403, answer.status)
+            assertEquals("Eolent.PermissionNotHeld", answer.code)
+            val item =
+                answer.body!!
+                    .get("errors")
+                    .items()
+                    .single()
+            assertEquals("/email", item.get("pointer").stringValue())
+            assertEquals(permission, item.get("detail").stringValue())
+        }
+
+        /** A user who holds the reset permission and [permissions] through a role of their own; returns the caller. */
+        private fun holder(
+            name: String,
+            vararg permissions: String,
+        ): Caller {
+            val id = active("$name@alpha.example", role("Role of $name", "Identity.Users.ResetSignIn", *permissions))
+            return Caller(PrincipalKind.USER, UUID.fromString(id), TENANT)
+        }
+
         @Test
-        fun `only an administrator gives a new address, and a caller holds every permission of the roles`() {
+        fun `case 1 - the administrator gives a new address, with no stored grant of the permission`() {
+            assertEquals(
+                0,
+                jdbc.queryForObject("select count(*) from eolent_identity_role_grant where permission = ?", Int::class.java, newAddress),
+            )
+            val id = active("jo@alpha.example")
+            assertEquals(200, reset(id, "jo.new@alpha.example").status)
+            // The administrator holds it as every tenant permission, so the access endpoint lists it.
+            val held =
+                call("GET", "/api/v1/me/access")
+                    .body!!
+                    .get("permissions")
+                    .items()
+                    .map { it.stringValue() }
+            assertTrue(newAddress in held, "the administrator holds $newAddress")
+        }
+
+        @Test
+        fun `case 2 - a role with only the reset permission is refused at email, and resets without one`() {
             val plain = active("cid@alpha.example")
-            // ROLE_MANAGER holds the reset permission but is no administrator.
-            assertEquals("Eolent.PermissionNotHeld", reset(plain, "cid2@alpha.example", ROLE_MANAGER).code)
+            refusedAt(reset(plain, "cid2@alpha.example", ROLE_MANAGER), newAddress)
             assertEquals("cid@alpha.example", user(plain).get("email").stringValue(), "nothing changed")
             assertEquals(200, reset(plain, caller = ROLE_MANAGER).status, "without an address it needs no more")
+            val same = active("cid3@alpha.example")
+            assertEquals(200, reset(same, " CID3@alpha.example ", ROLE_MANAGER).status, "the user's own address is no change")
+        }
 
+        @Test
+        fun `case 3 - a role that was given the new permission passes with email`() {
+            val helper = holder("kim", newAddress)
+            val plain = active("lou@alpha.example")
+            assertEquals(200, reset(plain, "lou.new@alpha.example", helper).status)
+            assertEquals("lou.new@alpha.example", user(plain).get("email").stringValue())
+            // Only a caller who holds the permission can hand it on (ADR 0011).
+            val role = role("Other")
+            assertEquals(
+                "Eolent.PermissionNotHeld",
+                call("POST", "/api/v1/roles/$role/grants", mapOf("permissions" to listOf(newAddress)), ROLE_MANAGER).code,
+            )
+        }
+
+        @Test
+        fun `case 4 - an agent passes only with the new permission granted to it`() {
+            val plain = active("mia@alpha.example")
+            assertEquals("Eolent.Forbidden", reset(plain, "mia2@alpha.example", AGENT_NOTHING).code)
+            assertEquals("Eolent.Forbidden", reset(plain, caller = AGENT_NOTHING).code)
+            refusedAt(reset(plain, "mia2@alpha.example", AGENT_RESET), newAddress)
+            assertEquals(200, reset(plain, caller = AGENT_RESET).status)
+            val again = active("nat@alpha.example")
+            assertEquals(200, reset(again, "nat2@alpha.example", AGENT_RESET_AND_ADDRESS).status)
+        }
+
+        @Test
+        fun `case 5 - without the operation permission it is Forbidden whatever the body holds`() {
+            val plain = active("oz@alpha.example")
+            val nobody = Caller(PrincipalKind.USER, UUID.fromString(active("pat@alpha.example")), TENANT)
+            assertEquals("Eolent.Forbidden", reset(plain, "oz2@alpha.example", nobody).code)
+            assertEquals("Eolent.Forbidden", reset(plain, caller = nobody).code)
+            assertEquals("Eolent.Forbidden", reset(UUID.randomUUID().toString(), "x@alpha.example", nobody).code)
+            assertEquals(200, reset(plain, caller = holder("quin")).status, "with the operation permission and no address it passes")
+        }
+
+        @Test
+        fun `case 6 - granting the group Identity Users does not give the new permission`() {
+            val declared = call("GET", "/api/v1/permissions").body!!.get("items").items()
+            val parents = declared.associate { it.get("name").stringValue() to it.get("parent")?.stringValue() }
+            assertEquals(null, parents[newAddress], "declared with no parent")
+
+            fun below(name: String): Boolean = generateSequence(parents[name]) { parents[it] }.any { it == "Identity.Users" }
+            val group = parents.keys.filter { it == "Identity.Users" || below(it) }
+            assertTrue("Identity.Users.ResetSignIn" in group)
+            assertTrue(newAddress !in group)
+            val roleId = role("Users group", *group.toTypedArray())
+            val granted =
+                call("GET", "/api/v1/roles/$roleId")
+                    .body!!
+                    .get("permissions")
+                    .items()
+                    .map { it.stringValue() }
+            assertTrue("Identity.Users.ResetSignIn" in granted)
+            assertTrue(newAddress !in granted)
+        }
+
+        @Test
+        fun `case 7 - the refusals come in order`() {
+            val plain = active("rae@alpha.example")
+            // Unknown user 404 before the new-address 403.
+            assertEquals(404, reset(UUID.randomUUID().toString(), "rae2@alpha.example", ROLE_MANAGER).status)
+            // A permission of the user's roles that the caller lacks, before the new-address 403: no item at /email.
+            val holderOfMore = active("sol@alpha.example", role("Special", "Identity.Users.Update"))
+            val lacking = reset(holderOfMore, "sol2@alpha.example", ROLE_MANAGER)
+            assertEquals("Eolent.PermissionNotHeld", lacking.code)
+            assertEquals(
+                "Identity.Users.Update",
+                lacking.body!!
+                    .get("errors")
+                    .items()
+                    .single()
+                    .get("detail")
+                    .stringValue(),
+            )
+            // The new-address 403 before the 409s: oneself, disabled, taken address.
+            val self = holder("uli")
+            refusedAt(reset(self.id.toString(), "uli2@alpha.example", self), newAddress)
+            assertEquals("Identity.Users.ResetSelf", reset(self.id.toString(), caller = self).code)
+            val disabled = active("tom@alpha.example")
+            assertEquals(200, call("POST", "/api/v1/users/$disabled/actions/disable").status)
+            refusedAt(reset(disabled, "tom2@alpha.example", ROLE_MANAGER), newAddress)
+            refusedAt(reset(plain, "tom@alpha.example", ROLE_MANAGER), newAddress)
+            // The same requests by a holder of the new permission reach the 409s.
+            assertEquals("Identity.Users.ResetDisabled", reset(disabled, "tom2@alpha.example").code)
+            assertEquals("Identity.Users.EmailTaken", reset(plain, "tom@alpha.example").code)
+        }
+
+        @Test
+        fun `a caller holds every permission of the roles`() {
             val admin = active("dee@alpha.example", administratorRole())
             assertEquals("Eolent.PermissionNotHeld", reset(admin, caller = ROLE_MANAGER).code)
             // One permission of the user's role that the caller does not hold.

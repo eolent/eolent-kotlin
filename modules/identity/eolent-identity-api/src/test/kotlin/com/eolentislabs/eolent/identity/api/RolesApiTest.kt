@@ -40,6 +40,12 @@ import kotlin.test.assertTrue
 internal val TENANT = UUID.fromString("6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10")
 internal val ROLE_MANAGER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), TENANT)
 internal val ADMIN = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000ad"), TENANT)
+
+/** Agents of the administrator (reset tests): one granted the reset only, one the reset and the new address, one nothing. */
+internal val AGENT_RESET = Caller(PrincipalKind.AGENT, UUID.fromString("0192f000-0000-7000-8000-0000000000b1"), TENANT, ADMIN.id)
+internal val AGENT_RESET_AND_ADDRESS =
+    Caller(PrincipalKind.AGENT, UUID.fromString("0192f000-0000-7000-8000-0000000000b2"), TENANT, ADMIN.id)
+internal val AGENT_NOTHING = Caller(PrincipalKind.AGENT, UUID.fromString("0192f000-0000-7000-8000-0000000000b3"), TENANT, ADMIN.id)
 internal val OPERATOR = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f2"))
 internal val HOST_ADMIN = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f3"))
 private val HELD =
@@ -80,7 +86,28 @@ open class IdentityTestApplication {
             override fun tenantGrants(
                 tenantId: UUID,
                 principalId: UUID,
-            ): Set<PermissionName> = if (principalId == ROLE_MANAGER.id) HELD else identity.tenantGrants(tenantId, principalId)
+            ): Set<PermissionName> =
+                when (principalId) {
+                    ROLE_MANAGER.id -> {
+                        HELD
+                    }
+
+                    AGENT_RESET.id -> {
+                        setOf(PermissionName("Identity.Users.ResetSignIn"))
+                    }
+
+                    AGENT_RESET_AND_ADDRESS.id -> {
+                        setOf(PermissionName("Identity.Users.ResetSignIn"), PermissionName("Identity.Users.ResetSignIn.NewAddress"))
+                    }
+
+                    AGENT_NOTHING.id -> {
+                        emptySet()
+                    }
+
+                    else -> {
+                        identity.tenantGrants(tenantId, principalId)
+                    }
+                }
         }
     }
 }
