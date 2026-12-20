@@ -39,10 +39,13 @@ jq -e .ok "$work/module.json" > /dev/null || { cat "$work/module.json"; exit 1; 
 python3 "$here/conformance/patch-widgets.py" "$app"
 ./gradlew --no-daemon -q bootJar -Peolent.repository="$staging"
 
+. "$here/retry.sh"
 if [[ "$database" == postgresql ]]; then
+  pull_image postgres:18
   docker run -d --name "$container" -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app -e POSTGRES_DB=app -p 127.0.0.1::5432 postgres:18 > /dev/null
   url="jdbc:postgresql://127.0.0.1:$(docker port "$container" 5432 | head -n 1 | cut -d: -f2)/app"
 else
+  pull_image mysql:9.7
   docker run -d --name "$container" -e MYSQL_DATABASE=app -e MYSQL_USER=app -e MYSQL_PASSWORD=app -e MYSQL_RANDOM_ROOT_PASSWORD=yes -p 127.0.0.1::3306 mysql:9.7 > /dev/null
   url="jdbc:mysql://127.0.0.1:$(docker port "$container" 3306 | head -n 1 | cut -d: -f2)/app?allowPublicKeyRetrieval=true&useSSL=false"
 fi

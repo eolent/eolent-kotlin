@@ -48,6 +48,8 @@ done
 
 # The application's development database (compose.yaml's settings), on a port of its own.
 name=$(jq -r .name "$app/eolent.json" | tr '[:upper:]' '[:lower:]')
+. "$here/retry.sh"
+pull_image postgres:18
 docker run -d --name "$pg" -e POSTGRES_USER="$name" -e POSTGRES_PASSWORD="$name" -e POSTGRES_DB="$name" -p 127.0.0.1::5432 postgres:18 > /dev/null
 port=$(docker port "$pg" 5432/tcp | head -n 1 | sed 's/.*://')
 for _ in $(seq 1 60); do docker exec "$pg" pg_isready -h 127.0.0.1 -U "$name" -d "$name" > /dev/null 2>&1 && break; sleep 1; done

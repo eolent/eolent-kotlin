@@ -8,6 +8,7 @@
 # build after the first one downloads little or nothing. Only caches/modules-2 is kept: the downloaded dependencies.
 # The same cache id (the target path) as the application's Dockerfile, on the runner's own builder.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/retry.sh"
 mode=${1:?restore or save}
 folder=${2:?the folder that holds the cache}
 mkdir -p "$folder"
@@ -28,6 +29,7 @@ RUN --mount=type=cache,target=/root/.gradle \
     --mount=type=bind,source=.,target=/seed \
     echo "$STAMP" > /dev/null && mkdir -p /root/.gradle/caches && cp -a /seed/modules-2 /root/.gradle/caches/
 D
+    pull_dockerfile_images "$work/Dockerfile"
     # No --no-cache: it would also start the cache mount empty. The stamp makes the copy run again.
     docker buildx build --progress=plain --build-arg "STAMP=$(date +%s%N)" -f "$work/Dockerfile" "$folder"
     echo "Restored $(du -sh "$folder/modules-2" | cut -f1) of Gradle dependencies into the Docker build's cache."
@@ -44,6 +46,7 @@ RUN --mount=type=cache,target=/root/.gradle \
 FROM scratch
 COPY --from=dump /out /
 D
+    pull_dockerfile_images "$work/Dockerfile"
     rm -rf "$folder/modules-2"
     docker buildx build --progress=plain --build-arg "STAMP=$(date +%s%N)" -f "$work/Dockerfile" \
       --output "type=local,dest=$folder" "$work"
