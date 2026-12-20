@@ -46,8 +46,9 @@ pull_dockerfile_images() {
 # (a built service's image is made by the build, not pulled), before `docker compose up`. The arguments are those that
 # choose the project and the profiles (--env-file .env, -f file), as `docker compose` takes them before `config`.
 pull_compose_images() {
-  local image images
-  images=$(docker compose "$@" config --format json | jq -r '.services[] | select(has("build") | not) | .image // empty' | sort -u) || return 1
+  local config image images
+  config=$(docker compose "$@" config --format json) || return 1
+  images=$(jq -r '.services[] | select(has("build") | not) | .image // empty' <<< "$config" | sort -u) || return 1
   while IFS= read -r image; do
     [ -z "$image" ] || pull_image "$image"
   done <<< "$images"
