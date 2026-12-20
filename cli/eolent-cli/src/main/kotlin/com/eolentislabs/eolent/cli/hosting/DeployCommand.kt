@@ -1,4 +1,4 @@
-@file:Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+@file:Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "TooManyFunctions")
 
 package com.eolentislabs.eolent.cli.hosting
 
@@ -110,6 +110,9 @@ internal class DeployCommand(
         val client = ConsoleClient(environment.http, server, token)
         return try {
             runWithClient(options, client, slug, values.settings, secretValues, packed, sha, steps)
+        } catch (exception: MalformedAnswer) {
+            steps += ReportStep("check", server, "failed", exception.message)
+            fail(exception.message.orEmpty(), 1)
         } catch (exception: IOException) {
             val timedOut = exception is java.net.http.HttpTimeoutException
             val said = if (timedOut) "did not answer in time" else "could not be reached (${exception.message})"
@@ -282,7 +285,7 @@ internal class DeployCommand(
         val found = list.body?.get("items")?.firstOrNull { it.textOf("slug") == slug }
         val applicationId: String
         if (found != null) {
-            applicationId = found.textOf("id")!!
+            applicationId = idOf(found.textOf("id"), "the list of applications")
             steps += ReportStep("check", "application $slug", "skipped", "it exists")
         } else {
             if (options.noCreate) return fail("There is no application $slug at this Console, and --no-create is set.", 1)
@@ -298,7 +301,7 @@ internal class DeployCommand(
             }
             val created = client.json("POST", "/api/v1/applications", body, idempotencyKey = newKey())
             if (!created.success) return refused(created, "create the application $slug")
-            applicationId = created.text("id")!!
+            applicationId = idOf(created.text("id"), "the creation of the application")
             steps += ReportStep("run", "create the application $slug", "done", "the name never changes")
         }
         val root = "/api/v1/applications/$applicationId"
@@ -330,7 +333,7 @@ internal class DeployCommand(
         // The source.
         val upload = client.send("POST", "$root/uploads", packed.archive, "application/gzip", null, null)
         if (!upload.success) return refused(upload, "upload the source")
-        val uploadId = upload.text("id")!!
+        val uploadId = idOf(upload.text("id"), "the upload")
         val uploadDetail =
             if (upload.status ==
                 OK
@@ -356,7 +359,7 @@ internal class DeployCommand(
                     "uploadId" to uploadId,
                     "confirmMigrations" to options.confirmMigrations,
                 ),
-                idempotencyKey = deploymentKey(uploadId, options.confirmMigrations),
+                idempotencyKey = deploymentKey(uploadId, options.confirmMigrations, settings, secrets),
             )
         if (!started.success) {
             if (started.code == "Applications.Deployments.SettingsMissing") {
@@ -367,12 +370,12 @@ internal class DeployCommand(
                         "NAME=value for a setting, or --secret NAME for a secret.",
                     1,
                     listOf("eolent deploy --app $slug --set ${names.split(',')[0].trim()}=<value>"),
-                    mapOf("failureCode" to started.code!!, "missing" to names),
+                    mapOf("failureCode" to "Applications.Deployments.SettingsMissing", "missing" to names),
                 )
             }
             return refused(started, "start the deployment")
         }
-        val deploymentId = started.text("id")!!
+        val deploymentId = idOf(started.text("id"), "the start of the deployment")
         val release = started.body?.get("release")?.let { if (it.isString) it.asString() else it.toString() } ?: "?"
         steps += ReportStep("run", "start the deployment of release $release", "done", "id $deploymentId")
         if (options.noWait) {
@@ -419,14 +422,14 @@ internal class DeployCommand(
                     exitCode = if (answer.status == UNAUTHORIZED || answer.status == FORBIDDEN) NOT_SIGNED_IN else 1,
                 )
             }
-            val body = answer.body!!
+            val body = answer.body ?: throw MalformedAnswer("the state of the deployment")
             body.get("steps")?.forEach { step ->
                 val name = step.textOf("step")
                 if (name != null && shown.add(name)) environment.prompt.println("  $name")
             }
             val state = answer.text("state")
             if (state in FINISHED) {
-                val data = linkedMapOf("deploymentId" to deploymentId, "application" to slug, "state" to state!!)
+                val data = linkedMapOf("deploymentId" to deploymentId, "application" to slug, "state" to state.orEmpty())
                 for (key in listOf("step", "failureCode", "logTail", "address")) {
                     answer.text(key)?.takeIf { it.isNotEmpty() }?.let {
                         data[key] =
@@ -469,7 +472,7 @@ internal class DeployCommand(
                     dryRun = false,
                     steps = steps,
                     error =
-                        "The deployment ${state.lowercase()}$where$code. The end of its log is above and " +
+                        "The deployment ${state.orEmpty().lowercase()}$where$code. The end of its log is above and " +
                             "in data.logTail: fix the cause and run `eolent deploy` again.",
                     data = data,
                     exitCode = 1,
@@ -516,11 +519,29 @@ internal class DeployCommand(
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    // Derived from what is deployed, so that a run repeated after a lost answer returns the same deployment.
+    // Derived from what is deployed and when, so that a run repeated within minutes after a lost answer returns the same deployment,
+    // while a run after the person changed a setting or a secret (or after the window) starts a new one, not the answer of a failed one.
     private fun deploymentKey(
         uploadId: String,
         confirmMigrations: Boolean,
-    ): String = sha256("deployment:$uploadId:$confirmMigrations".toByteArray()).take(KEY_LENGTH)
+        settings: List<Pair<String, String>>,
+        secrets: Map<String, String>,
+    ): String {
+        val values = (settings.map { "s:${it.first}=${it.second}" } + secrets.map { "k:${it.key}=${it.value}" }).sorted().joinToString("\n")
+        val window = environment.now().epochSecond / KEY_WINDOW_SECONDS
+        return sha256("deployment:$uploadId:$confirmMigrations:${sha256(values.toByteArray())}:$window".toByteArray()).take(KEY_LENGTH)
+    }
+
+    private fun idOf(
+        id: String?,
+        what: String,
+    ): String = id ?: throw MalformedAnswer(what)
+
+    private class MalformedAnswer(
+        what: String,
+    ) : IOException(
+            "The Console's answer for $what has no id or state; run again, and if it repeats the Console may be another version.",
+        )
 
     private fun newKey(): String = UUID.randomUUID().toString().replace("-", "")
 
@@ -530,6 +551,7 @@ internal class DeployCommand(
         private const val KB = 1024
         private const val SHA_SHOWN = 12
         private const val KEY_LENGTH = 32
+        private const val KEY_WINDOW_SECONDS = 600L
         private const val OK = 200
         private const val UNAUTHORIZED = 401
         private const val FORBIDDEN = 403

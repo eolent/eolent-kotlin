@@ -28,7 +28,8 @@ internal object SourcePacker {
     // Tool folders and packages at any depth; `bin`, `obj` and backup folders only at the root (elsewhere they may be packages).
     private val skippedFolders = setOf(".git", "node_modules", ".gradle", ".kotlin", ".vs", ".idea")
     private val skippedAtRoot = setOf("bin", "obj", "backups", "key-backups")
-    private val secretExtensions = listOf(".pem", ".key", ".sqlite", ".db", ".log", ".user")
+    private val secretExtensions = listOf(".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".sqlite", ".db", ".log", ".user")
+    private val secretNames = setOf("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
 
     // 2000-01-01 00:00:00 UTC.
     private const val FIXED_TIME = 946_684_800L
@@ -63,6 +64,8 @@ internal object SourcePacker {
             name.startsWith(".env", ignoreCase = true) &&
                 !name.endsWith(".example", ignoreCase = true) &&
                 !name.endsWith(".sample", ignoreCase = true) -> "an environment file (it may hold secrets)"
+
+            name in secretNames -> "a private key"
 
             secretExtensions.any { name.endsWith(it, ignoreCase = true) } -> "a key, a database file, a log or a user file"
 

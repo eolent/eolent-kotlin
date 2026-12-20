@@ -471,6 +471,8 @@ class HostingTest {
         app.resolve(".env").writeText("SECRET=1")
         app.resolve(".env.example").writeText("SECRET=")
         app.resolve("server.pem").writeText("k")
+        app.resolve("store.p12").writeText("k")
+        app.resolve("keys/id_rsa").also { it.parent.createDirectories() }.writeText("k")
         app.resolve("data.sqlite").writeText("d")
         app.resolve("node_modules/x").createDirectories()
         app.resolve("node_modules/x/i.js").writeText("i")
@@ -488,7 +490,8 @@ class HostingTest {
         val names = tarNames(first.archive)
         assertEquals(listOf(".env.example", "Main.kt", "build.gradle.kts", "eolent.json", "src/A.kt", "src/B.kt"), names)
         val left = first.left.joinToString("\n")
-        val words = listOf(".env:", "server.pem", "data.sqlite", "node_modules/", ".git/", "web/dist/", "build/", "big.bin")
+        val words =
+            listOf(".env:", "server.pem", "store.p12", "id_rsa", "data.sqlite", "node_modules/", ".git/", "web/dist/", "build/", "big.bin")
         for (word in words) assertContains(left, word)
         assertTrue(tarNames(SourcePacker.pack(app, includeLarge = true).archive).contains("src/big.bin"))
     }
@@ -514,6 +517,20 @@ class HostingTest {
         assertEquals(2, keys.size)
         assertEquals(keys[0], keys[1])
         assertNotNull(keys[0])
+        // A changed setting is a new attempt, not the answer of an earlier failed one.
+        deploy(DeployOptions(app, noWait = true, settings = listOf("Shop.Mode=b")))
+        assertTrue(network.asked("POST $server/api/v1/applications/app-1/deployments").last().headers["Idempotency-Key"] != keys[0])
+    }
+
+    @Test
+    fun `an answer without an id is a failure with an exit code, not a crash`() {
+        signedIn()
+        console(applications = """{"items":[{"id":"app-1","slug":"shop"}]}""")
+        network.on("POST $server/api/v1/applications/app-1/uploads", 201 to "{}")
+        val result = deploy()
+        assertFalse(result.ok)
+        assertEquals(1, result.exitCode)
+        assertContains(result.error.orEmpty(), "no id")
     }
 
     @Test
