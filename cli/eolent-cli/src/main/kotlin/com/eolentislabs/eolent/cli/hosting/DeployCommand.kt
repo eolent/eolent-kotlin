@@ -519,8 +519,9 @@ internal class DeployCommand(
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    // Derived from what is deployed and when, so that a run repeated within minutes after a lost answer returns the same deployment,
-    // while a run after the person changed a setting or a secret (or after the window) starts a new one, not the answer of a failed one.
+    // Derived from what is deployed: the source, the migration confirmation and the values. A run repeated after a lost answer returns the
+    // same deployment, and one after the person changed the source or a value starts a new one. The same source and values after a failed
+    // deployment get the Console's earlier answer for as long as it keeps the key; a new attempt then needs something to change.
     private fun deploymentKey(
         uploadId: String,
         confirmMigrations: Boolean,
@@ -528,8 +529,7 @@ internal class DeployCommand(
         secrets: Map<String, String>,
     ): String {
         val values = (settings.map { "s:${it.first}=${it.second}" } + secrets.map { "k:${it.key}=${it.value}" }).sorted().joinToString("\n")
-        val window = environment.now().epochSecond / KEY_WINDOW_SECONDS
-        return sha256("deployment:$uploadId:$confirmMigrations:${sha256(values.toByteArray())}:$window".toByteArray()).take(KEY_LENGTH)
+        return sha256("deployment:$uploadId:$confirmMigrations:${sha256(values.toByteArray())}".toByteArray()).take(KEY_LENGTH)
     }
 
     private fun idOf(
@@ -551,7 +551,6 @@ internal class DeployCommand(
         private const val KB = 1024
         private const val SHA_SHOWN = 12
         private const val KEY_LENGTH = 32
-        private const val KEY_WINDOW_SECONDS = 600L
         private const val OK = 200
         private const val UNAUTHORIZED = 401
         private const val FORBIDDEN = 403
