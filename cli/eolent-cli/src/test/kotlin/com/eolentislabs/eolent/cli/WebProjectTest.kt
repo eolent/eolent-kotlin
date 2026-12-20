@@ -22,6 +22,7 @@ class WebProjectTest {
     private val mapper = JsonMapper.builder().build()
     private val runs = mutableListOf<List<String>>()
     private var node = "v22.18.0"
+    private val env = mutableMapOf<String, String>()
     private var webAnswer =
         """{"command":"x","ok":true,"dryRun":false,"error":null,""" +
             """"steps":[{"action":"edit","target":"web/a.tsx","status":"done"}]}"""
@@ -59,7 +60,13 @@ class WebProjectTest {
 
     private fun eolent(vararg args: String): Pair<Int, JsonNode> {
         val out = ByteArrayOutputStream()
-        val code = CliApp(PrintStream(out), PrintStream(ByteArrayOutputStream()), runner).run(args.toList() + "--json", app)
+        val code =
+            CliApp(
+                PrintStream(out),
+                PrintStream(ByteArrayOutputStream()),
+                runner,
+                webEnvironment = env,
+            ).run(args.toList() + "--json", app)
         return code to mapper.readTree(out.toString())
     }
 
@@ -318,5 +325,89 @@ class WebProjectTest {
         val (dry, planned) = eolent("web", "add", "--dry-run")
         assertEquals(0, dry)
         assertEquals("planned", planned["steps"][0]["status"].asString())
+    }
+
+    private fun withEntityScreens() {
+        app.resolve("web/src/modules/tracker").createDirectories()
+        app.resolve("web/package.json").writeText("{}")
+        eolent("module", "add", "Tracker", "--entity", "Project")
+        app.resolve("web/src/modules/tracker/project.tsx").writeText("// the page\n")
+        runs.clear()
+    }
+
+    @Test
+    fun `action add --collection --ui runs eolent-web collection-action after the files are written`() {
+        withEntityScreens()
+        env["EOLENT_WEB_PACKAGE"] = "/tmp/eolent-web.tgz"
+        val (code, report) =
+            eolent(
+                "action",
+                "add",
+                "Tracker",
+                "Project",
+                "refresh-all",
+                "--collection",
+                "--response",
+                "RefreshResult",
+                "--ui",
+            )
+        assertEquals(0, code, report.toString())
+        val button = runs.last()
+        assertEquals("collection-action", button[5])
+        assertTrue(
+            button.containsAll(
+                listOf(
+                    "--definition",
+                    "modules/tracker/entities/Project.json",
+                    "--verb",
+                    "RefreshAll",
+                    "--route",
+                    "refresh-all",
+                    "--body",
+                    "none",
+                    "--web",
+                    "web",
+                    "--json",
+                ),
+            ),
+        )
+        assertTrue(report["next"].any { it.asString().startsWith("eolent web sync") })
+    }
+
+    @Test
+    fun `action add --ui is refused before anything is written when it cannot work`() {
+        withEntityScreens()
+        val (plain, why) = eolent("action", "add", "Tracker", "Project", "sync", "--ui")
+        assertEquals(1, plain)
+        assertTrue(why["error"].asString().contains("--ui is for an action on the whole collection"))
+        val (required, text) =
+            eolent(
+                "action",
+                "add",
+                "Tracker",
+                "Project",
+                "sync",
+                "--collection",
+                "--response",
+                "R",
+                "--request",
+                "force:bool:required",
+                "--ui",
+            )
+        assertEquals(1, required)
+        assertTrue(text["error"].asString().contains("--ui sends an empty request and force is required"))
+        app.resolve("web/src/modules/tracker/project.tsx").toFile().delete()
+        val (none, noScreens) = eolent("action", "add", "Tracker", "Project", "sync", "--collection", "--response", "R", "--ui")
+        assertEquals(1, none)
+        assertTrue(noScreens["error"].asString().contains("has no screens in the web project"))
+        assertTrue(runs.none { it.contains("eolent-web") })
+    }
+
+    @Test
+    fun `action add --ui with a web tool that lacks the command is refused`() {
+        withEntityScreens()
+        val (code, report) = eolent("action", "add", "Tracker", "Project", "sync", "--collection", "--response", "R", "--ui")
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("needs @eolent/web $FIRST_COLLECTION_ACTION_WEB or later"))
     }
 }

@@ -268,6 +268,17 @@ internal class WebTool(
             "eolent of a later release, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
     }
 
+    /** Why this release cannot add the button of a collection action (its @eolent/web is too old); null when it can. */
+    fun collectionActionProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? {
+        if (!environment["EOLENT_WEB_PACKAGE"].isNullOrBlank() || version == null ||
+            !isOlder(version, FIRST_COLLECTION_ACTION_WEB)
+        ) {
+            return null
+        }
+        return "the button needs @eolent/web $FIRST_COLLECTION_ACTION_WEB or later and this release has $version: " +
+            "leave out --ui, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
+    }
+
     /** Null when Node.js is there and new enough, else what to do about it. */
     fun nodeProblem(folder: Path): String? {
         val result = runner.run(listOf(if (windows) "node.exe" else "node", "--version"), folder)
@@ -454,6 +465,9 @@ internal class WebCommand(
 
 /** The first @eolent/web that writes a web project behind a proxy (`add --auth proxy`). */
 internal const val FIRST_PROXY_WEB: String = "0.2.0-alpha.7"
+
+/** The first @eolent/web with `collection-action`, the button of an action on the whole collection. */
+internal const val FIRST_COLLECTION_ACTION_WEB: String = "0.2.0-alpha.14"
 
 private val PRERELEASES = listOf("alpha", "beta", "rc")
 

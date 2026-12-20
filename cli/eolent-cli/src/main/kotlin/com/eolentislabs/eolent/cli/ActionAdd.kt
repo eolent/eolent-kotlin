@@ -13,12 +13,15 @@ import java.util.Locale
  * collection-actions-and-failure-kinds, decisions 1 and 2), `POST /api/v1/<plural>/actions/<verb>`, with its request and
  * answer, the permission `<Module>.<Plural>.<Verb>`
  * after the entity's own, the manifest operation, the use case to fill in, its bean, and a test with and without the
- * permission.
+ * permission. With `--collection --ui` the entity's list screen gets a button for it (`eolent-web collection-action`, decision 3).
  */
 internal class ActionAdd(
     private val args: Args,
     private val workingDirectory: Path,
+    tool: WebTool? = null,
 ) {
+    private val button = ActionButton(args, tool)
+
     fun run(): Report {
         val (given, shapeProblem) = given()
         if (shapeProblem != null) return failed(shapeProblem)
@@ -33,6 +36,7 @@ internal class ActionAdd(
         val collection = args.flag("collection")
         val action = Action(module, entity, plural, path, verb, request, args.option("response")?.takeIf { it != ENTITY }, collection)
         kindProblem(manifest, action)?.let { return failed(it) }
+        button.problem(app, module, action.entity, action.collection, action.request)?.let { return failed(it) }
         val plan = FilePlan(workingDirectory, args.dryRun)
         val secrets = !collection && answerSecrets(plan, module, action)
         val seeded = Isolation.seeded(app)
@@ -57,6 +61,7 @@ internal class ActionAdd(
         plan.change(manifestPath, Manifests.text(manifest), "the permission ${action.permission} and the operation ${action.operationId}")
         addPermissionConstant(plan, module, action)
         plan.commit(COMMAND)?.let { return it }
+        val screens = if (args.flag("ui")) button.run(module, action.entity, action.verb, action.route, action.request) else null
         val next =
             listOfNotNull(
                 Isolation.hint(app, seeded),
@@ -70,7 +75,7 @@ internal class ActionAdd(
                 "grant ${action.permission} to the roles that may run it (POST ${action.route()})",
                 "./gradlew build    (the generated test runs on a real database)",
             )
-        return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+        return button.report(plan.steps, next, screens)
     }
 
     // The module, the entity and the verb in PascalCase, or what is wrong with the command line's words.

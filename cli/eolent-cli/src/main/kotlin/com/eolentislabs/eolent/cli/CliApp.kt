@@ -19,6 +19,7 @@ class CliApp internal constructor(
     private val err: PrintStream,
     private val runner: ToolRunner,
     private val hosting: HostingEnvironment = HostingEnvironment(prompt = err),
+    private val webEnvironment: Map<String, String> = System.getenv(),
 ) {
     constructor(out: PrintStream, err: PrintStream) : this(out, err, ProcessRunner)
 
@@ -62,7 +63,7 @@ class CliApp internal constructor(
         workingDirectory: Path,
     ): Report =
         when (words) {
-            "action add" -> ActionAdd(args, workingDirectory).run()
+            "action add" -> ActionAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "job add" -> JobAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()
             else -> AttachmentsAdd(args, workingDirectory).run()
@@ -88,11 +89,11 @@ class CliApp internal constructor(
             }
 
             words == "module add" -> {
-                ModuleAdd(args, workingDirectory, WebTool(runner)).run()
+                ModuleAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
             words == "entity add" -> {
-                EntityAdd(args, workingDirectory, tool = WebTool(runner)).run()
+                EntityAdd(args, workingDirectory, tool = WebTool(runner, webEnvironment)).run()
             }
 
             words in INTEGRATION_COMMANDS -> {
@@ -122,7 +123,7 @@ class CliApp internal constructor(
             }
 
             args.positional.first() == "web" -> {
-                WebCommand(args, workingDirectory, WebTool(runner), runner).run()
+                WebCommand(args, workingDirectory, WebTool(runner, webEnvironment), runner).run()
             }
 
             else -> {
@@ -301,7 +302,7 @@ class CliApp internal constructor(
                          and .WriteAll, that lift the rule (the tenant administrator holds both); a row that is not visible is
                          a 404. Not for a lookup; --owned department needs the native create (the client names the department).
 
-              action add <Module> <Entity> <verb> [--collection] [--request <field>,...] [--response entity|<Record>]
+              action add <Module> <Entity> <verb> [--collection [--ui]] [--request <field>,...] [--response entity|<Record>]
                          An action on one row: POST /api/v1/<plural>/{id}/actions/<verb> (verb one word or words joined
                          by hyphens; its PascalCase form is not Read, Create, Update or Delete), the permission
                          <Module>.<Plural>.<Verb> after the entity's own, the manifest operation, the use case
