@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.cli
 
+import com.fasterxml.jackson.annotation.JsonIgnore
+import com.fasterxml.jackson.annotation.JsonInclude
 import tools.jackson.databind.SerializationFeature
 import tools.jackson.databind.json.JsonMapper
 
@@ -23,6 +25,12 @@ data class Report(
     val steps: List<ReportStep>,
     val error: String?,
     val next: List<String>? = null,
+    /** What an agent reads without parsing text (a deployment's id, state, failing step); left out when there is none. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val data: Map<String, String>? = null,
+    /** The exit code when it is not the usual one: `eolent deploy` ends 3 when the person is not signed in. Not in the JSON. */
+    @get:JsonIgnore
+    val exitCode: Int? = null,
 ) {
     fun toJson(): String = mapper.writeValueAsString(this)
 
