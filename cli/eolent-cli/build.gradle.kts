@@ -134,6 +134,8 @@ val applicationTemplate by tasks.registering(Sync::class) {
     into("META-INF/eolent/templates/client") { from(layout.projectDirectory.dir("src/main/templates/client")) }
     // The files `eolent action add` writes.
     into("META-INF/eolent/templates/action") { from(layout.projectDirectory.dir("src/main/templates/action")) }
+    // The files `eolent action add --collection` writes.
+    into("META-INF/eolent/templates/collection-action") { from(layout.projectDirectory.dir("src/main/templates/collection-action")) }
     // The files `eolent attachments add` (and `entity add --attachments`) writes.
     into("META-INF/eolent/templates/attachments") { from(layout.projectDirectory.dir("src/main/templates/attachments")) }
     // The user documents of this version, for eolent mcp's search_docs and read_doc (eolent-docs/<file>): every docs/*.md
@@ -168,7 +170,7 @@ val applicationTemplate by tasks.registering(Sync::class) {
                 .sorted()
                 .joinToString("\n", postfix = "\n"),
         )
-        for (template in listOf("application", "module", "entity", "job", "client", "action", "attachments")) {
+        for (template in listOf("application", "module", "entity", "job", "client", "action", "collection-action", "attachments")) {
             val folder = base.get().dir(template).asFile
             val files =
                 folder

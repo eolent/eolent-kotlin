@@ -1,7 +1,7 @@
 [
   {
     "name": "add_action",
-    "description": "Adds an action on one row of an entity (POST /api/v1/\u003Cplural\u003E/{id}/actions/\u003Cverb\u003E): its request and answer records, the permission \u003CModule\u003E.\u003CPlural\u003E.\u003CVerb\u003E after the entity\u0027s own in module.json, the manifest operation, the use case \u003CEntity\u003E\u003CVerb\u003EAction to fill in, its registration and mapping, and a test with and without the permission; then runs the module\u0027s tests so the manifest gets its operation. The answer is the entity after the action unless response names a record of its own.",
+    "description": "Adds an action on one row of an entity (POST /api/v1/\u003Cplural\u003E/{id}/actions/\u003Cverb\u003E), or with collection: true an action on the whole collection (POST /api/v1/\u003Cplural\u003E/actions/\u003Cverb\u003E, for example a sync): its request and answer records, the permission \u003CModule\u003E.\u003CPlural\u003E.\u003CVerb\u003E after the entity\u0027s own in module.json, the manifest operation, the use case \u003CEntity\u003E\u003CVerb\u003EAction (that of a collection action takes no row) to fill in, its registration and mapping, and a test with and without the permission; then runs the module\u0027s tests so the manifest gets its operation. The answer of a row action is the entity after the action unless response names a record of its own; a collection action always names its record (response is required), answers 200 and acts on a top-level entity only. One verb is a row action or a collection action of an entity, never both.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -16,6 +16,11 @@
         "verb": {
           "description": "The verb: one word or words joined by hyphens (confirm, refresh-availability or RefreshAvailability); the route takes the hyphenated form, the permission and the classes the PascalCase one. Not Read, Create, Update or Delete.",
           "type": "string"
+        },
+        "collection": {
+          "description": "True for an action on the whole collection, POST /api/v1/\u003Cplural\u003E/actions/\u003Cverb\u003E (default false: an action on one row). Needs response to name a record; the entity must be a top-level one; the verb must not already be a row action of the entity.",
+          "type": "boolean",
+          "default": false
         },
         "request": {
           "description": "The fields of the request body (name, type, required, length, precision, scale); omit for an action without a body.",
@@ -80,7 +85,7 @@
           "default": null
         },
         "response": {
-          "description": "entity (the default: the entity as it is after the action, with its ETag) or the name of a record of its own, PascalCase (for example RefreshResult), written beside the action with the entity\u0027s id to start from.",
+          "description": "entity (the default of a row action: the entity as it is after the action, with its ETag) or the name of a record of its own, PascalCase (for example RefreshResult), written beside the action with the entity\u0027s id to start from. Required with collection: true, which refuses entity (there is no one row to answer with).",
           "type": [
             "string",
             "null"

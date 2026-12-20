@@ -311,6 +311,76 @@ class IntegrationsCommandTest {
     }
 
     @Test
+    fun `action add --collection writes a literal path on the collection with its permission, use case and test and answers a record`() {
+        val (code, report) =
+            eolent(
+                app,
+                "action",
+                "add",
+                "Rates",
+                "Rate",
+                "sync",
+                "--collection",
+                "--request",
+                "force:bool",
+                "--response",
+                "SyncResult",
+            )
+        assertEquals(0, code, report.toString())
+        val action =
+            app
+                .resolve("modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application/RateSyncAction.kt")
+                .readText()
+        assertTrue("data class SyncResult(" in action && "val processed: Int," in action && "{{" !in action, action)
+        assertTrue("fun run(request: RateSyncRequest): SyncResult =" in action, action)
+        val controller =
+            app.resolve("modules/rates/rates-api/src/main/kotlin/com/example/tickets/rates/api/RateSyncActionController.kt").readText()
+        assertTrue("@PostMapping(\"/api/v1/rates/actions/sync\")" in controller && "{rateId}" !in controller, controller)
+        assertTrue("@EolentOperation(\"ratesRatesSync\")" in controller && "{{" !in controller, controller)
+        val names = manifest()["permissions"].toList().map { it["name"].asString() }
+        assertEquals(names.indexOf("Rates.Rates.Update") + 1, names.indexOf("Rates.Rates.Sync"), names.toString())
+        val operation = manifest()["operations"].first { it["operationId"].asString() == "ratesRatesSync" }
+        assertEquals("/api/v1/rates/actions/sync", operation["path"].asString())
+        assertEquals("POST", operation["method"].asString())
+        val test = app.resolve("src/test/kotlin/com/example/tickets/RateSyncActionTest.kt").readText()
+        assertTrue("/api/v1/rates/actions/sync" in test && "isForbidden" in test && "\"force\" to true" in test && "{{" !in test, test)
+        assertEquals(
+            setOf("skipped"),
+            statuses(
+                eolent(
+                    app,
+                    "action",
+                    "add",
+                    "Rates",
+                    "Rate",
+                    "sync",
+                    "--collection",
+                    "--request",
+                    "force:bool",
+                    "--response",
+                    "SyncResult",
+                ).second,
+            ),
+        )
+        // A verb is a row action or a collection action of an entity, never both.
+        assertEquals(1, eolent(app, "action", "add", "Rates", "Rate", "sync", "--response", "SyncResult").first)
+        assertEquals(0, eolent(app, "action", "add", "Rates", "Rate", "confirm").first)
+        assertEquals(1, eolent(app, "action", "add", "Rates", "Rate", "confirm", "--collection", "--response", "ConfirmResult").first)
+    }
+
+    @Test
+    fun `action add --collection needs a record of its own as the answer`() {
+        for (args in listOf(
+            listOf("action", "add", "Rates", "Rate", "sync", "--collection"),
+            listOf("action", "add", "Rates", "Rate", "sync", "--collection", "--response", "entity"),
+        )) {
+            val (code, report) = eolent(app, *args.toTypedArray())
+            assertEquals(1, code, "$args: $report")
+        }
+        assertFalse(manifest()["operations"].any { it["path"].asString().contains("/actions/") })
+    }
+
+    @Test
     fun `action add checks its input before writing anything`() {
         for (args in listOf(
             listOf("action", "add", "Rates", "Rate"),

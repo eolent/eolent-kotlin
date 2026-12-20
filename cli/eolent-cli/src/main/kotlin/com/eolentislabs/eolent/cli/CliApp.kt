@@ -301,7 +301,7 @@ class CliApp internal constructor(
                          and .WriteAll, that lift the rule (the tenant administrator holds both); a row that is not visible is
                          a 404. Not for a lookup; --owned department needs the native create (the client names the department).
 
-              action add <Module> <Entity> <verb> [--request <field>,...] [--response entity|<Record>]
+              action add <Module> <Entity> <verb> [--collection] [--request <field>,...] [--response entity|<Record>]
                          An action on one row: POST /api/v1/<plural>/{id}/actions/<verb> (verb one word or words joined
                          by hyphens; its PascalCase form is not Read, Create, Update or Delete), the permission
                          <Module>.<Plural>.<Verb> after the entity's own, the manifest operation, the use case
@@ -403,6 +403,7 @@ internal data class Args(
                 "--confirm-migrations",
                 "--no-wait",
                 "--include-large",
+                "--collection",
             )
         private val knownOptions =
             setOf(

@@ -1,0 +1,29 @@
+package {{Package}}.api
+
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.web.security.EolentOperation
+import {{Package}}.application.{{ActionClass}}
+{{#Request}}import {{Package}}.application.{{RequestName}}
+{{/Request}}import {{Package}}.application.{{Record}}
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.web.bind.annotation.PostMapping
+{{#Request}}import org.springframework.web.bind.annotation.RequestBody
+{{/Request}}import org.springframework.web.bind.annotation.RestController
+
+/** The action {{route}} on the whole collection of {{pluralWords}} over HTTP, declared in the manifest as {{operationId}}. */
+@RestController
+class {{ActionClass}}Controller(
+    private val action: {{ActionClass}},
+) {
+    @PostMapping("/api/v1/{{path}}/actions/{{route}}")
+    @EolentOperation("{{operationId}}")
+    fun run({{#Request}}@RequestBody body: Map<String, Any?>{{/Request}}): {{Record}} = action.run({{#Request}}{{RequestName}}.of(body){{/Request}})
+}
+
+/** The action's bean, with an explicit constructor (no scanning of the layers): ask here for what it needs. */
+@Configuration(proxyBeanMethods = false)
+class {{ActionClass}}Configuration {
+    @Bean
+    fun {{actionBean}}(unitOfWork: UnitOfWork): {{ActionClass}} = {{ActionClass}}(unitOfWork)
+}

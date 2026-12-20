@@ -425,10 +425,14 @@ internal object ToolSpecs {
             ),
             tool(
                 "add_action",
-                "Adds an action on one row of an entity (eolent action add, POST /api/v1/<plural>/{id}/actions/<verb>): its " +
+                "Adds an action on one row of an entity (eolent action add, POST /api/v1/<plural>/{id}/actions/<verb>), or with " +
+                    "collection: true an action on the whole collection (POST /api/v1/<plural>/actions/<verb>, for example a sync): its " +
                     "request and answer, the permission <Module>.<Plural>.<Verb> after the entity's own and the operation in " +
-                    "module.json, the use case <Entity><Verb>Action to fill in, its bean and controller, and a test with and " +
-                    "without the permission. The answer is the entity after the action unless response names a record of its own.",
+                    "module.json, the use case <Entity><Verb>Action to fill in (that of a collection action takes no row), its bean " +
+                    "and controller, and a test with and without the permission. The answer of a row action is the entity after the " +
+                    "action unless response names a record of its own; a collection action always names its record (response is " +
+                    "required), answers 200 and acts on a top-level entity only. One verb is a row action or a collection action of " +
+                    "an entity, never both.",
                 schema(
                     mapOf(
                         "module" to text(MODULE),
@@ -439,12 +443,19 @@ internal object ToolSpecs {
                                     "RefreshAvailability); the route takes the hyphenated form, the permission and the classes " +
                                     "the PascalCase one. Not Read, Create, Update or Delete.",
                             ),
+                        "collection" to
+                            flag(
+                                "True for an action on the whole collection, POST /api/v1/<plural>/actions/<verb> (default " +
+                                    "false: an action on one row). Needs response to name a record; the entity must be a " +
+                                    "top-level one; the verb must not already be a row action of the entity.",
+                            ),
                         "request" to requestFields,
                         "response" to
                             optionalText(
-                                "entity (the default: the entity as it is after the action, with its ETag) or the name of a " +
-                                    "record of its own, PascalCase (for example RefreshResult), written beside the action with the " +
-                                    "entity's id to start from.",
+                                "entity (the default of a row action: the entity as it is after the action, with its ETag) or " +
+                                    "the name of a record of its own, PascalCase (for example RefreshResult), written beside the " +
+                                    "action with the entity's id to start from. Required with collection: true, which refuses " +
+                                    "entity (there is no one row to answer with).",
                             ),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),
