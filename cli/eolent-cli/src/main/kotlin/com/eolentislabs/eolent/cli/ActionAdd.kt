@@ -36,11 +36,6 @@ internal class ActionAdd(
         val plan = FilePlan(workingDirectory, args.dryRun)
         val secrets = !collection && answerSecrets(plan, module, action)
         val seeded = Isolation.seeded(app)
-        val tests =
-            ReferenceTests(DefinitionReader.referred(module, manifest, entity), module.pkg, create = false) {
-                DefinitionReader.referred(module, manifest, it)
-            }
-        val flags = action.flags(secrets) + tests.flags() + Isolation.flags(seeded, EntityOperations())
         if (collection) {
             plan.template(
                 "collection-action",
@@ -50,6 +45,11 @@ internal class ActionAdd(
                 ),
             )
         } else {
+            val tests =
+                ReferenceTests(DefinitionReader.referred(module, manifest, entity), module.pkg, create = false) {
+                    DefinitionReader.referred(module, manifest, it)
+                }
+            val flags = action.flags(secrets) + tests.flags() + Isolation.flags(seeded, EntityOperations())
             plan.template("action", TemplateEngine(action.values(secrets) + tests.values(), flags))
         }
         addToManifest(manifest, action)

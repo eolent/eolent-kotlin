@@ -24,8 +24,8 @@ data class {{Record}}(
 /**
  * The action {{route}} on the whole collection of {{pluralWords}} (`POST /api/v1/{{path}}/actions/{{route}}`, permission
  * `{{Permission}}`). Write what it does in [run]: go through the {{pluralWords}} (and call another module or an outside
- * service through its interface), save through the store and record the audit entry in the same unit of work, so the
- * change and its entry commit together. A refusal is an exception with a code of the module's manifest (`errors`).
+ * service through its interface), save through a store and record the audit entry in the same unit of work, so the
+ * change and its entry commit together. Ask for the stores it needs in the constructor, and in the bean beside the controller. A refusal is an exception with a code of the module's manifest (`errors`).
  */
 class {{ActionClass}}(
     private val unitOfWork: UnitOfWork,
