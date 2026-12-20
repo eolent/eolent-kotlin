@@ -52,6 +52,7 @@ application's `src/test/kotlin/`.
    MCP tool `add_migration`; write the change in both databases' files), the domain entity, the use case and `Fields`
    for the body, the controller's response, `entities/<Entity>.json`, the test. Then `eolent web sync` if there is a web project.
 4. **An action on a row**: `java eolent/Eolent.java action add {{Module}} <Entity> <verb> [--request note:string,force:bool] [--response entity|<Record>]`
+   On the whole collection instead (`POST /api/v1/<plural>/actions/<verb>`, for example a sync): add `--collection` and `--response <Record>`; the use case takes no row and answers the record.
    (MCP tool `add_action`) writes `POST /api/v1/<plural>/{id}/actions/<verb>`, its request and answer, the permission
    `{{Module}}.<Plural>.<Verb>` after the entity's own, the manifest operation, the use case `<Entity><Verb>Action` to
    fill in, and a test with and without the permission.

@@ -8,8 +8,10 @@ import java.util.Locale
 
 /**
  * `eolent action add <Module> <Entity> <verb> [--request name:type[:required|:<length>|:precision=P,S],...]
- * [--response entity|<Record>]`: an action on one row of an entity (hub plan client-of-an-outside-service, decision 2),
- * `POST /api/v1/<plural>/{id}/actions/<verb>`, with its request and answer, the permission `<Module>.<Plural>.<Verb>`
+ * [--collection] [--response entity|<Record>]`: an action on one row of an entity (hub plan client-of-an-outside-service,
+ * decision 2), `POST /api/v1/<plural>/{id}/actions/<verb>`, or with `--collection` on the whole collection (hub plan
+ * collection-actions-and-failure-kinds, decisions 1 and 2), `POST /api/v1/<plural>/actions/<verb>`, with its request and
+ * answer, the permission `<Module>.<Plural>.<Verb>`
  * after the entity's own, the manifest operation, the use case to fill in, its bean, and a test with and without the
  * permission.
  */
@@ -28,16 +30,28 @@ internal class ActionAdd(
         val (found, foundProblem) = found(module, entity)
         if (foundProblem != null) return failed(foundProblem)
         val (manifest, plural, path) = found!!
-        val action = Action(module, entity, plural, path, verb, request, args.option("response")?.takeIf { it != ENTITY })
+        val collection = args.flag("collection")
+        val action = Action(module, entity, plural, path, verb, request, args.option("response")?.takeIf { it != ENTITY }, collection)
+        kindProblem(manifest, action)?.let { return failed(it) }
         val plan = FilePlan(workingDirectory, args.dryRun)
-        val secrets = answerSecrets(plan, module, action)
+        val secrets = !collection && answerSecrets(plan, module, action)
         val seeded = Isolation.seeded(app)
-        val tests =
-            ReferenceTests(DefinitionReader.referred(module, manifest, entity), module.pkg, create = false) {
-                DefinitionReader.referred(module, manifest, it)
-            }
-        val flags = action.flags(secrets) + tests.flags() + Isolation.flags(seeded, EntityOperations())
-        plan.template("action", TemplateEngine(action.values(secrets) + tests.values(), flags))
+        if (collection) {
+            plan.template(
+                "collection-action",
+                TemplateEngine(
+                    action.values(secrets),
+                    action.flags(secrets) + Isolation.flags(seeded, EntityOperations()),
+                ),
+            )
+        } else {
+            val tests =
+                ReferenceTests(DefinitionReader.referred(module, manifest, entity), module.pkg, create = false) {
+                    DefinitionReader.referred(module, manifest, it)
+                }
+            val flags = action.flags(secrets) + tests.flags() + Isolation.flags(seeded, EntityOperations())
+            plan.template("action", TemplateEngine(action.values(secrets) + tests.values(), flags))
+        }
         addToManifest(manifest, action)
         val manifestPath = workingDirectory.relativize(module.manifest).toString()
         plan.change(manifestPath, Manifests.text(manifest), "the permission ${action.permission} and the operation ${action.operationId}")
@@ -46,8 +60,13 @@ internal class ActionAdd(
         val next =
             listOfNotNull(
                 Isolation.hint(app, seeded),
-                "write what the action does in ${action.className}.run: change the $entity, call another service through its " +
-                    "interface, save through the store and record the audit entry in the same unit of work",
+                if (collection) {
+                    "write what the action does in ${action.className}.run: go through the ${action.plural}, call another service " +
+                        "through its interface, save through the store and record the audit entry in the same unit of work"
+                } else {
+                    "write what the action does in ${action.className}.run: change the $entity, call another service through its " +
+                        "interface, save through the store and record the audit entry in the same unit of work"
+                },
                 "grant ${action.permission} to the roles that may run it (POST ${action.route()})",
                 "./gradlew build    (the generated test runs on a real database)",
             )
@@ -60,6 +79,19 @@ internal class ActionAdd(
         val (module, entity, verb) = Triple(words.getOrNull(MODULE_AT), words.getOrNull(ENTITY_AT), words.getOrNull(VERB_AT))
         val response = args.option("response") ?: ENTITY
         if (module == null || entity == null || verb == null) return null to "give the module, the entity and the verb: $SHAPE"
+        if (args.flag("collection")) {
+            when {
+                args.option("response") == null -> {
+                    return null to
+                        "--collection needs --response <Record>: the action answers a record of its own, there is no one row to answer with"
+                }
+
+                response == ENTITY -> {
+                    return null to
+                        "--response entity is refused for a collection action: there is no one row to answer with; name a record (--response SyncResult)"
+                }
+            }
+        }
         shapeProblem(words, listOf(module, entity), verb, response)?.let { return null to it }
         val pascal = verb.split('-').joinToString("") { it.replaceFirstChar { c -> c.uppercase(Locale.ROOT) } }
         return namesProblem(entity, pascal, response)?.let { null to it } ?: (Triple(module, entity, pascal) to null)
@@ -229,6 +261,7 @@ internal class ActionAdd(
         val verb: String,
         val request: List<EntityField>,
         val record: String?,
+        val collection: Boolean = false,
     ) {
         val className = "$entity${verb}Action"
         val route = EntityNames.words(verb).joinToString("-")
@@ -236,7 +269,7 @@ internal class ActionAdd(
         val operationId = EntityNames.camel(module.kebab) + plural + verb
         val idParam = entity.replaceFirstChar { it.lowercase(Locale.ROOT) } + "Id"
 
-        fun route(): String = "/api/v1/$path/{$idParam}/actions/$route"
+        fun route(): String = if (collection) "/api/v1/$path/actions/$route" else "/api/v1/$path/{$idParam}/actions/$route"
 
         fun flags(secrets: Boolean): Set<String> =
             setOfNotNull(
@@ -255,6 +288,7 @@ internal class ActionAdd(
                     "entity" to variable,
                     "entityWords" to EntityNames.words(entity).joinToString(" "),
                     "plural" to plural.replaceFirstChar { it.lowercase(Locale.ROOT) },
+                    "pluralWords" to EntityNames.words(plural).joinToString(" "),
                     "path" to path,
                     "route" to route,
                     "Permission" to permission,
@@ -313,6 +347,27 @@ internal class ActionAdd(
         val VERB = Regex("^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)*$")
         val RESERVED = setOf("Read", "Create", "Update", "Delete")
         val NODES: JsonNodeFactory = JsonNodeFactory.instance
+
+        // A verb is a row action or a collection action of an entity, never both (one permission, one verb); a collection action
+        // is on a top-level entity (a path with no parent in it).
+        fun kindProblem(
+            manifest: ObjectNode,
+            action: Action,
+        ): String? {
+            if (action.collection && action.path.contains('{')) {
+                return "--collection is for a top-level entity: ${action.entity} is under ${action.path}"
+            }
+            val suffix = "/actions/${action.route}"
+            val other =
+                manifest["operations"]?.firstOrNull {
+                    it["entity"]?.asString() == action.entity &&
+                        it["method"]?.asString() == "POST" &&
+                        it["path"]?.asString().orEmpty().endsWith(suffix) &&
+                        it["path"].asString() != action.route()
+                } ?: return null
+            val kind = if (action.collection) "a row action" else "a collection action"
+            return "${action.verb} is already $kind of ${action.entity} (${other["path"].asString()}): a verb is one or the other"
+        }
 
         // A request field is a plain value: no secret (a credential is a setting), reference, fixed values, default or server.
         fun plain(field: EntityField): Boolean =

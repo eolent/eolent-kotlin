@@ -279,6 +279,14 @@ jobs:
           java eolent/Eolent.java action add Supply Booking confirm --request note:string:200,force:bool:required
           java eolent/Eolent.java action add Supply Supplier refresh-availability --response RefreshResult
           java eolent/Eolent.java action add Vault Source rotate
+          # An action on a whole collection (decisions 1 and 2 of the collection-actions plan): a literal path, a record as the answer.
+          java eolent/Eolent.java action add Supply Supplier sync --collection --request note:string:200,force:bool:required --response SyncResult
+          java eolent/Eolent.java action add Vault Source reload --collection --response ReloadResult
+          java eolent/Eolent.java action add Supply Supplier sync --collection --request note:string:200,force:bool:required --response SyncResult --json > "$RUNNER_TEMP/collection-action.json"
+          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/collection-action.json"
+          if java eolent/Eolent.java action add Supply Supplier sync --response X; then echo "a row action with the verb of a collection action must be refused"; exit 1; fi
+          if java eolent/Eolent.java action add Supply Supplier refresh-availability --collection --response X; then echo "a collection action with the verb of a row action must be refused"; exit 1; fi
+          if java eolent/Eolent.java action add Supply Supplier cleanup --collection; then echo "a collection action without a record must be refused"; exit 1; fi
           java eolent/Eolent.java action add Supply Booking confirm --request note:string:200,force:bool:required --json > "$RUNNER_TEMP/action.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/action.json"
       - name: Files on records (attachments add on an entity that exists, and attachments on a new entity; their tests run in the build below)

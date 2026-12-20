@@ -367,6 +367,7 @@ internal object Inputs {
     /** The command line words of add_action's request (one --request of name:type[:options] items) and response. */
     fun actionWords(arguments: Map<String, Any?>): List<String> {
         val words = mutableListOf<String>()
+        if (arguments["collection"] == true) words += "--collection"
         fields(arguments["request"]).takeIf { it.isNotEmpty() }?.let { words += listOf("--request", it.joinToString(",")) }
         Arguments.text(arguments, "response")?.let { words += listOf("--response", it) }
         return words

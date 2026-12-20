@@ -152,6 +152,12 @@ java eolent/Eolent.java action add Supply Supplier refresh-availability --respon
   for what a person starts on one row (confirm a booking, refresh a supplier): its request (`--request`), its answer (the
   entity, or `--response <Record>`), the permission `<Module>.<Plural>.<Verb>`, the use case to fill in and a test. The
   action calls the client of the service through its interface; a credential is a setting, never a field of the request.
+  With `--collection` it is an action on the whole collection instead (`POST /api/v1/<plural>/actions/<verb>`, for
+  example a sync of the catalogue): `--response <Record>` is required (there is no one row to answer with, so
+  `--response entity` is refused), the use case takes the request only and returns the record, and the action answers
+  `200` (a `202` is written by hand). A verb is a row action or a collection action of an entity, never both.
+  The generated operation is not marked idempotent, like a row action: a retry runs it again, so write the use case to
+  be safe to repeat (the same sync over the same data changes nothing the second time).
 - Tests of the sync's rules run over `Memory<Entity>Store` (in the application's test sources) and a fake of the
   client's interface; the generated API tests run on the real database.
 
