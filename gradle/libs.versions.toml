@@ -7,7 +7,7 @@
 eolent-react = "0.2.0-alpha.13"
 eolent-web = "0.2.0-alpha.13"
 kotlin = "2.5.0"
-spring-boot = "4.2.0"
+spring-boot = "4.2.1"
 spring-dependency-management = "1.1.7"
 spotless = "8.12.0"
 detekt = "2.0.0-alpha.7"
@@ -17,7 +17,7 @@ json-schema-validator = "3.0.9"
 # The MCP server of the command line (eolent mcp): the official Java SDK (hub ADR 0005/0014 rows).
 mcp = "2.2.1"
 icu4j = "79.1"
-springdoc = "3.2.1"
+springdoc = "3.3.0"
 # The public holidays of the built-in working-day calendars (hub ADR 0014 row Jollyday; JAXB binding).
 jollyday = "2.25.0"
 # Retries and the circuit breaker of outgoing calls (hub ADR 0014 row Resilience4j).
@@ -25,7 +25,7 @@ resilience4j = "2.4.0"
 # Tests only: a receiver verifies the webhooks module's signatures (hub ADR 0014 row standardwebhooks).
 standardwebhooks = "1.4.2"
 # The S3 client of the files module (hub ADR 0005 row software.amazon.awssdk:s3; Apache-2.0).
-aws-sdk = "2.46.7"
+aws-sdk = "2.61.3"
 
 [libraries]
 aws-sdk-s3 = { module = "software.amazon.awssdk:s3", version.ref = "aws-sdk" }
