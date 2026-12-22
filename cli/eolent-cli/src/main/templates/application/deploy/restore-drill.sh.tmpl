@@ -44,7 +44,7 @@ if has_keys; then
   keys="$(keys_of_dump "$(abspath "$key_dir")" "$dump")"
   [ -f "$keys" ] && [ -f "$keys.sha256" ] || fail "the key backup $(basename "$keys") of this dump is missing."
   [ "$(sha256_of "$keys")" = "$(cut -d' ' -f1 < "$keys.sha256")" ] || fail "the checksum of the key backup $(basename "$keys") does not match."
-  tar -tf "$keys" | grep -q '\.key$' || fail "the key backup $(basename "$keys") holds no key."
+  tar -tf "$keys" | grep '\.key$' >/dev/null || fail "the key backup $(basename "$keys") holds no key."
   key_note=" Its key ring ($(tar -tf "$keys" | grep -c '\.key$') key(s)) is backed up and intact."
 fi
 [ -f "$dump.counts" ] || fail "the manifest $dump.counts is missing."

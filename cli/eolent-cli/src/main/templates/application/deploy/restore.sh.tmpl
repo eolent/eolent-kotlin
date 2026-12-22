@@ -56,7 +56,8 @@ if [ "$yes" != 1 ]; then
 fi
 {{#PostgreSql}}
 dc cp "$dump" database:/tmp/eolent-restore.dump >/dev/null 2>&1 || die "Could not copy the dump into the database container: nothing was changed."
-dump_holds_files() { dc exec -T database pg_restore --list /tmp/eolent-restore.dump 2>/dev/null | grep -q ' TABLE public eolent_files '; }
+# No `grep -q` after a pipe here: under pipefail it quits at the first match, pg_restore can die of SIGPIPE, and the pipeline then says "no files".
+dump_holds_files() { dc exec -T database pg_restore --list /tmp/eolent-restore.dump 2>/dev/null | grep ' TABLE public eolent_files ' >/dev/null; }
 {{/PostgreSql}}
 {{#MySql}}
 dump_holds_files() { grep -q 'CREATE TABLE `eolent_files`' "$dump"; }
