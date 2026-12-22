@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Changed:** `hub-ref.txt` moved to the hub commit that adds the conformance category sign-in reset (no hub copy changed), and the sample host's conformance jobs run it: they claim `signInReset` and seed two users of tenant A (an administrator and a delegate). No product code changed.
+
 **Changed:** the generated application's `DEPLOYMENT.md` and `AGENTS.md` say how to deploy to a hosting Console with `eolent login` and `eolent deploy`, and what the `login_status` and `deploy` tools expect of an agent.
 
 **Added:** the command line deploys: `eolent login <Console address>`, `eolent login status`, `eolent logout` and `eolent deploy` (hub tool contract `login_status` and `deploy`; `hub-ref.txt` moved to the commit that has them), and the MCP server's tools `login_status` and `deploy`, so that an agent in a Kotlin application can put it online at a hosting Console. It works as eolent-dotnet's does and shares its `~/.eolent/credentials.json`. Signing in needs a person at a browser, so there is no tool for it; `deploy` never takes a secret's value from an argument. Two `eolent deploy` runs at once on one sign-in can both renew a rotating refresh token, and the second may be refused: run `eolent login` again then.

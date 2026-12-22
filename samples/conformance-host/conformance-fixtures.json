@@ -81,7 +81,8 @@
       "incomingWebhooks",
       "describedResponses",
       "files",
-      "recordAccess"
+      "recordAccess",
+      "signInReset"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -175,6 +176,18 @@
       "auditor": {
         "tokenEnv": "EOLENT_TOKEN_RA_AUDITOR",
         "userId": "0192f000-0000-7000-8000-0000000000c6"
+      }
+    }
+  },
+  "signInReset": {
+    "principals": {
+      "admin": {
+        "tokenEnv": "EOLENT_TOKEN_SR_ADMIN",
+        "userId": "0192f000-0000-7000-8000-0000000000d1"
+      },
+      "delegate": {
+        "tokenEnv": "EOLENT_TOKEN_SR_DELEGATE",
+        "userId": "0192f000-0000-7000-8000-0000000000d2"
       }
     }
   }
