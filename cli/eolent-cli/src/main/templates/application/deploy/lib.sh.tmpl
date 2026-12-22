@@ -18,7 +18,7 @@ dc() { docker compose --env-file .env "$@"; }
 die() { echo "$*" >&2; exit 1; }
 abspath() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s\n' "$CALLER_DIR/$1" ;; esac; }
 env_value() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2-; }
-database_running() { dc ps --status running --services 2>/dev/null | grep -qx database; }
+database_running() { dc ps --status running --services 2>/dev/null | grep -x database >/dev/null; }
 
 # A SHA-256 of a file on this machine (Linux has sha256sum, macOS shasum).
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }

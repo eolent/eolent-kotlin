@@ -197,7 +197,7 @@ backups="$(dirname "$dump")"
 echo "ok    backup.sh lists the files of the dump with their checksums and copies them (deploy/backups/files)"
 keys_tar="$key_backups/$(basename "$dump" .dump).keys.tar"
 [[ -f "$keys_tar" && -f "$keys_tar.sha256" ]] || fail "backup.sh did not copy the key ring to KEY_BACKUP_DIR"
-tar -tf "$keys_tar" | grep -qx 'kit-check.key' || fail "the key backup does not hold the key"
+tar -tf "$keys_tar" | grep -x 'kit-check.key' >/dev/null || fail "the key backup does not hold the key"
 [[ "$(ls -l "$keys_tar" | cut -c1-10)" == "-rw-------" ]] || fail "the key backup is readable by others: $(ls -l "$keys_tar")"
 echo "ok    a backup while writes arrive: $(basename "$dump")"
 
