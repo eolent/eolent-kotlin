@@ -57,9 +57,16 @@ fi
 {{#PostgreSql}}
 dc cp "$dump" database:/tmp/eolent-restore.dump >/dev/null 2>&1 || die "Could not copy the dump into the database container: nothing was changed."
 # No `grep -q` after a pipe here: under pipefail it quits at the first match, pg_restore can die of SIGPIPE, and the pipeline then says "no files".
-dump_holds_files() { dc exec -T database pg_restore --list /tmp/eolent-restore.dump 2>/dev/null | grep ' TABLE public eolent_files ' >/dev/null; }
+# A listing that fails is an error, not "no files": the caller would skip its refusal and go on.
+dump_holds_files() {
+  local listing
+  listing="$(dc exec -T database pg_restore --list /tmp/eolent-restore.dump 2>&1)" \
+    || die "The dump could not be listed ($(printf '%s' "$listing" | head -n 1)): nothing was changed."
+  printf '%s\n' "$listing" | grep ' TABLE public eolent_files ' >/dev/null
+}
 {{/PostgreSql}}
 {{#MySql}}
+# MySQL: the dump is a file read directly, not through a pipe, so there is no SIGPIPE; an unreadable dump is caught by the checks below.
 dump_holds_files() { grep -q 'CREATE TABLE `eolent_files`' "$dump"; }
 {{/MySql}}
 # The files of records: what the dump lists must be in the folder `files` next to it, with the right checksums, before
