@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "files",
-  "version": "0.2.0-alpha.13",
+  "version": "0.2.0-alpha.14",
   "displayName": "Files",
   "description": "Stores the files that other modules attach to their records (spec/files.md). It has no HTTP operations: they belong to the module of the record.",
   "settings": [
