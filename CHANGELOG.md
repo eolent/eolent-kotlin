@@ -5,6 +5,15 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.14
+
+The command line deploys to a hosting Console (`eolent login`, `eolent logout`, `eolent deploy`, and the MCP tools `login_status` and `deploy`), actions on a whole collection (with a button on the list screen), a new permission for giving a new address when a sign-in is reset, and the reason of a refused sign-in in the log. This release brings the Kotlin stack to the version of eolent-dotnet and eolent-react, which are already at `0.2.0-alpha.14`.
+
+**Upgrade from `0.2.0-alpha.13`** (once `0.2.0-alpha.14` is on Maven Central; until then keep `0.2.0-alpha.13`):
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.14` and the SHA-256 of the published `eolent-cli` jar, which the release run's `stage` job prints).
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.14 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.14`, then `npm install` and its tests.
+- Reset of a sign-in with a new e-mail address: only a caller who holds `Identity.Users.ResetSignIn.NewAddress` may give one (the tenant administrator role holds it; see the entry below). Grant it on purpose to any other role that needs it.
+
 **Changed:** `hub-ref.txt` moved to the hub commit that adds the conformance category sign-in reset (no hub copy changed), and the sample host's conformance jobs run it: they claim `signInReset` and seed two users of tenant A (an administrator and a delegate). No product code changed.
 
 **Changed:** the generated application's `DEPLOYMENT.md` and `AGENTS.md` say how to deploy to a hosting Console with `eolent login` and `eolent deploy`, and what the `login_status` and `deploy` tools expect of an agent.
