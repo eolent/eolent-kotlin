@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.kernel.settings.Settings
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.springframework.beans.factory.InitializingBean
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
@@ -33,9 +34,10 @@ data class QueueMailRequest(
  * What the hub's `mail` category needs of the sample (`spec/mail.md` section 6): a test-only operation outside `/api/` that
  * queues a message through the mail sender in a unit of work, as a module would, or abandons the unit of work when the body
  * says `"rollback": true`. It needs a signed-in tenant principal and takes no sender (the `From` is the settings'), and the
- * host refuses to start with it under a production profile.
+ * host refuses to start with it under a production profile. It exists only when `EOLENT_MAIL_SMTP_PORT` is set.
  */
 @RestController
+@ConditionalOnProperty("EOLENT_MAIL_SMTP_PORT")
 class MailConformanceController(
     private val sender: MailSender,
     private val unitOfWork: UnitOfWork,
