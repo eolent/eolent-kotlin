@@ -37,8 +37,11 @@ public class Role(
         /** The name of the built-in Everyone role, reserved in every tenant. */
         public const val EVERYONE_NAME: String = "Everyone"
 
-        /** The id the Everyone role has in every tenant: it is not stored, so its id is the same constant everywhere. */
-        public val EVERYONE_ID: UUID = UUID.fromString("00000000-0000-4000-8000-00000000e001")
+        /**
+         * The id the Everyone role has in every tenant: it is not stored, so its id is the same constant everywhere. The
+         * hub contract (`spec/permissions.md`) fixes the value; a change starts with a hub pull request.
+         */
+        public val EVERYONE_ID: UUID = UUID.fromString("e0000000-0000-4000-8000-000000000001")
 
         /**
          * The start of the names of the development seed's own roles (`seed:<principal id>`), tenant and host: reserved
