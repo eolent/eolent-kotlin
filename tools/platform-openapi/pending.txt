@@ -1,3 +1,1 @@
 # Platform operations of eolent-react's platform.v1.json not built yet (KOTLIN-SPRING-PLAN K5); each PR that builds one removes it.
-# Built here, not yet described by the kit (people picker, plan step P4 in eolent-react); remove with the kit update.
-identityPeopleList
