@@ -60,6 +60,11 @@ public class IdentityRoleGrants(
         userId: UUID,
     ): Boolean = assignments.isAdministrator(tenantId, userId)
 
+    override fun isActiveUser(
+        tenantId: UUID,
+        userId: UUID,
+    ): Boolean = assignments.isActiveUser(tenantId, userId)
+
     override fun hostGrants(principalId: UUID): Set<PermissionName> =
         host
             ?.permissionsOf(principalId)

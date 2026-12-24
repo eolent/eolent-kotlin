@@ -23,6 +23,16 @@ public interface RoleGrants {
         userId: UUID,
     ): Boolean
 
+    /**
+     * True when the user [userId] is an **active** user of [tenantId]: the one condition of the built-in Everyone role
+     * (section 2). An invited or a disabled user, an agent and an unknown id are not. Answered locally, never by an external
+     * source. The default is false, for a source that knows no users: nobody then holds the Everyone permissions.
+     */
+    public fun isActiveUser(
+        tenantId: UUID,
+        userId: UUID,
+    ): Boolean = false
+
     /** The union of the permissions granted to the host-level roles of the host principal [principalId]. */
     public fun hostGrants(principalId: UUID): Set<PermissionName>
 
@@ -32,7 +42,7 @@ public interface RoleGrants {
 
 /**
  * Effective permissions and permission checks (hub `spec/permissions.md` sections 1 and 2): exact match, no hierarchy,
- * administrators computed from [catalog] at check time, an agent bounded by the user it acts for, host permissions
+ * administrators and the Everyone role computed from [catalog] at check time, an agent bounded by the user it acts for, host permissions
  * only for host principals, and only declared permissions counted.
  *
  * [hostTenantPermissions] (off by default) lets a host principal's host-level roles name tenant permissions, which
@@ -65,6 +75,9 @@ public class AccessEvaluator(
         permission: PermissionName,
     ): Boolean {
         catalog.definitionOf(permission)
+        // An Everyone permission is answered here, locally: with an external grant source the check then needs no call to
+        // it, so an outage of the source does not block it (section 2). Any other check goes the ordinary way.
+        if (heldThroughEveryone(caller, tenantId, permission)) return true
         return permission in effectivePermissions(caller, tenantId)
     }
 
@@ -75,6 +88,30 @@ public class AccessEvaluator(
         permission: PermissionName,
     ) {
         if (!holds(caller, tenantId, permission)) throw PlatformException(PlatformErrors.FORBIDDEN)
+    }
+
+    // True only when the Everyone role gives [permission] to [caller] now: an active user of its own tenant holds it; an agent
+    // holds it when the user it acts for is active and the permission was granted to the agent itself (the intersection).
+    private fun heldThroughEveryone(
+        caller: Caller,
+        tenantId: UUID?,
+        permission: PermissionName,
+    ): Boolean {
+        if (permission !in catalog.everyonePermissions || tenantId == null || tenantId != caller.tenantId) return false
+        return when (caller.kind) {
+            PrincipalKind.USER -> {
+                grants.isActiveUser(tenantId, caller.id)
+            }
+
+            PrincipalKind.AGENT -> {
+                caller.onBehalfOf?.let { grants.isActiveUser(tenantId, it) } == true &&
+                    permission in declared(grants.tenantGrants(tenantId, caller.id), PermissionScope.TENANT)
+            }
+
+            PrincipalKind.HOST -> {
+                false
+            }
+        }
     }
 
     private fun host(
@@ -92,7 +129,10 @@ public class AccessEvaluator(
         tenantId: UUID,
     ): Set<PermissionName> {
         if (grants.isTenantAdministrator(tenantId, caller.id)) return catalog.tenantPermissions
-        return declared(grants.tenantGrants(tenantId, caller.id), PermissionScope.TENANT)
+        val granted = declared(grants.tenantGrants(tenantId, caller.id), PermissionScope.TENANT)
+        // The Everyone role: every active user, evaluated now and not stored (section 2). No query when no module declares one.
+        if (catalog.everyonePermissions.isEmpty() || !grants.isActiveUser(tenantId, caller.id)) return granted
+        return (granted + catalog.everyonePermissions).toSortedSet()
     }
 
     private fun agent(

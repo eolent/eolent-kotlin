@@ -121,6 +121,15 @@ public interface RoleAssignmentStore {
         tenantId: UUID,
         principalId: UUID,
     ): Boolean
+
+    /**
+     * Whether [principalId] is a user of [tenantId] whose status is active: the holder of the built-in Everyone role. An
+     * invited or disabled user, an agent (no user row) and an unknown id are not.
+     */
+    public fun isActiveUser(
+        tenantId: UUID,
+        principalId: UUID,
+    ): Boolean
 }
 
 public class IdentityStores(
