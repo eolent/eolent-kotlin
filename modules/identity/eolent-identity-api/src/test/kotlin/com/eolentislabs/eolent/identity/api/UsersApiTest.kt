@@ -144,12 +144,14 @@ class UsersApiTest
                 assignments.seed(id, "seeded@example.com", administrator, permissions.toList())
             }
 
+            // What the seed gave: every active user also holds the Everyone role's permission, which the seed does not give.
             fun held() =
                 call("GET", "/api/v1/me/access", caller = seeded)
                     .body!!
                     .get("permissions")
                     .items()
                     .map { it.stringValue() }
+                    .filter { it != "Identity.People.Read" }
             seed(false, "Identity.Roles.Read", "Identity.Users.Read")
             assertEquals(listOf("Identity.Roles.Read", "Identity.Users.Read"), held())
             seed(false, "Identity.Users.Read")

@@ -51,6 +51,12 @@
       "description": "Give a new e-mail address when resetting a sign-in; whoever controls it signs in as that person."
     },
     {
+      "name": "Identity.People.Read",
+      "displayName": "See the names of the people of this tenant",
+      "description": "See the display names of the active people of this tenant, to pick one. Held by every active user through the Everyone role; it has no parent, so granting Identity.Users never includes it.",
+      "heldByEveryone": true
+    },
+    {
       "name": "Identity.Roles",
       "displayName": "Role management"
     },
@@ -554,6 +560,15 @@
       "path": "/api/v1/users",
       "description": "The users of the current tenant, newest first; filter[status]=invited, active or disabled; q searches e-mail address and display name.",
       "permission": "Identity.Users.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
+      "operationId": "identityPeopleList",
+      "method": "GET",
+      "path": "/api/v1/people",
+      "description": "The active people of the current tenant, names only (id and display name), by display name; q matches the display name, never an e-mail address.",
+      "permission": "Identity.People.Read",
       "tenancy": "tenantScoped",
       "entity": "Principal"
     },

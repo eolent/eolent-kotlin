@@ -80,6 +80,7 @@ import javax.sql.DataSource
     IdentityDepartmentsConfiguration::class,
     AccessController::class,
     UsersController::class,
+    PeopleController::class,
     TenantAdministratorsController::class,
     IdentityUsersConfiguration::class,
     IdentitySignInConfiguration::class,
