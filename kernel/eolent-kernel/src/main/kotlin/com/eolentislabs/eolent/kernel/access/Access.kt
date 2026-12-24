@@ -26,7 +26,8 @@ public interface RoleGrants {
     /**
      * True when the user [userId] is an **active** user of [tenantId]: the one condition of the built-in Everyone role
      * (section 2). An invited or a disabled user, an agent and an unknown id are not. Answered locally, never by an external
-     * source. The default is false, for a source that knows no users: nobody then holds the Everyone permissions.
+     * source. The default is false, for a source that knows no users: nobody then holds the Everyone permissions. The default keeps existing implementations compiling;
+     * an implementation that knows the tenant's users MUST override it, or every active user silently loses the Everyone permissions.
      */
     public fun isActiveUser(
         tenantId: UUID,
