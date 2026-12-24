@@ -119,6 +119,13 @@ public class ExternalRoleGrants(
         userId: UUID,
     ): Boolean = identity.isTenantAdministrator(tenantId, userId)
 
+    // The Everyone role is not a role assignment: the host knows who is active, so it is answered here, with no call to the
+    // source and no cache (hub spec/permissions.md section 2).
+    override fun isActiveUser(
+        tenantId: UUID,
+        userId: UUID,
+    ): Boolean = identity.isActiveUser(tenantId, userId)
+
     override fun hostGrants(principalId: UUID): Set<PermissionName> =
         subjects.ofOperator(principalId)?.let { granted(null, principalId, it, ExternalScope.HOST) }.orEmpty()
 

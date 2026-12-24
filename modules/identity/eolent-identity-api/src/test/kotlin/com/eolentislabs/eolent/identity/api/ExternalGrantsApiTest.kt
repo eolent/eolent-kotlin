@@ -2,8 +2,14 @@ package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.data.SqlVendor
 import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
+import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.access.PermissionName
+import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.web.DiscoveredModules
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.BeforeEach
@@ -12,6 +18,7 @@ import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Bean
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
@@ -25,16 +32,22 @@ import java.net.URLDecoder
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A host whose grants are the identity module's own, so the external source is the one in use. */
 @SpringBootConfiguration(proxyBeanMethods = false)
 @EnableAutoConfiguration
-open class ExternalGrantsTestApplication
+open class ExternalGrantsTestApplication {
+    // The identity module declares an Everyone permission, as the people picker will (see EveryoneTestApplication).
+    @Bean
+    open fun everyoneTestModules(): DiscoveredModules = modulesWithPeopleRead()
+}
 
 /** A company's permission service, in the test: who may do which verb on which resource, or failing on purpose. */
 private object PermissionService {
@@ -46,6 +59,9 @@ private object PermissionService {
     @Volatile
     var failing: Boolean = false
 
+    /** How many questions the service has been asked. */
+    val calls: AtomicInteger = AtomicInteger()
+
     val server: HttpServer by lazy {
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/check") { exchange ->
@@ -53,6 +69,7 @@ private object PermissionService {
                     exchange.requestURI.rawQuery
                         .split('&')
                         .associate { part -> part.substringBefore('=') to URLDecoder.decode(part.substringAfter('='), Charsets.UTF_8) }
+                calls.incrementAndGet()
                 tenants[query["subject"].orEmpty()] = query["tenant"].orEmpty()
                 val (status, body) =
                     if (failing) {
@@ -99,6 +116,7 @@ class ExternalGrantsApiTest
         private val dispatcher: OutboxDispatcher,
         private val dataSource: DataSource,
         private val modules: ModuleSet,
+        private val access: AccessEvaluator,
     ) {
         private val mapper = JsonMapper.builder().build()
 
@@ -226,6 +244,41 @@ class ExternalGrantsApiTest
             PermissionService.allowed += "$subject|users|view"
             PermissionService.failing = true
             assertEquals(503, status(token, "/api/v1/users"))
+        }
+
+        @Test
+        fun `case 10 - with the permission service down an active user still passes an Everyone check, and other checks are a 503`() {
+            val subject = person()
+            val token = providerToken(subject, "$subject@alpha.example", verified = true)
+            PermissionService.allowed += "$subject|users|view"
+            // The service is up: the access endpoint merges the Everyone permission with what the service allows.
+            val body =
+                client
+                    .get()
+                    .uri("/api/v1/me/access")
+                    .headers { it.setBearerAuth(token) }
+                    .exchange()
+                    .returnResult(String::class.java)
+                    .responseBody
+            val view = mapper.readTree(body)
+            assertEquals(listOf("Identity.People.Read", "Identity.Users.Read"), view.get("permissions").texts())
+            val caller = Caller(PrincipalKind.USER, UUID.fromString(view.get("userId").stringValue()), TENANT)
+            PermissionService.failing = true
+            val asked = PermissionService.calls.get()
+            assertTrue(access.holds(caller, TENANT, PEOPLE_READ), "answered locally while the service is down")
+            assertEquals(asked, PermissionService.calls.get(), "an Everyone check does not call the service, and keeps no cache")
+            assertEquals(503, status(token, "/api/v1/users"))
+            assertEquals(503, status(token, "/api/v1/me/access"))
+            val failure =
+                assertFailsWith<PlatformException> {
+                    access.holds(
+                        caller,
+                        TENANT,
+                        com.eolentislabs.eolent.kernel.access
+                            .PermissionName("Identity.Users.Read"),
+                    )
+                }
+            assertEquals(503, failure.type.status)
         }
 
         // The denied attempts of the users list in tenant A, once the recording (in the background, then through the outbox)
