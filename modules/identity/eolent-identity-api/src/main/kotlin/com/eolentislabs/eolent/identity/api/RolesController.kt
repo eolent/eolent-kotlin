@@ -41,7 +41,10 @@ import java.time.Instant
 import java.util.UUID
 import io.swagger.v3.oas.annotations.parameters.RequestBody as SwaggerRequestBody
 
-/** A role, as the API shows it: with its permissions (every tenant permission for the administrator role). */
+/**
+ * A role, as the API shows it: with its permissions (every tenant permission for the administrator role, those declared as
+ * held by everyone for the Everyone role).
+ */
 public data class RoleResponse(
     val id: UUID,
     val name: String,

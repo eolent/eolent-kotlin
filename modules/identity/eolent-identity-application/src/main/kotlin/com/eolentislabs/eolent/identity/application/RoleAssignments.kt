@@ -9,6 +9,7 @@ import com.eolentislabs.eolent.kernel.access.PermissionCatalog
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.PermissionScope
 import com.eolentislabs.eolent.kernel.audit.AuditKind
+import com.eolentislabs.eolent.kernel.errors.ModuleException
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.outbox.Outbox
@@ -39,7 +40,7 @@ public class RoleAssignments(
     ): Principal =
         unitOfWork.runRetryingConflicts { outbox ->
             val user = stores.principals.get(userId) ?: throw NotFoundException()
-            val role = stores.roles.get(roleId) ?: throw NotFoundException()
+            val role = assignable(roleId)
             rules.requireHeld(held, listOf(role))
             val before = rules.shown(user)
             // The user's new version is saved first: a concurrent change of its roles waits for this one, loses the
@@ -68,7 +69,7 @@ public class RoleAssignments(
     ) {
         rules.serializable(unitOfWork) { outbox ->
             val user = stores.principals.get(userId) ?: throw NotFoundException()
-            val role = stores.roles.get(roleId) ?: throw NotFoundException()
+            val role = assignable(roleId)
             if (role.isAdministrator) rules.requireHeld(held, listOf(role))
             if (role.id in roleIdsOf(user)) {
                 if (role.isAdministrator) rules.ensureAnotherAdministrator(user)
@@ -202,6 +203,13 @@ public class RoleAssignments(
         permissions.distinct().filter { it !in current }.forEach { stores.grants.add(role.id, it, now) }
         current.filter { it !in permissions }.forEach { stores.grants.remove(role.id, it) }
         return role
+    }
+
+    // The built-in Everyone role is held by every active user and is never given or taken (`409 Identity.Roles.SystemRole`, as
+    // for a change of the administrator role); it is not stored, so no store finds it.
+    private fun assignable(roleId: UUID): Role {
+        if (roleId == Role.EVERYONE_ID) throw ModuleException(RoleService.SYSTEM_ROLE)
+        return stores.roles.get(roleId) ?: throw NotFoundException()
     }
 
     private fun roleIdsOf(user: Principal): List<UUID> = stores.assignments.roleIdsOf(listOf(user.id))[user.id].orEmpty()
