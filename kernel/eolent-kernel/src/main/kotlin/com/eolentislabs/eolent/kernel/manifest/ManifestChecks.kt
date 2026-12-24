@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.kernel.manifest
 
+import com.eolentislabs.eolent.kernel.access.EveryonePermissions
 import com.eolentislabs.eolent.kernel.access.FeatureValueType
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.HttpStatuses
@@ -28,6 +29,7 @@ internal object ManifestChecks {
         checkDefaults(manifest, problems)
         checkPermissions(manifest, problems)
         checkOperations(manifest, problems)
+        checkEveryoneWrites(manifest, problems)
         checkAgentTools(manifest, problems)
         checkEntitiesAndEvents(manifest, options, problems)
         checkUi(manifest, problems)
@@ -135,6 +137,17 @@ internal object ManifestChecks {
     ) {
         val byName = manifest.permissions.associateBy { it.name }
         for (permission in manifest.permissions) {
+            if (permission.heldByEveryone) {
+                // The Everyone role holds tenant permissions of the spec's list only (spec/permissions.md section 2).
+                if (permission.scope != ManifestPermission.Scope.TENANT) {
+                    problems +=
+                        "permission \"${permission.name}\" is held by everyone but has scope \"host\"; only a tenant permission can be"
+                }
+                if (EveryonePermissions.LIST.none { it.value == permission.name }) {
+                    problems +=
+                        "permission \"${permission.name}\" is held by everyone but is not on the list in spec/permissions.md section 2"
+                }
+            }
             if (permission.parent != null && permission.parent !in byName) {
                 problems += "permission \"${permission.name}\" has undeclared parent \"${permission.parent}\""
             }
@@ -188,6 +201,30 @@ internal object ManifestChecks {
                         problems += "operation \"$id\" has tenancy \"${tenancyName(operation.tenancy)}\" but $entityTenancy"
                     }
                 }
+            }
+        }
+    }
+
+    // A permission held by everyone cannot change a boundTenant entity (spec/permissions.md section 2): the rule that nobody
+    // holds it outside the bound tenant is not overridden by a role every user holds.
+    private fun checkEveryoneWrites(
+        manifest: ModuleManifest,
+        problems: MutableList<String>,
+    ) {
+        val everyone =
+            manifest.permissions
+                .filter { it.heldByEveryone }
+                .map { it.name }
+                .toSet()
+        val bound =
+            manifest.entities
+                .filter { it.boundTenant }
+                .map { it.name }
+                .toSet()
+        for (operation in manifest.operations) {
+            if (operation.method != "GET" && operation.entity in bound && operation.permission in everyone) {
+                problems += "operation \"${operation.operationId}\" changes boundTenant entity \"${operation.entity}\" but its " +
+                    "permission \"${operation.permission}\" is held by everyone"
             }
         }
     }
