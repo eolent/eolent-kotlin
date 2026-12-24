@@ -5,6 +5,15 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.15
+
+The built-in Everyone role, on the same version as eolent-dotnet and eolent-react (the .NET kernel also gets `WithResponseDescription` for declared error responses; nothing changes here for it).
+
+**Upgrade from `0.2.0-alpha.14`** (once `0.2.0-alpha.15` is on Maven Central; until then keep `0.2.0-alpha.14`):
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.15` and the SHA-256 of the launcher jar, which `docs/getting-started.md` gives once the version is published).
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.15 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.15`, then `npm install` and its tests.
+- A client that lists the roles of a tenant sees one role more than before (the built-in Everyone role).
+
 **Added:** a permission declaration can set `heldByEveryone: true` (hub ADR 0038, plan `everyone-role`, step E3, part 1: the declaration and its checks; the role itself follows). A manifest is refused at load when a host permission sets it, when the permission is not on the list of the hub's `spec/permissions.md` section 2 (`Identity.People.Read` only; `EveryonePermissions.LIST`), or when an operation that is not a GET on a `boundTenant` entity uses such a permission. `hub-ref.txt` moved to the hub commit that has the property; the manifest schema copy changed with it.
 
 **Added:** the built-in Everyone role is evaluated (hub ADR 0038, step E3, part 2): every **active** user of a tenant holds the tenant permissions whose declaration sets `heldByEveryone`, with no grant, assignment or stored row; an invited or disabled user holds nothing, and a host principal never does. `AccessEvaluator` computes it at check time (no query while no installed module declares such a permission); `GET /api/v1/me/access` lists it among `permissions`. An agent still needs an explicit grant: it holds the intersection of its user's permissions (which now include the Everyone ones) and what was granted to it. **For code that implements `RoleGrants` (an implementation that knows the tenant's users must override `isActiveUser`; the false default keeps existing code compiling but would make every active user lose the Everyone permissions):** the interface gets `isActiveUser(tenantId, userId)`, false by default; `IdentityRoleGrants` answers it from the user's row (kind user, status active) and `ExternalRoleGrants` delegates to it, so with an external grant source an Everyone permission is answered locally, with no call to the source and no cache, and a source outage (`503`) does not block it; every other check still answers `503`. No production manifest declares the property yet.
