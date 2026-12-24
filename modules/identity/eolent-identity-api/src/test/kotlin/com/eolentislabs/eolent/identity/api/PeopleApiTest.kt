@@ -295,9 +295,12 @@ class PeopleApiTest
 
         @Test
         fun `case 6 - a page carries nextCursor and paging neither skips nor repeats a row, with a query too`() {
-            for (i in 0 until 23) person("Pat ${i % 5}", id = uuid(0x100 + i))
+            val pats = 23
+            for (i in 0 until pats) person("Pat ${i % 5}", id = uuid(0x100 + i))
+            // The people with no name: one with none, one whose name has an '@', and the seeded administrator.
             person(null, id = uuid(0x200))
             person("at@home", id = uuid(0x201))
+            val unnamed = 3
             for (query in listOf("", "pat", "PAT 3")) {
                 val seen = mutableListOf<Row>()
                 var cursor: String? = null
@@ -334,7 +337,7 @@ class PeopleApiTest
             }
             val single = get("limit=200").rows
             assertNull(get("limit=200").body!!.get("nextCursor").takeIf { !it.isNull })
-            assertEquals(26, single.size)
+            assertEquals(pats + unnamed, single.size)
         }
 
         @Test
