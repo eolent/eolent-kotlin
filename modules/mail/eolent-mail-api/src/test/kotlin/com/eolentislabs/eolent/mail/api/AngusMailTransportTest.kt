@@ -80,6 +80,19 @@ class AngusMailTransportTest {
     }
 
     @Test
+    fun `a login is never sent on a connection that is not encrypted`() {
+        FakeSmtpServer(credentials = "user" to "secret").use { server ->
+            val host = "relay.example.test"
+            val result = transport(server, host).send(mail(), SmtpSettings(host, server.port, false, "user", "secret"))
+            assertFalse(result.sent)
+            assertTrue(result.permanent)
+            assertEquals(MailFailure.TLS_REQUIRED, result.reason)
+            assertTrue(server.caught.isEmpty())
+            assertTrue(server.clearText.none { it.contains("AUTH", ignoreCase = true) })
+        }
+    }
+
+    @Test
     fun `a certificate from an authority nobody trusts is refused and nothing is sent`() {
         val certificate = TestCertificate(folder)
         FakeSmtpServer(tls = certificate.sslContext()).use { server ->

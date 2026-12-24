@@ -20,22 +20,30 @@ public class MailDispatcherLifecycle(
         running = true
         thread =
             Thread.ofVirtual().name("eolent-mail-dispatcher").start {
-                while (running) {
-                    try {
-                        round()
-                    } catch (
-                        @Suppress("TooGenericExceptionCaught") exception: RuntimeException,
-                    ) {
-                        // The type only: an exception's text may hold an address.
-                        logger.log(System.Logger.Level.ERROR, "A mail delivery round failed (${exception.javaClass.simpleName})")
-                    }
-                    try {
-                        Thread.sleep(interval)
-                    } catch (_: InterruptedException) {
-                        return@start
-                    }
+                try {
+                    loop()
+                } finally {
+                    // However the loop ends (stop, an interrupt from outside, an error), isRunning() tells the truth.
+                    running = false
                 }
             }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun loop() {
+        while (running) {
+            try {
+                round()
+            } catch (exception: Throwable) {
+                // The type only: an exception's text may hold an address. Errors too: a round must not end the loop.
+                logger.log(System.Logger.Level.ERROR, "A mail delivery round failed (${exception.javaClass.simpleName})")
+            }
+            try {
+                Thread.sleep(interval)
+            } catch (_: InterruptedException) {
+                return
+            }
+        }
     }
 
     override fun stop() {

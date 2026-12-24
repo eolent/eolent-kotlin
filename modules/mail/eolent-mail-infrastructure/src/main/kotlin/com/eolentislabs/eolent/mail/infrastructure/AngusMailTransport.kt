@@ -47,6 +47,8 @@ public class AngusMailTransport(
         mail: OutgoingMail,
         smtp: SmtpSettings,
     ): MailSendResult {
+        // A login is never sent on a connection that is not encrypted: with Mail.Smtp.Security none there is no login.
+        if (smtp.user != null && !smtp.startTls) return MailSendResult.permanently(MailFailure.TLS_REQUIRED)
         val pinned =
             try {
                 policy.resolver.resolve(smtp.host)

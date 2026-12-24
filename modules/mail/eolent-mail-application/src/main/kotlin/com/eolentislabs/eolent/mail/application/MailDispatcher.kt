@@ -149,7 +149,9 @@ public class MailDispatcher(
 
     private companion object {
         // Held for twice the send timeout, as a delivery's attempt is: a longer hold belongs to an instance that stopped.
-        const val HOLD_FACTOR = 2L
+        // The send timeout applies to each step of a conversation (connect, each read and write), so a slow but progressing send
+        // takes several of them: the hold covers that, and a message sent again after it still carries the same Message-Id.
+        const val HOLD_FACTOR = 6L
         const val DUE_FACTOR = 4
     }
 }
