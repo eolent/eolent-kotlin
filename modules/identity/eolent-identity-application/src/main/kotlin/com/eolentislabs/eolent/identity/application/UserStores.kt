@@ -17,6 +17,27 @@ public data class PrincipalPage(
     val hasMore: Boolean,
 )
 
+/**
+ * One person as the names-only lookup shows it (hub `spec/permissions.md` section 2, "Picking a person"): the id and the
+ * display name, which is null for a user with no name and for a name that contains `@` (it counts as no name).
+ */
+public data class Person(
+    val id: UUID,
+    val displayName: String?,
+)
+
+/** Where a page of people starts: after the person with the masked [displayName] (null: no name) and [id]. */
+public data class PersonPosition(
+    val displayName: String?,
+    val id: UUID,
+)
+
+/** A page of people, and whether more follow. */
+public data class PersonPage(
+    val items: List<Person>,
+    val hasMore: Boolean,
+)
+
 /** What a list of users asks for: [statuses] empty is every status; [text] matches address or display name, ignoring case. */
 public data class PrincipalFilter(
     val statuses: Set<PrincipalStatus> = emptySet(),
@@ -64,6 +85,21 @@ public interface PrincipalStore {
     ): PrincipalPage
 
     public fun count(filter: PrincipalFilter): Int
+
+    /**
+     * The active users of the current tenant, names only, in the one order every implementation returns: the masked display
+     * name ascending (no name, or a name that contains `@`, after every named user) compared by Unicode code point, then the
+     * id as lowercase canonical text. [query] matches a display name that has no `@`, ignoring case, anywhere in it; null or
+     * empty matches everyone, and a user with no name only then.
+     */
+    public fun people(
+        query: String?,
+        limit: Int,
+        after: PersonPosition?,
+    ): PersonPage
+
+    /** How many people [people] answers for [query] in all. */
+    public fun countPeople(query: String?): Int
 
     /** Adds a user; an address the tenant has is a unique violation of [EMAIL_CONSTRAINT], a bound subject of [SUBJECT_CONSTRAINT]. */
     public fun add(principal: Principal)

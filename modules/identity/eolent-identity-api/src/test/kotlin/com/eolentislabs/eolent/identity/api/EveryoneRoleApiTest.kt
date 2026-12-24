@@ -3,12 +3,9 @@ package com.eolentislabs.eolent.identity.api
 import com.eolentislabs.eolent.data.SqlVendor
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.access.PermissionName
-import com.eolentislabs.eolent.kernel.manifest.ManifestPermission
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
-import com.eolentislabs.eolent.web.DiscoveredModules
-import com.eolentislabs.eolent.web.ModuleDiscovery
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
@@ -16,7 +13,6 @@ import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.context.annotation.Bean
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -31,31 +27,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The permission the Everyone role will hold in production (hub spec/permissions.md section 2); no module declares it yet. */
+/** The permission the Everyone role holds (hub spec/permissions.md section 2); the identity module declares it. */
 internal val PEOPLE_READ = PermissionName("Identity.People.Read")
 
-/**
- * A host in which the identity module declares `Identity.People.Read` with `heldByEveryone`, as the people picker will:
- * nothing in production does yet, and the list of the kernel (`EveryonePermissions.LIST`) is not changed for the test.
- */
+/** A host with the identity module's own grants: the Everyone role is the one in use. */
 @SpringBootConfiguration(proxyBeanMethods = false)
 @EnableAutoConfiguration
-open class EveryoneTestApplication {
-    @Bean
-    open fun everyoneTestModules(): DiscoveredModules = modulesWithPeopleRead()
-}
+open class EveryoneTestApplication
 
 internal fun JsonNode.texts(): List<String> = (0 until size()).map { get(it).stringValue() }
-
-/** The modules on the classpath, with the identity module declaring [PEOPLE_READ] as held by everyone. */
-internal fun modulesWithPeopleRead(): DiscoveredModules {
-    val found = ModuleDiscovery.discover()
-    val declared = ManifestPermission(PEOPLE_READ.value, displayName = "See the people", heldByEveryone = true)
-    return DiscoveredModules(
-        found.manifests.map { if (it.name == "identity") it.copy(permissions = it.permissions + declared) else it },
-        found.messages,
-    )
-}
 
 /** Users of one tenant in each status, and agents, inserted as the rows sign-in and invitation would leave. */
 internal class EveryoneFixtures(

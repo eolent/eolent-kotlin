@@ -9,7 +9,6 @@ import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
-import com.eolentislabs.eolent.web.DiscoveredModules
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.BeforeEach
@@ -18,7 +17,6 @@ import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.context.annotation.Bean
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
@@ -43,11 +41,7 @@ import kotlin.test.assertTrue
 /** A host whose grants are the identity module's own, so the external source is the one in use. */
 @SpringBootConfiguration(proxyBeanMethods = false)
 @EnableAutoConfiguration
-open class ExternalGrantsTestApplication {
-    // The identity module declares an Everyone permission, as the people picker will (see EveryoneTestApplication).
-    @Bean
-    open fun everyoneTestModules(): DiscoveredModules = modulesWithPeopleRead()
-}
+open class ExternalGrantsTestApplication
 
 /** A company's permission service, in the test: who may do which verb on which resource, or failing on purpose. */
 private object PermissionService {
