@@ -79,6 +79,7 @@
       "secretSettings",
       "webhooks",
       "incomingWebhooks",
+      "mail",
       "describedResponses",
       "files",
       "recordAccess",
@@ -190,5 +191,9 @@
         "userId": "0192f000-0000-7000-8000-0000000000d2"
       }
     }
+  },
+  "mail": {
+    "path": "/conformance/mail",
+    "from": "noreply@example.test"
   }
 }

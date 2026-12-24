@@ -910,6 +910,16 @@ jobs:
           node hub/conformance/webhook-receiver/server.mjs --port 8098 > "$RUNNER_TEMP/webhook-receiver.log" 2>&1 &
           secret=$(cd hub && node -e 'import("./conformance/stub/webhooks.mjs").then((m) => console.log(m.INCOMING_SECRET))')
           echo "EOLENT_INCOMING_WEBHOOK_SECRET=$secret" >> "$GITHUB_ENV"
+      # The suite's mail catcher (category mail, spec/mail.md section 6): the sample's mail module sends to its SMTP port (the
+      # relay address 127.0.0.1:18092 is exempted like the receiver's, a test deployment only) and the suite reads what arrived
+      # over HTTP.
+      - name: Start the mail catcher
+        run: |
+          nohup node hub/conformance/mail-catcher/server.mjs --smtp-port 18092 --http-port 18097 > "$RUNNER_TEMP/catcher.log" 2>&1 &
+          echo "EOLENT_MAIL_SMTP_PORT=18092" >> "$GITHUB_ENV"
+          echo "EOLENT_MAIL_CATCHER_URL=http://127.0.0.1:18097" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:18097/received > /dev/null && exit 0; sleep 1; done
+          echo "The mail catcher did not start"; cat "$RUNNER_TEMP/catcher.log"; exit 1
       # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts, and issues
       # tokens with groups at its group token endpoint (EOLENT_GROUP_TOKENS_PORT, loopback only). It is a development
       # host: its signing key, its secret key and its data are public. EOLENT_INCOMING_WEBHOOK_SECRET is the test secret of

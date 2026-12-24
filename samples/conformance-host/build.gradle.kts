@@ -17,6 +17,7 @@ dependencies {
     implementation(project(":modules:settings:eolent-settings"))
     implementation(project(":modules:webhooks:eolent-webhooks"))
     implementation(project(":modules:files:eolent-files"))
+    implementation(project(":modules:mail:eolent-mail"))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
