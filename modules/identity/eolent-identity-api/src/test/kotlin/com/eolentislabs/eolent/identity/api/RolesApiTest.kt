@@ -218,6 +218,7 @@ class RolesApiTest
         fun `a new tenant has its administrator role, with every tenant permission, which cannot be changed or deleted`() {
             val admin = administrator()
             assertEquals("Tenant administrator", admin.get("name").stringValue())
+            assertFalse(admin.get("isEveryone").booleanValue())
             val permissions = admin.get("permissions").elements().map { it.stringValue() }
             assertTrue("Identity.Roles.Grant" in permissions && "Audit.AuditLogs.Read" in permissions, permissions.toString())
             assertFalse("Tenants.Tenants.Switch" in permissions, "a host permission is never a tenant role's")

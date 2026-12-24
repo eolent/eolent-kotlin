@@ -99,6 +99,7 @@ class EveryoneRolesApiTest
             assertEquals(Role.EVERYONE_ID.toString(), role.get("id").stringValue())
             assertEquals("Everyone", role.get("name").stringValue())
             assertFalse(role.get("isAdministrator").booleanValue())
+            assertTrue(role.get("isEveryone").booleanValue())
             assertEquals(listOf("Identity.People.Read"), role.get("permissions").texts())
             assertEquals(everyone().get("version"), role.get("version"))
         }
@@ -108,6 +109,7 @@ class EveryoneRolesApiTest
             val answer = call("GET", everyonePath)
             assertEquals(200, answer.status)
             assertTrue(answer.etag!!.startsWith("\"everyone-"))
+            assertTrue(answer.body!!.get("isEveryone").booleanValue())
             assertEquals(listOf("Identity.People.Read"), answer.body!!.get("permissions").texts())
         }
 
