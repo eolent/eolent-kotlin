@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added:** a permission declaration can set `heldByEveryone: true` (hub ADR 0038, plan `everyone-role`, step E3, part 1: the declaration and its checks; the role itself follows). A manifest is refused at load when a host permission sets it, when the permission is not on the list of the hub's `spec/permissions.md` section 2 (`Identity.People.Read` only; `EveryonePermissions.LIST`), or when an operation that is not a GET on a `boundTenant` entity uses such a permission. `hub-ref.txt` moved to the hub commit that has the property; the manifest schema copy changed with it.
+
 ## 0.2.0-alpha.14
 
 The command line deploys to a hosting Console (`eolent login`, `eolent logout`, `eolent deploy`, and the MCP tools `login_status` and `deploy`), actions on a whole collection (with a button on the list screen), a new permission for giving a new address when a sign-in is reset, and the reason of a refused sign-in in the log. This release brings the Kotlin stack to the version of eolent-dotnet and eolent-react, which are already at `0.2.0-alpha.14`.

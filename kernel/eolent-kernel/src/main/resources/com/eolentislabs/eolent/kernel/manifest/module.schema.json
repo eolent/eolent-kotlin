@@ -109,6 +109,11 @@
           "description": "Who can hold the permission. A host permission can only be held by host principals and never by a tenant role.",
           "enum": ["tenant", "host"],
           "default": "tenant"
+        },
+        "heldByEveryone": {
+          "description": "Whether every active user of the tenant holds the permission through the built-in Everyone role, with no grant (spec/permissions.md, section 2). Only a tenant read permission on the list in that section may set it.",
+          "type": "boolean",
+          "default": false
         }
       }
     },

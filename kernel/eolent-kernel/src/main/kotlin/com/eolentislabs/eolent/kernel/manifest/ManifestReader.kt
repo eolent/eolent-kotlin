@@ -269,6 +269,7 @@ private fun permission(node: JsonNode) =
         description = node.textOrNull("description"),
         parent = node.textOrNull("parent"),
         scope = if (node.textOrNull("scope") == "host") ManifestPermission.Scope.HOST else ManifestPermission.Scope.TENANT,
+        heldByEveryone = node.get("heldByEveryone")?.booleanValue() ?: false,
     )
 
 private fun entity(node: JsonNode) =
@@ -276,6 +277,7 @@ private fun entity(node: JsonNode) =
         name = node.text("name"),
         description = node.textOrNull("description"),
         tenancy = tenancy(node.textOrNull("tenancy")),
+        boundTenant = node.textOrNull("tenancy") == "boundTenant",
         softDelete = node.get("softDelete")?.booleanValue() ?: false,
         auditing = node.get("auditing")?.booleanValue() ?: true,
         auditReads = node.get("auditReads")?.booleanValue() ?: false,
