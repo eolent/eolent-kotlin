@@ -176,7 +176,11 @@
           "enum": ["none", "tenantScoped", "boundTenant"],
           "default": "tenantScoped"
         },
-        "softDelete": { "type": "boolean", "default": false },
+        "softDelete": {
+          "description": "A delete keeps the record, hidden by the data layer, and it can be restored or purged (spec/soft-delete.md, ADR 0039). The module should declare the entity's Restore and Purge permissions (the schema cannot enforce it).",
+          "type": "boolean",
+          "default": false
+        },
         "auditing": { "type": "boolean", "default": true },
         "auditReads": {
           "description": "Record successful reads of this entity in the audit log (spec/audit.md). Requires auditing. Implementations that do not support it must refuse to load a manifest that sets it.",
