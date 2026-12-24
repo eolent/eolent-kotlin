@@ -3,7 +3,7 @@
   "packages": [
     { "moduleName": "jakarta.annotation:jakarta.annotation-api", "moduleVersion": "3.0.0", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, Named exception" },
     { "moduleName": "jakarta.transaction:jakarta.transaction-api", "moduleVersion": "2.0.1", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, Named exception" },
-    { "moduleName": "org.eclipse.angus:angus-mail", "moduleVersion": "2.0.5", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, Named exception (the mail module's SMTP transport, ADR 0027 decision 10)" },
-    { "moduleName": "jakarta.mail:jakarta.mail-api", "moduleVersion": "2.1.5", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, Named exception (the mail module's SMTP transport, ADR 0027 decision 10)" }
+    { "moduleName": "org.eclipse.angus:angus-mail", "moduleVersion": "2.0.5", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, named exception of the first kind, optional eolent-mail package (ADR 0005 rule 1; ADR 0027 decision 10)" },
+    { "moduleName": "jakarta.mail:jakarta.mail-api", "moduleVersion": "2.1.5", "evidence": "hub docs/adr/0014-kotlin-spring-implementation.md, named exception of the first kind, optional eolent-mail package (ADR 0005 rule 1; ADR 0027 decision 10)" }
   ]
 }
