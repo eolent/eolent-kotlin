@@ -41,13 +41,18 @@ import java.time.Instant
 import java.util.UUID
 import io.swagger.v3.oas.annotations.parameters.RequestBody as SwaggerRequestBody
 
-/** A role, as the API shows it: with its permissions (every tenant permission for the administrator role). */
+/**
+ * A role, as the API shows it: with its permissions (every tenant permission for the administrator role, those declared as
+ * held by everyone for the Everyone role).
+ */
 public data class RoleResponse(
     val id: UUID,
     val name: String,
     val description: String?,
     // The JSON name is the property's own: a Kotlin `is` property would otherwise be read as `administrator` as well.
     @param:JsonProperty("isAdministrator") @get:JsonProperty("isAdministrator") val isAdministrator: Boolean,
+    // The built-in Everyone role (hub ADR 0038): read-only, and held by every active user without an assignment.
+    @param:JsonProperty("isEveryone") @get:JsonProperty("isEveryone") val isEveryone: Boolean,
     val permissions: List<String>,
     val version: String,
     val createdAt: Instant,
@@ -190,6 +195,7 @@ private fun show(
         role.name,
         role.description,
         role.isAdministrator,
+        role.isEveryone,
         permissions[role.id].orEmpty(),
         role.version,
         role.createdAt,

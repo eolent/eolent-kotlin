@@ -86,7 +86,7 @@ public class RoleService(
     ): Role =
         names.deciding(change.name?.trim().orEmpty()) {
             unitOfWork.runRetryingConflicts { outbox ->
-                val role = stores.roles.get(id) ?: throw NotFoundException()
+                val role = load(id)
                 precondition(role)
                 ensureNotSystem(role)
                 RoleValidation.check(change.name, change.description, nameRequired = false)
@@ -111,7 +111,7 @@ public class RoleService(
     /** Deletes a role nobody holds. */
     public fun delete(id: UUID) {
         unitOfWork.run { outbox ->
-            val role = stores.roles.get(id) ?: throw NotFoundException()
+            val role = load(id)
             ensureNotSystem(role)
             if (stores.assignments.countOf(role.id) > 0) throw ModuleException(IN_USE)
             stores.grants.removeAll(role.id)
@@ -131,7 +131,7 @@ public class RoleService(
         held: Set<PermissionName>,
     ): Role =
         unitOfWork.runRetryingConflicts { outbox ->
-            val role = stores.roles.get(id) ?: throw NotFoundException()
+            val role = load(id)
             ensureNotSystem(role)
             val given = RoleValidation.permissions(permissions, catalog)
             GrantRule.requireHeld(held, given)
@@ -153,7 +153,7 @@ public class RoleService(
         permission: String,
     ) {
         unitOfWork.runRetryingConflicts { outbox ->
-            val role = stores.roles.get(id) ?: throw NotFoundException()
+            val role = load(id)
             ensureNotSystem(role)
             val current = stores.grants.permissionsOf(listOf(role.id))[role.id].orEmpty()
             if (permission in current) {
@@ -200,8 +200,14 @@ public class RoleService(
         if (!stores.roles.update(role, expectedVersion)) throw ConcurrencyConflictException()
     }
 
+    // The built-in Everyone role is not stored: it is made here, so a change of it is refused like one of the administrator role.
+    private fun load(id: UUID): Role {
+        if (id == Role.EVERYONE_ID) return EveryoneRole.of(TenantContext.requireTenantId(), catalog)
+        return stores.roles.get(id) ?: throw NotFoundException()
+    }
+
     private fun ensureNotSystem(role: Role) {
-        if (role.isAdministrator) throw ModuleException(SYSTEM_ROLE)
+        if (role.isAdministrator || role.isEveryone) throw ModuleException(SYSTEM_ROLE)
     }
 
     private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
@@ -326,19 +332,22 @@ internal class RoleAudit(
     }
 }
 
-/** The rule of the role names: one per tenant, ignoring case, and the administrator's name is reserved. */
+/** The rule of the role names: one per tenant, ignoring case, and the names of the built-in roles are reserved. */
 internal class RoleNames(
     private val roles: RoleStore,
 ) {
+    private val builtInNames = setOf(Role.normalize(Role.ADMINISTRATOR_NAME), Role.normalize(Role.EVERYONE_NAME))
+
     fun ensureFree(
         name: String,
         self: UUID?,
     ) {
         val normalized = Role.normalize(name)
         val existing = roles.findByName(normalized)
-        // The name of the built-in role is reserved for it, also in a tenant where it has not been created yet.
+        // The names of the built-in roles are reserved for them, also in a tenant where the administrator role has not been
+        // created yet; a tenant that already has a role of its own named Everyone keeps it.
         val reserved =
-            (existing == null && normalized == Role.normalize(Role.ADMINISTRATOR_NAME)) ||
+            (existing == null && normalized in builtInNames) ||
                 // The seed's own roles: a seed role keeps its name, nobody else takes one.
                 (normalized.startsWith(Role.SEED_PREFIX) && (existing == null || existing.id != self))
         if ((existing != null && existing.id != self) || reserved) throw RoleService.nameTaken(name)

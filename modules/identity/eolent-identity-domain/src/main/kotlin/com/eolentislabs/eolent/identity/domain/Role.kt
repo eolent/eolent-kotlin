@@ -6,7 +6,7 @@ import java.util.UUID
 /**
  * A role of a tenant: a named set of permissions (hub `spec/permissions.md` section 2). The tenant's administrator role is
  * built in: it holds every tenant permission of the installed modules, computed when it is checked, and cannot be
- * changed or deleted.
+ * changed or deleted. So is Everyone ([isEveryone]), which is not even stored.
  */
 public class Role(
     public val id: UUID,
@@ -18,6 +18,11 @@ public class Role(
     public var updatedAt: Instant,
     /** The version the API shows as the ETag. */
     public var version: String,
+    /**
+     * The built-in Everyone role (hub ADR 0038): never stored, made by the application when it is read, held by every active
+     * user of the tenant, and never changed, assigned, taken away or deleted.
+     */
+    public val isEveryone: Boolean = false,
 ) {
     /** The name as it is compared: trimmed and lower case, so two roles cannot differ only by case. */
     public val normalizedName: String get() = normalize(name)
@@ -28,6 +33,12 @@ public class Role(
 
         /** The name of the built-in administrator role, reserved in every tenant. */
         public const val ADMINISTRATOR_NAME: String = "Tenant administrator"
+
+        /** The name of the built-in Everyone role, reserved in every tenant. */
+        public const val EVERYONE_NAME: String = "Everyone"
+
+        /** The id the Everyone role has in every tenant: it is not stored, so its id is the same constant everywhere. */
+        public val EVERYONE_ID: UUID = UUID.fromString("00000000-0000-4000-8000-00000000e001")
 
         /**
          * The start of the names of the development seed's own roles (`seed:<principal id>`), tenant and host: reserved
