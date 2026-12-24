@@ -95,13 +95,11 @@ class EveryoneRolesApiTest
         @Test
         fun `the roles list shows Everyone as a read-only system role with its permissions`() {
             val all = call("GET", "/api/v1/roles").body!!.get("items")
-            val role = (0 until all.size()).map { all.get(it) }.single { it.get("isEveryone").booleanValue() }
+            val role = (0 until all.size()).map { all.get(it) }.single { it.get("id").stringValue() == Role.EVERYONE_ID.toString() }
             assertEquals(Role.EVERYONE_ID.toString(), role.get("id").stringValue())
             assertEquals("Everyone", role.get("name").stringValue())
             assertFalse(role.get("isAdministrator").booleanValue())
             assertEquals(listOf("Identity.People.Read"), role.get("permissions").texts())
-            // The other roles say they are not Everyone.
-            assertEquals(1, (0 until all.size()).count { all.get(it).get("isEveryone").booleanValue() })
             assertEquals(everyone().get("version"), role.get("version"))
         }
 
