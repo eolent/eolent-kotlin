@@ -110,7 +110,7 @@ class EveryoneRolesApiTest
             assertEquals(200, answer.status)
             assertTrue(answer.etag!!.startsWith("\"everyone-"))
             assertTrue(answer.body!!.get("isEveryone").booleanValue())
-            assertEquals(listOf("Identity.People.Read"), answer.body!!.get("permissions").texts())
+            assertEquals(listOf("Identity.People.Read"), answer.body.get("permissions").texts())
         }
 
         @Test
