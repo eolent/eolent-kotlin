@@ -289,6 +289,17 @@ class HostingTest {
     private fun deploy(options: DeployOptions = DeployOptions(folder = app)): Report = DeployCommand(environment()).run(options)
 
     @Test
+    fun `an address the Console gives with its scheme is shown as it is, not with a second one`() {
+        signedIn()
+        console(deployments = listOf(200 to """{"state":"Succeeded","address":"https://shop.apps.example.test"}"""))
+        val result = deploy()
+        assertTrue(result.ok, result.error)
+        val detail = result.steps.joinToString { it.detail.orEmpty() }
+        assertContains(detail, "online at https://shop.apps.example.test")
+        assertFalse(detail.contains("https://https://"))
+    }
+
+    @Test
     fun `a new application is created, the source uploaded and the deployment followed to online`() {
         signedIn()
         val running = 200 to """{"state":"Running","steps":[{"step":"build"}]}"""
