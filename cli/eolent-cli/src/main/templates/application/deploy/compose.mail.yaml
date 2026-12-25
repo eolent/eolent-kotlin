@@ -1,0 +1,28 @@
+# A mail catcher for development (hub ADR 0027 decision 9): Mailpit receives every message the application sends on its SMTP port
+# and shows them at http://127.0.0.1:${MAIL_UI_PORT:-8025}, so nothing leaves the machine. It is an override of compose.yaml, never
+# used in production:
+#   docker compose -f compose.yaml -f compose.mail.yaml up -d
+# The host reaches Mailpit by its service name, which resolves to a private address of the fixed subnet below, and the relay is
+# an outgoing client named `mail`, so that subnet is listed for it (ADR 0025). Then, with the mail module installed, point the
+# settings at it: Mail.Smtp.Host `mailpit`, Mail.Smtp.Port `1025`, Mail.Smtp.Security `none` (refused under the production
+# profile) and a Mail.Sender.Address. A Mailpit reached through a port published on 127.0.0.1 is not a supported setup: the
+# loopback floor of ADR 0025 refuses it whatever the list says. The subnet is fixed, so this file is used by one stack at a time
+# on a machine; change it here when it collides with a network you have.
+services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+    networks:
+      - default
+
+  host:
+    environment:
+      EOLENT_OUTGOING_ADDRESSES_CLIENTS_MAIL_ALLOWED_NETWORKS: 172.31.250.0/24
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24

@@ -108,6 +108,24 @@ With `eolent-kernel-http` (`docs/integrations.md`): the check of outgoing addres
 | `eolent.outgoing-addresses.require-https` | `true` | `false` allows `http` targets, for development and tests only; refused under a production profile |
 | `eolent.outgoing-addresses.clients.<name>.allowed-networks` | none | private networks (CIDR) that the client `<name>` may reach although it checks addresses (hub ADR 0025); the host does not start with an entry or a name that is not allowed (`docs/integrations.md`, "A system on a private network") |
 
+## Mail: `eolent.mail.*`
+
+With `eolent-mail` (`docs/mail.md`): the delivery of the e-mail that modules queue. The relay and the sender are settings (`Mail.Smtp.*`, `Mail.Sender.*`), not properties.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `eolent.mail.deliver` | `true` | `false` keeps the queue and the settings and sends nothing from this instance |
+| `eolent.mail.poll-interval` | `PT1S` | how often the dispatcher looks for due messages |
+| `eolent.mail.send-timeout` | `PT30S` | the limit of one attempt (connect, STARTTLS, login, send) |
+| `eolent.mail.retry-delay`, `max-retry-delay` | `PT30S`, `PT1H` | the wait after the first failed attempt (it doubles) and the longest wait |
+| `eolent.mail.max-attempts` | `10` | a message whose attempts failed this many times ends as failed |
+| `eolent.mail.max-concurrent-sends` | `4` | messages sent at once on this instance |
+| `eolent.mail.retention` | `P30D` | how long an ended message (and so its key) is kept; at least 7 days |
+| `eolent.mail.trusted-authorities` | none | a PEM file of the authorities of a relay on a private network, trusted in addition to the Java runtime's |
+| `eolent.mail.check-certificate-revocation` | `true` | whether the relay's certificate is checked for revocation; the check gives way only when no revocation information can be had (an authority of your own that publishes none) |
+
+The relay is an outgoing client named `mail`: a relay on a private network is reached only when `eolent.outgoing-addresses.clients.mail.allowed-networks` lists it.
+
 ## Tenants: `eolent.tenants.*`
 
 | Setting | Default | What |
