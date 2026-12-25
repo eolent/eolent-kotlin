@@ -980,8 +980,8 @@ jobs:
         if: matrix.db == 'postgres:18'
         run: |
           ref=$(tr -d '[:space:]' < react-ref.txt)
-          # raw.githubusercontent.com answers an error now and then (a 503 on 2026-12-25): try again before the job fails
-          curl -sf --retry 5 --retry-all-errors --retry-delay 5 "https://raw.githubusercontent.com/eolent/eolent-react/$ref/packages/api-client/openapi/platform.v1.json" -o "$RUNNER_TEMP/platform.v1.json"
+          # raw.githubusercontent.com answers an error now and then (a 503 on 2026-12-25): try again (only errors that can pass: 408, 429, 5xx, a dropped connection) before the job fails
+          curl -sf --retry 5 --retry-delay 10 "https://raw.githubusercontent.com/eolent/eolent-react/$ref/packages/api-client/openapi/platform.v1.json" -o "$RUNNER_TEMP/platform.v1.json"
           curl -sf http://localhost:8080/openapi/v1.json -o "$RUNNER_TEMP/host.json"
           node tools/platform-openapi/compare.mjs "$RUNNER_TEMP/platform.v1.json" "$RUNNER_TEMP/host.json" tools/platform-openapi/pending.txt
       # The single profile (hub ADR 0017, plan K-S4): the same host as a single deployment, on the same database. One built-in
