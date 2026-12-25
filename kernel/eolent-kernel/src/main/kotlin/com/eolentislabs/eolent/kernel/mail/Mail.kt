@@ -72,7 +72,7 @@ public data class MailMessage(
         attachments.forEachIndexed { index, attachment ->
             if (!MailLimits.isAttachmentName(attachment.name)) items += invalid("/attachments/$index/name")
             if (!MailLimits.isContentType(attachment.contentType)) items += invalid("/attachments/$index/contentType")
-            total += attachment.content.size
+            total += attachment.size
         }
         if (total > MailLimits.MAX_ATTACHMENT_BYTES) items += invalid("/attachments")
     }
@@ -91,12 +91,20 @@ public data class MailMessage(
 public class MailAttachment(
     public val name: String,
     public val contentType: String,
-    public val content: ByteArray,
+    content: ByteArray,
 ) {
-    override fun equals(other: Any?): Boolean =
-        other is MailAttachment && name == other.name && contentType == other.contentType && content.contentEquals(other.content)
+    private val bytes: ByteArray = content.copyOf()
 
-    override fun hashCode(): Int = 31 * (31 * name.hashCode() + contentType.hashCode()) + content.contentHashCode()
+    /** A copy of the bytes: the attachment is a value, whatever the caller does with its own array afterwards. */
+    public val content: ByteArray get() = bytes.copyOf()
+
+    /** The size in bytes, without copying them. */
+    public val size: Int get() = bytes.size
+
+    override fun equals(other: Any?): Boolean =
+        other is MailAttachment && name == other.name && contentType == other.contentType && bytes.contentEquals(other.bytes)
+
+    override fun hashCode(): Int = 31 * (31 * name.hashCode() + contentType.hashCode()) + bytes.contentHashCode()
 
     // Never the name, type, size or content (ADR 0032 rule 1).
     override fun toString(): String = "MailAttachment"

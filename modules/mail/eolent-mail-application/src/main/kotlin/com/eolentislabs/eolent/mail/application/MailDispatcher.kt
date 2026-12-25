@@ -112,8 +112,8 @@ public class MailDispatcher(
                 mail.text.orEmpty(),
                 mail.html,
                 mail.replyTo,
-                mail.cc.orEmpty(),
-                mail.bcc.orEmpty(),
+                mail.cc,
+                mail.bcc,
                 if (mail.attachmentCount > 0) store.attachments(mail.id) else emptyList(),
             )
         return transport.send(outgoing, settings.smtp)

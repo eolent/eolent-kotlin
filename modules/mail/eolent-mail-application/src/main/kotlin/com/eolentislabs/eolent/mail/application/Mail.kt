@@ -270,8 +270,8 @@ public class StoredMail(
     public val attempts: Int,
     public val recipientCount: Int,
     public val nextAttemptAt: Instant,
-    public val cc: List<String>? = emptyList(),
-    public val bcc: List<String>? = emptyList(),
+    public val cc: List<String> = emptyList(),
+    public val bcc: List<String> = emptyList(),
     /** How many files the message has; [attachments] is filled only when a message is added. */
     public val attachmentCount: Int = 0,
     public val attachments: List<MailAttachment> = emptyList(),

@@ -57,8 +57,8 @@ public class JdbcMailStore(
                         mail.recipientCount,
                         vendor.instant(at(createdAt)),
                         vendor.instant(at(mail.nextAttemptAt)),
-                        mail.cc?.takeIf { it.isNotEmpty() }?.let { json.writeValueAsString(it) },
-                        mail.bcc?.takeIf { it.isNotEmpty() }?.let { json.writeValueAsString(it) },
+                        mail.cc.takeIf { it.isNotEmpty() }?.let { json.writeValueAsString(it) },
+                        mail.bcc.takeIf { it.isNotEmpty() }?.let { json.writeValueAsString(it) },
                         mail.attachments.size,
                     ),
                 ).update() == 1
