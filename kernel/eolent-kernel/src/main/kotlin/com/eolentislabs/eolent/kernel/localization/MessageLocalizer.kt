@@ -235,8 +235,12 @@ public class MessageLocalizer(
         /** The BCP 47 tag of an undetermined language: the culture of a key that no file translates. */
         public const val UNTRANSLATED: String = "und"
 
-        /** The languages of the platform's own messages: English, Czech and the ten languages of the languages plan (machine drafts, unreviewed). */
-        private val PLATFORM_CULTURES = listOf("en", "cs", "de", "es", "fr", "it", "pt-BR", "pl", "nl", "sk", "ja", "zh-Hans")
+        /**
+         * The languages of the platform's own messages: English, Czech and the ten languages of the languages plan
+         * (machine drafts, unreviewed).
+         */
+        private val PLATFORM_CULTURES =
+            listOf("en", "cs", "de", "es", "fr", "it", "pt-BR", "pl", "nl", "sk", "ja", "zh-Hans")
 
         /** The platform's own messages (`Eolent.*`) in every language of [PLATFORM_CULTURES]. */
         public fun platform(): ModuleMessages =
