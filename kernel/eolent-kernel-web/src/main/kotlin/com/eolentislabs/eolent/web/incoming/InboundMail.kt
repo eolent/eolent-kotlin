@@ -53,7 +53,7 @@ public class NeutralInboundMailAdapter : InboundMailAdapter {
             to = addresses(data.get("to")),
             subject = data.text("subject").orEmpty(),
             receivedAt = instant(data.text("receivedAt")) ?: throw invalid("/receivedAt"),
-            attachments = files.mapIndexed { index, file -> attachment(file, index) },
+            attachments = attachments(files),
             inReplyTo = data.text("inReplyTo"),
             references = references(data.get("references")),
             cc = addresses(data.get("cc")),
@@ -69,26 +69,33 @@ public class NeutralInboundMailAdapter : InboundMailAdapter {
         return data?.takeIf { received && it.isObject } ?: throw invalid("/type")
     }
 
-    private fun attachment(
-        file: JsonNode,
-        index: Int,
-    ): InboundMailAttachment {
-        val size = file.get("size")?.takeIf { it.isIntegralNumber }?.asLong() ?: -1
-        val content =
-            file.text("contentBase64")?.let {
-                try {
-                    Base64.getDecoder().decode(it)
-                } catch (_: IllegalArgumentException) {
-                    throw invalid("/attachments/$index")
-                }
-            }
-        return InboundMailAttachment(
-            file.text("name").orEmpty(),
-            file.text("contentType").orEmpty(),
-            content?.size?.toLong() ?: size,
-            content,
-        )
+    // Content is kept for at most MAX_ATTACHMENTS files and MAX_ATTACHMENT_BYTES together, counted on the bytes that arrive;
+    // every other attachment stays as its name, type and size (ADR 0035 decision 5).
+    private fun attachments(files: JsonNode): List<InboundMailAttachment> {
+        var kept = 0L
+        return files.toList().mapIndexed { index, file ->
+            val declared = file.get("size")?.takeIf { it.isIntegralNumber }?.asLong() ?: -1
+            val decoded = file.text("contentBase64")?.let { decode(it, index) }
+            val keep = decoded != null && index < MailLimits.MAX_ATTACHMENTS && kept + decoded.size <= MailLimits.MAX_ATTACHMENT_BYTES
+            if (keep) kept += decoded.size
+            InboundMailAttachment(
+                file.text("name").orEmpty(),
+                file.text("contentType").orEmpty(),
+                if (decoded != null) decoded.size.toLong() else declared,
+                decoded?.takeIf { keep },
+            )
+        }
     }
+
+    private fun decode(
+        content: String,
+        index: Int,
+    ): ByteArray =
+        try {
+            Base64.getDecoder().decode(content)
+        } catch (_: IllegalArgumentException) {
+            throw invalid("/attachments/$index")
+        }
 
     private fun address(node: JsonNode?): InboundMailAddress? =
         node?.takeIf { it.isObject }?.text("address")?.let { InboundMailAddress(it, node.text("name")) }
@@ -115,9 +122,9 @@ public class PostmarkInboundMailAdapter : InboundMailAdapter {
     override fun parse(body: JsonNode): InboundMailMessage {
         if (!body.isObject) throw invalid("/")
         val headers = headers(body.get("Headers"))
-        val id = headers["message-id"]?.let { bare(it) } ?: body.text("MessageID").orEmpty()
+        // The provider's own id: it is also the event id (eventIdPointer), so the two never differ for one delivery.
         return InboundMailMessage(
-            messageId = id,
+            messageId = body.text("MessageID").orEmpty(),
             from =
                 body
                     .get(

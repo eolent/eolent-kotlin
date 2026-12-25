@@ -74,10 +74,10 @@ class InboundMailTest {
         )
 
     @Test
-    fun `a Postmark payload is mapped, with the Message-ID header as the id and no empty bodies`() {
+    fun `a Postmark payload is mapped, with the provider's MessageID as the id and no empty bodies`() {
         val message = postmark.parse(postmarkBody())
         message.validate()
-        assertEquals("<real@x.test>".trim('<', '>'), message.messageId)
+        assertEquals("provider-id", message.messageId)
         assertEquals("/MessageID", postmark.eventIdPointer)
         assertEquals("<m0@x.test>".trim('<', '>'), message.inReplyTo)
         assertEquals(listOf("m-1@x.test", "m0@x.test"), message.references)
@@ -147,5 +147,22 @@ class InboundMailTest {
         // No secret set is a failed verification, never a pass with an empty password.
         assertFalse(verifies(basic("conformance", ""), secret = ""))
         assertEquals("Basic", IncomingVerification.Basic("conformance").toString())
+    }
+
+    @Test
+    fun `the neutral adapter keeps content for 5 files and 10 MiB together, and the rest as name, type and size`() {
+        fun file(
+            name: String,
+            bytes: Int,
+        ): String {
+            val content = Base64.getEncoder().encodeToString(ByteArray(bytes))
+            return """{"name":"$name","contentType":"text/plain","size":$bytes,"contentBase64":"$content"}"""
+        }
+        val six = (1..6).joinToString(",") { file("f$it.txt", 1) }
+        val many = neutral(minimal.replace("\"attachments\":[]", "\"attachments\":[$six]")).attachments
+        assertEquals(List(MailLimits.MAX_ATTACHMENTS) { true } + false, many.map { it.content != null })
+        val big = (MailLimits.MAX_ATTACHMENT_BYTES.toInt() / 2) + 1
+        val sized = minimal.replace("\"attachments\":[]", "\"attachments\":[${file("a", big)},${file("b", big)}]")
+        assertEquals(listOf(true, false), neutral(sized).attachments.map { it.content != null })
     }
 }
