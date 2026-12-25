@@ -40,6 +40,9 @@ object Seed {
     val TENANT_A = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000a"), ALPHA.id)
     val TENANT_B = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-00000000000b"), BETA.id)
     val TENANT_A_LIMITED = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000a1"), ALPHA.id)
+
+    /** A disabled user of tenant A (people lookup category), whose token still verifies. */
+    val DISABLED_MEMBER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000e1"), ALPHA.id)
     val RA_ADMIN = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c1"), ALPHA.id)
     val RA_MEMBER1 = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c2"), ALPHA.id)
     val RA_MEMBER2 = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000c3"), ALPHA.id)
@@ -80,6 +83,7 @@ object Seed {
         linkedMapOf(
             "EOLENT_TOKEN_TENANT_A" to TENANT_A,
             "EOLENT_TOKEN_TENANT_A_LIMITED" to TENANT_A_LIMITED,
+            "EOLENT_TOKEN_DISABLED_MEMBER" to DISABLED_MEMBER,
             "EOLENT_TOKEN_NO_TENANT_CLAIM" to TENANT_A,
         ) + RECORD_ACCESS + SIGN_IN_RESET
 
@@ -89,6 +93,7 @@ object Seed {
             "EOLENT_TOKEN_TENANT_A" to TENANT_A,
             "EOLENT_TOKEN_TENANT_B" to TENANT_B,
             "EOLENT_TOKEN_TENANT_A_LIMITED" to TENANT_A_LIMITED,
+            "EOLENT_TOKEN_DISABLED_MEMBER" to DISABLED_MEMBER,
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
         ) + RECORD_ACCESS + SIGN_IN_RESET

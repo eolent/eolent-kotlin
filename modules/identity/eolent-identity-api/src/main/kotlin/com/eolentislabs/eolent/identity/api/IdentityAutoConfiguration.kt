@@ -315,6 +315,7 @@ public class IdentityUsersConfiguration {
                             checkNotNull(seed.email),
                             seed.administrator,
                             seed.permissions,
+                            seed.disabled,
                         )
                     }
                 }
@@ -585,6 +586,8 @@ public data class IdentityProperties(
         val email: String? = null,
         val administrator: Boolean = false,
         val permissions: List<String> = emptyList(),
+        /** The user is disabled at startup (for the conformance suite's disabled caller); never an administrator. */
+        val disabled: Boolean = false,
     ) {
         init {
             // A missing value is named here: the binding reports it with the entry's index.

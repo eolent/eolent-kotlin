@@ -49,7 +49,9 @@
       "localization",
       "files",
       "recordAccess",
-      "signInReset"
+      "signInReset",
+      "everyoneRole",
+      "peopleLookup"
     ],
     "culture": "cs"
   },
@@ -112,6 +114,16 @@
       "delegate": {
         "tokenEnv": "EOLENT_TOKEN_SR_DELEGATE",
         "userId": "0192f000-0000-7000-8000-0000000000d2"
+      }
+    }
+  },
+  "everyoneRole": {
+    "userId": "0192f000-0000-7000-8000-0000000000a1"
+  },
+  "peopleLookup": {
+    "principals": {
+      "disabledMember": {
+        "tokenEnv": "EOLENT_TOKEN_DISABLED_MEMBER"
       }
     }
   }

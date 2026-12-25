@@ -155,6 +155,7 @@ public class RoleAssignments(
         email: String,
         administrator: Boolean,
         permissions: Collection<String>,
+        disabled: Boolean = false,
     ) {
         unitOfWork.run { outbox ->
             val now = rules.now()
@@ -165,7 +166,7 @@ public class RoleAssignments(
                         TenantContext.requireTenantId(),
                         Principal.normalizeEmail(email),
                         null,
-                        PrincipalStatus.ACTIVE,
+                        if (disabled) PrincipalStatus.DISABLED else PrincipalStatus.ACTIVE,
                         Principal.SOURCE_SEED,
                         null,
                         null,

@@ -921,7 +921,8 @@ jobs:
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && [ -s "$RUNNER_TEMP/tokens.env" ] && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
-      # The hub's suite at the commit in hub-ref.txt, with every principal required.
+      # The hub's suite at the commit in hub-ref.txt, with every principal required. One test file at a time: the files share
+      # tenant A, and the roles other categories make would change the pages of the everyone role's paging test.
       - name: Run the hub conformance suite
         run: |
           set -a; . "$RUNNER_TEMP/tokens.env"; set +a
@@ -931,7 +932,7 @@ jobs:
           EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
           EOLENT_GROUP_TOKEN_URL=http://127.0.0.1:8091/group-tokens \
           EOLENT_WEBHOOK_RECEIVER_URL=http://127.0.0.1:8098 \
-          node --test conformance/tests/*.test.mjs
+          node --test --test-concurrency=1 conformance/tests/*.test.mjs
       # The export mode (--eolent.openapi.export) starts the host without a database: its description must be the served one.
       - name: The description exported without a database is the one the host serves
         run: |
@@ -998,7 +999,7 @@ jobs:
             EOLENT_BASE_URL=http://localhost:8080 \
             EOLENT_FIXTURES="$GITHUB_WORKSPACE/samples/conformance-host/conformance-fixtures-single.json" \
             EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
-            node --test conformance/tests/*.test.mjs)
+            node --test --test-concurrency=1 conformance/tests/*.test.mjs)
           java -jar samples/conformance-host/build/libs/conformance-host.jar --spring.profiles.active=single \
             --eolent.openapi.export="$RUNNER_TEMP/exported-single.json" --spring.datasource.url=jdbc:postgresql://127.0.0.1:1/none
           curl -sf http://localhost:8080/openapi/v1.json | jq -S 'del(.servers)' > "$RUNNER_TEMP/served-single.json"
