@@ -61,7 +61,7 @@ grep -vE '^(COMPOSE_PROFILES|SITE_ADDRESS|HTTP_PORT|HTTPS_PORT|DATABASE_PASSWORD
     echo "EOLENT_TENANTS_SEED_0_NAME=Main"
   fi
 } >> .env
-# The group the host reads the key ring through; new-key.sh writes it too, and the stack starts before the first key.
+# The group the host reads the key ring through; new-key.sh writes it too.
 sed -i.bak "s/^EOLENT_KEYS_GID=.*/EOLENT_KEYS_GID=$(id -g)/" .env && rm -f .env.bak
 # The same project as deploy/*.sh use: the name comes from .env (COMPOSE_PROJECT_NAME).
 compose() { docker compose --env-file .env "$@"; }
@@ -75,6 +75,13 @@ wait_healthy() {
   done
   fail "the host did not become healthy"
 }
+
+# The key ring of secret settings, made before the first start: a generated application installs the mail module, whose SMTP
+# password is a secret setting, so the host does not start without a key (hub ADR 0020). new-key.sh makes it; the host reads it
+# through EOLENT_KEYS_GID, and backup.sh copies it apart from the dumps (KEY_BACKUP_DIR).
+bash new-key.sh kit-check > /dev/null || fail "new-key.sh failed"
+key_backups=$(mktemp -d)
+printf 'EOLENT_SECRETS_CURRENT_KEY=kit-check\nKEY_BACKUP_DIR=%s\n' "$key_backups" >> .env
 
 # Built apart from the start: only the build downloads, so only it is retried (retry.sh).
 pull_dockerfile_images ../Dockerfile
@@ -148,12 +155,7 @@ wait_healthy
 echo "ok    a second start (migrate again, host restarted) works"
 
 # --- backup, the restore drill, retention and the recovery (deploy/backup.sh, restore-drill.sh, restore.sh) ---------
-# The key ring of secret settings: a key made by new-key.sh, read by the host, backed up apart from the dumps.
-bash new-key.sh kit-check > /dev/null || fail "new-key.sh failed"
-key_backups=$(mktemp -d)
-printf 'EOLENT_SECRETS_CURRENT_KEY=kit-check\nKEY_BACKUP_DIR=%s\n' "$key_backups" >> .env
-compose up -d --force-recreate migrate host
-wait_healthy
+# The key ring of secret settings, made before the first start: read by the host, backed up apart from the dumps.
 echo "ok    the host starts with the key ring of deploy/keys"
 [[ "$(ls -l keys/kit-check.key | cut -c1-10)" == "-rw-r-----" ]] || fail "new-key.sh made a key that others can read: $(ls -l keys/kit-check.key)"
 echo "ok    the key is readable by its owner and group only, and the host reads it through EOLENT_KEYS_GID"
