@@ -137,6 +137,14 @@ public object MailLimits {
     /** True for `type/subtype` with no parameter, space or control character. */
     public fun isContentType(value: String): Boolean = CONTENT_TYPE.matches(value)
 
+    private const val MAX_INBOUND_ADDRESS_LENGTH = 254
+    private const val INBOUND_CHARS = """[^\s@<>(),;:"\\\[\]\u0000-\u001f\u007f]"""
+    private val INBOUND_ADDRESS = Regex("^$INBOUND_CHARS{1,64}@$INBOUND_CHARS{1,253}\$")
+
+    /** True for the address of a person on an inbound message: one `local@domain` with no space, bracket, quote or control character. */
+    public fun isInboundAddress(value: String?): Boolean =
+        value != null && value.length <= MAX_INBOUND_ADDRESS_LENGTH && INBOUND_ADDRESS.matches(value)
+
     /**
      * True for a single plain mailbox `local@domain`: ASCII letters, digits and `. _ % + -` in the local part, a dotted domain,
      * at most 254 characters, nothing else (no display name, comment, group, quoted string or control character).

@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.web.incoming
 
+import com.eolentislabs.eolent.kernel.errors.EolentException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.events.SystemComponent
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
@@ -76,6 +77,9 @@ public class IncomingWebhookFilter(
                 // Another request with the same event id committed first: answered from it.
                 return claims.find(subject, eventId)?.let { repeated(request, response, endpoint, eventId, it) }
                     ?: writer.write(request, response, Problem(PlatformErrors.forStatus(CONFLICT)))
+            } catch (failure: EolentException) {
+                // A handler's refusal of the message (a validation error): its problem, nothing changed, the claim released.
+                return writer.write(request, response, Problem.of(failure))
             }
         write(response, answer.status, answer.json)
     }
