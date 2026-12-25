@@ -70,7 +70,7 @@ class LocalizationResourcesTest
             assertEquals(304, get("/api/v1/localization/resources/cs-CZ", "If-None-Match" to etag).status.value())
             assertEquals(304, get("/api/v1/localization/resources/cs-CZ", "If-None-Match" to "W/$etag").status.value(), "weak")
             assertEquals(304, get("/api/v1/localization/resources/cs-CZ", "If-None-Match" to "\"other\", $etag").status.value())
-            assertEquals("en", culture("de"))
+            assertEquals("en", culture("sv"))
             val invalid = get("/api/v1/localization/resources/not_a_culture")
             assertEquals(400, invalid.status.value())
             assertEquals("culture", mapper.readTree(invalid.responseBody).at("/errors/0/parameter").stringValue())
@@ -79,9 +79,9 @@ class LocalizationResourcesTest
         @Test
         fun `a culture with no messages is served in the deployment's default culture, or in English when it has none`() {
             settings.set(SettingsDefaultCultures.SETTING, SettingLevel.GLOBAL, ManifestValue.Text("cs"), SettingContext.GLOBAL)
-            assertEquals("cs", culture("de"))
+            assertEquals("cs", culture("sv"))
             assertEquals("en", culture("en-GB"), "a culture that has messages is its own")
-            settings.set(SettingsDefaultCultures.SETTING, SettingLevel.GLOBAL, ManifestValue.Text("fr"), SettingContext.GLOBAL)
-            assertEquals("en", culture("de"), "a default with no messages is not claimed")
+            settings.set(SettingsDefaultCultures.SETTING, SettingLevel.GLOBAL, ManifestValue.Text("sv"), SettingContext.GLOBAL)
+            assertEquals("en", culture("sv"), "a default with no messages is not claimed")
         }
     }

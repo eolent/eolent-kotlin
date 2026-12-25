@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "该标识名已被使用",
+  "Tenants.Tenants.SlugTaken.Detail": "标识名为 {slug} 的租户已存在，或刚刚放弃了它。"
+}

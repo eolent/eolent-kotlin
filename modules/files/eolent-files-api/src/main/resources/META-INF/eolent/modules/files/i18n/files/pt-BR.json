@@ -1,0 +1,10 @@
+{
+  "Files.Upload.Rejected.Title": "O arquivo foi recusado",
+  "Files.Upload.Rejected.Detail": "A verificação deste aplicativo recusou o arquivo.",
+  "Files.Upload.Empty.Title": "O arquivo está vazio",
+  "Files.Upload.TypeNotAllowed.Title": "Este tipo de arquivo não é permitido",
+  "Files.Upload.ContentMismatch.Title": "O conteúdo não corresponde ao tipo do arquivo",
+  "Files.Upload.Empty.Detail": "O arquivo não tem conteúdo.",
+  "Files.Upload.TypeNotAllowed.Detail": "Este tipo de arquivo não é permitido.",
+  "Files.Upload.ContentMismatch.Detail": "O conteúdo do arquivo não é o que a sua extensão indica."
+}

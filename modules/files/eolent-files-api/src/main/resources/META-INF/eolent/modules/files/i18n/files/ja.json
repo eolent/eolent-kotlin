@@ -1,0 +1,10 @@
+{
+  "Files.Upload.Rejected.Title": "ファイルが拒否されました",
+  "Files.Upload.Rejected.Detail": "このアプリケーションのチェックによりファイルが拒否されました。",
+  "Files.Upload.Empty.Title": "ファイルが空です",
+  "Files.Upload.TypeNotAllowed.Title": "この種類のファイルは許可されていません",
+  "Files.Upload.ContentMismatch.Title": "内容がファイルの種類と一致しません",
+  "Files.Upload.Empty.Detail": "ファイルに内容がありません。",
+  "Files.Upload.TypeNotAllowed.Detail": "この種類のファイルは許可されていません。",
+  "Files.Upload.ContentMismatch.Detail": "ファイルの内容が拡張子の示す種類と一致しません。"
+}

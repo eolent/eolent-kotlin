@@ -1,0 +1,4 @@
+{
+  "Jobs.Runs.AlreadyRunning.Title": "Zadanie jest już uruchomione",
+  "Jobs.Runs.AlreadyRunning.Detail": "Zadanie {job} jest w trakcie wykonywania. Poczekaj, aż się zakończy, a następnie uruchom je ponownie."
+}

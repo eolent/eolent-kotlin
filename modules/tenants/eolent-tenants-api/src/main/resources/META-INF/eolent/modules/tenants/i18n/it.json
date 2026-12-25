@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "Lo slug è già in uso",
+  "Tenants.Tenants.SlugTaken.Detail": "Esiste già un tenant con lo slug {slug}, oppure vi ha rinunciato poco fa."
+}

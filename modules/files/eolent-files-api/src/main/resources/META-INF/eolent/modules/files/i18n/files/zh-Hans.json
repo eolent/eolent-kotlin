@@ -1,0 +1,10 @@
+{
+  "Files.Upload.Rejected.Title": "文件被拒绝",
+  "Files.Upload.Rejected.Detail": "此应用程序的检查拒绝了该文件。",
+  "Files.Upload.Empty.Title": "文件为空",
+  "Files.Upload.TypeNotAllowed.Title": "不允许此类型的文件",
+  "Files.Upload.ContentMismatch.Title": "内容与文件类型不符",
+  "Files.Upload.Empty.Detail": "该文件没有内容。",
+  "Files.Upload.TypeNotAllowed.Detail": "不允许此类型的文件。",
+  "Files.Upload.ContentMismatch.Detail": "文件内容与其扩展名所示不符。"
+}

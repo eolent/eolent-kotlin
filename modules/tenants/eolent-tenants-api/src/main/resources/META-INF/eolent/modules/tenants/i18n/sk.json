@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "Slug sa už používa",
+  "Tenants.Tenants.SlugTaken.Detail": "Tenant so slugom {slug} už existuje alebo sa ho pred chvíľou vzdal."
+}
