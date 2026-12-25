@@ -577,9 +577,9 @@ public data class IdentityProperties(
     )
 
     /**
- * A seeded user: an active user (a disabled one when [disabled]) of [tenantId] with the id [principalId], an administrator or
- * holding [permissions].
- */
+     * A seeded user: an active user (a disabled one when [disabled]) of [tenantId] with the id [principalId], an administrator or
+     * holding [permissions].
+     */
     public data class Seed(
         /** The tenant of the user; required in `multi`, the built-in tenant when left out in `single`. */
         val tenantId: UUID? = null,
