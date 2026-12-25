@@ -36,21 +36,20 @@ public data class FilesOptions(
     }
 }
 
-/**
- * The record a file belongs to. [type] is its audit resource type: the module in PascalCase, a dot and the entity
- * (`Contracts.Contract`).
- */
-public data class FileOwner(
-    val type: String,
-    val id: String,
-) {
-    init {
-        require(type.isNotBlank() && type.length <= FileLimits.OWNER) { "An owner type has 1 to ${FileLimits.OWNER} characters." }
-        require(id.isNotBlank() && id.length <= FileLimits.OWNER) { "An owner id has 1 to ${FileLimits.OWNER} characters." }
-    }
+/** The record a file belongs to, as the files contract defines it. */
+public typealias FileOwner = com.eolentislabs.eolent.files.contracts.FileOwner
 
-    public constructor(type: String, id: UUID) : this(type, id.toString())
-}
+/** A file to add, as the files contract defines it. */
+public typealias FileUpload = com.eolentislabs.eolent.files.contracts.FileUpload
+
+/** The order of a list of files, as the files contract defines it. */
+public typealias FileSort = com.eolentislabs.eolent.files.contracts.FileSort
+
+/** A place in an order of files, as the files contract defines it. */
+public typealias FilePosition = com.eolentislabs.eolent.files.contracts.FilePosition
+
+/** A page of the files of a record, as the files contract defines it. */
+public typealias FilePage = com.eolentislabs.eolent.files.contracts.FilePage
 
 /** An entity whose records have files: [ownerType] is its audit resource type, [idOf] the id of a record. */
 public class RecordWithFiles(
@@ -78,37 +77,6 @@ public data class StoredFile(
     val createdBy: UUID?,
     val createdByName: String?,
 )
-
-/** A file to add: the name the client gave (cleaned and checked), the content, read once, and who adds it. */
-public class FileUpload(
-    public val name: String?,
-    public val content: InputStream,
-    public val addedByName: String? = null,
-)
-
-/** The order of a list of files. */
-public enum class FileSort { CREATED_AT, NAME, SIZE }
-
-/** A place in an order of files. */
-public data class FilePosition(
-    val id: UUID,
-    val createdAt: Instant = Instant.EPOCH,
-    val name: String = "",
-    val size: Long = 0,
-)
-
-/** A page of the files of a record; the id decides between equal values. */
-public data class FilePage(
-    val sort: FileSort = FileSort.CREATED_AT,
-    val descending: Boolean = true,
-    val limit: Int = DEFAULT_LIMIT,
-    val after: FilePosition? = null,
-) {
-    public companion object {
-        /** The default page size. */
-        public const val DEFAULT_LIMIT: Int = 50
-    }
-}
 
 /** An opened file. Close it: it holds the content open. */
 public class OpenedFile(

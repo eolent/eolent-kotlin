@@ -17,6 +17,7 @@ import com.eolentislabs.eolent.identity.application.HostStores
 import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.identity.application.PrincipalCache
+import com.eolentislabs.eolent.identity.application.PrincipalDirectoryService
 import com.eolentislabs.eolent.identity.application.RoleAssignments
 import com.eolentislabs.eolent.identity.application.RoleQueries
 import com.eolentislabs.eolent.identity.application.RoleService
@@ -26,6 +27,7 @@ import com.eolentislabs.eolent.identity.application.UserQueries
 import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.identity.application.UserService
 import com.eolentislabs.eolent.identity.application.isInvitableAddress
+import com.eolentislabs.eolent.identity.contracts.PrincipalDirectory
 import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
 import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupMappingCounts
@@ -262,6 +264,10 @@ public class IdentityUsersConfiguration {
         properties: IdentityProperties,
         clock: ObjectProvider<Clock>,
     ): UserQueries = UserQueries(stores, properties.signIn.formerIssuer.rule(), clock.getIfAvailable { Clock.systemUTC() })
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentPrincipalDirectory(stores: IdentityStores): PrincipalDirectory = PrincipalDirectoryService(stores)
 
     @Bean
     @ConditionalOnMissingBean

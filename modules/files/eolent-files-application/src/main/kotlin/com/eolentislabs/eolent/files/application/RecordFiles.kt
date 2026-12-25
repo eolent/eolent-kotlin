@@ -1,5 +1,8 @@
 package com.eolentislabs.eolent.files.application
 
+import com.eolentislabs.eolent.files.contracts.OpenedRecordFile
+import com.eolentislabs.eolent.files.contracts.RecordFile
+import com.eolentislabs.eolent.files.contracts.RecordFileService
 import com.eolentislabs.eolent.kernel.audit.AuditChange
 import com.eolentislabs.eolent.kernel.audit.AuditEntryFactory
 import com.eolentislabs.eolent.kernel.audit.AuditKind
@@ -325,3 +328,56 @@ public object StorageKeys {
 }
 
 private const val PART_LENGTH = 32
+
+/** The file as another module sees it: no storage key and no checksum. */
+public fun StoredFile.toRecordFile(): RecordFile =
+    RecordFile(id, ownerType, ownerId, name, contentType, size, createdAt, createdBy, createdByName)
+
+/** The [RecordFileService] other modules use, over [RecordFiles]. */
+public class RecordFilesService(
+    private val files: RecordFiles,
+) : RecordFileService {
+    override fun list(
+        owner: FileOwner,
+        page: FilePage,
+    ): List<RecordFile> = files.list(owner, page).map { it.toRecordFile() }
+
+    override fun count(owner: FileOwner): Int = files.count(owner)
+
+    override fun find(
+        owner: FileOwner,
+        fileId: UUID,
+    ): RecordFile? = files.find(owner, fileId)?.toRecordFile()
+
+    @Suppress("TooGenericExceptionCaught") // Whatever stops the row joining the unit of work leaves content with no owner.
+    override fun add(
+        owner: FileOwner,
+        upload: FileUpload,
+        outbox: Outbox,
+    ): RecordFile {
+        val prepared = files.prepare(owner, upload)
+        try {
+            return files.add(prepared, outbox).toRecordFile()
+        } catch (failure: RuntimeException) {
+            // The row did not join the unit of work: the content has no owner.
+            files.discard(prepared)
+            throw failure
+        }
+    }
+
+    override fun remove(
+        owner: FileOwner,
+        fileId: UUID,
+        outbox: Outbox,
+    ): Boolean = files.remove(owner, fileId, outbox)
+
+    override fun removeAll(
+        owner: FileOwner,
+        outbox: Outbox,
+    ): Int = files.removeAll(owner, outbox)
+
+    override fun open(
+        owner: FileOwner,
+        fileId: UUID,
+    ): OpenedRecordFile? = files.open(owner, fileId)?.let { OpenedRecordFile(it.file.toRecordFile(), it.content) }
+}

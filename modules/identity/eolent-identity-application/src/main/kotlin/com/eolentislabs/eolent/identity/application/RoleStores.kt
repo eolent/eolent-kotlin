@@ -91,6 +91,13 @@ public interface RoleAssignmentStore {
         statuses: Set<PrincipalStatus>,
     ): Int
 
+    /** The ids of the users whose status is in [statuses] that hold [roleId] in the current tenant, ordered by id, at most [limit]. */
+    public fun holderIds(
+        roleId: UUID,
+        statuses: Set<PrincipalStatus>,
+        limit: Int,
+    ): List<UUID>
+
     /** The ids of the roles each of [principalIds] holds in the current tenant, sorted. */
     public fun roleIdsOf(principalIds: Collection<UUID>): Map<UUID, List<UUID>>
 

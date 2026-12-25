@@ -9,7 +9,9 @@ import com.eolentislabs.eolent.files.application.FileScanner
 import com.eolentislabs.eolent.files.application.FileStore
 import com.eolentislabs.eolent.files.application.FilesOptions
 import com.eolentislabs.eolent.files.application.RecordFiles
+import com.eolentislabs.eolent.files.application.RecordFilesService
 import com.eolentislabs.eolent.files.application.RecordWithFiles
+import com.eolentislabs.eolent.files.contracts.RecordFileService
 import com.eolentislabs.eolent.files.infrastructure.FileCleanup
 import com.eolentislabs.eolent.files.infrastructure.FileCleanupLifecycle
 import com.eolentislabs.eolent.files.infrastructure.FilesOfDeletedRecords
@@ -167,6 +169,11 @@ public class FilesAutoConfiguration {
             time,
         )
     }
+
+    /** What another module injects to attach files to its records: the files contract, not the module's classes. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRecordFileService(files: RecordFiles): RecordFileService = RecordFilesService(files)
 
     @Bean
     @ConditionalOnMissingBean
