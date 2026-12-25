@@ -233,19 +233,19 @@ class MailTest
         }
 
         // The outbox hands events over in the background, so one of an earlier test's message can still arrive after the
-        // list was cleared: an event is picked by the key of the message the test queued.
+        // list was cleared: an event is picked by the key of the message the test queued. Each test therefore uses keys
+        // that no other test in this class uses.
         private fun awaitEvent(
             type: String,
             key: String,
         ): EventEnvelope {
             val until = System.nanoTime() + TIMEOUT_NANOS
-
-            fun found() = seen.events.firstOrNull { it.type == type && it.data.get("key")?.asString() == key }
-            while (found() == null) {
+            while (true) {
+                val found = seen.events.firstOrNull { it.type == type && it.data.get("key")?.asString() == key }
+                if (found != null) return found
                 check(System.nanoTime() < until) { "No $type event for $key: ${seen.events.map { it.type }}" }
                 Thread.sleep(POLL_MILLIS)
             }
-            return found()!!
         }
 
         @Test
