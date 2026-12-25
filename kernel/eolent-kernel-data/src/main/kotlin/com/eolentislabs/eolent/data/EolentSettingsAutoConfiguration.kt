@@ -1,5 +1,8 @@
 package com.eolentislabs.eolent.data
 
+import com.eolentislabs.eolent.kernel.links.RecordLinkSigner
+import com.eolentislabs.eolent.kernel.links.SecretRecordLinkSigner
+import com.eolentislabs.eolent.kernel.links.UnavailableRecordLinkSigner
 import com.eolentislabs.eolent.kernel.manifest.ManifestSetting
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.secrets.RecordSecrets
@@ -87,6 +90,15 @@ public class EolentSettingsAutoConfiguration {
     }
 
     /** The secrets of records (hub `spec/settings.md` section 2a); without a key ring it can protect and reveal nothing. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRecordLinkSigner(
+        secrets: SecretProtectorHolder,
+        clock: ObjectProvider<Clock>,
+    ): RecordLinkSigner =
+        secrets.protector?.let { SecretRecordLinkSigner(it, clock.getIfAvailable { Clock.systemUTC() }) }
+            ?: UnavailableRecordLinkSigner()
+
     @Bean
     @ConditionalOnMissingBean
     public fun eolentRecordSecrets(secrets: SecretProtectorHolder): RecordSecrets = RecordSecrets(secrets.protector)

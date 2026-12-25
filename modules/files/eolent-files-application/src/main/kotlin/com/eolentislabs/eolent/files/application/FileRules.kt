@@ -11,7 +11,7 @@ public object FileLimits {
     public const val CREATED_BY_NAME: Int = 200
 
     /** The longest owner type and owner id. */
-    public const val OWNER: Int = 200
+    public const val OWNER: Int = com.eolentislabs.eolent.files.contracts.FileOwner.MAX_LENGTH
 }
 
 /** The cleaning of a file name given at upload (spec/files.md section 2). */

@@ -22,3 +22,20 @@ Both write `<Entity>FilesController`, its test, the four operations and the depe
 - **Audit**: adding and removing are audited like any change, and every opening of a file leaves a `read` entry before the first byte is sent, so the audit module must be installed (it is in every generated application).
 - **Deleting the record** removes its files in the same unit of work (the files module's deletion handler sees the entities the unit of work deletes); a row removed by SQL needs `RecordFiles.removeAll`. Removed content is kept 7 days, then the cleanup deletes it.
 - **A state that refuses changes**: when a record in some state refuses an update, refuse its files too, in `<Entity>FilesController.owner`.
+
+## Files from another module's code
+
+A module that keeps files on its records through code, not only through the four operations of an entity (a mail module that stores attachments of received mail, a contract module that attaches a generated PDF), depends on `eolent-files-contracts` and injects `RecordFileService`. The contract holds `FileOwner` (the audit resource type of the record, `Contracts.Contract`, and its id), `FileUpload`, `RecordFile` (what another module sees of a file: never the storage key or the checksum), `FilePage` and the service:
+
+```kotlin
+class ContractDocuments(private val files: RecordFileService, private val unitOfWork: UnitOfWork) {
+    fun attach(contractId: UUID, name: String, pdf: InputStream): RecordFile =
+        unitOfWork.run { outbox -> files.add(FileOwner("Contracts.Contract", contractId), FileUpload(name, pdf), outbox) }
+}
+```
+
+- `add` checks and stores the content completely, then adds the row, its audit entry and `files.file.added` to the caller's unit of work. Content of a unit of work that never commits is cleaned up later. A refused name, type, size or content is `400 Eolent.Validation` with the items of the module's own operations; a store or scanner that cannot answer is `503`.
+- `remove` and `removeAll` join the unit of work too. When the row of a record is deleted through the unit of work its files go with it by themselves (`RecordWithFiles`); call `removeAll` only where rows are deleted by a query.
+- `open` writes the audit entry of the reading, in a transaction of its own, before the first byte.
+- The service checks the tenant and that a file belongs to the record, and **not a permission**: code that acts for a signed-in person first reads the record with that person's permissions. A file is never found by its id alone.
+- The files module's own types (`StoredFile`, `RecordFiles`, `PreparedFile`) are not the contract: another module never imports them (hub ADR 0004).

@@ -220,6 +220,24 @@ public class JdbcRoleAssignmentStore(
             .single()
     }
 
+    override fun holderIds(
+        roleId: UUID,
+        statuses: Set<PrincipalStatus>,
+        limit: Int,
+    ): List<UUID> {
+        if (statuses.isEmpty()) return emptyList()
+        val marks = statuses.joinToString(", ") { "?" }
+        return jdbc
+            .sql(
+                "select a.principal_id from eolent_identity_role_assignment a join eolent_identity_principal p " +
+                    "on p.id = a.principal_id and p.tenant_id = a.tenant_id " +
+                    "where a.tenant_id = ? and a.role_id = ? and p.kind = 'user' and p.status in ($marks) " +
+                    "order by a.principal_id limit ?",
+            ).params(listOf(tenant(), vendor.uuid(roleId)) + statuses.map { it.apiName } + limit)
+            .query { rs, _ -> checkNotNull(vendor.uuid(rs, "principal_id")) }
+            .list()
+    }
+
     override fun roleIdsOf(principalIds: Collection<UUID>): Map<UUID, List<UUID>> {
         if (principalIds.isEmpty()) return emptyMap()
         val marks = principalIds.joinToString(", ") { "?" }
