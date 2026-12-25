@@ -1,0 +1,4 @@
+{
+  "Jobs.Runs.AlreadyRunning.Title": "De taak wordt al uitgevoerd",
+  "Jobs.Runs.AlreadyRunning.Detail": "De taak {job} heeft een uitvoering in uitvoering. Wacht tot die is beëindigd en start de taak dan opnieuw."
+}

@@ -1,0 +1,10 @@
+{
+  "Files.Upload.Rejected.Title": "Die Datei wurde abgelehnt",
+  "Files.Upload.Rejected.Detail": "Die Prüfung dieser Anwendung hat die Datei abgelehnt.",
+  "Files.Upload.Empty.Title": "Die Datei ist leer",
+  "Files.Upload.TypeNotAllowed.Title": "Dieser Dateityp ist nicht zulässig",
+  "Files.Upload.ContentMismatch.Title": "Der Inhalt entspricht nicht dem Dateityp",
+  "Files.Upload.Empty.Detail": "Die Datei hat keinen Inhalt.",
+  "Files.Upload.TypeNotAllowed.Detail": "Dieser Dateityp ist nicht zulässig.",
+  "Files.Upload.ContentMismatch.Detail": "Der Inhalt der Datei entspricht nicht ihrer Dateiendung."
+}

@@ -1,0 +1,4 @@
+{
+  "Jobs.Runs.AlreadyRunning.Title": "作业已在运行",
+  "Jobs.Runs.AlreadyRunning.Detail": "作业 {job} 有一次运行正在进行。请等它结束后再次启动。"
+}

@@ -1,0 +1,10 @@
+{
+  "Files.Upload.Rejected.Title": "Het bestand is geweigerd",
+  "Files.Upload.Rejected.Detail": "De controle van deze applicatie heeft het bestand geweigerd.",
+  "Files.Upload.Empty.Title": "Het bestand is leeg",
+  "Files.Upload.TypeNotAllowed.Title": "Dit bestandstype is niet toegestaan",
+  "Files.Upload.ContentMismatch.Title": "De inhoud komt niet overeen met het type van het bestand",
+  "Files.Upload.Empty.Detail": "Het bestand heeft geen inhoud.",
+  "Files.Upload.TypeNotAllowed.Detail": "Dit bestandstype is niet toegestaan.",
+  "Files.Upload.ContentMismatch.Detail": "De inhoud van het bestand is niet wat de extensie aangeeft."
+}

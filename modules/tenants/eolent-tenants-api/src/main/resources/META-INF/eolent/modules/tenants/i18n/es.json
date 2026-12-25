@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "El identificador corto ya está en uso",
+  "Tenants.Tenants.SlugTaken.Detail": "Ya existe un inquilino con el identificador corto {slug}, o lo acaba de liberar."
+}

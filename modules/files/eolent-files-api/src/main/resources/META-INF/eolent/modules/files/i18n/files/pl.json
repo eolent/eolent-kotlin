@@ -1,0 +1,10 @@
+{
+  "Files.Upload.Rejected.Title": "Plik został odrzucony",
+  "Files.Upload.Rejected.Detail": "Kontrola tej aplikacji odrzuciła plik.",
+  "Files.Upload.Empty.Title": "Plik jest pusty",
+  "Files.Upload.TypeNotAllowed.Title": "Ten typ pliku jest niedozwolony",
+  "Files.Upload.ContentMismatch.Title": "Zawartość nie odpowiada typowi pliku",
+  "Files.Upload.Empty.Detail": "Plik nie ma zawartości.",
+  "Files.Upload.TypeNotAllowed.Detail": "Ten typ pliku jest niedozwolony.",
+  "Files.Upload.ContentMismatch.Detail": "Zawartość pliku nie odpowiada jego rozszerzeniu."
+}

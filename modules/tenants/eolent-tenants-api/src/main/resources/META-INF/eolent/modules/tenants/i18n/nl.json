@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "De slug is al in gebruik",
+  "Tenants.Tenants.SlugTaken.Detail": "Er bestaat al een tenant met de slug {slug}, of die heeft de slug zojuist opgegeven."
+}

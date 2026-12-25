@@ -1067,4 +1067,4 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node hub/scripts/check-cultures.mjs --expected en,cs kernel/eolent-kernel/src/main modules samples
+      - run: node hub/scripts/check-cultures.mjs --expected en,cs,de,es,fr,it,pt-BR,pl,nl,sk,ja,zh-Hans kernel/eolent-kernel/src/main modules samples

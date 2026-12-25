@@ -1,0 +1,4 @@
+{
+  "Registers.Registers.NumberTaken.Title": "Het registernummer is al in gebruik",
+  "Registers.Registers.NumberTaken.Detail": "Er bestaat al een register met dit nummer in deze tenant."
+}

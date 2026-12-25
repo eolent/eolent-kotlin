@@ -1,0 +1,4 @@
+{
+  "Registers.Registers.NumberTaken.Title": "この登録簿番号は既に使用されています",
+  "Registers.Registers.NumberTaken.Detail": "この番号の登録簿は、このテナントに既に存在します。"
+}

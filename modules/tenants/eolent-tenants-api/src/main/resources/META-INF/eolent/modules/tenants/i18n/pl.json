@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "Identyfikator tekstowy (slug) jest już używany",
+  "Tenants.Tenants.SlugTaken.Detail": "Dzierżawca ze slugiem {slug} już istnieje lub zrezygnował z niego przed chwilą."
+}
