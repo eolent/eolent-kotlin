@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.mail.application
 
+import com.eolentislabs.eolent.kernel.mail.MailAttachment
 import com.eolentislabs.eolent.kernel.mail.MailLimits
 import com.eolentislabs.eolent.kernel.settings.SettingContext
 import com.eolentislabs.eolent.kernel.settings.SettingLevel
@@ -119,6 +120,9 @@ public class OutgoingMail(
     public val text: String,
     public val html: String?,
     public val replyTo: String?,
+    public val cc: List<String> = emptyList(),
+    public val bcc: List<String> = emptyList(),
+    public val attachments: List<MailAttachment> = emptyList(),
 ) {
     // Never the addresses, subject or bodies.
     override fun toString(): String = "OutgoingMail($messageId)"
@@ -266,6 +270,11 @@ public class StoredMail(
     public val attempts: Int,
     public val recipientCount: Int,
     public val nextAttemptAt: Instant,
+    public val cc: List<String> = emptyList(),
+    public val bcc: List<String> = emptyList(),
+    /** How many files the message has; [attachments] is filled only when a message is added. */
+    public val attachmentCount: Int = 0,
+    public val attachments: List<MailAttachment> = emptyList(),
 ) {
     public val tenantId: UUID? get() = tenantKey.takeIf { it != HOST_TENANT_KEY }
 }
@@ -284,6 +293,9 @@ public interface MailStore {
         limit: Int,
     ): List<StoredMail>
 
+    /** The files of the message [id], in order; empty once it has ended. */
+    public fun attachments(id: UUID): List<MailAttachment>
+
     /** Holds [mail] until [holdUntil] for an attempt; false when another instance took it first. */
     public fun take(
         mail: StoredMail,
@@ -297,7 +309,7 @@ public interface MailStore {
         next: Instant,
     ): Boolean
 
-    /** Ends a held message as [status], erasing its recipients, subject and bodies; false when it is no longer held by this attempt. */
+    /** Ends a held message as [status], erasing its recipients, subject, bodies and files; false when it is no longer held. */
     public fun end(
         mail: StoredMail,
         status: MailStatus,

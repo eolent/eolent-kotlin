@@ -6,11 +6,14 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 
 /**
- * An e-mail that a module queues (hub `spec/mail.md` section 1).
+ * An e-mail that a module queues (hub `spec/mail.md` section 1, ADR 0032).
  *
  * [key] is 1 to 255 visible ASCII characters chosen by the caller; a second message with a key already used in the tenant
- * queues nothing, and a key never holds personal data. [to] holds one to [MailLimits.MAX_RECIPIENTS] plain `local@domain`
- * addresses; the subject is non-empty, at most 255 characters and has no line break.
+ * queues nothing, and a key never holds personal data. [to] holds one or more plain `local@domain` addresses, [cc] and [bcc]
+ * any number more, and the three lists together at most [MailLimits.MAX_RECIPIENTS]. A blind copy is a recipient of the SMTP
+ * envelope only: no header names it. An address in two lists is sent once. The subject is non-empty, at most 255 characters
+ * and has no line break. [attachments] holds at most [MailLimits.MAX_ATTACHMENTS], together at most
+ * [MailLimits.MAX_ATTACHMENT_BYTES] bytes.
  */
 public data class MailMessage(
     val key: String,
@@ -19,6 +22,9 @@ public data class MailMessage(
     val text: String,
     val html: String? = null,
     val replyTo: String? = null,
+    val cc: List<String> = emptyList(),
+    val bcc: List<String> = emptyList(),
+    val attachments: List<MailAttachment> = emptyList(),
 ) {
     /** Throws `400 Eolent.Validation` (one item per violation) when the message breaks a rule of `spec/mail.md` section 1. */
     public fun validate() {
@@ -28,8 +34,12 @@ public data class MailMessage(
         if (!validSubject()) items += invalid("/subject")
         if (text.isBlank()) items += ValidationItem(PlatformErrors.Items.REQUIRED, ProblemLocation.Pointer("/text"))
         if (replyTo != null && !MailLimits.isAddress(replyTo)) items += invalid("/replyTo")
+        validateAttachments(items)
         if (items.isNotEmpty()) throw ValidationException(items)
     }
+
+    /** Every address that receives the message, each once (compared without regard to case), in the order to, cc, bcc. */
+    public fun envelopeRecipients(): List<String> = (to + cc + bcc).distinctBy { it.lowercase() }
 
     private fun validKey(): Boolean = key.length in 1..MailLimits.MAX_KEY_LENGTH && key.none { it < '!' || it > '~' }
 
@@ -38,17 +48,66 @@ public data class MailMessage(
             subject.none { it == '\r' || it == '\n' || it == '\u0000' }
 
     private fun validateRecipients(items: MutableList<ValidationItem>) {
-        if (to.isEmpty() || to.size > MailLimits.MAX_RECIPIENTS) {
-            items += invalid("/to")
+        if (to.isEmpty() || to.size + cc.size + bcc.size > MailLimits.MAX_RECIPIENTS) items += invalid("/to")
+        addressItems("/to", to, items)
+        addressItems("/cc", cc, items)
+        addressItems("/bcc", bcc, items)
+    }
+
+    private fun addressItems(
+        pointer: String,
+        addresses: List<String>,
+        items: MutableList<ValidationItem>,
+    ) {
+        if (addresses.size > MailLimits.MAX_RECIPIENTS) return
+        addresses.forEachIndexed { index, address -> if (!MailLimits.isAddress(address)) items += invalid("$pointer/$index") }
+    }
+
+    private fun validateAttachments(items: MutableList<ValidationItem>) {
+        if (attachments.size > MailLimits.MAX_ATTACHMENTS) {
+            items += invalid("/attachments")
             return
         }
-        to.forEachIndexed { index, address -> if (!MailLimits.isAddress(address)) items += invalid("/to/$index") }
+        var total = 0L
+        attachments.forEachIndexed { index, attachment ->
+            if (!MailLimits.isAttachmentName(attachment.name)) items += invalid("/attachments/$index/name")
+            if (!MailLimits.isContentType(attachment.contentType)) items += invalid("/attachments/$index/contentType")
+            total += attachment.size
+        }
+        if (total > MailLimits.MAX_ATTACHMENT_BYTES) items += invalid("/attachments")
     }
 
     private fun invalid(pointer: String) = ValidationItem(PlatformErrors.Items.INVALID, ProblemLocation.Pointer(pointer))
 
-    // Never the addresses, subject or bodies: a logged message names nothing of its content.
+    // Never the addresses, subject or bodies, nor anything of an attachment: a logged message names nothing of its content.
     override fun toString(): String = "MailMessage(key=$key)"
+}
+
+/**
+ * A file attached to a [MailMessage] (ADR 0032): a [name] of 1 to 255 characters with no path separator, double quote or
+ * control character, a [contentType] of the form `type/subtype` and its [content]. The sender chooses nothing else; the
+ * transport encodes it and marks it as an attachment. A file in the files module is read by the caller and passed as bytes.
+ */
+public class MailAttachment(
+    public val name: String,
+    public val contentType: String,
+    content: ByteArray,
+) {
+    private val bytes: ByteArray = content.copyOf()
+
+    /** A copy of the bytes: the attachment is a value, whatever the caller does with its own array afterwards. */
+    public val content: ByteArray get() = bytes.copyOf()
+
+    /** The size in bytes, without copying them. */
+    public val size: Int get() = bytes.size
+
+    override fun equals(other: Any?): Boolean =
+        other is MailAttachment && name == other.name && contentType == other.contentType && bytes.contentEquals(other.bytes)
+
+    override fun hashCode(): Int = 31 * (31 * name.hashCode() + contentType.hashCode()) + bytes.contentHashCode()
+
+    // Never the name, type, size or content (ADR 0032 rule 1).
+    override fun toString(): String = "MailAttachment"
 }
 
 /** The limits of a message and the address rule (`spec/mail.md` section 1). */
@@ -56,6 +115,11 @@ public object MailLimits {
     public const val MAX_KEY_LENGTH: Int = 255
     public const val MAX_RECIPIENTS: Int = 50
     public const val MAX_SUBJECT_LENGTH: Int = 255
+    public const val MAX_ATTACHMENTS: Int = 5
+    public const val MAX_ATTACHMENT_NAME_LENGTH: Int = 255
+
+    /** Together, before encoding: 10 MiB. */
+    public const val MAX_ATTACHMENT_BYTES: Long = 10L * 1024 * 1024
     private const val MAX_ADDRESS_LENGTH = 254
 
     private val ADDRESS =
@@ -63,6 +127,15 @@ public object MailLimits {
             "^[A-Za-z0-9._%+\\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\\-]{0,61}[A-Za-z0-9])?" +
                 "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9\\-]{0,61}[A-Za-z0-9])?)+$",
         )
+
+    private val CONTENT_TYPE = Regex("^[A-Za-z0-9!#$&^_.+\\-]{1,127}/[A-Za-z0-9!#$&^_.+\\-]{1,127}$")
+
+    /** True for an attachment name the transport can write: 1 to 255 characters, no `/`, `\\`, `"` or control character. */
+    public fun isAttachmentName(value: String): Boolean =
+        value.length in 1..MAX_ATTACHMENT_NAME_LENGTH && value.none { it == '/' || it == '\\' || it == '"' || it < ' ' || it == '\u007f' }
+
+    /** True for `type/subtype` with no parameter, space or control character. */
+    public fun isContentType(value: String): Boolean = CONTENT_TYPE.matches(value)
 
     /**
      * True for a single plain mailbox `local@domain`: ASCII letters, digits and `. _ % + -` in the local part, a dotted domain,

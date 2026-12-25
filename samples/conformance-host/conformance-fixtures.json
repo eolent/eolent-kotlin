@@ -80,6 +80,7 @@
       "webhooks",
       "incomingWebhooks",
       "mail",
+      "mailRich",
       "describedResponses",
       "files",
       "recordAccess",

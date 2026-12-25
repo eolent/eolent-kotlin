@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.mail.infrastructure
 
 import com.eolentislabs.eolent.data.SqlVendor
+import com.eolentislabs.eolent.kernel.mail.MailAttachment
 import com.eolentislabs.eolent.mail.application.MailStatus
 import com.eolentislabs.eolent.mail.application.MailStore
 import com.eolentislabs.eolent.mail.application.StoredMail
@@ -10,6 +11,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.sql.ResultSet
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 /**
  * The message table on PostgreSQL and MySQL. Tenant and host messages share it under a tenant key (the nil UUID for the
@@ -37,26 +39,49 @@ public class JdbcMailStore(
                     "insert ignore into $TABLE ($ADD_COLUMNS) values ($ADD_VALUES)"
                 }
             }
-        return jdbc
-            .sql(insert)
-            .params(
-                listOf(
-                    vendor.uuid(mail.id),
-                    vendor.uuid(mail.tenantKey),
-                    mail.key,
-                    json.writeValueAsString(mail.recipients.orEmpty()),
-                    mail.subject,
-                    mail.text,
-                    mail.html,
-                    mail.replyTo,
-                    MailStatus.PENDING.code,
-                    0,
-                    mail.recipientCount,
-                    vendor.instant(at(createdAt)),
-                    vendor.instant(at(mail.nextAttemptAt)),
-                ),
-            ).update() == 1
+        val added =
+            jdbc
+                .sql(insert)
+                .params(
+                    listOf(
+                        vendor.uuid(mail.id),
+                        vendor.uuid(mail.tenantKey),
+                        mail.key,
+                        json.writeValueAsString(mail.recipients.orEmpty()),
+                        mail.subject,
+                        mail.text,
+                        mail.html,
+                        mail.replyTo,
+                        MailStatus.PENDING.code,
+                        0,
+                        mail.recipientCount,
+                        vendor.instant(at(createdAt)),
+                        vendor.instant(at(mail.nextAttemptAt)),
+                        mail.cc.takeIf { it.isNotEmpty() }?.let { json.writeValueAsString(it) },
+                        mail.bcc.takeIf { it.isNotEmpty() }?.let { json.writeValueAsString(it) },
+                        mail.attachments.size,
+                    ),
+                ).update() == 1
+        if (added) addAttachments(mail)
+        return added
     }
+
+    private fun addAttachments(mail: StoredMail) {
+        mail.attachments.forEachIndexed { position, file ->
+            jdbc
+                .sql(
+                    "insert into $ATTACHMENTS (message_id, position, file_name, content_type, content) values (?, ?, ?, ?, ?)",
+                ).params(listOf(vendor.uuid(mail.id), position, file.name, file.contentType, file.content))
+                .update()
+        }
+    }
+
+    override fun attachments(id: UUID): List<MailAttachment> =
+        jdbc
+            .sql("select file_name, content_type, content from $ATTACHMENTS where message_id = ? order by position")
+            .params(listOf(vendor.uuid(id)))
+            .query { rs, _ -> MailAttachment(rs.getString("file_name"), rs.getString("content_type"), rs.getBytes("content")) }
+            .list()
 
     override fun due(
         now: Instant,
@@ -104,11 +129,24 @@ public class JdbcMailStore(
         status: MailStatus,
         reason: String?,
         ended: Instant,
+    ): Boolean {
+        val done = endRow(mail, status, reason, ended)
+        // The files go with the rest of the content, in the same transaction.
+        if (done) jdbc.sql("delete from $ATTACHMENTS where message_id = ?").params(listOf(vendor.uuid(mail.id))).update()
+        return done
+    }
+
+    private fun endRow(
+        mail: StoredMail,
+        status: MailStatus,
+        reason: String?,
+        ended: Instant,
     ): Boolean =
         jdbc
             .sql(
                 "update $TABLE set status = ?, attempts = attempts + 1, last_reason = ?, ended_at = ?, held_until = null, " +
-                    "recipients = null, subject = null, body_text = null, body_html = null, reply_to = null " +
+                    "recipients = null, cc_recipients = null, bcc_recipients = null, attachment_count = 0, " +
+                    "subject = null, body_text = null, body_html = null, reply_to = null " +
                     "where id = ? and status = ? and attempts = ?",
             ).params(
                 listOf(
@@ -154,6 +192,9 @@ public class JdbcMailStore(
             attempts = rs.getInt("attempts"),
             recipientCount = rs.getInt("recipient_count"),
             nextAttemptAt = vendor.instant(rs, "next_attempt_at")!!,
+            cc = rs.getString("cc_recipients")?.let { json.readValue(it, LIST) }.orEmpty(),
+            bcc = rs.getString("bcc_recipients")?.let { json.readValue(it, LIST) }.orEmpty(),
+            attachmentCount = rs.getInt("attachment_count"),
         )
 
     private fun at(instant: Instant): Instant = instant.truncatedTo(ChronoUnit.MICROS)
@@ -162,11 +203,12 @@ public class JdbcMailStore(
         const val TABLE = "eolent_mail_message"
         const val ADD_COLUMNS =
             "id, tenant_key, message_key, recipients, subject, body_text, body_html, reply_to, status, attempts, recipient_count, " +
-                "created_at, next_attempt_at"
-        const val ADD_VALUES = "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+                "created_at, next_attempt_at, cc_recipients, bcc_recipients, attachment_count"
+        const val ADD_VALUES = "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+        const val ATTACHMENTS = "eolent_mail_attachment"
         const val READ_COLUMNS =
             "id, tenant_key, message_key, recipients, subject, body_text, body_html, reply_to, status, attempts, " +
-                "recipient_count, next_attempt_at"
+                "recipient_count, next_attempt_at, cc_recipients, bcc_recipients, attachment_count"
         val LIST = object : TypeReference<List<String>>() {}
     }
 }

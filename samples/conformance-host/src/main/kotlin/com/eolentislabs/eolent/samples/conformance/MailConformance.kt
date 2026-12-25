@@ -1,5 +1,10 @@
 package com.eolentislabs.eolent.samples.conformance
 
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.mail.MailAttachment
 import com.eolentislabs.eolent.kernel.mail.MailMessage
 import com.eolentislabs.eolent.kernel.mail.MailSender
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
@@ -20,10 +25,21 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
+import java.util.Base64
+
+/** An attachment of the test-only operation: the content is Base64 (the suite's `contentBase64`). */
+data class QueueMailAttachment(
+    val name: String? = null,
+    val contentType: String? = null,
+    val contentBase64: String? = null,
+)
 
 /** The body of the test-only operation (hub `spec/mail.md` section 6). */
 data class QueueMailRequest(
     val to: List<String>? = null,
+    val cc: List<String>? = null,
+    val bcc: List<String>? = null,
+    val attachments: List<QueueMailAttachment>? = null,
     val subject: String? = null,
     val text: String? = null,
     val key: String? = null,
@@ -55,7 +71,16 @@ class MailConformanceController(
     ): ResponseEntity<Void> {
         val caller = TenantContext.currentCaller ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
         val tenantId = caller.tenantId ?: return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
-        val message = MailMessage(body.key.orEmpty(), body.to.orEmpty(), body.subject.orEmpty(), body.text.orEmpty())
+        val message =
+            MailMessage(
+                body.key.orEmpty(),
+                body.to.orEmpty(),
+                body.subject.orEmpty(),
+                body.text.orEmpty(),
+                cc = body.cc.orEmpty(),
+                bcc = body.bcc.orEmpty(),
+                attachments = body.attachments.orEmpty().map { attachment(it) },
+            )
         try {
             TenantContext.run(tenantId, caller) {
                 unitOfWork.run {
@@ -68,6 +93,18 @@ class MailConformanceController(
             // Rolled back as asked; the answer is still 202.
         }
         return ResponseEntity.accepted().build()
+    }
+
+    private fun attachment(file: QueueMailAttachment): MailAttachment {
+        val content =
+            try {
+                Base64.getDecoder().decode(file.contentBase64.orEmpty())
+            } catch (_: IllegalArgumentException) {
+                throw ValidationException(
+                    listOf(ValidationItem(PlatformErrors.Items.INVALID, ProblemLocation.Pointer("/attachments"))),
+                )
+            }
+        return MailAttachment(file.name.orEmpty(), file.contentType.orEmpty(), content)
     }
 
     // Thrown to roll the unit of work back.

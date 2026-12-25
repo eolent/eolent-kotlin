@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
+import com.eolentislabs.eolent.kernel.mail.MailAttachment
 import com.eolentislabs.eolent.kernel.mail.MailMessage
 import com.eolentislabs.eolent.kernel.mail.MailQueueResult
 import com.eolentislabs.eolent.kernel.mail.MailSender
@@ -269,6 +270,43 @@ class MailTest
             assertEquals(MailQueueResult.ALREADY_QUEUED, queue(TENANT_A, message("order-1", subject = "Another")))
             Thread.sleep(SETTLE_MILLIS)
             assertEquals(1, relay.caught.size)
+        }
+
+        @Test
+        fun `copies and attachments are stored with the message, sent, and erased with it, and a blind copy is in no header`() {
+            val file = MailAttachment("quote.pdf", "application/pdf", ByteArray(2048) { it.toByte() })
+            val rich =
+                MailMessage(
+                    "rich-1",
+                    listOf("anna@customer.example"),
+                    "Quote",
+                    "See attached",
+                    cc = listOf("boss@customer.example"),
+                    bcc = listOf("secret@customer.example"),
+                    attachments = listOf(file),
+                )
+            assertEquals(MailQueueResult.QUEUED, queue(TENANT_A, rich))
+            assertEquals(1, jdbc.queryForObject("select count(*) from eolent_mail_attachment", Int::class.java))
+            awaitStatus("rich-1", MailStatus.SENT)
+            val caught = relay.caught.single()
+            assertEquals(
+                listOf("anna@customer.example", "boss@customer.example", "secret@customer.example"),
+                caught.recipients,
+            )
+            assertTrue(caught.data.contains("Cc: boss@customer.example"), caught.data)
+            assertFalse(caught.data.contains("secret@customer.example"), "a blind copy is in no header")
+            assertTrue(
+                Regex("Content-Disposition: attachment;\\s*filename=\"?quote\\.pdf", RegexOption.IGNORE_CASE).containsMatchIn(caught.data),
+            )
+            val event = awaitEvent("mail.message.sent")
+            assertEquals(3, event.data.get("recipientCount").asInt())
+            assertFalse(event.toJson().contains("customer.example"))
+            // Everything of the content is gone when the message ends: the copies, the files.
+            assertEquals(0, jdbc.queryForObject("select count(*) from eolent_mail_attachment", Int::class.java))
+            val row = jdbc.queryForMap("select cc_recipients, bcc_recipients, attachment_count from eolent_mail_message")
+            assertNull(row["cc_recipients"])
+            assertNull(row["bcc_recipients"])
+            assertEquals(0, (row["attachment_count"] as Number).toInt())
         }
 
         @Test
