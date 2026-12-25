@@ -315,6 +315,7 @@ public class IdentityUsersConfiguration {
                             checkNotNull(seed.email),
                             seed.administrator,
                             seed.permissions,
+                            seed.disabled,
                         )
                     }
                 }
@@ -575,7 +576,10 @@ public data class IdentityProperties(
         val scope: String = "tenant",
     )
 
-    /** A seeded user: an active user of [tenantId] with the id [principalId], an administrator or holding [permissions]. */
+    /**
+     * A seeded user: an active user (a disabled one when [disabled]) of [tenantId] with the id [principalId], an administrator or
+     * holding [permissions].
+     */
     public data class Seed(
         /** The tenant of the user; required in `multi`, the built-in tenant when left out in `single`. */
         val tenantId: UUID? = null,
@@ -585,6 +589,8 @@ public data class IdentityProperties(
         val email: String? = null,
         val administrator: Boolean = false,
         val permissions: List<String> = emptyList(),
+        /** Created disabled (for the conformance suite's disabled caller); not with [administrator]. An existing user keeps its status. */
+        val disabled: Boolean = false,
     ) {
         init {
             // A missing value is named here: the binding reports it with the entry's index.
@@ -596,6 +602,7 @@ public data class IdentityProperties(
             require(missing.isEmpty()) {
                 "eolent.identity.seed: every entry needs principal-id and email; missing: ${missing.joinToString()}."
             }
+            require(!(disabled && administrator)) { "eolent.identity.seed: a disabled user cannot be an administrator." }
         }
     }
 }
