@@ -45,6 +45,24 @@ public sealed interface IncomingVerification {
     ) : IncomingVerification {
         public enum class Encoding { HEX, BASE64 }
     }
+
+    /**
+     * HTTP Basic credentials (hub ADR 0035 decision 4), for a sender that cannot sign a request but can send an
+     * `Authorization: Basic` header: [user] and a password that is the secret setting of the endpoint, each compared in
+     * constant time. The credential is read only from the `Authorization` header, never from the path or the query
+     * string. It carries no timestamp, so replay protection is the claimed event id alone, and the endpoint must be served
+     * over TLS only (the application's own proxy or redirect: the helper cannot see it).
+     */
+    public data class Basic(
+        val user: String,
+    ) : IncomingVerification {
+        init {
+            require(user.isNotEmpty() && ':' !in user) { "A Basic user is not empty and has no colon." }
+        }
+
+        // Never the user: it is a part of the credential.
+        override fun toString(): String = "Basic"
+    }
 }
 
 /** Where the sender's event id is, read only after the verification. */
@@ -124,6 +142,10 @@ public class IncomingWebhookEndpoint(
             path.startsWith("/") && !path.startsWith("/api/"),
         ) { "An incoming webhook's path starts with / and is not under /api: \"$path\"." }
         require(maxBodyBytes > 0) { "The body limit is positive." }
+        require(verification !is IncomingVerification.Basic || eventId !is IncomingEventId.Header) {
+            "A Basic credential signs nothing, so a header id could be changed to replay a body: the event id of \"$name\" is read " +
+                "from the body (IncomingEventId.JsonField)."
+        }
         require(verification !is IncomingVerification.Hmac || eventId !is IncomingEventId.Header) {
             "An HMAC scheme signs the body, not a header: the event id of \"$name\" is read from the body (IncomingEventId.JsonField)."
         }
@@ -172,7 +194,34 @@ internal object Signatures {
         when (verification) {
             IncomingVerification.StandardWebhooks -> standardWebhooks(secret, headers, body, now, tolerance)
             is IncomingVerification.Hmac -> hmac(verification, secret, headers, body, now, tolerance)
+            is IncomingVerification.Basic -> basic(verification.user, secret, headers)
         }
+
+    // The user and the password are compared as hashes, in constant time, so neither their length nor a prefix shows.
+    private fun basic(
+        user: String,
+        secret: String,
+        headers: Map<String, String>,
+    ): Boolean {
+        val header = headers["authorization"]?.trim() ?: return false
+        if (secret.isEmpty() || header.length <= BASIC.length ||
+            !header.regionMatches(0, BASIC, 0, BASIC.length, ignoreCase = true)
+        ) {
+            return false
+        }
+        val decoded =
+            runCatching { String(Base64.getDecoder().decode(header.substring(BASIC.length).trim()), Charsets.UTF_8) }.getOrNull()
+                ?: return false
+        val colon = decoded.indexOf(':')
+        if (colon < 0) return false
+        val userMatches = MessageDigest.isEqual(sha256(decoded.substring(0, colon)), sha256(user))
+        val passwordMatches = MessageDigest.isEqual(sha256(decoded.substring(colon + 1)), sha256(secret))
+        return userMatches && passwordMatches
+    }
+
+    private fun sha256(text: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+
+    private const val BASIC = "Basic "
 
     private fun standardWebhooks(
         secret: String,

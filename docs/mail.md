@@ -33,3 +33,30 @@ The connection uses STARTTLS and refuses a relay that does not offer it, with th
 ## Development
 
 The generated application has `deploy/compose.mail.yaml`, an override that adds [Mailpit](https://github.com/axllent/mailpit) (MIT), a catcher that receives every message and shows it at `http://127.0.0.1:8025`; see the comments of the file. The hub's `mail` conformance category runs against the sample host in CI.
+
+## Receiving mail
+
+Mail that arrives comes in as an incoming webhook (hub ADR 0035, `spec/mail.md` section 7): an outside service (the inbound-parse feature of a mail provider, or a relay you run) posts to an endpoint of your module, which uses the helper of `docs/integrations.md`: body limit, tenant from the endpoint, verification of the sender on the raw bytes, the message id claimed as the event id, the handler as the `system` actor in one unit of work. Nothing of a message (sender, recipients, subject, bodies, headers, attachments) and no Basic credential is ever logged.
+
+```kotlin
+@Bean
+fun inboundMail(handlers: List<InboundMailHandler>): IncomingWebhookEndpoint =
+    InboundMail.endpoint(
+        name = "inbound-mail",
+        path = "/hooks/mail/{registration}",
+        tenant = IncomingTenant.ByRegistration("registration") { registrations[it] },
+        verification = IncomingVerification.Basic("postmark"), // or StandardWebhooks, or an Hmac scheme
+        secretSetting = "Crm.Mail.InboundPassword",           // the Basic password: a secret setting of the tenant
+        adapter = PostmarkInboundMailAdapter(),               // or NeutralInboundMailAdapter()
+        handlers = handlers,
+    )
+
+@Bean
+fun logReplies(): InboundMailHandler = InboundMailHandler { message, outbox -> /* stage your changes; never commit */ }
+```
+
+- A handler receives the **neutral message** (`InboundMailMessage`) and never a provider's format. A **provider adapter** maps one payload to it: `PostmarkInboundMailAdapter` (Postmark's inbound webhook) and `NeutralInboundMailAdapter` (the neutral message as the `data` of `{"type": "mail.received", "data": ...}`, for a relay of your own). A message that is not valid (no id, no sender address, no recipient, an unreadable date, an attachment without name, type or size) is `400 Eolent.Validation` and has no effect.
+- The **message id is the event id** in every verification mode, so a provider that delivers a message twice has one effect.
+- **Basic credentials** (`IncomingVerification.Basic(user)`) are for a provider that cannot sign: the password is the endpoint's secret setting, user and password are compared in constant time, and the credential is read only from the `Authorization` header, never the path or the query string. This mode has no timestamp, so replay protection is the claimed message id only, and **the endpoint must be served over TLS only** (your proxy or redirect: the helper cannot see it).
+- The body limit is 40 MiB (`InboundMail.DEFAULT_MAX_BODY`); over it is `413`. Within it, an attachment that does not fit the limits of ADR 0032 (5 files, 10 MiB together) is kept as its name, type and size without its content (`InboundMailAttachment.content` is `null`).
+- You bring the provider account, a domain you control and its MX records. The first adapter supports Postmark.

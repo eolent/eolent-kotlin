@@ -910,6 +910,7 @@ jobs:
           node hub/conformance/webhook-receiver/server.mjs --port 8098 > "$RUNNER_TEMP/webhook-receiver.log" 2>&1 &
           secret=$(cd hub && node -e 'import("./conformance/stub/webhooks.mjs").then((m) => console.log(m.INCOMING_SECRET))')
           echo "EOLENT_INCOMING_WEBHOOK_SECRET=$secret" >> "$GITHUB_ENV"
+          echo "EOLENT_INBOUND_MAIL_BASIC_SECRET=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
       # The suite's mail catcher (category mail, spec/mail.md section 6): the sample's mail module sends to its SMTP port (the
       # relay address 127.0.0.1:18092 is exempted like the receiver's, a test deployment only) and the suite reads what arrived
       # over HTTP.
