@@ -921,7 +921,8 @@ jobs:
             nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && [ -s "$RUNNER_TEMP/tokens.env" ] && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
-      # The hub's suite at the commit in hub-ref.txt, with every principal required.
+      # The hub's suite at the commit in hub-ref.txt, with every principal required. The files run in parallel and share tenant A; the roles paging test of the everyone role
+      # is written to tolerate roles that other files make (hub #227), so a new list-style assertion on tenant-wide state must too.
       - name: Run the hub conformance suite
         run: |
           set -a; . "$RUNNER_TEMP/tokens.env"; set +a
