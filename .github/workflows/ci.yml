@@ -1037,3 +1037,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Shared data contracts on a real ${{ matrix.image }} (Docker, Testcontainers)
         run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test :modules:identity:eolent-identity-api:test :modules:jobs:eolent-jobs-api:test :modules:settings:eolent-settings-api:test :modules:webhooks:eolent-webhooks-api:test -Peolent.db=${{ matrix.image }}
+
+  # The languages: every language file of the repository has the keys, named arguments and plural forms of English (plan: LANGUAGES-PLAN.md in eolent/strategy, step L2).
+  # The check is the hub's scripts/check-cultures.mjs at a pinned commit, so a change of the check is a deliberate update of HUB_REF. --expected lists the languages this repository has finished;
+  # a language that is not listed is not an error and is counted as missing. Widen the list in the pull request that adds a language.
+  languages:
+    name: languages
+    runs-on: ubuntu-latest
+    env:
+      HUB_REF: 5a39fccbbe85baf81eaaa771f8bb626ca5c7d35c
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent
+          ref: ${{ env.HUB_REF }}
+          path: hub
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node hub/scripts/check-cultures.mjs --expected en,cs kernel/eolent-kernel/src/main modules samples
