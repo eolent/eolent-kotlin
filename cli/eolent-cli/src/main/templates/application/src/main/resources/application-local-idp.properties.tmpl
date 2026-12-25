@@ -9,6 +9,10 @@ spring.datasource.password=${DB_PASSWORD:{{name}}}
 # The compose database has no TLS certificate: only here, plain connections and the server's public key.
 spring.datasource.url=${DB_URL:jdbc:mysql://localhost:${DB_PORT:3306}/{{name}}?allowPublicKeyRetrieval=true&useSSL=false}
 {{/MySql}}
+# The key ring of secret settings, one key (the mail module has a secret setting, so the host does not start without one);
+# a deployment keeps its keys in deploy/keys (deploy/new-key.sh).
+eolent.secrets.inline-keys.dev={{DevSecretKey}}
+eolent.secrets.current-key=dev
 # Without EOLENT_CURSOR_KEY every start makes a new key of list cursors (the host warns): enough on one machine.
 eolent.list.cursor-key=${EOLENT_CURSOR_KEY:}
 # The provider's issuer (its keys come from its discovery document) and this API's id there.

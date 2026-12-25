@@ -32,7 +32,7 @@ The connection uses STARTTLS and refuses a relay that does not offer it, with th
 
 ## Development
 
-The generated application has `deploy/compose.mail.yaml`, an override that adds [Mailpit](https://github.com/axllent/mailpit) (MIT), a catcher that receives every message and shows it at `http://127.0.0.1:8025`; see the comments of the file. The hub's `mail` conformance category runs against the sample host in CI.
+A generated application (`eolent new`) installs `eolent-mail`: it has the dependency, the tables and a dispatcher that idles until the relay settings are set. It also has `deploy/compose.mail.yaml`, an override that adds [Mailpit](https://github.com/axllent/mailpit) (MIT), a catcher that receives every message and shows it at `http://127.0.0.1:8025`; see the comments of the file. The hub's `mail` conformance category runs against the sample host in CI.
 
 ## Receiving mail
 

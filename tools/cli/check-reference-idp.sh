@@ -73,6 +73,11 @@ start_host() {
   [[ "$TENANCY" != single ]] || export EOLENT_IDENTITY_SIGN_IN_CLAIMS_TENANT=no_tenant_claim
   export SPRING_PROFILES_ACTIVE=production SERVER_PORT="$HOST_PORT" \
     SPRING_DATASOURCE_URL="$DB_URL" SPRING_DATASOURCE_USERNAME="$DB_USER" SPRING_DATASOURCE_PASSWORD="$DATABASE_PASSWORD"
+  # The key ring of secret settings (a generated application installs the mail module, whose SMTP password is one): a key file
+  # in a folder, as deploy/keys is, because the host does not start without it (hub ADR 0020).
+  keys="$(mktemp -d)"
+  openssl rand -base64 32 > "$keys/reference-check.key"
+  export EOLENT_SECRETS_KEYS_PATH="$keys" EOLENT_SECRETS_CURRENT_KEY=reference-check
   cd "$app"
   echo "--- migrate"
   java -jar build/libs/app.jar --eolent.data.migrate-only=true

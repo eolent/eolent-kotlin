@@ -25,7 +25,7 @@ Fill in `.env`: the domain (`SITE_ADDRESS`), a database password{{#MySql}} and t
 
 ### The key ring of secret settings
 
-Secret settings (API keys of outside services that operators set at run time) are encrypted by the application with keys from `deploy/keys`, never stored in the database. Before the first start:
+Secret settings (API keys of outside services that operators set at run time, such as the SMTP password of the mail module) are encrypted by the application with keys from `deploy/keys`, never stored in the database. **The host does not start without a key**, because the installed mail module declares a secret setting. Before the first start:
 
 ```bash
 bash new-key.sh                     # deploy/keys/<date>.key; then set EOLENT_SECRETS_CURRENT_KEY=<date> in .env
