@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.mail.api
 
 import com.eolentislabs.eolent.http.ExemptAddress
 import com.eolentislabs.eolent.http.OutgoingAddressPolicy
+import com.eolentislabs.eolent.kernel.mail.MailAttachment
 import com.eolentislabs.eolent.mail.application.MailFailure
 import com.eolentislabs.eolent.mail.application.MailOptions
 import com.eolentislabs.eolent.mail.application.MailSendResult
@@ -12,6 +13,7 @@ import com.eolentislabs.eolent.mail.infrastructure.MailTls
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
+import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -89,6 +91,48 @@ class AngusMailTransportTest {
             assertEquals(MailFailure.TLS_REQUIRED, result.reason)
             assertTrue(server.caught.isEmpty())
             assertTrue(server.clearText.none { it.contains("AUTH", ignoreCase = true) })
+        }
+    }
+
+    @Test
+    fun `copies go in the Cc header, a blind copy only in the envelope, an address in two lists once, and a file arrives named`() {
+        val certificate = TestCertificate(folder)
+        FakeSmtpServer(tls = certificate.sslContext()).use { server ->
+            val outgoing =
+                OutgoingMail(
+                    "abc123@example.test",
+                    "noreply@example.test",
+                    null,
+                    listOf("anna@example.test"),
+                    "Hello",
+                    "Body text",
+                    null,
+                    null,
+                    listOf("boss@example.test"),
+                    listOf("secret@example.test", "ANNA@example.test"),
+                    listOf(
+                        MailAttachment("report.txt", "text/plain", "attachment-content".toByteArray()),
+                        MailAttachment("zpráva.txt", "text/plain", "b".toByteArray()),
+                        MailAttachment("n".repeat(251) + ".txt", "text/plain", "c".toByteArray()),
+                    ),
+                )
+            assertTrue(starttls(server, authorities = certificate.pem, outgoing = outgoing).sent)
+            val caught = server.caught.single()
+            assertEquals(listOf("anna@example.test", "boss@example.test", "secret@example.test"), caught.recipients)
+            assertTrue(caught.data.contains("Cc: boss@example.test"), caught.data)
+            assertFalse(caught.data.contains("secret@example.test"), "a blind copy is in no header")
+            assertFalse(caught.data.contains("Bcc:", ignoreCase = true))
+            assertTrue(
+                Regex("Content-Disposition: attachment;\\s*filename=\"?report\\.txt", RegexOption.IGNORE_CASE).containsMatchIn(caught.data),
+            )
+            assertTrue(
+                caught.data.replace(Regex("\\r?\\n"), "").contains(Base64.getEncoder().encodeToString("attachment-content".toByteArray())),
+            )
+            assertTrue(
+                Regex("filename\\*=(?:UTF-8|ISO-8859-1)''zpr(?:%C3%A1|%E1)va\\.txt", RegexOption.IGNORE_CASE).containsMatchIn(caught.data),
+            )
+            val unfolded = caught.data.replace(Regex("\\r?\\n[ \\t]+"), "")
+            assertTrue((Regex("n{20,}").findAll(unfolded).sumOf { it.value.length }) >= 251, "the name of 255 characters did not arrive")
         }
     }
 

@@ -2,20 +2,24 @@ package com.eolentislabs.eolent.mail.infrastructure
 
 import com.eolentislabs.eolent.http.OutgoingAddressPolicy
 import com.eolentislabs.eolent.http.RefusedAddressException
+import com.eolentislabs.eolent.kernel.mail.MailAttachment
 import com.eolentislabs.eolent.mail.application.MailFailure
 import com.eolentislabs.eolent.mail.application.MailOptions
 import com.eolentislabs.eolent.mail.application.MailSendResult
 import com.eolentislabs.eolent.mail.application.MailTransport
 import com.eolentislabs.eolent.mail.application.OutgoingMail
 import com.eolentislabs.eolent.mail.application.SmtpSettings
+import jakarta.activation.DataHandler
 import jakarta.mail.AuthenticationFailedException
 import jakarta.mail.Message
 import jakarta.mail.MessagingException
+import jakarta.mail.Part
 import jakarta.mail.Session
 import jakarta.mail.internet.InternetAddress
 import jakarta.mail.internet.MimeBodyPart
 import jakarta.mail.internet.MimeMessage
 import jakarta.mail.internet.MimeMultipart
+import jakarta.mail.util.ByteArrayDataSource
 import org.eclipse.angus.mail.smtp.SMTPAddressFailedException
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException
 import java.io.IOException
@@ -83,10 +87,11 @@ public class AngusMailTransport(
             } else {
                 transport.connect(smtp.host, smtp.port, null, null)
             }
+            // The envelope holds every recipient once, a blind copy included; no header names a blind copy.
             transport.sendMessage(
                 message,
-                mail.to
-                    .distinct()
+                (mail.to + mail.cc + mail.bcc)
+                    .distinctBy { it.lowercase() }
                     .map { InternetAddress(it) }
                     .toTypedArray(),
             )
@@ -144,22 +149,55 @@ public class AngusMailTransport(
         message.setRecipients(
             Message.RecipientType.TO,
             mail.to
-                .distinct()
+                .distinctBy { it.lowercase() }
                 .map { InternetAddress(it) }
                 .toTypedArray(),
         )
+        if (mail.cc.isNotEmpty()) {
+            message.setRecipients(
+                Message.RecipientType.CC,
+                mail.cc
+                    .distinctBy { it.lowercase() }
+                    .map { InternetAddress(it) }
+                    .toTypedArray(),
+            )
+        }
         if (mail.replyTo != null) message.replyTo = arrayOf(InternetAddress(mail.replyTo))
         message.setSubject(mail.subject, UTF_8)
-        if (mail.html == null) {
-            message.setText(mail.text, UTF_8)
+        if (mail.attachments.isEmpty()) {
+            if (mail.html == null) message.setText(mail.text, UTF_8) else message.setContent(alternatives(mail))
         } else {
-            val text = MimeBodyPart().apply { setText(mail.text, UTF_8) }
-            val html = MimeBodyPart().apply { setText(mail.html, UTF_8, "html") }
-            message.setContent(MimeMultipart("alternative", text, html))
+            val mixed = MimeMultipart("mixed")
+            mixed.addBodyPart(
+                if (mail.html == null) {
+                    MimeBodyPart().apply { setText(mail.text, UTF_8) }
+                } else {
+                    MimeBodyPart().apply { setContent(alternatives(mail)) }
+                },
+            )
+            mail.attachments.forEach { mixed.addBodyPart(attachment(it)) }
+            message.setContent(mixed)
         }
         message.saveChanges()
         return message
     }
+
+    // The text and the HTML as alternatives.
+    private fun alternatives(mail: OutgoingMail): MimeMultipart {
+        val text = MimeBodyPart().apply { setText(mail.text, UTF_8) }
+        val html = MimeBodyPart().apply { setText(mail.html, UTF_8, "html") }
+        return MimeMultipart("alternative", text, html)
+    }
+
+    // The name is encoded as RFC 2231 asks when it is not plain ASCII (the library's default); the sender chooses nothing else.
+    private fun attachment(file: MailAttachment): MimeBodyPart =
+        MimeBodyPart().apply {
+            dataHandler = DataHandler(ByteArrayDataSource(file.content, file.contentType))
+            fileName = file.name
+            disposition = Part.ATTACHMENT
+            // Always Base64: a file's bytes are not text, whatever its type says.
+            setHeader("Content-Transfer-Encoding", "base64")
+        }
 
     // A reason is a code: what the relay or the library says may hold an address, so it is read for its kind and dropped.
     private fun classify(exception: MessagingException): MailSendResult {
