@@ -232,13 +232,20 @@ class MailTest
             return statusOf(key)!!
         }
 
-        private fun awaitEvent(type: String): EventEnvelope {
+        // The outbox hands events over in the background, so one of an earlier test's message can still arrive after the
+        // list was cleared: an event is picked by the key of the message the test queued.
+        private fun awaitEvent(
+            type: String,
+            key: String,
+        ): EventEnvelope {
             val until = System.nanoTime() + TIMEOUT_NANOS
-            while (seen.events.none { it.type == type }) {
-                check(System.nanoTime() < until) { "No $type event: ${seen.events.map { it.type }}" }
+
+            fun found() = seen.events.firstOrNull { it.type == type && it.data.get("key")?.asString() == key }
+            while (found() == null) {
+                check(System.nanoTime() < until) { "No $type event for $key: ${seen.events.map { it.type }}" }
                 Thread.sleep(POLL_MILLIS)
             }
-            return seen.events.first { it.type == type }
+            return found()!!
         }
 
         @Test
@@ -253,7 +260,7 @@ class MailTest
             assertFalse(caught.data.contains("order-1"), "the key never reaches a header")
             assertTrue(caught.data.contains("Subject: Your order is ready"))
 
-            val event = awaitEvent("mail.message.sent")
+            val event = awaitEvent("mail.message.sent", "order-1")
             assertEquals(TENANT_A.id, event.context.tenantId)
             assertEquals("order-1", event.data.get("key").asString())
             assertEquals(1, event.data.get("recipientCount").asInt())
@@ -298,7 +305,7 @@ class MailTest
             assertTrue(
                 Regex("Content-Disposition: attachment;\\s*filename=\"?quote\\.pdf", RegexOption.IGNORE_CASE).containsMatchIn(caught.data),
             )
-            val event = awaitEvent("mail.message.sent")
+            val event = awaitEvent("mail.message.sent", "rich-1")
             assertEquals(3, event.data.get("recipientCount").asInt())
             assertFalse(event.toJson().contains("customer.example"))
             // Everything of the content is gone when the message ends: the copies, the files.
@@ -372,7 +379,7 @@ class MailTest
             settings.remove("Mail.Smtp.Host", SettingLevel.GLOBAL, SettingContext(null))
             queue(TENANT_A, message("no-relay"))
             assertEquals(MailStatus.FAILED.code to MailFailure.NOT_CONFIGURED, awaitStatus("no-relay", MailStatus.FAILED))
-            val event = awaitEvent("mail.message.failed")
+            val event = awaitEvent("mail.message.failed", "no-relay")
             assertEquals(MailFailure.NOT_CONFIGURED, event.data.get("reason").asString())
             assertTrue(relay.caught.isEmpty())
         }
@@ -415,7 +422,7 @@ class MailTest
         fun `a message queued with no tenant is a host message with the host events`() {
             queue(null, message("host-1"))
             awaitStatus("host-1", MailStatus.SENT)
-            val event = awaitEvent("mail.host-message.sent")
+            val event = awaitEvent("mail.host-message.sent", "host-1")
             assertNull(event.context.tenantId)
         }
 
