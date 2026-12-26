@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Changed:** the people lookup moved from `GET /api/v1/people` (0.2.0-alpha.16) to `GET /api/v1/user-lookup`, because it collided with the people resource of the Parties module (a host that mounted Identity and Parties together failed to start on alpha.16). The operationId `identityPeopleList`, the permission `Identity.People.Read`, the `peopleLookup` capability, the query parameters and the response `{ id, displayName }` are unchanged; only the path differs.
+
 ## 0.2.0-alpha.16
 
 Outgoing and inbound mail, the people lookup and twelve languages for the platform messages, on the same version as eolent-dotnet and eolent-react.
