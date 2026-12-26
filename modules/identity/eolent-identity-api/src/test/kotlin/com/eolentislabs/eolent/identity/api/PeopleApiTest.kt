@@ -38,7 +38,7 @@ private data class Row(
 )
 
 /**
- * The names-only lookup `GET /api/v1/people` (hub `spec/permissions.md` section 2, "Picking a person"; plan `people-picker`,
+ * The names-only lookup `GET /api/v1/user-lookup` (hub `spec/permissions.md` section 2, "Picking a person"; plan `people-picker`,
  * conformance cases 1 to 8) on a real database: PostgreSQL or MySQL, whichever `-Peolent.db` names.
  */
 @SpringBootTest(classes = [EveryoneTestApplication::class], webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -81,7 +81,7 @@ class PeopleApiTest
             search: String? = null,
         ): Answer {
             // The text of q is a URI variable: the client encodes it, and only once.
-            val template = "/api/v1/people?" + listOfNotNull(search?.let { "q={q}" }, query.takeIf { it.isNotEmpty() }).joinToString("&")
+            val template = "/api/v1/user-lookup?" + listOfNotNull(search?.let { "q={q}" }, query.takeIf { it.isNotEmpty() }).joinToString("&")
             val result =
                 client
                     .get()

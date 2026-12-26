@@ -31,7 +31,7 @@ public class PeopleController(
     private val queries: UserQueries,
     private val cursors: ListCursors,
 ) {
-    @GetMapping("/api/v1/people")
+    @GetMapping("/api/v1/user-lookup")
     @EolentOperation("identityPeopleList")
     @EolentList(sortable = ["displayName"], defaultSort = "displayName", searchable = true)
     public fun list(request: ListRequest): ListPage<PersonResponse> {

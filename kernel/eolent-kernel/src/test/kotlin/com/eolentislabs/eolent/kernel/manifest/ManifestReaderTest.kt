@@ -321,7 +321,7 @@ class ManifestReaderTest {
         ) = identity(
             """"permissions": [{ "name": "Identity.People.Read", "heldByEveryone": true }],
             "entities": [{ "name": "Person", "tenancy": "$tenancy" }],
-            "operations": [{ "operationId": "identityPeopleX", "method": "$method", "path": "/api/v1/people",
+            "operations": [{ "operationId": "identityPeopleX", "method": "$method", "path": "/api/v1/user-lookup",
             "permission": "Identity.People.Read", "entity": "Person" }]""",
         )
         for (method in listOf("POST", "PUT", "PATCH", "DELETE")) {

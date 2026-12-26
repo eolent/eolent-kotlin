@@ -566,7 +566,7 @@
     {
       "operationId": "identityPeopleList",
       "method": "GET",
-      "path": "/api/v1/people",
+      "path": "/api/v1/user-lookup",
       "description": "The active people of the current tenant, names only (id and display name), by display name; q matches the display name, never an e-mail address.",
       "permission": "Identity.People.Read",
       "tenancy": "tenantScoped",
