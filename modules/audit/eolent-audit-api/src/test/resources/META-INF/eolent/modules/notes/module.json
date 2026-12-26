@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "notes",
-  "version": "0.2.0-alpha.16",
+  "version": "0.2.0-alpha.17",
   "displayName": "Notes",
   "description": "A test module whose Note entity has record access: the audit log hides its entries from a reader without Notes.Notes.ReadAll.",
   "permissions": [

@@ -5,6 +5,14 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.17
+
+Fixes `0.2.0-alpha.16`: the kernel's names-only people lookup moved from `GET /api/v1/people` to `GET /api/v1/user-lookup`, on the same version as eolent-dotnet and eolent-react. `0.2.0-alpha.16` of the kernel, Kotlin and React stays published with the broken path; use `0.2.0-alpha.17`.
+
+**Upgrade from `0.2.0-alpha.16`** (once `0.2.0-alpha.17` is on Maven Central; until then keep your current version):
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.17` and the SHA-256 of the launcher jar, which `docs/getting-started.md` gives once the version is published).
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.17 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.17`, then `npm install` and its tests. `PersonPicker` needs a backend at `0.2.0-alpha.17`.
+
 **Changed:** the people lookup moved from `GET /api/v1/people` (0.2.0-alpha.16) to `GET /api/v1/user-lookup`, because it collided with the people resource of the Parties module (a host that mounted Identity and Parties together failed to start on alpha.16). The operationId `identityPeopleList`, the permission `Identity.People.Read`, the `peopleLookup` capability, the query parameters and the response `{ id, displayName }` are unchanged; only the path differs.
 
 ## 0.2.0-alpha.16
