@@ -670,6 +670,30 @@ jobs:
           cd "$RUNNER_TEMP" && EOLENT_REPOSITORY="$GITHUB_WORKSPACE/build/staging-deploy" java launcher/Eolent.java new Shop --database ${{ matrix.database }} --tenancy ${{ matrix.tenancy }}
       - run: tools/cli/check-conformance.sh "$RUNNER_TEMP/Shop" build/staging-deploy "$(tr -d '[:space:]' < hub-ref.txt)"
 
+  # The API path registry of the hub (docs/plans/api-path-registry.md of the hub, step R3): this repository's kernel manifests, swapped into the hub's list of every
+  # route, operationId, permission, event and error code of the kernel and the catalogued add-ons (pinned in the hub's modules/registry-inputs.json), must not
+  # clash with any add-on. The release pull request is the one that moves the pins to the newest add-on versions, so a clash like alpha.16's fails here, not in a host.
+  registry:
+    name: registry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The hub at the commit in hub-ref.txt
+        run: |
+          ref=$(tr -d '[:space:]' < hub-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "hub-ref.txt must hold the 40 character commit of eolent/eolent."; exit 1; }
+          git init -q hub
+          git -C hub fetch -q --depth 1 https://github.com/eolent/eolent.git "$ref"
+          git -C hub checkout -q FETCH_HEAD
+      - name: The kernel's manifests against the list
+        run: |
+          args=()
+          for f in modules/*/eolent-*-api/src/main/resources/META-INF/eolent/modules/*/module.json; do args+=(--manifest "$f" --stack kotlin --kernel); done
+          [[ ${#args[@]} -gt 0 ]] || { echo "No kernel manifest found under modules/."; exit 1; }
+          node hub/scripts/registry/check.mjs "${args[@]}"
   hub-copy:
     name: hub copies
     runs-on: ubuntu-latest
