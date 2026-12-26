@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "mail",
-  "version": "0.2.0-alpha.15",
+  "version": "0.2.0-alpha.16",
   "displayName": "Mail",
   "description": "Sends e-mail that other modules queue in their units of work (spec/mail.md).",
   "settings": [

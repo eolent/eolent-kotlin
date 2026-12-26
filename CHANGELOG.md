@@ -5,6 +5,20 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.16
+
+Outgoing and inbound mail, the people lookup and twelve languages for the platform messages, on the same version as eolent-dotnet and eolent-react.
+
+**Upgrade from `0.2.0-alpha.15`** (once `0.2.0-alpha.16` is on Maven Central; until then keep `0.2.0-alpha.15`):
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.16` and the SHA-256 of the launcher jar, which `docs/getting-started.md` gives once the version is published).
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.16 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.16`, then `npm install` and its tests.
+- The mail module is optional, but a host that has it does not start without a key ring (`eolent.secrets.*`); see the first entry below. Its migrations `V1` and `V2` create the mail tables.
+- A tenant administrator sees `Identity.People.Read` among the permissions of the Everyone role; nothing is to be granted.
+
+**Added:** the platform messages (the kernel, Identity, Jobs, Tenants, Files and the conformance host's registers) in ten more languages: German, Spanish, French, Italian, Brazilian Portuguese, Polish, Dutch, Slovak, Japanese and Simplified Chinese, so the kernel loads all twelve (it listed English and Czech in code). The new texts are machine drafts, not yet reviewed. Czech for the Jobs module is complete. CI checks the language files against English (job `languages`, the hub's `check-cultures`). `react-ref.txt` moved to the kit with the same languages.
+
+**Changed:** CI only, no product behaviour: the fetch of the React kit's platform description is retried after a brief error, `hub-ref.txt` and `dotnet-ref.txt` moved, and the sample jobs run the hub suite with its files in parallel again. A test now pins that the deploy command does not add a second scheme to an address that has one.
+
 **Changed:** `eolent new` installs `eolent-mail` in the application it generates (step K0-e of the Kotlin add-on plan): the dependency and the catalog entry are in the template, the module creates its tables with the application's other migrations, and the generated `AGENTS.md` says how to queue a message, which settings point the relay and how to catch mail with `deploy/compose.mail.yaml` in development. An application generated earlier adds one line, `implementation("com.eolentislabs.eolent:eolent-mail:<version>")`, to use it. **A host with the mail module does not start without a key ring** (`eolent.secrets.*`: the SMTP password is a secret setting): a generated application has `deploy/new-key.sh` and its dev and local-idp profiles carry a development key; make a key before the first production start (`DEPLOYMENT.md`, "The key ring of secret settings"). The mail module is optional: an application without it still starts, and `MailSender` then validates the message and answers `NOT_AVAILABLE`.
 
 **Added:** the contracts other modules need (step K0-d of the Kotlin add-on plan, as in eolent-dotnet): `PrincipalDirectory` and `PrincipalContact` in `eolent-identity-contracts` (the active holders of a role by name, and the contacts of active users, without a made-up `.invalid` address); `RecordLinkSigner` in `eolent-kernel` (`links` package: `sign`, `verify`, `RecordLink`, `RecordLinkStatus`, over the deployment's key ring, one purpose per link; `UnavailableRecordLinkSigner` where there is no key ring); and the new artifact `eolent-files-contracts` with `RecordFileService`, `FileOwner`, `FileUpload`, `RecordFile`, `FilePage` and `OpenedRecordFile`, so that another module attaches, lists, opens and removes the files of its records without depending on the files module's classes. `FileOwner`, `FileUpload`, `FilePage`, `FilePosition` and `FileSort` moved to the contracts; the old names in `eolent-files-application` are type aliases, so no code changes.
