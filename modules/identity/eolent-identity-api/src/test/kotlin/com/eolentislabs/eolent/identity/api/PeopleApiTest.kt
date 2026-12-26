@@ -81,7 +81,9 @@ class PeopleApiTest
             search: String? = null,
         ): Answer {
             // The text of q is a URI variable: the client encodes it, and only once.
-            val template = "/api/v1/user-lookup?" + listOfNotNull(search?.let { "q={q}" }, query.takeIf { it.isNotEmpty() }).joinToString("&")
+            val template =
+                "/api/v1/user-lookup?" +
+                    listOfNotNull(search?.let { "q={q}" }, query.takeIf { it.isNotEmpty() }).joinToString("&")
             val result =
                 client
                     .get()
