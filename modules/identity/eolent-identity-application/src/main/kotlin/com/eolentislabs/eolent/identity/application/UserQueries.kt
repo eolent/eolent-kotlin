@@ -35,6 +35,15 @@ public class UserQueries(
 
     public fun count(filter: PrincipalFilter): Int = stores.principals.count(filter)
 
+    /** The names-only lookup of the active people of the tenant (hub `spec/permissions.md` section 2, "Picking a person"). */
+    public fun people(
+        query: String?,
+        limit: Int,
+        after: PersonPosition?,
+    ): PersonPage = stores.principals.people(query, limit, after)
+
+    public fun countPeople(query: String?): Int = stores.principals.countPeople(query)
+
     /** The ids of the roles each user holds, sorted. */
     public fun roleIdsOf(users: Collection<Principal>): Map<UUID, List<UUID>> = stores.assignments.roleIdsOf(users.map { it.id })
 }

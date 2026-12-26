@@ -17,6 +17,7 @@ import com.eolentislabs.eolent.identity.application.HostStores
 import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.identity.application.PrincipalCache
+import com.eolentislabs.eolent.identity.application.PrincipalDirectoryService
 import com.eolentislabs.eolent.identity.application.RoleAssignments
 import com.eolentislabs.eolent.identity.application.RoleQueries
 import com.eolentislabs.eolent.identity.application.RoleService
@@ -26,6 +27,7 @@ import com.eolentislabs.eolent.identity.application.UserQueries
 import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.identity.application.UserService
 import com.eolentislabs.eolent.identity.application.isInvitableAddress
+import com.eolentislabs.eolent.identity.contracts.PrincipalDirectory
 import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
 import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupMappingCounts
@@ -80,6 +82,7 @@ import javax.sql.DataSource
     IdentityDepartmentsConfiguration::class,
     AccessController::class,
     UsersController::class,
+    PeopleController::class,
     TenantAdministratorsController::class,
     IdentityUsersConfiguration::class,
     IdentitySignInConfiguration::class,
@@ -264,6 +267,10 @@ public class IdentityUsersConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public fun eolentPrincipalDirectory(stores: IdentityStores): PrincipalDirectory = PrincipalDirectoryService(stores)
+
+    @Bean
+    @ConditionalOnMissingBean
     public fun eolentTenantAdministratorInvitations(
         tenants: ObjectProvider<TenantLookup>,
         assignments: RoleAssignments,
@@ -314,6 +321,7 @@ public class IdentityUsersConfiguration {
                             checkNotNull(seed.email),
                             seed.administrator,
                             seed.permissions,
+                            seed.disabled,
                         )
                     }
                 }
@@ -574,7 +582,10 @@ public data class IdentityProperties(
         val scope: String = "tenant",
     )
 
-    /** A seeded user: an active user of [tenantId] with the id [principalId], an administrator or holding [permissions]. */
+    /**
+     * A seeded user: an active user (a disabled one when [disabled]) of [tenantId] with the id [principalId], an administrator or
+     * holding [permissions].
+     */
     public data class Seed(
         /** The tenant of the user; required in `multi`, the built-in tenant when left out in `single`. */
         val tenantId: UUID? = null,
@@ -584,6 +595,8 @@ public data class IdentityProperties(
         val email: String? = null,
         val administrator: Boolean = false,
         val permissions: List<String> = emptyList(),
+        /** Created disabled (for the conformance suite's disabled caller); not with [administrator]. An existing user keeps its status. */
+        val disabled: Boolean = false,
     ) {
         init {
             // A missing value is named here: the binding reports it with the entry's index.
@@ -595,6 +608,7 @@ public data class IdentityProperties(
             require(missing.isEmpty()) {
                 "eolent.identity.seed: every entry needs principal-id and email; missing: ${missing.joinToString()}."
             }
+            require(!(disabled && administrator)) { "eolent.identity.seed: a disabled user cannot be an administrator." }
         }
     }
 }

@@ -1,0 +1,4 @@
+{
+  "Jobs.Runs.AlreadyRunning.Title": "Úloha už beží",
+  "Jobs.Runs.AlreadyRunning.Detail": "Úloha {job} má rozbehnutý beh. Počkajte, kým skončí, a potom ju spustite znova."
+}

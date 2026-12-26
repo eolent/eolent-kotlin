@@ -42,10 +42,10 @@ class LocalizationTest {
 
     @Test
     fun `Accept-Language is read by quality, and a region falls back to its language`() {
-        assertEquals("cs", localizer.chooseCulture("de;q=0.9, cs-CZ;q=0.8, en;q=0.5"))
-        assertEquals("en", localizer.chooseCulture("fr, en-GB;q=0.2, cs;q=0"))
+        assertEquals("cs", localizer.chooseCulture("sv;q=0.9, cs-CZ;q=0.8, en;q=0.5"))
+        assertEquals("en", localizer.chooseCulture("sv, en-GB;q=0.2, cs;q=0"))
         assertEquals("cs", localizer.chooseCulture("CS"))
-        assertNull(localizer.chooseCulture("de, *"))
+        assertNull(localizer.chooseCulture("sv, *"))
         assertNull(localizer.chooseCulture(null))
         // A malformed quality leaves the entry out instead of ranking it first.
         assertEquals("en", localizer.chooseCulture("cs;q=high, en;q=0.5"))
@@ -126,10 +126,23 @@ class LocalizationTest {
         assertEquals("Uživatelé", messages["Identity.Users"])
         assertEquals("Tenant slug already in use", messages["Tenants.Tenants.SlugTaken.Title"])
         assertEquals(localizer.keys, messages.keys)
-        assertEquals("en", localizer.all("de").first)
+        assertEquals("en", localizer.all("sv").first)
         val invalid = assertFailsWith<ValidationException> { localizer.all("not a tag") }.items.single()
         assertEquals(PlatformErrors.Items.INVALID, invalid.code)
         assertEquals(ProblemLocation.Parameter("culture"), invalid.location)
+    }
+
+    @Test
+    fun `the platform messages come in every language of the languages plan with the keys of English`() {
+        val files = MessageLocalizer.platform().files.associateBy { it.culture }
+        val english = files.getValue("en").messages
+        for (culture in listOf("cs", "de", "es", "fr", "it", "pt-BR", "pl", "nl", "sk", "ja", "zh-Hans")) {
+            val file = files[culture]
+            assertNotNull(file, "no platform messages in $culture")
+            assertEquals(english.keys, file.messages.keys, "the keys of $culture")
+        }
+        assertEquals("de", MessageLocalizer(listOf(MessageLocalizer.platform())).chooseCulture("de-AT, en;q=0.5"))
+        assertEquals("pt-BR", MessageLocalizer(listOf(MessageLocalizer.platform())).chooseCulture("pt-BR"))
     }
 
     @Test
@@ -211,7 +224,7 @@ class LocalizationTest {
         settings.set(SettingsDefaultCultures.SETTING, SettingLevel.GLOBAL, ManifestValue.Text("not a culture!"))
         assertEquals("cs", defaults.tenantDefault(tenant))
         assertEquals("en", defaults.deploymentDefault(), "a bad value is ignored")
-        val context = localizer.context("de", tenant, defaults)
+        val context = localizer.context("sv", tenant, defaults)
         assertEquals(LocalizationContext(null, "cs", "en"), context)
         // Without the localization module the deployment default is en and there is no tenant default.
         val bare = SettingsDefaultCultures(Settings(ModuleSet.of(emptyList()), InMemorySettingStore(), Clock.systemUTC()))

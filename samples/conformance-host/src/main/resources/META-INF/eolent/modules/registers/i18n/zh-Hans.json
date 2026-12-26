@@ -1,0 +1,4 @@
+{
+  "Registers.Registers.NumberTaken.Title": "该登记簿编号已被使用",
+  "Registers.Registers.NumberTaken.Detail": "此租户中已存在具有此编号的登记簿。"
+}

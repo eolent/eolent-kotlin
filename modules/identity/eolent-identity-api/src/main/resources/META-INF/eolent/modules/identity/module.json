@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "identity",
-  "version": "0.2.0-alpha.13",
+  "version": "0.2.0-alpha.15",
   "displayName": "Identity",
   "description": "The users of a tenant (invited, active, disabled), its roles, the permissions of its roles and who holds them. It supplies the grants the permission checker reads and tells a caller what it may do.",
   "dependencies": [
@@ -49,6 +49,12 @@
       "name": "Identity.Users.ResetSignIn.NewAddress",
       "displayName": "Give a new e-mail address when resetting a sign-in",
       "description": "Give a new e-mail address when resetting a sign-in; whoever controls it signs in as that person."
+    },
+    {
+      "name": "Identity.People.Read",
+      "displayName": "See the names of the people of this tenant",
+      "description": "See the display names of the active people of this tenant, to pick one. Held by every active user through the Everyone role; it has no parent, so granting Identity.Users never includes it.",
+      "heldByEveryone": true
     },
     {
       "name": "Identity.Roles",
@@ -158,7 +164,7 @@
       "name": "Role",
       "tenancy": "tenantScoped",
       "auditing": true,
-      "description": "A named set of permissions of a tenant; the administrator role is built in."
+      "description": "A named set of permissions of a tenant; the administrator role and the Everyone role are built in."
     },
     {
       "name": "Department",
@@ -420,7 +426,7 @@
       "operationId": "identityRolesDelete",
       "method": "DELETE",
       "path": "/api/v1/roles/{roleId}",
-      "description": "Delete a role nobody holds. The administrator role cannot be deleted.",
+      "description": "Delete a role nobody holds. The administrator and Everyone roles cannot be deleted.",
       "permission": "Identity.Roles.Delete",
       "tenancy": "tenantScoped",
       "entity": "Role"
@@ -438,7 +444,7 @@
       "operationId": "identityRolesUpdate",
       "method": "PATCH",
       "path": "/api/v1/roles/{roleId}",
-      "description": "Rename a role or change its description (JSON Merge Patch). The administrator role cannot be changed.",
+      "description": "Rename a role or change its description (JSON Merge Patch). The administrator and Everyone roles cannot be changed.",
       "permission": "Identity.Roles.Update",
       "tenancy": "tenantScoped",
       "entity": "Role"
@@ -558,6 +564,15 @@
       "entity": "Principal"
     },
     {
+      "operationId": "identityPeopleList",
+      "method": "GET",
+      "path": "/api/v1/people",
+      "description": "The active people of the current tenant, names only (id and display name), by display name; q matches the display name, never an e-mail address.",
+      "permission": "Identity.People.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Principal"
+    },
+    {
       "operationId": "identityUsersInvite",
       "method": "POST",
       "path": "/api/v1/users",
@@ -615,7 +630,7 @@
       "operationId": "identityUsersRolesUnassign",
       "method": "DELETE",
       "path": "/api/v1/users/{userId}/roles/{roleId}",
-      "description": "Take a role from a user. The last administrator keeps the administrator role.",
+      "description": "Take a role from a user. The last administrator keeps the administrator role. The Everyone role is never taken.",
       "permission": "Identity.Users.AssignRoles",
       "tenancy": "tenantScoped",
       "entity": "Principal"
@@ -624,7 +639,7 @@
       "operationId": "identityUsersRolesAssign",
       "method": "PUT",
       "path": "/api/v1/users/{userId}/roles/{roleId}",
-      "description": "Give a role to a user. A user that holds the role already is left as it is.",
+      "description": "Give a role to a user. A user that holds the role already is left as it is. The Everyone role is held by every active user and is never given.",
       "permission": "Identity.Users.AssignRoles",
       "tenancy": "tenantScoped",
       "entity": "Principal"
@@ -668,7 +683,7 @@
     {
       "code": "Identity.Roles.SystemRole",
       "status": 409,
-      "description": "The administrator role is built in and cannot be changed or deleted."
+      "description": "The administrator and Everyone roles are built in: they cannot be changed, assigned, taken away or deleted."
     },
     {
       "code": "Identity.Roles.InUse",

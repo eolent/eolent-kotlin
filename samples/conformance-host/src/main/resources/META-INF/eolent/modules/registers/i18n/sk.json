@@ -1,0 +1,4 @@
+{
+  "Registers.Registers.NumberTaken.Title": "Číslo registra sa už používa",
+  "Registers.Registers.NumberTaken.Detail": "Register s týmto číslom už v tomto tenantovi existuje."
+}

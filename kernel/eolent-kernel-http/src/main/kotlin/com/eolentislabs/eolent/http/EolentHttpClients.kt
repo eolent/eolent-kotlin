@@ -295,6 +295,13 @@ public class EolentHttpClients(
         )
     }
 
+    /**
+     * The address check of a client that is not an HTTP client, such as the mail module's SMTP relay (client `mail`): the
+     * policy resolves a host once, refuses what is neither public nor in the client's `allowed-networks` (hub ADR 0025), and
+     * gives the connection the addresses that passed. Naming the client here is what makes a list for it valid at start-up.
+     */
+    public fun addressPolicy(name: String): OutgoingAddressPolicy = listsFor(name, OutgoingCallOptions().apply { checkAddresses = true })
+
     // The address policy of the client, after the rules of its list of private networks.
     private fun listsFor(
         name: String,

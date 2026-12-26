@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "このスラッグは既に使用されています",
+  "Tenants.Tenants.SlugTaken.Detail": "スラッグ {slug} のテナントは既に存在するか、少し前に手放されました。"
+}

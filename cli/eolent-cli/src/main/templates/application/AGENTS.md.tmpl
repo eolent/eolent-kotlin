@@ -95,6 +95,10 @@ already allocated, another database holds it: set the same `DB_PORT` (a free por
 `docker compose`, the migrations and the host. This application uses only the database its own compose project
 started: never another one that happens to answer on the port, and never change rows by hand (SQL) to make a step work.
 
+## E-mail
+
+The mail module (`eolent-mail`) is installed. Code queues a message with `MailSender.queue(MailMessage(...))` inside its unit of work, with a key that makes a repeat harmless; the module sends it after the commit, with retries, and erases the recipients and the text once it is sent or has failed. Nothing is sent until the relay is set: the settings `Mail.Smtp.Host`, `Mail.Smtp.Port`, `Mail.Smtp.Security` (STARTTLS), `Mail.Smtp.User`, the secret `Mail.Smtp.Password` and `Mail.Sender.Address` (host settings: `PUT /api/v1/host-settings/<name>`). Never log an address, a subject or a body. For development, `docker compose -f compose.yaml -f deploy/compose.mail.yaml up -d` adds Mailpit, which catches every message at http://127.0.0.1:8025 (set `Mail.Smtp.Host` to `mailpit`, the port to `1025` and the security to `none`; `none` is refused under the production profile). Details: the `docs/mail.md` of eolent-kotlin.
+
 ## Deploying with the command line
 
 `login_status` and `deploy` of the MCP server (`eolent login status`, `eolent deploy`) put this application online at a hosting Console. Check `login_status` first; signing in (`eolent login <Console address>`) needs the person at a browser, so ask them to run it. Never call `deploy` without their go-ahead for that Console and that application name, and never put a secret's value in an argument: it comes from the environment variable of its name. `DEPLOYMENT.md` has the details.

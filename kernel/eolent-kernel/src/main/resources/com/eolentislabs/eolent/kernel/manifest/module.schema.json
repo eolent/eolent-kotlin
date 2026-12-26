@@ -109,6 +109,11 @@
           "description": "Who can hold the permission. A host permission can only be held by host principals and never by a tenant role.",
           "enum": ["tenant", "host"],
           "default": "tenant"
+        },
+        "heldByEveryone": {
+          "description": "Whether every active user of the tenant holds the permission through the built-in Everyone role, with no grant (spec/permissions.md, section 2). Only a tenant read permission on the list in that section may set it.",
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -171,7 +176,11 @@
           "enum": ["none", "tenantScoped", "boundTenant"],
           "default": "tenantScoped"
         },
-        "softDelete": { "type": "boolean", "default": false },
+        "softDelete": {
+          "description": "A delete keeps the record, hidden by the data layer, and it can be restored or purged (spec/soft-delete.md, ADR 0039). The module should declare the entity's Restore and Purge permissions (the schema cannot enforce it).",
+          "type": "boolean",
+          "default": false
+        },
         "auditing": { "type": "boolean", "default": true },
         "auditReads": {
           "description": "Record successful reads of this entity in the audit log (spec/audit.md). Requires auditing. Implementations that do not support it must refuse to load a manifest that sets it.",

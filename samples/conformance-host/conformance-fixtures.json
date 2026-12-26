@@ -79,9 +79,16 @@
       "secretSettings",
       "webhooks",
       "incomingWebhooks",
+      "mail",
+      "mailRich",
+      "inboundMail",
+      "inboundMailBasic",
       "describedResponses",
       "files",
-      "recordAccess"
+      "recordAccess",
+      "signInReset",
+      "everyoneRole",
+      "peopleLookup"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -136,6 +143,12 @@
     "secretEnv": "EOLENT_INCOMING_WEBHOOK_SECRET",
     "effectPath": "/api/v1/widgets?filter[name]={marker}"
   },
+  "inboundMail": {
+    "path": "/hooks/inbound-mail",
+    "effectPath": "/api/v1/widgets?filter[name]={marker}",
+    "basicPath": "/hooks/inbound-mail-basic",
+    "basicSecretEnv": "EOLENT_INBOUND_MAIL_BASIC_SECRET"
+  },
   "recordAccess": {
     "person": {
       "collectionPath": "/api/v1/tickets",
@@ -175,6 +188,32 @@
       "auditor": {
         "tokenEnv": "EOLENT_TOKEN_RA_AUDITOR",
         "userId": "0192f000-0000-7000-8000-0000000000c6"
+      }
+    }
+  },
+  "signInReset": {
+    "principals": {
+      "admin": {
+        "tokenEnv": "EOLENT_TOKEN_SR_ADMIN",
+        "userId": "0192f000-0000-7000-8000-0000000000d1"
+      },
+      "delegate": {
+        "tokenEnv": "EOLENT_TOKEN_SR_DELEGATE",
+        "userId": "0192f000-0000-7000-8000-0000000000d2"
+      }
+    }
+  },
+  "mail": {
+    "path": "/conformance/mail",
+    "from": "noreply@example.test"
+  },
+  "everyoneRole": {
+    "userId": "0192f000-0000-7000-8000-0000000000a1"
+  },
+  "peopleLookup": {
+    "principals": {
+      "disabledMember": {
+        "tokenEnv": "EOLENT_TOKEN_DISABLED_MEMBER"
       }
     }
   }

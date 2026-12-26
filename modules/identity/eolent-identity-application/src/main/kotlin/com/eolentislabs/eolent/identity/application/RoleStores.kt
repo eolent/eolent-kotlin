@@ -91,6 +91,13 @@ public interface RoleAssignmentStore {
         statuses: Set<PrincipalStatus>,
     ): Int
 
+    /** The ids of the users whose status is in [statuses] that hold [roleId] in the current tenant, ordered by id, at most [limit]. */
+    public fun holderIds(
+        roleId: UUID,
+        statuses: Set<PrincipalStatus>,
+        limit: Int,
+    ): List<UUID>
+
     /** The ids of the roles each of [principalIds] holds in the current tenant, sorted. */
     public fun roleIdsOf(principalIds: Collection<UUID>): Map<UUID, List<UUID>>
 
@@ -118,6 +125,15 @@ public interface RoleAssignmentStore {
 
     /** Whether [principalId] holds the administrator role of [tenantId] and is not disabled. */
     public fun isAdministrator(
+        tenantId: UUID,
+        principalId: UUID,
+    ): Boolean
+
+    /**
+     * Whether [principalId] is a user of [tenantId] whose status is active: the holder of the built-in Everyone role. An
+     * invited or disabled user, an agent (no user row) and an unknown id are not.
+     */
+    public fun isActiveUser(
         tenantId: UUID,
         principalId: UUID,
     ): Boolean

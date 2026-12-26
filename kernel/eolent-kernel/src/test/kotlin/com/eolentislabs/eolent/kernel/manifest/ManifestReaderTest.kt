@@ -1,10 +1,13 @@
 package com.eolentislabs.eolent.kernel.manifest
 
+import com.eolentislabs.eolent.kernel.access.EveryonePermissions
 import com.eolentislabs.eolent.kernel.access.FeatureCatalog
 import com.eolentislabs.eolent.kernel.access.FeatureName
 import com.eolentislabs.eolent.kernel.access.FeatureValue
 import com.eolentislabs.eolent.kernel.access.PermissionCatalog
+import com.eolentislabs.eolent.kernel.access.PermissionDefinition
 import com.eolentislabs.eolent.kernel.access.PermissionName
+import com.eolentislabs.eolent.kernel.access.PermissionScope
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.ErrorType
 import com.eolentislabs.eolent.kernel.versioning.SemanticVersion
@@ -256,6 +259,80 @@ class ManifestReaderTest {
             "feature \"Billing.Invoices.Seats\" has the default 99999999999999999999, which does not fit 64 bits",
             manifest(""""features": [{ "name": "Billing.Invoices.Seats", "valueType": "integer", "default": 99999999999999999999 }]"""),
         )
+    }
+
+    // The Everyone role (hub ADR 0038, conformance cases 6, 8 and 9): the property loads, and the checks refuse the rest.
+    private fun identity(body: String): String = """{ "manifestVersion": "0.2", "name": "identity", "version": "1.2.0", $body }"""
+
+    @Test
+    fun `heldByEveryone is read from a permission on the spec list, and is false by default`() {
+        val manifest =
+            ManifestReader.read(
+                identity(
+                    """"permissions": [{ "name": "Identity.People.Read", "heldByEveryone": true }, { "name": "Identity.Users.Read" }]""",
+                ),
+                "test",
+            )
+        assertEquals(listOf(true, false), manifest.permissions.map { it.heldByEveryone })
+        assertEquals(listOf(true, false), manifest.permissionDefinitions().map { it.heldByEveryone })
+        assertEquals(setOf(PermissionName("Identity.People.Read")), PermissionCatalog(manifest.permissionDefinitions()).everyonePermissions)
+    }
+
+    @Test
+    fun `the list of permissions that may be held by everyone is the spec's`() {
+        assertEquals(setOf("Identity.People.Read"), EveryonePermissions.LIST.map { it.value }.toSet())
+    }
+
+    @Test
+    fun `a host permission cannot be held by everyone`() {
+        assertProblem(
+            "is held by everyone but has scope \"host\"",
+            identity(""""permissions": [{ "name": "Identity.People.Read", "scope": "host", "heldByEveryone": true }]"""),
+        )
+    }
+
+    @Test
+    fun `a permission that is not on the spec's list cannot be held by everyone`() {
+        assertProblem(
+            "is held by everyone but is not on the list in spec/permissions.md",
+            manifest(""""permissions": [{ "name": "Billing.Invoices.Read", "heldByEveryone": true }]"""),
+        )
+        // false is the default and is always allowed.
+        ManifestReader.read(manifest(""""permissions": [{ "name": "Billing.Invoices.Read", "heldByEveryone": false }]"""), "test")
+    }
+
+    @Test
+    fun `the catalog refuses a permission held by everyone that is not on the list or is a host permission`() {
+        assertFailsWith<IllegalArgumentException> {
+            PermissionCatalog(listOf(PermissionDefinition(PermissionName("Billing.Invoices.Read"), heldByEveryone = true)))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            PermissionCatalog(
+                listOf(PermissionDefinition(PermissionName("Identity.People.Read"), PermissionScope.HOST, heldByEveryone = true)),
+            )
+        }
+    }
+
+    @Test
+    fun `an operation that changes a boundTenant entity cannot use a permission held by everyone`() {
+        fun json(
+            method: String,
+            tenancy: String,
+        ) = identity(
+            """"permissions": [{ "name": "Identity.People.Read", "heldByEveryone": true }],
+            "entities": [{ "name": "Person", "tenancy": "$tenancy" }],
+            "operations": [{ "operationId": "identityPeopleX", "method": "$method", "path": "/api/v1/people",
+            "permission": "Identity.People.Read", "entity": "Person" }]""",
+        )
+        for (method in listOf("POST", "PUT", "PATCH", "DELETE")) {
+            assertProblem(
+                "changes boundTenant entity \"Person\" but its permission \"Identity.People.Read\" is held by everyone",
+                json(method, "boundTenant"),
+            )
+        }
+        // Reading a boundTenant entity is allowed, and so is changing a tenantScoped one (the rule is about bound tenants).
+        ManifestReader.read(json("GET", "boundTenant"), "test")
+        ManifestReader.read(json("POST", "tenantScoped"), "test")
     }
 
     @Test

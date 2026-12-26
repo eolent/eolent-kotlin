@@ -1,0 +1,4 @@
+{
+  "Tenants.Tenants.SlugTaken.Title": "Der Slug wird bereits verwendet",
+  "Tenants.Tenants.SlugTaken.Detail": "Ein Mandant mit dem Slug {slug} existiert bereits oder hat ihn gerade erst aufgegeben."
+}

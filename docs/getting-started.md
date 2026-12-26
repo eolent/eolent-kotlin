@@ -2,7 +2,7 @@
 
 This page takes you from nothing to an Eolent application of your own on Kotlin and Spring Boot, built from the artifacts on Maven Central (group `com.eolentislabs.eolent`). Section 1 shows a finished host first, the sample of this repository; skip it if you want to start your own straight away. Section 2 makes an application with the `eolent` command line, which writes the project, its modules, entities and web screens for you; section 3 onward shows the files a host is made of, written by hand, so that you know what the command line writes and can change it.
 
-The version on this page is `0.2.0-alpha.13`. Every `com.eolentislabs.eolent` artifact of a release carries the same version (this page names the last one on Maven Central; `gradle.properties` of this repository can be a release ahead); use one version for all of them.
+The version on this page is `0.2.0-alpha.15`. Every `com.eolentislabs.eolent` artifact of a release carries the same version (this page names the last one on Maven Central; `gradle.properties` of this repository can be a release ahead); use one version for all of them.
 
 ## 0. What you need
 
@@ -46,12 +46,12 @@ The React kit's sample application runs against this host too: in a checkout of 
 
 ## 2. A new application with the command line
 
-The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.13`, `74010911545d0f9dfea65529231ba464d01f00dc1eafdc393c82b54b566e5b93`, the hash in the summary of its release run):
+The command line is one jar on Maven Central, `com.eolentislabs.eolent:eolent-cli`, started by a launcher: a single Java source file, `Eolent.java`, that downloads the jar once into `~/.eolent/cli/<version>/`, checks its SHA-256 against the one pinned in the launcher's own source, and runs it. This repository's copy, [`cli/launcher/Eolent.java`](../cli/launcher/Eolent.java), has placeholders instead of a pin and starts nothing; fill them in with the version and the SHA-256 of that version's jar (for `0.2.0-alpha.15`, `0650611b9f14123804c3b4bcc2985c9c8b3b568ed5a410eb48dd6624eddc437c`, the hash in the summary of its release run):
 
 ```bash
 mkdir tickets && cd tickets
-curl -fsSL https://raw.githubusercontent.com/eolent/eolent-kotlin/v0.2.0-alpha.13/cli/launcher/Eolent.java \
-  | sed -e 's/{{Version}}/0.2.0-alpha.13/' -e 's/{{Sha256}}/74010911545d0f9dfea65529231ba464d01f00dc1eafdc393c82b54b566e5b93/' > /tmp/Eolent.java
+curl -fsSL https://raw.githubusercontent.com/eolent/eolent-kotlin/v0.2.0-alpha.15/cli/launcher/Eolent.java \
+  | sed -e 's/{{Version}}/0.2.0-alpha.15/' -e 's/{{Sha256}}/0650611b9f14123804c3b4bcc2985c9c8b3b568ed5a410eb48dd6624eddc437c/' > /tmp/Eolent.java
 java /tmp/Eolent.java new Tickets --here            # PostgreSQL; --database mysql for MySQL
 ```
 
@@ -110,7 +110,7 @@ allOpen {
 
 repositories { mavenCentral() }
 
-val eolent = "0.2.0-alpha.13"
+val eolent = "0.2.0-alpha.15"
 
 dependencies {
     implementation(platform("org.springframework.boot:spring-boot-dependencies:4.2.0"))

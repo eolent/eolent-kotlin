@@ -316,7 +316,11 @@ internal class NewApplication(
                 "java",
             )
         val PACKAGE = Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$")
-        val KEPT_ON_REPEAT = setOf("src/main/resources/application-dev.properties")
+        val KEPT_ON_REPEAT =
+            setOf(
+                "src/main/resources/application-dev.properties",
+                "src/main/resources/application-local-idp.properties",
+            )
 
         /** What building the generated application leaves next to its files; a repeated --here run accepts it. */
         val BUILD_OUTPUT = setOf("build")

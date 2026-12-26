@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.identity.application.RoleGrantStore
 import com.eolentislabs.eolent.identity.application.RolePage
 import com.eolentislabs.eolent.identity.application.RolePosition
 import com.eolentislabs.eolent.identity.application.RoleStore
+import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.domain.PrincipalStatus
 import com.eolentislabs.eolent.identity.domain.Role
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
@@ -219,6 +220,24 @@ public class JdbcRoleAssignmentStore(
             .single()
     }
 
+    override fun holderIds(
+        roleId: UUID,
+        statuses: Set<PrincipalStatus>,
+        limit: Int,
+    ): List<UUID> {
+        if (statuses.isEmpty()) return emptyList()
+        val marks = statuses.joinToString(", ") { "?" }
+        return jdbc
+            .sql(
+                "select a.principal_id from eolent_identity_role_assignment a join eolent_identity_principal p " +
+                    "on p.id = a.principal_id and p.tenant_id = a.tenant_id " +
+                    "where a.tenant_id = ? and a.role_id = ? and p.kind = 'user' and p.status in ($marks) " +
+                    "order by a.principal_id limit ?",
+            ).params(listOf(tenant(), vendor.uuid(roleId)) + statuses.map { it.apiName } + limit)
+            .query { rs, _ -> checkNotNull(vendor.uuid(rs, "principal_id")) }
+            .list()
+    }
+
     override fun roleIdsOf(principalIds: Collection<UUID>): Map<UUID, List<UUID>> {
         if (principalIds.isEmpty()) return emptyMap()
         val marks = principalIds.joinToString(", ") { "?" }
@@ -285,6 +304,16 @@ public class JdbcRoleAssignmentStore(
                     "on r.id = a.role_id and r.tenant_id = a.tenant_id " +
                     "where a.tenant_id = ? and a.principal_id = ? and r.is_administrator = ? and $NOT_DISABLED",
             ).params(listOf(vendor.uuid(tenantId), vendor.uuid(principalId), true, PrincipalStatus.DISABLED.apiName))
+            .query(Int::class.java)
+            .single() > 0
+
+    override fun isActiveUser(
+        tenantId: UUID,
+        principalId: UUID,
+    ): Boolean =
+        jdbc
+            .sql("select count(*) from eolent_identity_principal where tenant_id = ? and id = ? and kind = ? and status = ?")
+            .params(listOf(vendor.uuid(tenantId), vendor.uuid(principalId), Principal.KIND_USER, PrincipalStatus.ACTIVE.apiName))
             .query(Int::class.java)
             .single() > 0
 

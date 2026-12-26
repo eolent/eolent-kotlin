@@ -49,6 +49,7 @@ public data class ModuleManifest(
                 PermissionName(permission.name),
                 if (permission.scope == ManifestPermission.Scope.HOST) PermissionScope.HOST else PermissionScope.TENANT,
                 permission.parent?.let(::PermissionName),
+                permission.heldByEveryone,
             )
         }
 
@@ -86,6 +87,8 @@ public data class ManifestPermission(
     val description: String? = null,
     val parent: String? = null,
     val scope: Scope = Scope.TENANT,
+    /** Held by every active user of the tenant through the Everyone role (hub ADR 0038); the checks allow it for the spec's list only. */
+    val heldByEveryone: Boolean = false,
 ) {
     public enum class Scope { TENANT, HOST }
 }
@@ -158,6 +161,11 @@ public data class ManifestEntity(
     val sensitiveProperties: List<String> = emptyList(),
     /** Shows each person only the rows that are theirs (hub spec/record-access.md); null for an entity everybody sees whole. */
     val recordAccess: ManifestRecordAccess? = null,
+    /**
+     * The manifest says `boundTenant` (hub ADR 0017): every row belongs to the one tenant the deployment binds to the module.
+     * [tenancy] is [ManifestTenancy.TENANT_SCOPED] for it, as for its operations; only the checks need to tell it apart.
+     */
+    val boundTenant: Boolean = false,
 )
 
 /** The record access of an entity: whose rows a person sees, and the two tenant permissions that lift the rule. */

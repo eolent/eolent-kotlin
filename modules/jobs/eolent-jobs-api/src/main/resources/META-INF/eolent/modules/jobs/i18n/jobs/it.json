@@ -1,0 +1,4 @@
+{
+  "Jobs.Runs.AlreadyRunning.Title": "Attività già in esecuzione",
+  "Jobs.Runs.AlreadyRunning.Detail": "L’attività {job} ha un’esecuzione in corso. Attenda che termini, poi la avvii di nuovo."
+}

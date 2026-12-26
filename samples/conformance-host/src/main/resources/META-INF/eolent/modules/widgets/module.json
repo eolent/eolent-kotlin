@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "widgets",
-  "version": "0.2.0-alpha.13",
+  "version": "0.2.0-alpha.15",
   "displayName": "Widgets",
   "description": "The conformance sample's one tenant-scoped collection.",
   "dependencies": [
@@ -131,6 +131,12 @@
       "valueType": "secret",
       "scope": "tenant",
       "description": "The incoming webhook's whsec_ secret."
+    },
+    {
+      "name": "Widgets.Hooks.InboundMailBasic",
+      "valueType": "secret",
+      "scope": "tenant",
+      "description": "The password of the inbound mail endpoint that is verified by HTTP Basic."
     }
   ],
   "events": [

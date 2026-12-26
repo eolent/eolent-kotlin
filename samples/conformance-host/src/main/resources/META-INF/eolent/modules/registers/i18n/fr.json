@@ -1,0 +1,4 @@
+{
+  "Registers.Registers.NumberTaken.Title": "Le numéro de registre est déjà utilisé",
+  "Registers.Registers.NumberTaken.Detail": "Un registre avec ce numéro existe déjà dans ce locataire."
+}
