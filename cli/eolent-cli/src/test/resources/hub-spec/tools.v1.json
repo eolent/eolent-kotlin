@@ -349,7 +349,12 @@
           "default": false
         },
         "delete": {
-          "description": "Also write the delete operation (DELETE with If-Match, the Delete permission, the service method and the store\u0027s Remove); with ui, the detail screen gets a Remove button.",
+          "description": "Also write the delete operation (DELETE with If-Match, the Delete permission, the service method and the store\u0027s Remove); with ui, the detail screen gets a Remove button. The delete keeps the row, hidden, so that it can be restored or purged (hub ADR 0039): the entity gets the Restore and Purge permissions and operations and the deleted list (filter[deleted]=true), and a migration adds three columns. hardDelete writes the delete that removes the row.",
+          "type": "boolean",
+          "default": false
+        },
+        "hardDelete": {
+          "description": "With delete: the delete removes the row for good (no restore, no purge, no deleted list), the delete of earlier releases. Refused without delete.",
           "type": "boolean",
           "default": false
         },
@@ -1086,6 +1091,46 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": true
+    }
+  },
+  {
+    "name": "soft_delete_entity",
+    "description": "Makes the delete of an entity that exists keep the row (hub ADR 0039): from now on a delete hides the row, a person with \u003CModule\u003E.\u003CPlural\u003E.Restore or .Purge lists the deleted rows (filter[deleted]=true), restores or purges one, and the administrator holds both. It converts the delete the entity has (it never adds one: an entity without a delete is refused) in the class, store, service, endpoints, manifest (the Restore and Purge permissions), web definition and tests, to exactly what add_entity writes for a new entity with delete. Every place it changes is checked before anything is written: a hand-written change it cannot find stops it with the line to change. A repeat changes nothing. The answer names the migration (three columns: IsDeleted, DeletedAt, DeletedBy), which add_migration makes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module of the entity.",
+          "type": "string"
+        },
+        "entity": {
+          "description": "The entity whose delete keeps the row; it must exist with a delete operation (add_entity with delete).",
+          "type": "string"
+        },
+        "prefix": {
+          "description": "The prefix of the module\u0027s projects, when two modules share a name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "module",
+        "entity"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
     }
   },
   {

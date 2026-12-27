@@ -94,7 +94,7 @@ class McpServerTest {
         val json = JacksonMcpJsonMapper(mapper)
         val served = mapper.readTree(json.writeValueAsString(server().tools()))
         assertEquals(contract(hub), contract(served))
-        assertEquals(18, served.size())
+        assertEquals(19, served.size())
         val withDatabase = server(allowDatabase = true).tools().map { it.name() }
         assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
         val (refused, _) = call("apply_migrations")
@@ -493,7 +493,7 @@ class McpServerTest {
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
         stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
         assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
-        assertEquals(18, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(19, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
             process.errorStream

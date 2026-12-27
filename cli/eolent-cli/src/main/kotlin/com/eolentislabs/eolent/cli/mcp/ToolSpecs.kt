@@ -20,7 +20,8 @@ internal object ToolSpecs {
             "call or with what arguments. The tools and the command line do the same work (new_application = eolent new, add_module = " +
             "eolent module add, add_entity = eolent entity add, add_migration = eolent migrations add, add_web_project = eolent web " +
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
-            "eolent client add, add_attachments = eolent attachments add, login_status = eolent login status, deploy = eolent deploy): " +
+            "eolent client add, add_attachments = eolent attachments add, soft_delete_entity = eolent entity soft-delete, " +
+            "login_status = eolent login status, deploy = eolent deploy): " +
             "a guide that names a command means the tool beside it. Signing in (eolent login) needs a person at a browser, so there " +
             "is no tool for it: when login_status says nobody is signed in, ask the person to run it. deploy changes a remote " +
             "Console: never call it without the person's go-ahead for that Console and that application name. Applying migrations " +
@@ -357,7 +358,15 @@ internal object ToolSpecs {
                         "delete" to
                             flag(
                                 "Also write the delete operation (DELETE with If-Match, the Delete " +
-                                    "permission, the use case and the store's remove).",
+                                    "permission, the use case and the store's remove). The delete keeps the row, hidden, so that " +
+                                    "it can be restored or purged (hub ADR 0039): the entity gets the Restore and Purge " +
+                                    "permissions and operations and the deleted list (filter[deleted]=true), and the migration " +
+                                    "has three columns more. hardDelete writes the delete that removes the row.",
+                            ),
+                        "hardDelete" to
+                            flag(
+                                "With delete: the delete removes the row for good (no restore, no purge, no deleted list), " +
+                                    "the delete of earlier releases. Refused without delete.",
                             ),
                         "noCreate" to
                             flag(
@@ -400,6 +409,28 @@ internal object ToolSpecs {
                         "dryRun" to flag(DRY_RUN),
                     ),
                     listOf("entity", "module"),
+                ),
+                Kind.WRITE,
+            ),
+            tool(
+                "soft_delete_entity",
+                "Makes the delete of an entity that exists keep the row (eolent entity soft-delete, hub ADR 0039): from now on " +
+                    "a delete hides the row, a person with <Module>.<Plural>.Restore or .Purge lists the deleted rows " +
+                    "(filter[deleted]=true), restores or purges one, and the administrator holds both. It converts the delete the " +
+                    "entity has (it never adds one: an entity without a delete is refused) in the row class, store, use cases, " +
+                    "controller, bean, manifest (the Restore and Purge permissions) and tests, to what add_entity writes for a new " +
+                    "entity with delete. Every place it changes is checked before anything is written: a hand-written change it " +
+                    "cannot find stops it with the line to change. A repeat changes nothing. The answer names the migration (three " +
+                    "columns: is_deleted, deleted_at, deleted_by) that it writes for both databases.",
+                schema(
+                    mapOf(
+                        "module" to text("The module of the entity."),
+                        "entity" to
+                            text("The entity whose delete keeps the row; it must exist with a delete operation (add_entity with delete)."),
+                        "prefix" to prefix,
+                        "dryRun" to flag(DRY_RUN),
+                    ),
+                    listOf("module", "entity"),
                 ),
                 Kind.WRITE,
             ),
