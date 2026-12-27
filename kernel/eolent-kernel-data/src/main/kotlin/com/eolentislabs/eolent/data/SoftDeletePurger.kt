@@ -16,7 +16,7 @@ import java.util.UUID
  * files go) and the audit entry is `delete` with the action `purge`. A row that cannot be removed is skipped for this run;
  * [purgeExpired] tells how many were left. The tenants are the active ones (`ActiveTenantList`): the deleted rows of a
  * suspended tenant are kept until it is active again. Past [MAX_SKIPPED] stuck rows of one entity and tenant a run stops
- * and counts the rest as left.
+ * and counts the rows it did not reach as left (at least one).
  */
 public class SoftDeletePurger(
     private val targets: List<SoftDeleteTarget<*>>,
@@ -27,6 +27,8 @@ public class SoftDeletePurger(
     private val tenants: () -> List<UUID>,
     private val retention: SoftDeleteRetention,
     private val clock: Clock,
+    private val batchSize: Int = BATCH,
+    private val maxSkipped: Int = MAX_SKIPPED,
 ) {
     private val log: System.Logger = System.getLogger(SoftDeletePurger::class.java.name)
 
@@ -70,7 +72,10 @@ public class SoftDeletePurger(
             purged += ids.size - failed.size
             // Each pass purges rows or grows the skipped set, and the query leaves the skipped ones out, so the loop ends by itself
             // (the rows behind a batch that failed whole are still reached). Past this many stuck rows the run stops and says so.
-            if (skipped.size >= MAX_SKIPPED) return Result(purged, skipped.size)
+            if (skipped.size >= maxSkipped) {
+                val unreached = inScope(tenant) { expired(target, cutoff, skipped) }.isNotEmpty()
+                return Result(purged, skipped.size + if (unreached) 1 else 0)
+            }
         }
     }
 
@@ -90,7 +95,7 @@ public class SoftDeletePurger(
                                 "order by e.deletion.deletedAt",
                             target.type,
                         ).setParameter("cutoff", cutoff)
-                        .setMaxResults(BATCH)
+                        .setMaxResults(batchSize)
                 if (skipped.isNotEmpty()) query.setParameter("skipped", skipped.map { em.getReference(target.type, it) })
                 query.resultList.map { entityManagerFactory.persistenceUnitUtil.getIdentifier(it) }
             }

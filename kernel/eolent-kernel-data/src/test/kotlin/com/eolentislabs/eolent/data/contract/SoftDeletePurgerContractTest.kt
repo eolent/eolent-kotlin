@@ -92,6 +92,24 @@ class SoftDeletePurgerContractTest
         }
 
         @Test
+        fun `a row whose purge fails is left and counted, the others of its batch go`() {
+            deleted(a, NoteDeletions.POISON, 40)
+            deleted(a, "fine1", 40)
+            deleted(a, "fine2", 41)
+            assertEquals(SoftDeletePurger.Result(2, 1), purger(30).purgeExpired())
+            assertEquals(1, count())
+        }
+
+        @Test
+        fun `a run cut short by too many stuck rows says that rows are left`() {
+            deleted(a, NoteDeletions.POISON, 40)
+            deleted(a, "behind", 20)
+            val cut = SoftDeletePurger(listOf(docs), unitOfWork, emf, em, operations, { listOf(a) }, { 10 }, Clock.systemUTC(), 1, 1)
+            assertEquals(SoftDeletePurger.Result(0, 2), cut.purgeExpired())
+            assertEquals(2, count())
+        }
+
+        @Test
         fun `a period of zero purges everything deleted`() {
             deleted(a, "z", 0)
             assertEquals(1, purger(0).purgeExpired().purged)

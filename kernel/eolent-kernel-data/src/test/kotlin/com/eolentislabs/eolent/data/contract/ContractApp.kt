@@ -76,6 +76,11 @@ open class NoteDeletions(
 ) : DeletionHandler {
     val seen = CopyOnWriteArrayList<UUID>()
 
+    companion object {
+        /** A document with this code makes the handler throw, so its purge fails. */
+        const val POISON = "poison"
+    }
+
     /** The soft-deletable documents the handler was told about: a purge only, never a soft delete. */
     val seenDocs = CopyOnWriteArrayList<UUID>()
 
@@ -83,7 +88,10 @@ open class NoteDeletions(
         deleted: List<Any>,
         outbox: Outbox,
     ) {
-        deleted.filterIsInstance<ContractDoc>().forEach { seenDocs += it.id }
+        deleted.filterIsInstance<ContractDoc>().forEach {
+            check(it.code != POISON) { "a handler that refuses this document" }
+            seenDocs += it.id
+        }
         for (note in deleted.filterIsInstance<ContractNote>()) {
             seen += note.id
             em

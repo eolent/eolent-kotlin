@@ -131,7 +131,9 @@ public class JobsAutoConfiguration {
         JobRegistration(
             "Jobs.SoftDelete.Purge",
             EolentJob { context ->
-                val result = purger.ifAvailable?.purgeExpired { context.checkNotCancelled() } ?: return@EolentJob
+                val soft =
+                    purger.ifAvailable ?: error("Jobs.SoftDelete.Purge has no SoftDeletePurger bean; deleted records would not be removed.")
+                val result = soft.purgeExpired { context.checkNotCancelled() }
                 check(result.left == 0) { "${result.left} deleted records could not be purged; ${result.purged} were." }
             },
         )

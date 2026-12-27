@@ -79,6 +79,11 @@ public class EolentSoftDeleteAutoConfiguration {
                 }
             }
             check(problems.isEmpty()) { "Soft delete is declared inconsistently: " + problems.joinToString("; ") }
+        } else if (declared.isNotEmpty()) {
+            System.getLogger(SoftDeleteTargetCheck::class.java.name).log(
+                System.Logger.Level.WARNING,
+                "Soft delete targets are declared but no modules are loaded, so they are not checked against the manifests.",
+            )
         }
         return SoftDeleteTargetCheck
     }
