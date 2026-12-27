@@ -16,6 +16,13 @@ import org.springframework.context.annotation.Bean
 @AutoConfiguration(before = [HibernateJpaAutoConfiguration::class])
 @ConditionalOnClass(HibernatePropertiesCustomizer::class)
 public class EolentDataAutoConfiguration {
+    /** Lists [SoftDeletion] among the classes of the persistence unit, so that its filter definition is read (see there). */
+    public companion object {
+        @Bean
+        @JvmStatic
+        public fun eolentSoftDeleteManagedTypes(): SoftDeleteManagedTypes = SoftDeleteManagedTypes()
+    }
+
     @Bean
     public fun eolentHibernateProperties(): HibernatePropertiesCustomizer =
         HibernatePropertiesCustomizer { properties ->
@@ -23,4 +30,23 @@ public class EolentDataAutoConfiguration {
             properties.putIfAbsent(MultiTenancySettings.MULTI_TENANT_IDENTIFIER_RESOLVER, EolentTenantIdentifierResolver())
             properties.putIfAbsent(JdbcSettings.JDBC_TIME_ZONE, "UTC")
         }
+}
+
+/**
+ * Adds [SoftDeletion] to the managed types of the application's persistence unit, whatever `@EntityScan` or the
+ * application's package says: Hibernate collects `@FilterDef`s from the listed classes before it binds any entity.
+ */
+public class SoftDeleteManagedTypes : org.springframework.beans.factory.config.BeanPostProcessor {
+    override fun postProcessAfterInitialization(
+        bean: Any,
+        beanName: String,
+    ): Any {
+        if (bean !is org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes) return bean
+        val name = SoftDeletion::class.java.name
+        if (name in bean.managedClassNames) return bean
+        return org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes.of(
+            bean.managedClassNames + name,
+            bean.managedPackages,
+        )
+    }
 }
