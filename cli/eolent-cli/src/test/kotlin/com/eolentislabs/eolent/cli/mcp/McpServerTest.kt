@@ -129,6 +129,30 @@ class McpServerTest {
     }
 
     @Test
+    fun `soft_delete_entity turns a hard delete into the soft one, and a repeat changes nothing`() {
+        val fields = listOf(mapOf("name" to "title", "type" to "string", "required" to true, "length" to 120))
+        assertFalse(call("add_module", mapOf("name" to "Tracker", "entity" to "Project", "fields" to fields)).first)
+        // A hard delete is a choice (hardDelete); soft_delete_entity turns it into the soft one, and a repeat changes nothing.
+        val (hardError, hard) =
+            call("add_entity", mapOf("entity" to "Note", "module" to "Tracker", "fields" to fields, "delete" to true, "hardDelete" to true))
+        assertFalse(hardError, hard.toString())
+        assertEquals(
+            listOf("trackerNotesList", "trackerNotesCreate", "trackerNotesGet", "trackerNotesUpdate", "trackerNotesDelete"),
+            call("list_operations", mapOf("entity" to "Note")).second!!["operations"].toList().map { it["operationId"].asString() },
+        )
+        val (softError, soft) = call("soft_delete_entity", mapOf("module" to "Tracker", "entity" to "Note"))
+        assertFalse(softError, soft.toString())
+        assertTrue(soft.toString().contains("from now on a delete keeps the row"), soft.toString())
+        assertTrue(
+            call("list_operations", mapOf("entity" to "Note")).second!!["operations"].toList().any {
+                it["operationId"].asString() == "trackerNotesPurge"
+            },
+        )
+        val (againError, _) = call("soft_delete_entity", mapOf("module" to "Tracker", "entity" to "Note"))
+        assertFalse(againError)
+    }
+
+    @Test
     fun `the write tools run the command line and name the tools beside the commands`() {
         val fields = listOf(mapOf("name" to "title", "type" to "string", "required" to true, "length" to 120))
         val (error, report) = call("add_module", mapOf("name" to "Tracker", "entity" to "Project", "fields" to fields, "dryRun" to true))
