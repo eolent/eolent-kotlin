@@ -224,6 +224,13 @@ internal class FileEdit(
     )
 
     fun apply(text: String): Applied {
+        // A file with Windows line ends is matched as if it had plain ones, and keeps its own.
+        if ("\r\n" in text) {
+            return when (val done = apply(text.replace("\r\n", "\n"))) {
+                is Applied.Changed -> Applied.Changed(done.text.replace("\n", "\r\n"))
+                else -> done
+            }
+        }
         if (marker in text) return Applied.Already
         var current = text
         for (step in steps) {

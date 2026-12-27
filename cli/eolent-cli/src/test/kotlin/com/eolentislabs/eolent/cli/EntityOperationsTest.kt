@@ -238,6 +238,21 @@ class EntityOperationsTest {
         assertEquals(1, eolent("entity", "soft-delete", "Shop", "Missing").first)
     }
 
+    @Test
+    fun `entity soft-delete reads files with Windows line ends and leaves them so`() {
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Comment", "--delete", "--hard-delete").first)
+        val store =
+            app.resolve(
+                "modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaCommentStore.kt",
+            )
+        store.writeText(store.readText().replace("\r\n", "\n").replace("\n", "\r\n"))
+        val (code, report) = eolent("entity", "soft-delete", "Tracker", "Comment")
+        assertEquals(0, code, report.toString())
+        val after = store.readText()
+        assertTrue("SoftDeletable" in after)
+        assertFalse(after.replace("\r\n", "").contains("\n"), "every line end is still a Windows one")
+    }
+
     private fun init2() {
         app.resolve("eolent.json").writeText("""{"stack":"kotlin","name":"Tickets","package":"com.example.tickets"}""")
         val anchor = "// The modules of this application (eolent module add writes"
