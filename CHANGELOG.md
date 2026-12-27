@@ -5,6 +5,30 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.18
+
+Undo a delete: soft delete in the Kotlin stack (hub ADR 0039, `spec/soft-delete.md`), on the same version as eolent-dotnet and eolent-react.
+
+**Upgrade from `0.2.0-alpha.17`** (once `0.2.0-alpha.18` is on Maven Central; until then keep `0.2.0-alpha.17`):
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.18` and the SHA-256 of the launcher jar, which `docs/getting-started.md` gives once the version is published).
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.18 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.18`, then `npm install` and its tests.
+- Nothing changes for an application that has no soft deleting entity: no entity is soft until you convert it. To keep a deleted row of an existing entity (hidden, restorable, purged after the retention period), run `eolent entity soft-delete <Module> <Entity>`; it writes the migration for both databases. A new `entity add --delete` is soft from now on; pass `--hard-delete` for the old delete.
+- Spring Boot moved to 4.2.1 and the other build dependencies listed under Changed; an application that pins its own versions of them may want to follow.
+
+**Added:** soft delete.
+- Data layer (kernel-data): `SoftDeletable` rows with `is_deleted`, `deleted_at` and `deleted_by`, an automatic Hibernate filter `eolentSoftDelete` next to the tenant filter (a find by id hides a deleted row too), a delete turned into the flag (who and when), restore and purge (`SoftDeleteOperations`), audit entries `restore` and `purge`. Only `SoftDeleteViews.including` lifts the filter, and bulk queries spare deleted rows. Tested on PostgreSQL and MySQL.
+- The list of deleted records: `filter[deleted]=true` lists them, for a caller that holds the Restore or Purge permission (403 otherwise, 400 for more than one value).
+- The retention setting `Jobs.SoftDelete.RetentionDays` (default 30; 0 purges at once) and the daily host job `Jobs.SoftDelete.Purge` (04:00 UTC, run permission `Jobs.HostSoftDelete.Purge`), which purges per entity and tenant in batches of 500 and fails, to be retried, when rows are left. The host checks at start that every manifest entity with `softDelete: true` has a `SoftDeleteTarget` bean and the other way round.
+- The sample module `notes` of the conformance host is soft deleting, with its messages in every language.
+- Command line: `eolent entity add --delete` writes a soft delete (row class, target bean, restore and purge, their permissions and operations, `softDelete: true` in the manifest, the columns and an index in the migration for both databases, the deleted list and a generated API test); `--hard-delete` keeps the old delete and is refused alone; `eolent entity soft-delete <Module> <Entity>` converts an existing delete (it checks every line before it writes, a repeat changes nothing, and files with Windows line ends are matched and keep them).
+- MCP server (`eolent mcp`): the tool `soft_delete_entity` and the argument `hardDelete` of `add_entity` (19 tools; `hub-ref.txt` moved to the hub's soft delete tools).
+
+**Changed:**
+- `PrincipalDirectory.contacts` accepts any number of ids and looks them up 200 at a time; it threw above 200 before.
+- The published artifacts are 51, not 42 (docs and AGENTS.md count them as `check-publication.py` does).
+- Dependencies: Spring Boot 4.2.0 to 4.2.1, springdoc 3.2.1 to 3.3.0, Jollyday 2.25.0 to 2.26.1 (public holiday data), AWS SDK S3 2.46.7 to 2.61.5, detekt 2.0.0-alpha.7 to 2.0.0-alpha.8, with the other updates of the Gradle minor and patch group.
+- CI only, no product behaviour: a `registry` job checks the kernel's nine manifests against the hub's API path registry (a duplicate or shadowed route, a duplicate operationId, permission, event or error code, or a reserved name fails it), on every pull request; the generated-application jobs also build a hard deleting entity; `KDoc` of the record secrets beans and the contract of `RecordFiles.add` (a caller must let the exception end the unit of work) were corrected.
+
 ## 0.2.0-alpha.17
 
 Fixes `0.2.0-alpha.16`: the kernel's names-only people lookup moved from `GET /api/v1/people` to `GET /api/v1/user-lookup`, on the same version as eolent-dotnet and eolent-react. `0.2.0-alpha.16` of the kernel, Kotlin and React stays published with the broken path; use `0.2.0-alpha.17`.
