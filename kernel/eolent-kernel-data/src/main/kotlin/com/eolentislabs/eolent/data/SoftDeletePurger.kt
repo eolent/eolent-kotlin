@@ -14,7 +14,9 @@ import java.util.UUID
  * every [SoftDeleteTarget], in every tenant the deployment has (no tenant for an entity that is not tenant-scoped), in
  * batches of [BATCH] rows, as the system, through the same purge as a purge by hand, so the handlers run (the rows of the
  * files go) and the audit entry is `delete` with the action `purge`. A row that cannot be removed is skipped for this run;
- * [purgeExpired] tells how many were left.
+ * [purgeExpired] tells how many were left. The tenants are the active ones (`ActiveTenantList`): the deleted rows of a
+ * suspended tenant are kept until it is active again. Past [MAX_SKIPPED] stuck rows of one entity and tenant a run stops
+ * and counts the rest as left.
  */
 public class SoftDeletePurger(
     private val targets: List<SoftDeleteTarget<*>>,
@@ -66,8 +68,9 @@ public class SoftDeletePurger(
             val failed = removeBatch(target, tenant, ids)
             skipped.addAll(failed)
             purged += ids.size - failed.size
-            // A batch that removed nothing would be asked for again: stop rather than spin on rows that cannot go.
-            if (failed.size == ids.size) return Result(purged, skipped.size)
+            // Each pass purges rows or grows the skipped set, and the query leaves the skipped ones out, so the loop ends by itself
+            // (the rows behind a batch that failed whole are still reached). Past this many stuck rows the run stops and says so.
+            if (skipped.size >= MAX_SKIPPED) return Result(purged, skipped.size)
         }
     }
 
@@ -131,5 +134,8 @@ public class SoftDeletePurger(
     public companion object {
         /** Rows in a batch. */
         public const val BATCH: Int = 500
+
+        /** How many rows that cannot go one run of one entity and tenant remembers before it stops. */
+        public const val MAX_SKIPPED: Int = 5000
     }
 }

@@ -123,7 +123,7 @@ public class JobsAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public fun eolentSoftDeleteRetention(settings: ObjectProvider<Settings>): SoftDeleteRetention =
-        SoftDeleteRetention { settings.ifAvailable?.long(RETENTION_SETTING)?.coerceAtLeast(0) ?: SoftDeleteRetention.DEFAULT_DAYS }
+        SoftDeleteRetention { retentionDays { settings.ifAvailable?.long(RETENTION_SETTING) } }
 
     /** The host job that removes the deleted records older than the retention period, for good. */
     @Bean
@@ -204,3 +204,6 @@ public class JobsAutoConfiguration {
         const val RETENTION_SETTING = "Jobs.SoftDelete.RetentionDays"
     }
 }
+
+/** The retention period of deleted records in days: the setting, never below 0 (purge at once), 30 when no setting says. */
+internal fun retentionDays(read: () -> Long?): Long = read()?.coerceAtLeast(0) ?: SoftDeleteRetention.DEFAULT_DAYS
