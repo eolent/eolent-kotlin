@@ -94,7 +94,7 @@ class McpServerTest {
         val json = JacksonMcpJsonMapper(mapper)
         val served = mapper.readTree(json.writeValueAsString(server().tools()))
         assertEquals(contract(hub), contract(served))
-        assertEquals(18, served.size())
+        assertEquals(19, served.size())
         val withDatabase = server(allowDatabase = true).tools().map { it.name() }
         assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
         val (refused, _) = call("apply_migrations")
@@ -126,6 +126,30 @@ class McpServerTest {
         assertFalse(planned, plan.toString())
         assertTrue(plan!!["dryRun"].asBoolean())
         assertContains(plan.toString(), "console.example.test")
+    }
+
+    @Test
+    fun `soft_delete_entity turns a hard delete into the soft one, and a repeat changes nothing`() {
+        val fields = listOf(mapOf("name" to "title", "type" to "string", "required" to true, "length" to 120))
+        assertFalse(call("add_module", mapOf("name" to "Tracker", "entity" to "Project", "fields" to fields)).first)
+        // A hard delete is a choice (hardDelete); soft_delete_entity turns it into the soft one, and a repeat changes nothing.
+        val (hardError, hard) =
+            call("add_entity", mapOf("entity" to "Note", "module" to "Tracker", "fields" to fields, "delete" to true, "hardDelete" to true))
+        assertFalse(hardError, hard.toString())
+        assertEquals(
+            listOf("trackerNotesList", "trackerNotesCreate", "trackerNotesGet", "trackerNotesUpdate", "trackerNotesDelete"),
+            call("list_operations", mapOf("entity" to "Note")).second!!["operations"].toList().map { it["operationId"].asString() },
+        )
+        val (softError, soft) = call("soft_delete_entity", mapOf("module" to "Tracker", "entity" to "Note"))
+        assertFalse(softError, soft.toString())
+        assertTrue(soft.toString().contains("from now on a delete keeps the row"), soft.toString())
+        assertTrue(
+            call("list_operations", mapOf("entity" to "Note")).second!!["operations"].toList().any {
+                it["operationId"].asString() == "trackerNotesPurge"
+            },
+        )
+        val (againError, _) = call("soft_delete_entity", mapOf("module" to "Tracker", "entity" to "Note"))
+        assertFalse(againError)
     }
 
     @Test
@@ -493,7 +517,7 @@ class McpServerTest {
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
         stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
         assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
-        assertEquals(18, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(19, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
             process.errorStream
