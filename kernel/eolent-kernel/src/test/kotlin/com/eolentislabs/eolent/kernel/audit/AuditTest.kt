@@ -119,6 +119,17 @@ class AuditTest {
     }
 
     @Test
+    fun `the purge of a deleted record is a delete that names its action, no other delete does`() {
+        val entry =
+            entry(TenantContext.run(tenant, user) { factory.createChange(AuditKind.DELETE, "Shop.Order", "o-1", tenant, action = "purge") })
+        assertEquals("delete", text(entry, "/kind"))
+        assertEquals("purge", text(entry, "/action"))
+        assertFailsWith<IllegalArgumentException> {
+            TenantContext.run(tenant, user) { factory.createChange(AuditKind.DELETE, "Shop.Order", "o-1", tenant, action = "other") }
+        }
+    }
+
+    @Test
     fun `a change to data of no tenant is a host entry, also inside a tenant`() {
         val entry = entry(TenantContext.run(tenant, user) { factory.createChange(AuditKind.UPDATE, "Shop.Catalog", "c-1", null) })
         assertTrue(entry.get("tenantId").isNull)

@@ -3,6 +3,9 @@ package com.eolentislabs.eolent.data.contract
 import com.eolentislabs.eolent.data.DepartmentOwnedEntity
 import com.eolentislabs.eolent.data.OwnedFilters
 import com.eolentislabs.eolent.data.PersonOwnedEntity
+import com.eolentislabs.eolent.data.SoftDeletable
+import com.eolentislabs.eolent.data.SoftDeleteFilters
+import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.data.UniqueViolations
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
@@ -12,6 +15,7 @@ import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import jakarta.persistence.Column
+import jakarta.persistence.Embedded
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
@@ -72,10 +76,14 @@ open class NoteDeletions(
 ) : DeletionHandler {
     val seen = CopyOnWriteArrayList<UUID>()
 
+    /** The soft-deletable documents the handler was told about: a purge only, never a soft delete. */
+    val seenDocs = CopyOnWriteArrayList<UUID>()
+
     override fun deleted(
         deleted: List<Any>,
         outbox: Outbox,
     ) {
+        deleted.filterIsInstance<ContractDoc>().forEach { seenDocs += it.id }
         for (note in deleted.filterIsInstance<ContractNote>()) {
             seen += note.id
             em
@@ -109,6 +117,39 @@ open class ContractNote(
 
     /** What module code cannot do from outside: name a tenant for the row. */
     fun claimTenant(tenant: UUID): ContractNote = apply { tenantId = tenant }
+}
+
+/** A soft-deletable, tenant-scoped entity with a unique code (hub spec/soft-delete.md). */
+@Entity
+@Table(name = "contract_doc")
+@Filter(name = SoftDeleteFilters.NAME)
+open class ContractDoc(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 50) open var code: String = "",
+    @field:Column(nullable = false, length = 100) open var title: String = "",
+) : TenantScopedEntity(),
+    SoftDeletable {
+    @field:Version
+    open var version: Long = 0
+
+    @field:Embedded
+    override var deletion: SoftDeletion = SoftDeletion()
+}
+
+/** A soft-deletable entity that belongs to a person too: the three filters compose. */
+@Entity
+@Table(name = "contract_parcel")
+@Filter(name = SoftDeleteFilters.NAME)
+@Filter(name = OwnedFilters.PERSON, condition = "(:system = true or 'Contract.Parcels.ReadAll' in (:held) or owner_user_id = :userId)")
+open class ContractParcel(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 100) open var title: String = "",
+) : PersonOwnedEntity(),
+    SoftDeletable {
+    override val writeAllPermission: String get() = "Contract.Parcels.WriteAll"
+
+    @field:Embedded
+    override var deletion: SoftDeletion = SoftDeletion()
 }
 
 /** An entity whose rows belong to a person. */

@@ -72,7 +72,10 @@ public class AuditEntryFactory(
         action: String?,
         actorExtensions: Map<String, String>,
     ): EventEnvelope {
-        require((kind == AuditKind.ACTION) == (action != null)) { "An action entry, and only one, names its action." }
+        // Only an action entry names its action, but for the purge of a deleted record (hub spec/soft-delete.md): a delete named `purge`.
+        require((kind == AuditKind.ACTION) == (action != null) || (kind == AuditKind.DELETE && action == "purge")) {
+            "An action entry, and only one, names its action."
+        }
         requireResourceType(resourceType)
         val context = events.currentContext()
         require(tenantId == null || tenantId == context.tenantId) {
