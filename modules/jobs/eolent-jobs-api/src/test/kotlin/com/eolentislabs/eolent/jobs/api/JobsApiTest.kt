@@ -39,6 +39,7 @@ class JobsApiTest
         private val client: RestTestClient,
         private val tokens: OwnTokenIssuer,
         private val jdbc: JdbcTemplate,
+        private val retention: com.eolentislabs.eolent.data.SoftDeleteRetention,
     ) {
         private val mapper = JsonMapper.builder().build()
 
@@ -46,6 +47,11 @@ class JobsApiTest
             val status: Int,
             val body: JsonNode?,
         )
+
+        @Test
+        fun `the retention of deleted records is the setting, thirty days by default`() {
+            assertEquals(30, retention.days())
+        }
 
         @BeforeEach
         fun clear() {
@@ -219,7 +225,7 @@ class JobsApiTest
                     .get("items")
                     .elements()
                     .map { it.get("name").stringValue() }
-            assertEquals(listOf("Jobs.Runs.Prune", "Widgets.Jobs.HostTouch"), hostJobs)
+            assertEquals(listOf("Jobs.Runs.Prune", "Jobs.SoftDelete.Purge", "Widgets.Jobs.HostTouch"), hostJobs)
         }
 
         @Test
