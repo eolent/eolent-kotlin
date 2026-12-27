@@ -15,13 +15,13 @@ public class PrincipalDirectoryService(
         return stores.assignments.holderIds(role.id, setOf(PrincipalStatus.ACTIVE), PrincipalDirectory.MAX_HOLDERS)
     }
 
-    override fun contacts(ids: Collection<UUID>): List<PrincipalContact> {
-        val distinct = ids.toSet()
-        require(distinct.size <= PrincipalDirectory.MAX_ITEMS) { "At most ${PrincipalDirectory.MAX_ITEMS} ids at a time." }
-        return stores.principals.activeUsers(distinct).map {
-            PrincipalContact(it.id, it.email.takeUnless(::isMadeUp), it.displayName)
-        }
-    }
+    override fun contacts(ids: Collection<UUID>): List<PrincipalContact> =
+        ids
+            .toSet()
+            .chunked(PrincipalDirectory.MAX_ITEMS)
+            .flatMap { stores.principals.activeUsers(it) }
+            .sortedBy { it.id.toString() }
+            .map { PrincipalContact(it.id, it.email.takeUnless(::isMadeUp), it.displayName) }
 
     // An address that sign-in made up for a person without a verified one ends in `.invalid` (a reserved name) and is never given out.
     private fun isMadeUp(email: String): Boolean = email.endsWith(".invalid", ignoreCase = true)

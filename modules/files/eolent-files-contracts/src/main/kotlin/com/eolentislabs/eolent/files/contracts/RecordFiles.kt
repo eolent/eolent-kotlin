@@ -112,6 +112,9 @@ public interface RecordFileService {
      * Checks and stores the content completely, then adds the file, its audit entry and `files.file.added` to the unit
      * of work that runs [outbox]. Content of a unit of work that never commits is cleaned up later.
      *
+     * When this throws, the content is discarded: let the exception end the unit of work (roll it back). A caller that
+     * catches it and commits anyway may keep a row whose content is gone.
+     *
      * @throws com.eolentislabs.eolent.kernel.errors.ValidationException when the name, the type, the size or the content is refused.
      * @throws com.eolentislabs.eolent.kernel.errors.PlatformException with status 503 when the store or a scanner cannot answer.
      */

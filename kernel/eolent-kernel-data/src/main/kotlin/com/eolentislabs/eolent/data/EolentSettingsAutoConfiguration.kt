@@ -89,7 +89,7 @@ public class EolentSettingsAutoConfiguration {
         return SecretProtectorHolder(ring?.let(::AesGcmSecretProtector))
     }
 
-    /** The secrets of records (hub `spec/settings.md` section 2a); without a key ring it can protect and reveal nothing. */
+    /** Signs and checks links to records with the key ring (purpose `Eolent.RecordLinks.v1/<purpose>`); with no ring it signs nothing. */
     @Bean
     @ConditionalOnMissingBean
     public fun eolentRecordLinkSigner(
@@ -99,6 +99,7 @@ public class EolentSettingsAutoConfiguration {
         secrets.protector?.let { SecretRecordLinkSigner(it, clock.getIfAvailable { Clock.systemUTC() }) }
             ?: UnavailableRecordLinkSigner()
 
+    /** The secrets of records (hub `spec/settings.md` section 2a); without a key ring it can protect and reveal nothing. */
     @Bean
     @ConditionalOnMissingBean
     public fun eolentRecordSecrets(secrets: SecretProtectorHolder): RecordSecrets = RecordSecrets(secrets.protector)
