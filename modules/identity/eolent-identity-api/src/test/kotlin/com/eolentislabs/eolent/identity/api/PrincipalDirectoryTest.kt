@@ -148,10 +148,9 @@ class PrincipalDirectoryTest
         }
 
         @Test
-        fun `more ids than the limit are refused`() {
-            val ids = List(PrincipalDirectory.MAX_ITEMS + 1) { UUID.randomUUID() }
-            assertFailsWith<IllegalArgumentException> { inTenant { directory.contacts(ids) } }
-            assertEquals(0, inTenant { directory.contacts(ids.take(PrincipalDirectory.MAX_ITEMS)) }.size)
+        fun `more ids than one query holds are looked up in parts`() {
+            val ids = List(PrincipalDirectory.MAX_ITEMS * 2 + 1) { UUID.randomUUID() }
+            assertEquals(0, inTenant { directory.contacts(ids) }.size)
         }
 
         companion object {
