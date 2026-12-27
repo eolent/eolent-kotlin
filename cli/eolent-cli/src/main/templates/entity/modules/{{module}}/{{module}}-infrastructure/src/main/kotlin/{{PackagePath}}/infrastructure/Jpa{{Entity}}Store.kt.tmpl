@@ -4,12 +4,20 @@ package {{Package}}.infrastructure
 {{/OwnedDepartment}}{{#Owned}}import com.eolentislabs.eolent.data.OwnedFilters
 {{/Owned}}{{#OwnedPerson}}import com.eolentislabs.eolent.data.PersonOwnedEntity
 {{/OwnedPerson}}{{^Owned}}import com.eolentislabs.eolent.data.TenantScopedEntity
-{{/Owned}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+{{/Owned}}{{#Soft}}import com.eolentislabs.eolent.data.SoftDeletable
+import com.eolentislabs.eolent.data.SoftDeleteFilters
+import com.eolentislabs.eolent.data.SoftDeleteOperations
+import com.eolentislabs.eolent.data.SoftDeleteTarget
+import com.eolentislabs.eolent.data.SoftDeleteViews
+import com.eolentislabs.eolent.data.SoftDeletion
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+{{/Soft}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import {{Package}}.application.{{Entity}}Query
 import {{Package}}.application.{{Entity}}Store
 import {{Package}}.domain.{{Entity}}
 import jakarta.persistence.Column
-import jakarta.persistence.Entity
+{{#Soft}}import jakarta.persistence.Embedded
+{{/Soft}}import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.Table
@@ -17,8 +25,8 @@ import jakarta.persistence.Version
 {{#Secrets}}
 import org.hibernate.annotations.DynamicUpdate
 {{/Secrets}}
-{{#Owned}}import org.hibernate.annotations.Filter
-{{/Owned}}import java.math.BigDecimal
+{{#Filtered}}import org.hibernate.annotations.Filter
+{{/Filtered}}import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -33,7 +41,9 @@ import java.util.UUID
     name = OwnedFilters.DEPARTMENT,
     condition = "(:system = true or '{{ReadAll}}' in (:held) or department_id in (:departmentIds))",
 )
-{{/OwnedDepartment}}{{#Secrets}}
+{{/OwnedDepartment}}{{#Soft}}// A delete keeps the row, hidden by this filter next to the tenant's (hub spec/soft-delete.md); restore and purge see it.
+@Filter(name = SoftDeleteFilters.NAME)
+{{/Soft}}{{#Secrets}}
 // An update writes only what changed: the re-encryption job rewrites a secret without changing the version.
 @DynamicUpdate
 {{/Secrets}}
@@ -43,7 +53,8 @@ open class {{Entity}}Row(
     @field:Column(nullable = false, length = 64) open var etag: String = "",
     @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
-) : {{RowBase}}() {
+) : {{RowBase}}(){{#Soft}},
+    SoftDeletable{{/Soft}} {
 {{#Owned}}    // What a caller who is not the owner may change or delete (the base class checks it when the row is saved).
     override val writeAllPermission: String get() = "{{WriteAll}}"
 
@@ -52,14 +63,20 @@ open class {{Entity}}Row(
     @field:Column(name = "lock_version", nullable = false)
     open var lockVersion: Long = 0
 
-    // Open, like every member of an entity, so Hibernate can make lazy proxies of it.
-    open fun to{{Entity}}(): {{Entity}} = {{Entity}}(id, {{RowFields}}, etag, createdAt, updatedAt)
+{{#Soft}}    // Who deleted the row and when; false and empty while it is live.
+    @field:Embedded
+    override var deletion: SoftDeletion = SoftDeletion()
+
+{{/Soft}}    // Open, like every member of an entity, so Hibernate can make lazy proxies of it.
+    open fun to{{Entity}}(): {{Entity}} = {{Entity}}(id, {{RowFields}}, etag, createdAt, updatedAt{{#Soft}}, deletion.deletedAt, deletion.deletedBy{{/Soft}})
 }
 
 /** The {{pluralWords}} of the current tenant: a {{entityWords}} of another tenant does not exist for the caller. */
 class Jpa{{Entity}}Store(
     private val em: EntityManager,
-) : {{Entity}}Store {
+{{#Soft}}    private val softDelete: SoftDeleteOperations,
+    private val target: SoftDeleteTarget<{{Entity}}Row>,
+{{/Soft}}) : {{Entity}}Store {
     override fun find(id: UUID): {{Entity}}? = em.find({{Entity}}Row::class.java, id)?.to{{Entity}}()
 
     override fun add({{entity}}: {{Entity}}) {
@@ -79,7 +96,39 @@ class Jpa{{Entity}}Store(
     }
 
 {{/Remove}}
-    override fun list(query: {{Entity}}Query): List<{{Entity}}> {
+{{#Soft}}    override fun restore(
+        id: UUID,
+        outbox: Outbox,
+    ): {{Entity}} = softDelete.restore(target, id, outbox).to{{Entity}}()
+
+    override fun purge(
+        id: UUID,
+        outbox: Outbox,
+    ) = softDelete.purge(target, id, outbox)
+
+    override fun list(query: {{Entity}}Query): List<{{Entity}}> =
+        viewOf(query) {
+            val (where, parameters) = where(query, withPosition = true)
+            val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
+            val select = em.createQuery("select r from {{Entity}}Row r$where order by $order", {{Entity}}Row::class.java)
+            parameters.forEach { (name, value) -> select.setParameter(name, value) }
+            select.setMaxResults(query.limit).resultList.map { it.to{{Entity}}() }
+        }
+
+    override fun count(query: {{Entity}}Query): Long =
+        viewOf(query) {
+            val (where, parameters) = where(query, withPosition = false)
+            val count = em.createQuery("select count(r) from {{Entity}}Row r$where", Long::class.javaObjectType)
+            parameters.forEach { (name, value) -> count.setParameter(name, value) }
+            count.singleResult
+        }
+
+    // The list of deleted rows is the one place that sees them (SoftDeleteViews is the only code that lifts the filter).
+    private fun <T> viewOf(
+        query: {{Entity}}Query,
+        read: () -> T,
+    ): T = if (query.deleted) SoftDeleteViews.including(em, read) else read()
+{{/Soft}}{{^Soft}}    override fun list(query: {{Entity}}Query): List<{{Entity}}> {
         val (where, parameters) = where(query, withPosition = true)
         val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
         val select = em.createQuery("select r from {{Entity}}Row r$where order by $order", {{Entity}}Row::class.java)
@@ -93,6 +142,7 @@ class Jpa{{Entity}}Store(
         parameters.forEach { (name, value) -> count.setParameter(name, value) }
         return count.singleResult
     }
+{{/Soft}}
 {{KeyStore}}
     // The filter, and the keyset condition that starts the page after the position: for sort keys k1..kn and the id,
     // (k1 after) or (k1 equal and k2 after) or ... or (all equal and id after).
@@ -110,7 +160,9 @@ class Jpa{{Entity}}Store(
             conditions += "r.id in :ids"
             parameters["ids"] = query.ids
         }
-{{#Filters}}
+{{#Soft}}
+        if (query.deleted) conditions += "r.deletion.isDeleted = true"
+{{/Soft}}{{#Filters}}
 {{ReferenceConditions}}
 {{/Filters}}
         // The search finds a part of the {{display}} in any case; the escape character keeps % and _ of the text literal.

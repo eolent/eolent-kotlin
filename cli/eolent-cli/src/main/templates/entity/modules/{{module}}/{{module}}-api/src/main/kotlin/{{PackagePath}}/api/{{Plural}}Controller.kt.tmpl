@@ -6,7 +6,8 @@ import com.eolentislabs.eolent.web.api.ListFilter
 import com.eolentislabs.eolent.web.api.ListFilterType
 import com.eolentislabs.eolent.web.api.ListPage
 import com.eolentislabs.eolent.web.api.ListRequest
-import com.eolentislabs.eolent.web.api.Versions
+{{#Soft}}import com.eolentislabs.eolent.web.api.SoftDeleteEndpoints
+{{/Soft}}import com.eolentislabs.eolent.web.api.Versions
 import com.eolentislabs.eolent.web.api.page
 import com.eolentislabs.eolent.web.security.EolentOperation
 import {{Package}}.application.{{Entity}}Position
@@ -35,9 +36,9 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 {{/Update}}
 import org.springframework.web.bind.annotation.PathVariable
-{{#Create}}
+{{#Posts}}
 import org.springframework.web.bind.annotation.PostMapping
-{{/Create}}
+{{/Posts}}
 {{#Body}}
 import org.springframework.web.bind.annotation.RequestBody
 {{/Body}}
@@ -50,11 +51,12 @@ import java.util.UUID
 class {{Plural}}Controller(
     private val {{plural}}: {{Plural}},
     private val cursors: ListCursors,
-) {
+{{#Soft}}    private val deletedList: SoftDeleteEndpoints,
+{{/Soft}}) {
     @GetMapping("/api/v1/{{path}}")
     @EolentOperation("{{operationPrefix}}List")
     // The default order never changes under a client that pages: a renamed {{entityWords}} does not move pages.
-    @EolentList(sortable = ["{{display}}", "createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "createdAt", filters = [ListFilter("{{display}}"), ListFilter("id", ListFilterType.UUID){{ReferenceFilters}}], searchable = true)
+    @EolentList(sortable = ["{{display}}", "createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "createdAt", filters = [ListFilter("{{display}}"), ListFilter("id", ListFilterType.UUID){{ReferenceFilters}}{{SoftFilter}}], searchable = true)
     fun list(request: ListRequest): ListPage<{{Entity}}> {
         val after =
 {{^Lookup}}
@@ -71,7 +73,9 @@ class {{Plural}}Controller(
             {{Entity}}Query(
                 {{display}}s = request.equal["{{display}}"].orEmpty().map { it.toString() },
                 ids = request.equal["id"].orEmpty().map { it as UUID },
-{{#Filters}}
+{{#Soft}}                // filter[deleted]=true lists the deleted rows, for who holds Restore or Purge (403 for anyone else).
+                deleted = deletedList.requestsDeleted(request, RESTORE, PURGE),
+{{/Soft}}{{#Filters}}
 {{ReferenceFilterArguments}}
 {{/Filters}}
                 search = request.search,
@@ -137,7 +141,28 @@ class {{Plural}}Controller(
         response.status = NO_CONTENT
     }
 {{/Delete}}
+{{#Soft}}
+    @PostMapping("/api/v1/{{path}}/{{{entity}}Id}/actions/restore")
+    @EolentOperation("{{operationPrefix}}Restore")
+    fun restore(
+        @PathVariable {{entity}}Id: String,
+        response: HttpServletResponse,
+    ): {{Entity}} {
+        val restored = {{plural}}.restore({{entity}}Id)
+        Versions.setETag(response, restored.version)
+        return restored{{Respond}}
+    }
 
+    @PostMapping("/api/v1/{{path}}/{{{entity}}Id}/actions/purge")
+    @EolentOperation("{{operationPrefix}}Purge")
+    fun purge(
+        @PathVariable {{entity}}Id: String,
+        response: HttpServletResponse,
+    ) {
+        {{plural}}.purge({{entity}}Id)
+        response.status = NO_CONTENT
+    }
+{{/Soft}}
     private companion object {
 {{#Create}}
         const val CREATED = 201
@@ -145,6 +170,10 @@ class {{Plural}}Controller(
 {{#Delete}}
         const val NO_CONTENT = 204
 {{/Delete}}
+{{#Soft}}
+        const val RESTORE = "{{Module}}.{{Plural}}.Restore"
+        const val PURGE = "{{Module}}.{{Plural}}.Purge"
+{{/Soft}}
         const val POSITION = {{PositionSize}}
     }
 }

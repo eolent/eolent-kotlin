@@ -535,6 +535,7 @@ internal class EntityAdd(
         }
 
     /** The template flags of what the entity has. */
+    @Suppress("CyclomaticComplexMethod")
     private fun flags(
         code: EntityCode,
         fields: List<EntityField>,
@@ -556,6 +557,8 @@ internal class EntityAdd(
                     (code.clientValueFields.isNotEmpty() || code.key != null) && (operations.create || operations.update)
                 },
                 "Remove".takeIf { code.key != null || operations.delete },
+                "RemoveHard".takeIf { (code.key != null || operations.delete) && !operations.softDelete },
+                "RemoveSoft".takeIf { (code.key != null || operations.delete) && operations.softDelete },
                 "DisplayIndexed".takeIf { code.displayIndexed },
             ) + operations.flags()
     }
@@ -566,6 +569,7 @@ internal class EntityAdd(
             "OwnedPerson".takeIf { owned == EntityField.OWNED_PERSON },
             "OwnedDepartment".takeIf { owned == EntityField.OWNED_DEPARTMENT },
             "OwnedUpdate".takeIf { owned != null && operations.update },
+            "Filtered".takeIf { owned != null },
             "OwnedDelete".takeIf { owned != null && operations.delete },
             "OwnedDepartmentUpdate".takeIf { owned == EntityField.OWNED_DEPARTMENT && operations.update },
         )
@@ -722,10 +726,19 @@ internal data class EntityOperations(
     val update: Boolean = true,
     val delete: Boolean = false,
     val deletePermission: String = DELETE,
+    /** A delete keeps the row, hidden, until restored or purged (hub ADR 0039): the default of `--delete`, off with `--hard-delete`. */
+    val softDelete: Boolean = false,
 ) {
     /** The last parts of the entity's permissions, Read first. */
     fun permissions(): List<String> =
-        listOfNotNull("Read", "Create".takeIf { create }, "Update".takeIf { update }, deletePermission.takeIf { delete })
+        listOfNotNull(
+            "Read",
+            "Create".takeIf { create },
+            "Update".takeIf { update },
+            deletePermission.takeIf { delete },
+            RESTORE.takeIf { softDelete },
+            PURGE.takeIf { softDelete },
+        )
 
     /** The template flags: each operation, Body (a request body), IfMatch (a precondition). */
     fun flags(): Set<String> =
@@ -733,6 +746,9 @@ internal data class EntityOperations(
             "Create".takeIf { create },
             "Update".takeIf { update },
             "Delete".takeIf { delete },
+            "Soft".takeIf { softDelete },
+            "Filtered".takeIf { softDelete },
+            "Posts".takeIf { create || softDelete },
             "Body".takeIf { create || update },
             "IfMatch".takeIf { update || delete },
         )
@@ -740,6 +756,7 @@ internal data class EntityOperations(
     fun values(): Map<String, String> =
         mapOf(
             "DeletePermission" to deletePermission,
+            "SoftFilter" to if (softDelete) ", ListFilter(SoftDeleteEndpoints.DELETED, ListFilterType.BOOLEAN)" else "",
             "OperationWords" to
                 listOfNotNull("list", "create".takeIf { create }, "get", "change".takeIf { update }, "delete".takeIf { delete })
                     .let { it.dropLast(1).joinToString(", ") + " and " + it.last() },
@@ -748,16 +765,32 @@ internal data class EntityOperations(
     fun problem(args: Args): String? {
         val named = args.option("delete-permission")
         return when {
+            args.flag("hard-delete") && !delete -> "--hard-delete says how the delete works: give --delete too"
+
             named == null -> null
+
             !delete -> "--delete-permission names the permission of the delete operation: give --delete too"
+
             !named.matches(Regex("^[A-Z][A-Za-z0-9]*$")) -> "--delete-permission is one PascalCase word, like Moderate"
-            named in setOf("Read", "Create", "Update") -> "--delete-permission $named is already the entity's $named permission"
+
+            named in
+                setOf(
+                    "Read",
+                    "Create",
+                    "Update",
+                    RESTORE,
+                    PURGE,
+                )
+            -> "--delete-permission $named is already the entity's $named permission"
+
             else -> null
         }
     }
 
     companion object {
         const val DELETE = "Delete"
+        const val RESTORE = "Restore"
+        const val PURGE = "Purge"
 
         fun of(args: Args): EntityOperations =
             EntityOperations(
@@ -765,6 +798,7 @@ internal data class EntityOperations(
                 update = !args.flag("no-update"),
                 delete = args.flag("delete"),
                 deletePermission = args.option("delete-permission") ?: DELETE,
+                softDelete = args.flag("delete") && !args.flag("hard-delete"),
             )
     }
 }
@@ -824,6 +858,7 @@ internal object Manifests {
                 .put("readAll", "$group.ReadAll")
                 .put("writeAll", "$group.WriteAll")
         }
+        if (operations.softDelete) declared.put("softDelete", true)
         if (sensitive.isNotEmpty()) sensitive.forEach(declared.putArray("sensitiveProperties")::add)
         addOnce(manifest.withArray("entities"), "name", declared)
         val prefix = EntityNames.camel(module.kebab) + plural
@@ -836,6 +871,8 @@ internal object Manifests {
                 listOf("Get", "GET", item, "Read"),
                 listOf("Update", "PATCH", item, "Update").takeIf { operations.update },
                 listOf("Delete", "DELETE", item, operations.deletePermission).takeIf { operations.delete },
+                listOf("Restore", "POST", "$item/actions/restore", EntityOperations.RESTORE).takeIf { operations.softDelete },
+                listOf("Purge", "POST", "$item/actions/purge", EntityOperations.PURGE).takeIf { operations.softDelete },
             )
         for ((suffix, method, at, action) in all) {
             addOnce(

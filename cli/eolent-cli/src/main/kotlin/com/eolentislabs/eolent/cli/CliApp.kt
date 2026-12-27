@@ -92,6 +92,10 @@ class CliApp internal constructor(
                 ModuleAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
+            words == "entity soft-delete" -> {
+                SoftDeleteAdd(args, workingDirectory).run()
+            }
+
             words == "entity add" -> {
                 EntityAdd(args, workingDirectory, tool = WebTool(runner, webEnvironment)).run()
             }
@@ -283,7 +287,11 @@ class CliApp internal constructor(
                          its rows, and --row Code[=Name] (repeatable, in order) are the starting rows every new tenant
                          gets. A status the code relies on is a field of values instead.
                          Operations: --delete adds DELETE (If-Match) with the <Module>.<Plural>.Delete permission, or the
-                         one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate); it does not look for
+                         one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate). The delete keeps the
+                         row, hidden: it can be restored (POST .../actions/restore, Restore permission) or removed for good
+                         (.../actions/purge, Purge permission) and the list of deleted rows is filter[deleted]=true; after the
+                         retention period (setting Jobs.SoftDelete.RetentionDays, 30 days) the daily job purges it. --hard-delete
+                         keeps the old delete that removes the row at once. It does not look for
                          rows of other entities that still refer to the deleted one (no foreign keys: check that
                          yourself). --no-create and --no-update leave out POST or PATCH, their permission and manifest
                          row, for rows made or changed by something else; the use cases keep create and update for the
@@ -301,6 +309,13 @@ class CliApp internal constructor(
                          client names the department, `departmentId`). Two permissions are added, <Module>.<Plural>.ReadAll
                          and .WriteAll, that lift the rule (the tenant administrator holds both); a row that is not visible is
                          a 404. Not for a lookup; --owned department needs the native create (the client names the department).
+
+              entity soft-delete <Module> <Entity>
+                         Turns the delete an entity has into the soft delete (the default of entity add --delete): a delete
+                         keeps the row, hidden; Restore and Purge bring it back or remove it for good. Changes the row, store,
+                         use cases, controller, bean, permissions, manifest and tests, and writes a migration for both
+                         databases. It never adds a delete (an entity without one is refused), checks every line it changes
+                         before it writes anything, and a repeat changes nothing.
 
               action add <Module> <Entity> <verb> [--collection [--ui]] [--request <field>,...] [--response entity|<Record>]
                          An action on one row: POST /api/v1/<plural>/{id}/actions/<verb> (verb one word or words joined
@@ -395,6 +410,7 @@ internal data class Args(
                 "--here",
                 "--ui",
                 "--delete",
+                "--hard-delete",
                 "--no-create",
                 "--no-update",
                 "--allow-database",

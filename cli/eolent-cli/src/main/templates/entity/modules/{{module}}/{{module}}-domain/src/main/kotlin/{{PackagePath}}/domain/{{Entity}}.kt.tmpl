@@ -12,7 +12,10 @@ data class {{Entity}}(
     val version: String,
     val createdAt: Instant,
     val updatedAt: Instant,
-) {
+{{#Soft}}    /** When and by whom a deleted record was deleted: set only in the list of deleted records (`filter[deleted]=true`). */
+    val deletedAt: Instant? = null,
+    val deletedBy: UUID? = null,
+{{/Soft}}) {
     companion object {
         // The longest text of each text field (the columns are as long).
 {{DomainConstants}}

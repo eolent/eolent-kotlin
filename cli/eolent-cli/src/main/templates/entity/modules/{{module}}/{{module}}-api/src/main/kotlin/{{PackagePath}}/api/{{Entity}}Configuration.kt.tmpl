@@ -1,7 +1,9 @@
 package {{Package}}.api
 
 {{#OwnedDepartment}}import com.eolentislabs.eolent.kernel.access.DepartmentMembership
-{{/OwnedDepartment}}import com.eolentislabs.eolent.kernel.audit.AuditTrail
+{{/OwnedDepartment}}{{#Soft}}import com.eolentislabs.eolent.data.SoftDeleteOperations
+import com.eolentislabs.eolent.data.SoftDeleteTarget
+{{/Soft}}import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 {{#Secrets}}
@@ -17,7 +19,8 @@ import {{Package}}.application.{{Plural}}
 import {{Package}}.application.{{Plural}}StartingRows
 {{/Lookup}}
 import {{Package}}.infrastructure.Jpa{{Entity}}Store
-import jakarta.persistence.EntityManager
+{{#Soft}}import {{Package}}.infrastructure.{{Entity}}Row
+{{/Soft}}import jakarta.persistence.EntityManager
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.time.Clock
@@ -25,9 +28,20 @@ import java.time.Clock
 /** The {{pluralWords}}' beans in the {{Module}} module: the store and the use cases, with explicit constructors (no scanning of the layers). */
 @Configuration(proxyBeanMethods = false)
 class {{Entity}}Configuration {
+{{#Soft}}
+    // The deleted rows of this entity: the start checks it against the manifest's softDelete, and the daily job purges them.
     @Bean
-    fun {{entity}}Store(em: EntityManager): {{Entity}}Store = Jpa{{Entity}}Store(em)
+    fun {{entity}}SoftDeleteTarget(): SoftDeleteTarget<{{Entity}}Row> = SoftDeleteTarget({{Entity}}Row::class.java, "{{moduleName}}", "{{Entity}}")
 
+    @Bean
+    fun {{entity}}Store(
+        em: EntityManager,
+        softDelete: SoftDeleteOperations,
+        target: SoftDeleteTarget<{{Entity}}Row>,
+    ): {{Entity}}Store = Jpa{{Entity}}Store(em, softDelete, target)
+{{/Soft}}{{^Soft}}    @Bean
+    fun {{entity}}Store(em: EntityManager): {{Entity}}Store = Jpa{{Entity}}Store(em)
+{{/Soft}}
     @Bean
     fun {{plural}}(
         store: {{Entity}}Store,

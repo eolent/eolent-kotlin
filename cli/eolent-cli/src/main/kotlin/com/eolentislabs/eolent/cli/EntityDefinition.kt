@@ -600,6 +600,8 @@ private val TEST_NAMES =
         "reissued" to "1",
         "hidden" to "2",
         "rival" to "3",
+        "kept" to "4",
+        "vanished" to "5",
     )
 
 // The texts the generated test gives the naming field. They are words, and one letter each where the field is too

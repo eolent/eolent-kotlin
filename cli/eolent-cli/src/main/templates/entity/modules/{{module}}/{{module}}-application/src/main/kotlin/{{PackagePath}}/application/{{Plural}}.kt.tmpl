@@ -94,7 +94,10 @@ class {{Plural}}(
         }
 
 {{#Delete}}
-    /** Deletes a {{entityWords}}; [ifMatch] checks the version the caller read before anything is deleted. */
+    /**
+     * Deletes a {{entityWords}}; [ifMatch] checks the version the caller read before anything is deleted.
+     * The row is kept, hidden (hub spec/soft-delete.md) when the entity is soft: [restore] brings it back, [purge] removes it.
+     */
     fun delete(
         id: String,
         ifMatch: ({{Entity}}) -> Unit,
@@ -108,7 +111,15 @@ class {{Plural}}(
     }
 
 {{/Delete}}
-    /** A page of [query] (one more than its limit, so the caller knows whether another page follows), and the total. */
+{{#Soft}}    /** Brings a deleted {{entityWords}} back; one that is not deleted is not found. */
+    fun restore(id: String): {{Entity}} = unitOfWork.run { outbox -> store.restore(identifier(id), outbox) }
+
+    /** Removes a deleted {{entityWords}} for good; one that is not deleted is not found. Nothing can be restored afterwards. */
+    fun purge(id: String) = unitOfWork.run { outbox -> store.purge(identifier(id), outbox) }
+
+    private fun identifier(id: String): UUID = runCatching { UUID.fromString(id) }.getOrNull() ?: throw NotFoundException()
+
+{{/Soft}}    /** A page of [query] (one more than its limit, so the caller knows whether another page follows), and the total. */
     fun list(
         query: {{Entity}}Query,
         includeTotal: Boolean,
