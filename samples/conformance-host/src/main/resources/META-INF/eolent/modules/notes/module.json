@@ -1,0 +1,219 @@
+{
+  "manifestVersion": "0.2",
+  "name": "notes",
+  "version": "0.2.0-alpha.17",
+  "displayName": "Notes",
+  "description": "The conformance sample's entities of the soft delete category (hub spec/soft-delete.md): a note is deleted by a flag and can be restored, a stamp is deleted for good.",
+  "dependencies": [
+    {
+      "name": "files",
+      "versionRange": ">=0.2.0-alpha.11"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "Notes.Notes",
+      "displayName": "Notes"
+    },
+    {
+      "name": "Notes.Notes.Read",
+      "displayName": "Read notes",
+      "parent": "Notes.Notes"
+    },
+    {
+      "name": "Notes.Notes.Create",
+      "displayName": "Create notes",
+      "parent": "Notes.Notes"
+    },
+    {
+      "name": "Notes.Notes.Update",
+      "displayName": "Change notes",
+      "parent": "Notes.Notes"
+    },
+    {
+      "name": "Notes.Notes.Delete",
+      "displayName": "Delete notes",
+      "parent": "Notes.Notes"
+    },
+    {
+      "name": "Notes.Notes.Restore",
+      "displayName": "Restore deleted notes",
+      "parent": "Notes.Notes"
+    },
+    {
+      "name": "Notes.Notes.Purge",
+      "displayName": "Remove deleted notes for good",
+      "parent": "Notes.Notes"
+    },
+    {
+      "name": "Notes.Stamps",
+      "displayName": "Stamps"
+    },
+    {
+      "name": "Notes.Stamps.Read",
+      "displayName": "Read stamps",
+      "parent": "Notes.Stamps"
+    },
+    {
+      "name": "Notes.Stamps.Create",
+      "displayName": "Create stamps",
+      "parent": "Notes.Stamps"
+    },
+    {
+      "name": "Notes.Stamps.Delete",
+      "displayName": "Delete stamps",
+      "parent": "Notes.Stamps"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Note",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "softDelete": true
+    },
+    {
+      "name": "Stamp",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "notesNotesList",
+      "method": "GET",
+      "path": "/api/v1/notes",
+      "description": "The notes of the current tenant; filter[deleted]=true lists the deleted ones (Restore or Purge).",
+      "permission": "Notes.Notes.Read",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNotesCreate",
+      "method": "POST",
+      "path": "/api/v1/notes",
+      "description": "Create a note.",
+      "permission": "Notes.Notes.Create",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNotesGet",
+      "method": "GET",
+      "path": "/api/v1/notes/{noteId}",
+      "description": "One note of the current tenant.",
+      "permission": "Notes.Notes.Read",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNotesUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/notes/{noteId}",
+      "description": "Change a note (JSON Merge Patch).",
+      "permission": "Notes.Notes.Update",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNotesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/notes/{noteId}",
+      "description": "Delete a note: it is hidden and can be restored until the retention period ends.",
+      "permission": "Notes.Notes.Delete",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNotesRestore",
+      "method": "POST",
+      "path": "/api/v1/notes/{noteId}/actions/restore",
+      "description": "Bring a deleted record back, with its files and values. A record that is not deleted is 404.",
+      "permission": "Notes.Notes.Restore",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNotesPurge",
+      "method": "POST",
+      "path": "/api/v1/notes/{noteId}/actions/purge",
+      "description": "Remove a deleted record for good, with its files and secrets. A record that is not deleted is 404; nothing can be restored afterwards.",
+      "permission": "Notes.Notes.Purge",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNoteFilesList",
+      "method": "GET",
+      "path": "/api/v1/notes/{noteId}/files",
+      "description": "The files of the record.",
+      "permission": "Notes.Notes.Read",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNoteFilesCreate",
+      "method": "POST",
+      "path": "/api/v1/notes/{noteId}/files",
+      "description": "Add a file to the record.",
+      "permission": "Notes.Notes.Update",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNoteFilesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/notes/{noteId}/files/{fileId}",
+      "description": "Remove a file from the record.",
+      "permission": "Notes.Notes.Update",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNoteFilesDownload",
+      "method": "GET",
+      "path": "/api/v1/notes/{noteId}/files/{fileId}/content",
+      "description": "The content of a file of the record.",
+      "permission": "Notes.Notes.Read",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesStampsCreate",
+      "method": "POST",
+      "path": "/api/v1/stamps",
+      "description": "Create a stamp.",
+      "permission": "Notes.Stamps.Create",
+      "entity": "Stamp"
+    },
+    {
+      "operationId": "notesStampsGet",
+      "method": "GET",
+      "path": "/api/v1/stamps/{stampId}",
+      "description": "One stamp of the current tenant.",
+      "permission": "Notes.Stamps.Read",
+      "entity": "Stamp"
+    },
+    {
+      "operationId": "notesStampsDelete",
+      "method": "DELETE",
+      "path": "/api/v1/stamps/{stampId}",
+      "description": "Delete a stamp for good.",
+      "permission": "Notes.Stamps.Delete",
+      "entity": "Stamp"
+    }
+  ],
+  "errors": [
+    {
+      "code": "Notes.Notes.CodeTaken",
+      "status": 409,
+      "description": "A note with this code exists in the tenant, deleted or not."
+    }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": [
+      "i18n/en.json",
+      "i18n/cs.json",
+      "i18n/de.json",
+      "i18n/es.json",
+      "i18n/fr.json",
+      "i18n/it.json",
+      "i18n/pt-BR.json",
+      "i18n/pl.json",
+      "i18n/nl.json",
+      "i18n/sk.json",
+      "i18n/ja.json",
+      "i18n/zh-Hans.json"
+    ]
+  }
+}
