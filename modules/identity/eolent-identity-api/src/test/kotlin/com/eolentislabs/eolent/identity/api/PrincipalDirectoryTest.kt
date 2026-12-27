@@ -148,9 +148,13 @@ class PrincipalDirectoryTest
         }
 
         @Test
-        fun `more ids than one query holds are looked up in parts`() {
-            val ids = List(PrincipalDirectory.MAX_ITEMS * 2 + 1) { UUID.randomUUID() }
-            assertEquals(0, inTenant { directory.contacts(ids) }.size)
+        fun `more ids than one query holds are looked up in parts and answered by id`() {
+            val first = person("first@alpha.example")
+            val last = person("last@alpha.example")
+            val unknown = List(PrincipalDirectory.MAX_ITEMS * 2) { UUID.randomUUID() }
+            val ids = listOf(first) + unknown + listOf(last)
+            val found = inTenant { directory.contacts(ids) }.map { it.id }
+            assertEquals(listOf(first, last).sortedBy { it.toString() }, found)
         }
 
         companion object {

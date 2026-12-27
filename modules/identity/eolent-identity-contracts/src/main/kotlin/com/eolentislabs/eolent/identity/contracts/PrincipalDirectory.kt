@@ -37,7 +37,7 @@ public interface PrincipalDirectory {
 
     /**
      * The contacts of the active users with these [ids]; an unknown, invited, disabled or agent id is left out. Any number
-     * of ids is accepted; they are looked up [MAX_ITEMS] at a time.
+     * of ids is accepted (one query per [MAX_ITEMS] ids, so keep the list to the people you need); the answer is ordered by id.
      */
     public fun contacts(ids: Collection<UUID>): List<PrincipalContact>
 

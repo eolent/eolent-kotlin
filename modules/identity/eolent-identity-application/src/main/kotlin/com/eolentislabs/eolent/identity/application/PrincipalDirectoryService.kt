@@ -20,6 +20,7 @@ public class PrincipalDirectoryService(
             .toSet()
             .chunked(PrincipalDirectory.MAX_ITEMS)
             .flatMap { stores.principals.activeUsers(it) }
+            .sortedBy { it.id.toString() }
             .map { PrincipalContact(it.id, it.email.takeUnless(::isMadeUp), it.displayName) }
 
     // An address that sign-in made up for a person without a verified one ends in `.invalid` (a reserved name) and is never given out.
