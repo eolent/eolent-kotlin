@@ -3,6 +3,8 @@ package com.eolentislabs.eolent.jobs.api
 import com.eolentislabs.eolent.data.EolentSchema
 import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
+import com.eolentislabs.eolent.data.SoftDeletePurger
+import com.eolentislabs.eolent.data.SoftDeleteRetention
 import com.eolentislabs.eolent.jobs.application.JobService
 import com.eolentislabs.eolent.jobs.infrastructure.JdbcHolidayStore
 import com.eolentislabs.eolent.jobs.infrastructure.JdbcJobsStore
@@ -14,6 +16,7 @@ import com.eolentislabs.eolent.kernel.jobs.EolentJob
 import com.eolentislabs.eolent.kernel.jobs.JobRegistration
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.settings.Settings
 import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
 import com.eolentislabs.eolent.kernel.tenancy.BoundTenantProvider
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
@@ -113,6 +116,26 @@ public class JobsAutoConfiguration {
             },
         )
 
+    /**
+     * The retention of deleted records (hub `spec/soft-delete.md` section 5): the global setting
+     * `Jobs.SoftDelete.RetentionDays`, 30 days by default. `0` removes a deleted record at once.
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentSoftDeleteRetention(settings: ObjectProvider<Settings>): SoftDeleteRetention =
+        SoftDeleteRetention { settings.ifAvailable?.long(RETENTION_SETTING)?.coerceAtLeast(0) ?: SoftDeleteRetention.DEFAULT_DAYS }
+
+    /** The host job that removes the deleted records older than the retention period, for good. */
+    @Bean
+    public fun eolentJobsSoftDeletePurge(purger: ObjectProvider<SoftDeletePurger>): JobRegistration =
+        JobRegistration(
+            "Jobs.SoftDelete.Purge",
+            EolentJob { context ->
+                val result = purger.ifAvailable?.purgeExpired { context.checkNotCancelled() } ?: return@EolentJob
+                check(result.left == 0) { "${result.left} deleted records could not be purged; ${result.purged} were." }
+            },
+        )
+
     @Bean
     @ConditionalOnMissingBean
     @Suppress("LongParameterList") // What the scheduler needs to know, each optional where the deployment may lack it.
@@ -178,5 +201,6 @@ public class JobsAutoConfiguration {
 
     private companion object {
         const val PRUNE_BATCH = 500
+        const val RETENTION_SETTING = "Jobs.SoftDelete.RetentionDays"
     }
 }

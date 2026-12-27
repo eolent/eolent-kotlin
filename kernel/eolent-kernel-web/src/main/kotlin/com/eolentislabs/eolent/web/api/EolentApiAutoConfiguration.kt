@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.web.api
 
+import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.web.EolentProperties
@@ -72,6 +73,10 @@ public class EolentApiAutoConfiguration {
         }
         return ListCursors(configured ?: ListCursors.randomKey(), clock, properties.list.cursorLifetime)
     }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentSoftDeleteEndpoints(access: AccessEvaluator): SoftDeleteEndpoints = SoftDeleteEndpoints(access)
 
     @Bean
     public fun eolentListRequestResolver(cursors: ListCursors): WebMvcConfigurer =

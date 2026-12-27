@@ -26,7 +26,9 @@ public fun interface SoftDeleteRetention {
 
 /**
  * Where a row really goes: only the purge, and a delete while the retention is `0`. A scope of the calling thread, read
- * at the moment `em.remove` is called.
+ * at the moment `em.remove` is called. The scope is per thread, so the work that purges (`purging { em.remove(row) }`)
+ * runs on the thread that opened it: a purge moved to an executor or a coroutine would find the scope gone and its delete would
+ * only set the flag.
  */
 public object SoftDeletePurge {
     private val PURGING = ThreadLocal<Boolean?>()
