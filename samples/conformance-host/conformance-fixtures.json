@@ -88,7 +88,8 @@
       "recordAccess",
       "signInReset",
       "everyoneRole",
-      "peopleLookup"
+      "peopleLookup",
+      "softDelete"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -214,6 +215,36 @@
     "principals": {
       "disabledMember": {
         "tokenEnv": "EOLENT_TOKEN_DISABLED_MEMBER"
+      }
+    }
+  },
+  "softDelete": {
+    "collectionPath": "/api/v1/notes",
+    "createBody": {
+      "title": "conformance note"
+    },
+    "uniqueProperty": "code",
+    "files": true,
+    "hardCollection": {
+      "collectionPath": "/api/v1/stamps",
+      "createBody": {
+        "title": "conformance stamp"
+      }
+    },
+    "retention": {
+      "days": 30,
+      "backdatePath": "/conformance/soft-delete/backdate",
+      "runPath": "/conformance/soft-delete/run-retention"
+    },
+    "principals": {
+      "restorer": {
+        "tokenEnv": "EOLENT_TOKEN_SD_RESTORER"
+      },
+      "purger": {
+        "tokenEnv": "EOLENT_TOKEN_SD_PURGER"
+      },
+      "plain": {
+        "tokenEnv": "EOLENT_TOKEN_SD_PLAIN"
       }
     }
   }

@@ -71,6 +71,18 @@ object Seed {
             "EOLENT_TOKEN_SR_DELEGATE" to SR_DELEGATE,
         )
 
+    val SD_RESTORER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000b1"), ALPHA.id)
+    val SD_PURGER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000b2"), ALPHA.id)
+    val SD_PLAIN = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000b3"), ALPHA.id)
+
+    /** The principals of the soft delete category (multi profile only), by the environment variable of their token. */
+    val SOFT_DELETE =
+        linkedMapOf(
+            "EOLENT_TOKEN_SD_RESTORER" to SD_RESTORER,
+            "EOLENT_TOKEN_SD_PURGER" to SD_PURGER,
+            "EOLENT_TOKEN_SD_PLAIN" to SD_PLAIN,
+        )
+
     val HOST = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f0"))
     val HOST_SWITCH = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f1"))
 
@@ -96,7 +108,7 @@ object Seed {
             "EOLENT_TOKEN_DISABLED_MEMBER" to DISABLED_MEMBER,
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
-        ) + RECORD_ACCESS + SIGN_IN_RESET
+        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE
 }
 
 /**
