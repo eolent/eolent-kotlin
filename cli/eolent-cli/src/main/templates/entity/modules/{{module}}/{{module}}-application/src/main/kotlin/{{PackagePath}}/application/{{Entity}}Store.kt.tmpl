@@ -1,6 +1,7 @@
 package {{Package}}.application
 
-import {{Package}}.domain.{{Entity}}
+{{#Soft}}import com.eolentislabs.eolent.kernel.outbox.Outbox
+{{/Soft}}import {{Package}}.domain.{{Entity}}
 import java.time.Instant
 import java.util.UUID
 
@@ -21,7 +22,19 @@ interface {{Entity}}Store {
     fun remove(id: UUID)
 
 {{/Remove}}
-    fun list(query: {{Entity}}Query): List<{{Entity}}>
+{{#Soft}}    /** Brings a deleted {{entityWords}} back; one that is not deleted does not exist for this call (NotFoundException). */
+    fun restore(
+        id: UUID,
+        outbox: Outbox,
+    ): {{Entity}}
+
+    /** Removes a deleted {{entityWords}} for good, with its files and secrets; one that is not deleted is NotFoundException. */
+    fun purge(
+        id: UUID,
+        outbox: Outbox,
+    )
+
+{{/Soft}}    fun list(query: {{Entity}}Query): List<{{Entity}}>
 
     fun count(query: {{Entity}}Query): Long
 {{KeyStorePort}}{{#References}}
@@ -34,7 +47,9 @@ interface {{Entity}}Store {
 data class {{Entity}}Query(
     val {{display}}s: List<String> = emptyList(),
     val ids: List<UUID> = emptyList(),
-{{#Filters}}
+{{#Soft}}    /** The deleted rows instead of the live ones (the API allows it only for who holds Restore or Purge). */
+    val deleted: Boolean = false,
+{{/Soft}}{{#Filters}}
 {{QueryReferences}}
 {{/Filters}}
     val search: String? = null,

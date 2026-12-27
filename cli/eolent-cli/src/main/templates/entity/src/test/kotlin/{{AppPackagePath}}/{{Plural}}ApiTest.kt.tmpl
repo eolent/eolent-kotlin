@@ -234,6 +234,43 @@ class {{Plural}}ApiTest
         }
 
 {{/Delete}}
+{{#Soft}}
+        @Test
+        fun `a deleted {{entityWords}} is kept, listed as deleted, restored or purged (hub spec soft-delete)`() {
+            val (id, etag) = create("{{TestKept}}")
+            val get = { client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange() }
+            val deleted = {
+                client
+                    .get()
+                    .uri("/api/v1/{{path}}?filter[deleted]=true&filter[id]=$id")
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+                    .responseBody!!["items"] as List<*>
+            }
+            val action = { verb: String -> client.post().uri("/api/v1/{{path}}/$id/actions/$verb").header("Authorization", "Bearer $token").exchange() }
+            client.delete().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").header("If-Match", etag).exchange().expectStatus().isNoContent
+            // Hidden everywhere but the list of deleted rows, which says when and by whom.
+            get().expectStatus().isNotFound
+            assertEquals(1, deleted().size)
+            assertNotNull((deleted().single() as Map<*, *>)["deletedAt"])
+            // Restored: the same row, live again; a second restore finds nothing deleted.
+            action("restore").expectStatus().isOk
+            get().expectStatus().isOk
+            assertEquals(0, deleted().size)
+            action("restore").expectStatus().isNotFound
+            // Purged: gone for good, with nothing left to restore.
+            val live = client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java)
+            client.delete().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").header("If-Match", assertNotNull(live.responseHeaders.eTag)).exchange().expectStatus().isNoContent
+            action("purge").expectStatus().isNoContent
+            assertEquals(0, deleted().size)
+            action("restore").expectStatus().isNotFound
+            action("purge").expectStatus().isNotFound
+        }
+
+{{/Soft}}
 {{#SecretsTest}}
         @Test
         fun `a secret of a {{entityWords}} is stored protected and never returned`() {

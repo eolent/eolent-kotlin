@@ -7,7 +7,11 @@ create table {{table}} (
     created_at datetime(6) not null,
     updated_at datetime(6) not null,
     lock_version bigint not null,
-    index ix_{{table}}_tenant (tenant_id, created_at, id){{#Owned}},
+{{#Soft}}    is_deleted bit(1) not null default b'0',
+    deleted_at datetime(6) null,
+    deleted_by binary(16) null,
+    index ix_{{table}}_deleted (tenant_id, is_deleted, deleted_at),
+{{/Soft}}    index ix_{{table}}_tenant (tenant_id, created_at, id){{#Owned}},
     index ix_{{table}}_{{ownerColumn}} (tenant_id, {{ownerColumn}}){{/Owned}}{{#DisplayIndexed}},
     index ix_{{table}}_{{displayColumn}} (tenant_id, {{displayColumn}}){{/DisplayIndexed}}{{#Key}},
     unique index ux_{{table}}_{{keyColumn}} ({{keyColumns}}){{/Key}}

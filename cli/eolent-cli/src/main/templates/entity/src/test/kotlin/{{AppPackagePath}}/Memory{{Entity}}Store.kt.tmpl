@@ -1,6 +1,8 @@
 package {{AppPackage}}
 
-import {{Package}}.application.{{Entity}}Query
+{{#Soft}}import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+{{/Soft}}import {{Package}}.application.{{Entity}}Query
 import {{Package}}.application.{{Entity}}Store
 import {{Package}}.domain.{{Entity}}
 import java.util.UUID
@@ -13,7 +15,10 @@ import java.util.UUID
 class Memory{{Entity}}Store : {{Entity}}Store {
     /** The rows, as the tests see them. */
     val rows: MutableList<{{Entity}}> = mutableListOf()
-
+{{#Soft}}
+    /** The rows a delete kept (a real store hides them, and keeps them until they are restored or purged). */
+    val deleted: MutableList<{{Entity}}> = mutableListOf()
+{{/Soft}}
     override fun find(id: UUID): {{Entity}}? = rows.firstOrNull { it.id == id }
 
     override fun add({{entity}}: {{Entity}}) {
@@ -25,13 +30,39 @@ class Memory{{Entity}}Store : {{Entity}}Store {
         check(at >= 0) { "no {{entityWords}} ${{{entity}}.id}" }
         rows[at] = {{entity}}
     }
-{{#Remove}}
+{{#RemoveHard}}
 
     override fun remove(id: UUID) {
         check(rows.removeIf { it.id == id }) { "no {{entityWords}} $id" }
     }
-{{/Remove}}
+{{/RemoveHard}}
+{{#RemoveSoft}}
 
+    // The delete keeps the row, as the real store does: it is out of the live rows and in the deleted ones.
+    override fun remove(id: UUID) {
+        val row = checkNotNull(rows.firstOrNull { it.id == id }) { "no {{entityWords}} $id" }
+        rows.remove(row)
+        deleted += row
+    }
+{{/RemoveSoft}}
+{{#Soft}}
+    override fun restore(
+        id: UUID,
+        outbox: Outbox,
+    ): {{Entity}} {
+        val row = deleted.firstOrNull { it.id == id } ?: throw NotFoundException()
+        deleted.remove(row)
+        rows += row
+        return row
+    }
+
+    override fun purge(
+        id: UUID,
+        outbox: Outbox,
+    ) {
+        if (!deleted.removeIf { it.id == id }) throw NotFoundException()
+    }
+{{/Soft}}
     override fun list(query: {{Entity}}Query): List<{{Entity}}> = matching(query).take(query.limit)
 
     override fun count(query: {{Entity}}Query): Long = matching(query).size.toLong()
@@ -39,8 +70,9 @@ class Memory{{Entity}}Store : {{Entity}}Store {
     // The filters by {{display}} and id and the search, oldest first; the sort and the position are left to a test on a real database.
     private fun matching(query: {{Entity}}Query): List<{{Entity}}> {
         val search = query.search?.takeIf { it.isNotBlank() }
-        return rows
-            .filter { query.{{display}}s.isEmpty() || it.{{display}} in query.{{display}}s }
+{{#Soft}}        return (if (query.deleted) deleted else rows)
+{{/Soft}}{{^Soft}}        return rows
+{{/Soft}}            .filter { query.{{display}}s.isEmpty() || it.{{display}} in query.{{display}}s }
             .filter { query.ids.isEmpty() || it.id in query.ids }
             .filter { search == null || it.{{display}}.contains(search, ignoreCase = true) }
             .sortedBy { it.createdAt }

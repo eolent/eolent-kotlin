@@ -12,4 +12,8 @@ object {{Plural}}Permissions {
 {{#Delete}}
     const val DELETE = "{{Module}}.{{Plural}}.{{DeletePermission}}"
 {{/Delete}}
+{{#Soft}}
+    const val RESTORE = "{{Module}}.{{Plural}}.Restore"
+    const val PURGE = "{{Module}}.{{Plural}}.Purge"
+{{/Soft}}
 }

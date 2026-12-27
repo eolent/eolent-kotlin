@@ -149,7 +149,14 @@ class McpServerTest {
         assertFalse(entityError, entity.toString())
         val (_, operations) = call("list_operations", mapOf("entity" to "Comment"))
         assertEquals(
-            listOf("trackerCommentsList", "trackerCommentsCreate", "trackerCommentsGet", "trackerCommentsDelete"),
+            listOf(
+                "trackerCommentsList",
+                "trackerCommentsCreate",
+                "trackerCommentsGet",
+                "trackerCommentsDelete",
+                "trackerCommentsRestore",
+                "trackerCommentsPurge",
+            ),
             operations!!["operations"].toList().map { it["operationId"].asString() },
         )
         val status =

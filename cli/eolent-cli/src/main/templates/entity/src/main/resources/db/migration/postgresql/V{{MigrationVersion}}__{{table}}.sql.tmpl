@@ -6,10 +6,15 @@ create table {{table}} (
     etag varchar(64) not null,
     created_at timestamp(6) with time zone not null,
     updated_at timestamp(6) with time zone not null,
-    lock_version bigint not null
+    lock_version bigint not null{{#Soft}},
+    is_deleted boolean not null default false,
+    deleted_at timestamp(6) with time zone,
+    deleted_by uuid{{/Soft}}
 );
 create index ix_{{table}}_tenant on {{table}} (tenant_id, created_at, id);
-{{#Owned}}-- The owner of a row (hub spec/record-access.md): null for a row from before the entity was owned, which only readAll sees.
+{{#Soft}}-- The deleted rows of a tenant (the list of deleted records and the daily purge). The unique indexes below count a deleted row too.
+create index ix_{{table}}_deleted on {{table}} (tenant_id, is_deleted, deleted_at);
+{{/Soft}}{{#Owned}}-- The owner of a row (hub spec/record-access.md): null for a row from before the entity was owned, which only readAll sees.
 create index ix_{{table}}_{{ownerColumn}} on {{table}} (tenant_id, {{ownerColumn}});
 {{/Owned}}{{#DisplayIndexed}}create index ix_{{table}}_{{displayColumn}} on {{table}} (tenant_id, {{displayColumn}});
 {{/DisplayIndexed}}{{#Key}}-- The natural key: the other side names a row by it, so a tenant has at most one row of each.

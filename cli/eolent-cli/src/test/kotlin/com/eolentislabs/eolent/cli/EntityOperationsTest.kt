@@ -42,9 +42,20 @@ class EntityOperationsTest {
     private val manifest get() = mapper.readTree(file("tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json"))
 
     @Test
-    fun `--delete with its own permission and --no-update shape the API, the manifest and the definition`() {
+    fun `--hard-delete with its own permission and --no-update shape the API, the manifest and the definition`() {
         val (code, report) =
-            eolent("module", "add", "Tracker", "--entity", "Comment", "--delete", "--delete-permission", "Moderate", "--no-update")
+            eolent(
+                "module",
+                "add",
+                "Tracker",
+                "--entity",
+                "Comment",
+                "--delete",
+                "--hard-delete",
+                "--delete-permission",
+                "Moderate",
+                "--no-update",
+            )
         assertEquals(0, code, report.toString())
         val operations = manifest["operations"].toList().map { it["operationId"].asString() to it["permission"].asString() }
         val expected =
@@ -80,6 +91,158 @@ class EntityOperationsTest {
                 it.asString().startsWith("grant Tracker.Comments.Read, Tracker.Comments.Create, Tracker.Comments.Moderate")
             },
         )
+    }
+
+    @Test
+    fun `--delete keeps the row, with restore, purge, the deleted list, the filter, the columns and a test of it all`() {
+        val (code, report) = eolent("module", "add", "Tracker", "--entity", "Comment", "--delete", "--no-update")
+        assertEquals(0, code, report.toString())
+        val operations = manifest["operations"].toList().map { it["operationId"].asString() to it["permission"].asString() }
+        assertEquals(
+            listOf(
+                "trackerCommentsList" to "Tracker.Comments.Read",
+                "trackerCommentsCreate" to "Tracker.Comments.Create",
+                "trackerCommentsGet" to "Tracker.Comments.Read",
+                "trackerCommentsDelete" to "Tracker.Comments.Delete",
+                "trackerCommentsRestore" to "Tracker.Comments.Restore",
+                "trackerCommentsPurge" to "Tracker.Comments.Purge",
+            ),
+            operations,
+        )
+        assertEquals(
+            listOf(
+                "Tracker.Comments",
+                "Tracker.Comments.Read",
+                "Tracker.Comments.Create",
+                "Tracker.Comments.Delete",
+                "Tracker.Comments.Restore",
+                "Tracker.Comments.Purge",
+            ),
+            manifest["permissions"].toList().map { it["name"].asString() },
+        )
+        assertTrue(manifest["entities"].single { it["name"].asString() == "Comment" }["softDelete"].asBoolean())
+        val base = "tracker-api/src/main/kotlin/com/example/tickets/tracker/api"
+        val controller = file("$base/CommentsController.kt")
+        assertTrue(
+            controller.contains("actions/restore") && controller.contains("actions/purge") && controller.contains("requestsDeleted"),
+            "controller",
+        )
+        assertTrue(controller.contains("ListFilter(SoftDeleteEndpoints.DELETED, ListFilterType.BOOLEAN)"), "filter")
+        assertTrue(
+            file("$base/CommentConfiguration.kt").contains("SoftDeleteTarget(CommentRow::class.java, \"tracker\", \"Comment\")"),
+            "target",
+        )
+        val row = file("tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaCommentStore.kt")
+        assertTrue(
+            row.contains("@Filter(name = SoftDeleteFilters.NAME)") && row.contains("SoftDeletable") && row.contains("SoftDeletion"),
+            "row",
+        )
+        for (vendor in listOf("postgresql", "mysql")) {
+            val migration =
+                app
+                    .resolve("src/main/resources/db/migration/$vendor")
+                    .toFile()
+                    .listFiles()!!
+                    .single()
+                    .readText()
+            assertTrue(migration.contains("is_deleted") && migration.contains("deleted_at") && migration.contains("deleted_by"), vendor)
+        }
+        val test = app.resolve("src/test/kotlin/com/example/tickets/CommentsApiTest.kt").readText()
+        assertTrue(test.contains("filter[deleted]=true") && test.contains("action(\"purge\")"), "test")
+        assertTrue(
+            file("entities/Comment.json").contains("\"delete\" : true") ||
+                mapper.readTree(file("entities/Comment.json"))["delete"].asBoolean(),
+        )
+    }
+
+    @Test
+    fun `--hard-delete is only a way of --delete, and --hard-delete keeps the old delete with no soft delete anywhere`() {
+        val alone = eolent("module", "add", "Tracker", "--entity", "A", "--hard-delete")
+        assertEquals(1, alone.first)
+        assertTrue(alone.second["error"].asString().contains("give --delete too"))
+        val (code, report) = eolent("module", "add", "Tracker", "--entity", "Comment", "--delete", "--hard-delete")
+        assertEquals(0, code, report.toString())
+        assertEquals(
+            listOf("trackerCommentsList", "trackerCommentsCreate", "trackerCommentsGet", "trackerCommentsUpdate", "trackerCommentsDelete"),
+            manifest["operations"].toList().map { it["operationId"].asString() },
+        )
+        assertFalse(manifest.toString().contains("softDelete"))
+        val files =
+            app
+                .toFile()
+                .walkTopDown()
+                .filter { it.isFile && it.extension in setOf("kt", "sql") }
+                .map { it.readText() }
+        assertTrue(files.none { it.contains("SoftDelet") || it.contains("is_deleted") })
+    }
+
+    private fun generated(vararg extra: String): Map<String, String> =
+        app
+            .toFile()
+            .walkTopDown()
+            .filter { it.isFile && it.extension in setOf("kt", "sql", "json") && "entities" !in it.path }
+            .associate {
+                it.relativeTo(app.toFile()).path to
+                    it
+                        .readText()
+                        .lines()
+                        .filter { l -> l.isNotBlank() }
+                        .joinToString("\n")
+            }
+
+    @Test
+    fun `entity soft-delete turns a hard delete into the one entity add writes, and a repeat changes nothing`() {
+        val fields = arrayOf("--field", "title:string:required:100", "--delete", "--delete-permission", "Moderate")
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Comment", *fields, "--hard-delete").first)
+        val (code, report) = eolent("entity", "soft-delete", "Tracker", "Comment")
+        assertEquals(0, code, report.toString())
+        assertTrue(
+            report["next"].any { it.asString().contains("from now on a delete keeps the row: it is hidden and can be restored or purged") },
+        )
+        val converted = generated()
+        val (again, repeat) = eolent("entity", "soft-delete", "Tracker", "Comment")
+        assertEquals(0, again, repeat.toString())
+        assertEquals(converted, generated())
+        assertTrue(repeat["steps"].none { it["status"].asString() == "done" }, repeat.toString())
+        // The same entity made soft at once, in another application: the same files, but the migration (one of its own).
+        app.toFile().deleteRecursively()
+        Files.createDirectories(app)
+        init2()
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Comment", *fields).first)
+        val direct = generated()
+        val keys = converted.keys.filter { "migration" !in it }
+        assertEquals(direct.keys.filter { "migration" !in it }.toSet(), keys.toSet())
+        keys.forEach {
+            val want = direct.getValue(it).lines()
+            val got = converted.getValue(it).lines()
+            val differing = want.zip(got).indexOfFirst { (a, b) -> a != b }
+            assertEquals(want, got, "$it differs at line $differing: ${want.getOrNull(differing)} / ${got.getOrNull(differing)}")
+        }
+    }
+
+    @Test
+    fun `entity soft-delete refuses what it cannot convert before it writes anything`() {
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Comment").first)
+        val none = eolent("entity", "soft-delete", "Tracker", "Comment")
+        assertEquals(1, none.first)
+        assertTrue(none.second["error"].asString().contains("has no delete"))
+        assertEquals(0, eolent("module", "add", "Shop", "--entity", "Item", "--delete", "--hard-delete").first)
+        val store = "modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaItemStore.kt"
+        val path = app.resolve(store)
+        path.writeText(path.readText().replace("override fun count", "override fun total"))
+        val before = generated()
+        val stuck = eolent("entity", "soft-delete", "Shop", "Item")
+        assertEquals(1, stuck.first)
+        assertTrue(stuck.second["error"].asString().contains("nothing was written"), stuck.second.toString())
+        assertEquals(before, generated())
+        assertEquals(1, eolent("entity", "soft-delete", "Shop", "Missing").first)
+    }
+
+    private fun init2() {
+        app.resolve("eolent.json").writeText("""{"stack":"kotlin","name":"Tickets","package":"com.example.tickets"}""")
+        val anchor = "// The modules of this application (eolent module add writes"
+        app.resolve("settings.gradle.kts").writeText("$anchor their includes below this line).\n")
+        app.resolve("build.gradle.kts").writeText("$anchor one line per module below this one).\n")
     }
 
     @Test
