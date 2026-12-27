@@ -641,7 +641,7 @@ class {{Plural}}ApiTest
 
 {{/OwnedUpdate}}{{#OwnedDelete}}        @Test
         fun `readAll alone does not delete a row that is not the caller's, and the owner does`() {
-            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestGone}}")) }.id.toString()
+            val id = asPerson(ann) { ownedRows.create(ownedBody("{{TestVanished}}")) }.id.toString()
             assertFailsWith<PlatformException> { asPerson(head) { ownedRows.delete(id) {} } }
             assertFailsWith<NotFoundException> { asPerson(bob) { ownedRows.delete(id) {} } }
             asPerson(ann) { ownedRows.delete(id) {} }
