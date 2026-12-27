@@ -110,7 +110,13 @@ public class EolentSoftDeleteAutoConfiguration {
             operations,
             {
                 val options = tenancy.ifAvailable
-                if (options?.isSingle == true) listOfNotNull(options.builtInTenantId) else activeTenants.ifAvailable?.listActive().orEmpty()
+                if (options?.isSingle == true) {
+                    listOfNotNull(options.builtInTenantId)
+                } else {
+                    checkNotNull(activeTenants.ifAvailable) {
+                        "The purge of deleted records in a multi deployment needs the tenants module (an ActiveTenantList bean)."
+                    }.listActive()
+                }
             },
             SoftDeleteRetention { retention.getIfAvailable { SoftDeleteRetention.DEFAULT }.days() },
             clock.getIfAvailable { Clock.systemUTC() },
