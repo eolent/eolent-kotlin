@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "notes",
-  "version": "0.2.0-alpha.18",
+  "version": "0.2.0-alpha.19",
   "displayName": "Notes",
   "description": "The conformance sample's entities of the soft delete category (hub spec/soft-delete.md): a note is deleted by a flag and can be restored, a stamp is deleted for good.",
   "dependencies": [
