@@ -78,6 +78,12 @@ class SoftDeleteContractTest
             val row = rows(gone)
             assertTrue(row["is_deleted"].let { it == true || it == java.lang.Boolean.TRUE || it.toString() == "true" || it == 1 })
             assertNotNull(row["deleted_at"])
+            // ContractDoc is not an owned entity (no record scope is involved): the caller comes from the tenant context alone.
+            assertEquals(
+                1L,
+                jdbc.queryForObject("select count(*) from contract_doc where id = ? and deleted_by = ?", Long::class.javaObjectType, ContractDatabase.bind(gone), ContractDatabase.bind(person.id)),
+                "deleted_by is the caller",
+            )
             assertEquals(1L, row["version"])
             assertEquals(listOf("keep"), codes())
             asPerson {
