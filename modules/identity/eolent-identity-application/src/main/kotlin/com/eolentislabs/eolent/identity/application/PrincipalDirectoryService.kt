@@ -19,7 +19,7 @@ public class PrincipalDirectoryService(
         ids
             .toSet()
             .chunked(PrincipalDirectory.MAX_ITEMS)
-            .flatMap { stores.principals.activeUsers(it) }
+            .flatMap { stores.principals.byIds(it, activeUsersOnly = true) }
             .sortedBy { it.id.toString() }
             .map { PrincipalContact(it.id, it.email.takeUnless(::isMadeUp), it.displayName) }
 

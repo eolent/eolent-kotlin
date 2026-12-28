@@ -18,6 +18,7 @@ import com.eolentislabs.eolent.identity.application.IdentityRoleGrants
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.identity.application.PrincipalCache
 import com.eolentislabs.eolent.identity.application.PrincipalDirectoryService
+import com.eolentislabs.eolent.identity.application.PrincipalLookupService
 import com.eolentislabs.eolent.identity.application.RoleAssignments
 import com.eolentislabs.eolent.identity.application.RoleQueries
 import com.eolentislabs.eolent.identity.application.RoleService
@@ -28,6 +29,7 @@ import com.eolentislabs.eolent.identity.application.UserRules
 import com.eolentislabs.eolent.identity.application.UserService
 import com.eolentislabs.eolent.identity.application.isInvitableAddress
 import com.eolentislabs.eolent.identity.contracts.PrincipalDirectory
+import com.eolentislabs.eolent.identity.contracts.PrincipalLookup
 import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.identity.infrastructure.JdbcExternalSubjects
 import com.eolentislabs.eolent.identity.infrastructure.JdbcGroupMappingCounts
@@ -268,6 +270,10 @@ public class IdentityUsersConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public fun eolentPrincipalDirectory(stores: IdentityStores): PrincipalDirectory = PrincipalDirectoryService(stores)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentPrincipalLookup(stores: IdentityStores): PrincipalLookup = PrincipalLookupService(stores)
 
     @Bean
     @ConditionalOnMissingBean
