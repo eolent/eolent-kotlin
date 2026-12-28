@@ -75,12 +75,16 @@ object Seed {
     val SD_PURGER = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000b2"), ALPHA.id)
     val SD_PLAIN = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-0000000000b3"), ALPHA.id)
 
+    /** An agent of tenant A that acts for [TENANT_A]'s user and holds the ordinary note permissions (fixtures `softDelete.agent`). */
+    val SD_AGENT = Caller(PrincipalKind.AGENT, UUID.fromString("0192f000-0000-7000-8000-0000000000b4"), ALPHA.id, TENANT_A.id)
+
     /** The principals of the soft delete category (multi profile only), by the environment variable of their token. */
     val SOFT_DELETE =
         linkedMapOf(
             "EOLENT_TOKEN_SD_RESTORER" to SD_RESTORER,
             "EOLENT_TOKEN_SD_PURGER" to SD_PURGER,
             "EOLENT_TOKEN_SD_PLAIN" to SD_PLAIN,
+            "EOLENT_TOKEN_SD_AGENT" to SD_AGENT,
         )
 
     val HOST = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f0"))
