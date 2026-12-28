@@ -115,7 +115,7 @@ public class ValidationException(
  */
 public class NotFoundException : EolentException(PlatformErrors.NOT_FOUND)
 
-/** A module's own condition (a `409` state conflict or a business-rule `422`), with a module code. */
+/** A module's own condition (a `409` state conflict, a business-rule `403` or `422`), with a module code. */
 public class ModuleException(
     type: ErrorType,
     detail: String? = null,
@@ -123,8 +123,8 @@ public class ModuleException(
 ) : EolentException(type, detail, arguments = arguments) {
     init {
         require(!type.code.isPlatform) { "Module conditions use a module code, not ${type.code}." }
-        require(type.status == HttpStatuses.CONFLICT || type.status == HttpStatuses.UNPROCESSABLE_CONTENT) {
-            "A module condition is 409 or 422, not ${type.status}."
+        require(type.status in HttpStatuses.MODULE_CODES && type.status != HttpStatuses.BAD_REQUEST) {
+            "A module condition is 403, 409 or 422, not ${type.status}."
         }
     }
 }

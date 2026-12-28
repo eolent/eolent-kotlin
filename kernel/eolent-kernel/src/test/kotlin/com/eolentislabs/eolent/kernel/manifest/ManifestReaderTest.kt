@@ -205,9 +205,13 @@ class ManifestReaderTest {
     }
 
     @Test
-    fun `a module error code is 409 or 422`() {
+    fun `a module error code is 403, 409 or 422`() {
         ManifestReader.read(manifest(""""errors": [{ "code": "Billing.Invoices.Locked", "status": 422 }]"""), "test")
-        assertProblem("409 or 422", manifest(""""errors": [{ "code": "Billing.Invoices.Missing", "status": 404 }]"""))
+        ManifestReader.read(manifest(""""errors": [{ "code": "Billing.Invoices.OwnRecord", "status": 403 }]"""), "test")
+        assertProblem(
+            "403 (a rule of the module), 409 or 422",
+            manifest(""""errors": [{ "code": "Billing.Invoices.Missing", "status": 404 }]"""),
+        )
     }
 
     @Test

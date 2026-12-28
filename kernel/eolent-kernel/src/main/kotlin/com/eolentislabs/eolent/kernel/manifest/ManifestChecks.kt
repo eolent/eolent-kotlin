@@ -16,7 +16,7 @@ import java.time.ZoneId
  */
 internal object ManifestChecks {
     private val PASCAL_SEGMENTS = Regex("^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$")
-    private val MODULE_STATUSES = setOf(HttpStatuses.BAD_REQUEST, HttpStatuses.CONFLICT, HttpStatuses.UNPROCESSABLE_CONTENT)
+    private val MODULE_STATUSES = HttpStatuses.MODULE_CODES
 
     fun check(
         manifest: ModuleManifest,
@@ -69,7 +69,8 @@ internal object ManifestChecks {
             }
             if (error.status !in MODULE_STATUSES) {
                 problems +=
-                    "error code \"${error.code}\" has status ${error.status}; a module code is 400 (a validation item), 409 or 422, " +
+                    "error code \"${error.code}\" has status ${error.status}; a module code is 400 (a validation item), " +
+                    "403 (a rule of the module), 409 or 422, " +
                     "every other status uses its platform code (spec/error-format.md section 2)"
             }
         }

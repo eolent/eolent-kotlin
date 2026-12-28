@@ -80,7 +80,9 @@ class ErrorsTest {
     }
 
     @Test
-    fun `module conditions are 409 or 422 with a module code`() {
+    fun `module conditions are 403, 409 or 422 with a module code`() {
+        ModuleException(ErrorType(ErrorCode("Approvals.Requests.OwnRequest"), 403))
+        assertFailsWith<IllegalArgumentException> { ModuleException(ErrorType(ErrorCode("Eolent.Forbidden"), 403)) }
         ModuleException(ErrorType(ErrorCode("Identity.Users.EmailTaken"), 409))
         assertFailsWith<IllegalArgumentException> { ModuleException(ErrorType(ErrorCode("Eolent.Forbidden"), 409)) }
         assertFailsWith<IllegalArgumentException> { ModuleException(ErrorType(ErrorCode("Identity.Users.Gone"), 410)) }
