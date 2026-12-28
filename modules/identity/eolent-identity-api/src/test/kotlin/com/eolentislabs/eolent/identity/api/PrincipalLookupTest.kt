@@ -129,6 +129,22 @@ class PrincipalLookupTest
         }
 
         @Test
+        fun `a page that ends on a user with an empty display name issues a cursor the next request accepts`() {
+            val empty = person("")
+            person("Zoe")
+            person("Adam")
+            val seen = mutableListOf<UUID>()
+            var cursor: String? = null
+            do {
+                val page = inTenant { lookup.search(null, cursor, 1) }
+                seen += page.items.map { it.id }
+                cursor = page.nextCursor
+            } while (cursor != null)
+            assertEquals(empty, seen.first())
+            assertEquals(inTenant { lookup.search(null, null, PrincipalDirectory.MAX_ITEMS) }.items.map { it.id }, seen)
+        }
+
+        @Test
         fun `search matches the name only, ignoring case, taking wildcards literally, and an unnamed user only without a query`() {
             person("Ada Lovelace")
             person("Grace Hopper")

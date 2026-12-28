@@ -75,7 +75,7 @@ public class PrincipalLookupService(
         return when {
             id == null || head == null || text.substring(0, first) != queryHash(query) -> null
             head == "U" -> PersonPosition(null, id)
-            head.length > 1 && head.startsWith("N") -> PersonPosition(head.substring(1), id)
+            head.startsWith("N") -> PersonPosition(head.substring(1), id)
             else -> null
         }
     }
