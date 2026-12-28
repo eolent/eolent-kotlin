@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+The principal lookup for other modules: `PrincipalLookup` in `eolent-identity-contracts` (`get`, `getMany`, `search` by name with a cursor and the total), the .NET module's `IPrincipalLookup`, over the same query as `GET /api/v1/user-lookup`. Nothing to change when upgrading.
+
 ## 0.2.0-alpha.18
 
 Undo a delete: soft delete in the Kotlin stack (hub ADR 0039, `spec/soft-delete.md`), on the same version as eolent-dotnet and eolent-react.

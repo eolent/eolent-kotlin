@@ -101,8 +101,14 @@ public interface PrincipalStore {
     /** How many people [people] answers for [query] in all. */
     public fun countPeople(query: String?): Int
 
-    /** The active users (not agents) among [ids] in the current tenant. */
-    public fun activeUsers(ids: Collection<UUID>): List<Principal>
+    /**
+     * The principals among [ids] in the current tenant, ordered by id: with [activeUsersOnly] the active users (not agents),
+     * otherwise whatever their kind or status.
+     */
+    public fun byIds(
+        ids: Collection<UUID>,
+        activeUsersOnly: Boolean,
+    ): List<Principal>
 
     /** Adds a user; an address the tenant has is a unique violation of [EMAIL_CONSTRAINT], a bound subject of [SUBJECT_CONSTRAINT]. */
     public fun add(principal: Principal)

@@ -143,11 +143,15 @@ public class JdbcPrincipalStore(
                 .replace("%", "!%")
                 .replace("_", "!_") + "%"
 
-    override fun activeUsers(ids: Collection<UUID>): List<Principal> {
+    override fun byIds(
+        ids: Collection<UUID>,
+        activeUsersOnly: Boolean,
+    ): List<Principal> {
         if (ids.isEmpty()) return emptyList()
         val marks = ids.joinToString(", ") { "?" }
+        val only = if (activeUsersOnly) " and kind = 'user' and status = 'active'" else ""
         return jdbc
-            .sql("$SELECT where tenant_id = ? and kind = 'user' and status = 'active' and id in ($marks) order by id")
+            .sql("$SELECT where tenant_id = ?$only and id in ($marks) order by id")
             .params(listOf<Any?>(tenant) + ids.map(vendor::uuid))
             .query(::principal)
             .list()
