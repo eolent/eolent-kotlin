@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import java.time.Instant
+import java.util.Base64
 import java.util.UUID
 import javax.sql.DataSource
 import kotlin.test.Test
@@ -80,6 +81,13 @@ class PrincipalLookupTest
             assertEquals("Ada", inTenant { lookup.get(active) }?.displayName)
             assertEquals("Old Colleague", inTenant { lookup.get(disabled) }?.displayName)
             assertNull(inTenant { lookup.get(theirs) })
+            val address = person("ada@corp.example")
+            assertNull(inTenant { lookup.get(address) }?.displayName)
+            assertNotNull(inTenant { lookup.get(address) })
+            assertEquals(
+                listOf(null, "Ada"),
+                inTenant { lookup.getMany(listOf(address, active)) }.sortedBy { it.displayName }.map { it.displayName },
+            )
             assertNull(inTenant { lookup.get(UUID.randomUUID()) })
             assertNotNull(inTenant(OTHER_TENANT) { lookup.get(theirs) })
         }
@@ -142,6 +150,17 @@ class PrincipalLookupTest
             assertFailsWith<IllegalArgumentException> { inTenant { lookup.search(null, null, PrincipalDirectory.MAX_ITEMS + 1) } }
             assertFailsWith<ValidationException> { inTenant { lookup.search(null, "not a cursor", 10) } }
             assertFailsWith<ValidationException> { inTenant { lookup.search(null, "AAAA", 10) } }
+            // A cursor made by hand, an empty name, and a cursor of another query are not the lookup's.
+            val forged = { text: String -> Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray()) }
+            val id = UUID.randomUUID()
+            assertFailsWith<ValidationException> { inTenant { lookup.search(null, forged("N\u0000$id"), 10) } }
+            assertFailsWith<ValidationException> { inTenant { lookup.search(null, forged("x\u0000Nada\u0000$id"), 10) } }
+            person("Ann")
+            person("Anna")
+            val page = inTenant { lookup.search("an", null, 1) }
+            val cursor = assertNotNull(page.nextCursor)
+            assertNotNull(inTenant { lookup.search("an", cursor, 1) })
+            assertFailsWith<ValidationException> { inTenant { lookup.search("zz", cursor, 1) } }
         }
 
         companion object {

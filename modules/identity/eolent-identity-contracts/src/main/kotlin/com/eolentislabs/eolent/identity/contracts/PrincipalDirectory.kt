@@ -72,7 +72,10 @@ public data class PrincipalSearchPage(
  * `IPrincipalLookup`.
  */
 public interface PrincipalLookup {
-    /** One principal by id, or null when the current tenant has none. Any status: a disabled user is still a name on a record. */
+    /**
+     * One principal by id, or null when the current tenant has none. Any status: a disabled user is still a name on a record.
+     * A display name that contains `@` counts as no name here too (null), so a summary never carries an address.
+     */
     public fun get(id: UUID): PrincipalSummary?
 
     /**
@@ -91,7 +94,7 @@ public interface PrincipalLookup {
      *
      * @param limit the page size, 1 to [PrincipalDirectory.MAX_ITEMS]; another value is an [IllegalArgumentException].
      * @param cursor the [PrincipalSearchPage.nextCursor] of the previous page, or null for the first; a cursor this method
-     *   did not issue is a `400 Eolent.Validation`.
+     *   did not issue, or issued for another [query], is a `400 Eolent.Validation`.
      */
     public fun search(
         query: String?,
