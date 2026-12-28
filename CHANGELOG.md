@@ -12,7 +12,7 @@ The principal lookup for other modules, a business-rule 403 for modules and soft
 **Upgrade from `0.2.0-alpha.18`** (once `0.2.0-alpha.19` is on Maven Central; until then keep `0.2.0-alpha.18`):
 - Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.19` and the SHA-256 of the launcher jar, which `docs/getting-started.md` gives once the version is published).
 - A web project: `npx --yes --package @eolent/web@0.2.0-alpha.19 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.19`, then `npm install` and its tests.
-- **Breaking, only for a module that implements `PrincipalStore` itself** (the store in `eolent-identity-application`): `activeUsers` is replaced by `byIds(ids, activeUsersOnly)`. The kernel's own `JdbcPrincipalStore` is updated; an application that uses the Identity module as shipped changes nothing.
+- **Breaking, only for a module that implements `PrincipalStore` itself** (the store in `eolent-identity-application`): `activeUsers` is replaced by `byIds(ids, activeUsersOnly)`. The kernel's own `JdbcPrincipalStore` is updated; an application that uses the Identity module as shipped changes nothing. Before and after: `activeUsers(ids)` becomes `byIds(ids, activeUsersOnly = true)` (with `false` it answers any kind and status).
 - Nothing else to change when upgrading.
 
 **Added:**
