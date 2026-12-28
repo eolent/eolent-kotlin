@@ -224,6 +224,11 @@
       "title": "conformance note"
     },
     "uniqueProperty": "code",
+    "agent": {
+      "tokenEnv": "EOLENT_TOKEN_SD_AGENT",
+      "id": "0192f000-0000-7000-8000-0000000000b4",
+      "onBehalfOf": "0192f000-0000-7000-8000-00000000000a"
+    },
     "files": true,
     "hardCollection": {
       "collectionPath": "/api/v1/stamps",
