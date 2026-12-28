@@ -5,7 +5,25 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
-The principal lookup for other modules: `PrincipalLookup` in `eolent-identity-contracts` (`get`, `getMany`, `search` by name with a cursor and the total), the .NET module's `IPrincipalLookup`, over the same query as `GET /api/v1/user-lookup`. Nothing to change when upgrading.
+## 0.2.0-alpha.19
+
+The principal lookup for other modules, a business-rule 403 for modules and soft delete conformance, on the same version as eolent-dotnet and eolent-react.
+
+**Upgrade from `0.2.0-alpha.18`** (once `0.2.0-alpha.19` is on Maven Central; until then keep `0.2.0-alpha.18`):
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.19` and the SHA-256 of the launcher jar, which `docs/getting-started.md` gives once the version is published).
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.19 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.19`, then `npm install` and its tests.
+- **Breaking, only for a module that implements `PrincipalStore` itself** (the store in `eolent-identity-application`): `activeUsers` is replaced by `byIds(ids, activeUsersOnly)`. The kernel's own `JdbcPrincipalStore` is updated; an application that uses the Identity module as shipped changes nothing.
+- Nothing else to change when upgrading.
+
+**Added:**
+- `PrincipalLookup` in `eolent-identity-contracts` (the .NET module's `IPrincipalLookup`): `get`, `getMany` (any number of ids, any status of the tenant) and `search` by name (active users only, an opaque cursor and the total), over the same query as `GET /api/v1/user-lookup`. A display name that contains `@` counts as no name; a cursor is accepted only for the query it was issued for. Tested on PostgreSQL and MySQL.
+- The conformance host has an agent of tenant A for the soft delete category (deletedBy is the agent's own id), and the hub pin moved to the hub change that checks it.
+
+**Changed:**
+- A module error code may have status 403, a rule of the module (hub `spec/error-format.md` section 2); `403 Eolent.Forbidden` stays the platform code for a missing permission, and a platform code still cannot be used by a module. The manifest check and `ModuleException` accept it.
+- `PrincipalStore.activeUsers` is replaced by `byIds` (see the upgrade notes).
+
+**Tests:** a soft delete stamps `deleted_by` for an entity that is not owned.
 
 ## 0.2.0-alpha.18
 
