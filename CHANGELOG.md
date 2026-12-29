@@ -5,6 +5,15 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+## 0.2.0-alpha.20
+
+No change of its own: the version is raised with eolent-dotnet and eolent-react (hub ADR 0024). Since `0.2.0-alpha.19` only documentation changed (the getting started page and the status line of `AGENTS.md` point at `0.2.0-alpha.19`).
+
+**Upgrade from `0.2.0-alpha.19`** (once `0.2.0-alpha.20` is on Maven Central; until then keep `0.2.0-alpha.19`):
+- Change the Eolent version of the application (`eolent` in its build, `eolentVersion` in `eolent.json`, and the launcher pin in `eolent/Eolent.java`: version `0.2.0-alpha.20` and the SHA-256 of the launcher jar, which `docs/getting-started.md` gives once the version is published).
+- A web project: `npx --yes --package @eolent/web@0.2.0-alpha.20 eolent-web upgrade --web web --eolent-version 0.2.0-alpha.20`, then `npm install` and its tests.
+- Nothing else to change when upgrading.
+
 ## 0.2.0-alpha.19
 
 The principal lookup for other modules, a business-rule 403 for modules and soft delete conformance, on the same version as eolent-dotnet and eolent-react.
