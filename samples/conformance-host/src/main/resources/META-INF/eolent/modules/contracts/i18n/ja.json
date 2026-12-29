@@ -1,0 +1,6 @@
+{
+  "Contracts.Contracts.NumberTaken.Title": "この契約番号は既に使用されています",
+  "Contracts.Contracts.NumberTaken.Detail": "このテナントには番号 {number} の契約が既に存在します。",
+  "Contracts.Contracts.CodeTaken.Title": "この契約コードは既に使用されています",
+  "Contracts.Contracts.CodeTaken.Detail": "このテナントにはコード {code} の契約が既に存在します。"
+}

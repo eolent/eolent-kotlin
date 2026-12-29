@@ -87,6 +87,13 @@ object Seed {
             "EOLENT_TOKEN_SD_AGENT" to SD_AGENT,
         )
 
+    /** The principals of the import category (multi profile only), by the environment variable of their token. */
+    val IMPORT =
+        linkedMapOf(
+            "EOLENT_TOKEN_IM_CREATOR" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000101"), ALPHA.id),
+            "EOLENT_TOKEN_IM_IMPORTER" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000102"), ALPHA.id),
+        )
+
     val HOST = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f0"))
     val HOST_SWITCH = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f1"))
 
@@ -112,7 +119,7 @@ object Seed {
             "EOLENT_TOKEN_DISABLED_MEMBER" to DISABLED_MEMBER,
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
-        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE
+        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT
 }
 
 /**

@@ -1,0 +1,6 @@
+{
+  "Contracts.Contracts.NumberTaken.Title": "Číslo smlouvy je již použito",
+  "Contracts.Contracts.NumberTaken.Detail": "Smlouva s číslem {number} už v tomto nájemci existuje.",
+  "Contracts.Contracts.CodeTaken.Title": "Kód smlouvy je již použit",
+  "Contracts.Contracts.CodeTaken.Detail": "Smlouva s kódem {code} už v tomto nájemci existuje."
+}
