@@ -27,6 +27,7 @@ internal class OpenBatch(
 ) {
     /** The connection as the sessions of the batch get it: only the batch ends its transaction. */
     val shared: Connection = withoutTransactionControl(connection)
+    val postgres: Boolean = connection.metaData.databaseProductName == "PostgreSQL"
     val undos = mutableListOf<() -> Unit>()
     val claims = mutableListOf<JdbcIdempotencyStore.Claim>()
     var written = false
@@ -260,8 +261,7 @@ internal class BatchTransactions(
                 outside.execute {
                     onItsOwnSession(batch) { joined.execute { Box(work()) } }
                 }
-            checkDeferredConstraints(batch)
-            batch.execute("RELEASE SAVEPOINT $point")
+            batch.execute(closing(batch, point))
             done = true
             return checkNotNull(result).value
         } catch (
@@ -313,11 +313,14 @@ internal class BatchTransactions(
     }
 
     // A constraint that PostgreSQL checks only at the commit would fail the whole batch there, or nothing at all when it
-    // is rolled back: it is checked at the end of the item it belongs to.
-    private fun checkDeferredConstraints(batch: OpenBatch) {
-        if (batch.shared.metaData.databaseProductName != "PostgreSQL") return
-        batch.execute("SET CONSTRAINTS ALL IMMEDIATE")
-        batch.execute("SET CONSTRAINTS ALL DEFERRED")
+    // is rolled back: it is checked at the end of the item it belongs to. One round trip for the three statements: an
+    // import closes two savepoints per row.
+    private fun closing(
+        batch: OpenBatch,
+        point: String,
+    ): String {
+        val release = "RELEASE SAVEPOINT $point"
+        return if (batch.postgres) "SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; $release" else release
     }
 
     private fun quietly(work: () -> Unit) {
