@@ -716,7 +716,7 @@ internal class EntityAdd(
             command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
             args.flag("import") && args.flag("no-import") -> "give --import or --no-import, not both"
             attachments && !operations.update -> "$entity: ${Attachments.NEEDS_UPDATE}"
-            else -> nameProblem(entity, plural) ?: fieldProblem ?: operations.problem(args)
+            else -> fieldProblem ?: operations.problem(args) ?: nameProblem(entity, plural)
         }
 
     // Only a new entity: one that exists keeps its name, whatever it is.
