@@ -191,7 +191,9 @@ public class EolentRequestFilter(
     ) {
         // A user or agent holds permissions in its own tenant; a host principal holds host permissions, and, where the
         // deployment allows it, the tenant permissions of its host-level roles while it acts within the resolved tenant.
-        operation.permission?.let { checks.access.demand(caller, if (caller.isHost) tenantId else caller.tenantId, it) }
+        val of = if (caller.isHost) tenantId else caller.tenantId
+        operation.permission?.let { checks.access.demand(caller, of, it) }
+        operation.alsoRequires.forEach { checks.access.demand(caller, of, it) }
         operation.feature?.let { feature ->
             val tenant = checkNotNull(tenantId) { "The feature gate $feature belongs on tenantScoped operations only." }
             checks.features.requireEnabled(feature, checks.tenantFeatures.overrides(tenant)[feature])

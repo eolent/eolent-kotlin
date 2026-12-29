@@ -31,6 +31,13 @@ public annotation class EolentOperation(
      * [com.eolentislabs.eolent.web.api.Versions.requireIfMatch].
      */
     val ifMatch: Boolean = false,
+    /** Permissions the caller needs beside the manifest's, checked with it before the body is read (an import: create). */
+    val alsoRequires: Array<String> = [],
+    /**
+     * With [idempotent]: a request whose body has `"dryRun": true` has no side effect, and its `Idempotency-Key` is
+     * ignored (hub `spec/import.md` section 7).
+     */
+    val dryRunUnkeyed: Boolean = false,
 )
 
 /** What an operation requires, from its manifest entry (hub `spec/api-conventions.md` section 6). */
@@ -48,6 +55,10 @@ public class OperationRequirements(
     public val ifMatch: Boolean = false,
     /** Only a host principal can call it: it uses no tenant and its permission is a host permission. */
     public val hostOnly: Boolean = false,
+    /** See [EolentOperation.alsoRequires]. */
+    public val alsoRequires: List<PermissionName> = emptyList(),
+    /** See [EolentOperation.dryRunUnkeyed]. */
+    public val dryRunUnkeyed: Boolean = false,
 ) {
     /** True when the operation answers `401` without a caller. */
     public val needsCaller: Boolean = authenticated || permission != null || feature != null
@@ -63,6 +74,11 @@ public class OperationRegistry(
 
     private val byId: Map<String, ManifestOperation> = modules.manifests.flatMap { it.operations }.associateBy { it.operationId }
     private val moduleOf: Map<String, String> = modules.manifests.flatMap { m -> m.operations.map { it.operationId to m.name } }.toMap()
+
+    private val declared: Set<String> =
+        modules.permissions.all
+            .map { it.name.toString() }
+            .toSet()
 
     private val hostPermissions: Set<String> =
         modules.permissions.all
@@ -97,6 +113,8 @@ public class OperationRegistry(
             annotation.idempotent,
             annotation.ifMatch,
             operation.operationId in hostOnly,
+            annotation.alsoRequires.map(::PermissionName),
+            annotation.dryRunUnkeyed,
         )
     }
 
@@ -130,7 +148,9 @@ public class OperationRegistry(
             }
 
             else -> {
-                null
+                annotation.alsoRequires
+                    .firstOrNull { it !in declared }
+                    ?.let { "$method also requires the permission $it, which no installed module declares" }
             }
         }
     }

@@ -89,7 +89,8 @@
       "signInReset",
       "everyoneRole",
       "peopleLookup",
-      "softDelete"
+      "softDelete",
+      "import"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -250,6 +251,34 @@
       },
       "plain": {
         "tokenEnv": "EOLENT_TOKEN_SD_PLAIN"
+      }
+    }
+  },
+  "import": {
+    "collectionPath": "/api/v1/contracts",
+    "row": {
+      "title": "conformance contract"
+    },
+    "keyProperty": "number",
+    "requiredProperty": "title",
+    "serialProperty": "serial",
+    "uniqueProperty": "code",
+    "uniqueCode": "Contracts.Contracts.CodeTaken",
+    "resourceType": "Contracts.Contract",
+    "maxRows": 20,
+    "reference": {
+      "idProperty": "partnerId",
+      "textProperty": "partner",
+      "collectionPath": "/api/v1/partners",
+      "createBody": {},
+      "nameProperty": "name"
+    },
+    "principals": {
+      "creator": {
+        "tokenEnv": "EOLENT_TOKEN_IM_CREATOR"
+      },
+      "importer": {
+        "tokenEnv": "EOLENT_TOKEN_IM_IMPORTER"
       }
     }
   }

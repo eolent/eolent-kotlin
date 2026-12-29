@@ -1,0 +1,6 @@
+{
+  "Contracts.Contracts.NumberTaken.Title": "O número do contrato já está em uso",
+  "Contracts.Contracts.NumberTaken.Detail": "Já existe um contrato com o número {number} neste locatário.",
+  "Contracts.Contracts.CodeTaken.Title": "O código do contrato já está em uso",
+  "Contracts.Contracts.CodeTaken.Detail": "Já existe um contrato com o código {code} neste locatário."
+}

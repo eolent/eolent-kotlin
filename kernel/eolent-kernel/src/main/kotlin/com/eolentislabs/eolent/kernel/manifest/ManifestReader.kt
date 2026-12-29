@@ -280,6 +280,7 @@ private fun entity(node: JsonNode) =
         boundTenant = node.textOrNull("tenancy") == "boundTenant",
         softDelete = node.get("softDelete")?.booleanValue() ?: false,
         auditing = node.get("auditing")?.booleanValue() ?: true,
+        import = node.get("import")?.booleanValue() ?: false,
         auditReads = node.get("auditReads")?.booleanValue() ?: false,
         sensitiveProperties = node.texts("sensitiveProperties"),
         recordAccess =
