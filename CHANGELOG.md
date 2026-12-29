@@ -22,6 +22,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 - A server field never names a row, so `name:string:required:server` is accepted next to a field a client writes. An entity whose fields are all server fields is refused.
 
 **Fixed:**
+- A generated entity with a secret field and the soft delete now answers `deletedAt` and `deletedBy`, also after `entity soft-delete`; its generated test failed. An entity generated before: add the two properties to the answer class in `<Plural>Controller.kt`.
 - A generated entity with a field such as `isOpen:bool` answered it as `open`, so clients and screens did not find it.
 
 **Tests:** the generated API test checks that every field of the entity is in the answer under its own name.

@@ -442,6 +442,7 @@ internal class EntityAdd(
                     plural,
                     code.key,
                 ) + Lookups.values(rows) + ("PositionSize" to "${code.name.positionSize(lookup)}") +
+                deletedValues(operations.softDelete) +
                 ownedValues(module, plural, tests)
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
@@ -507,6 +508,13 @@ internal class EntityAdd(
         }
         plan.add(path, if (there == definition) Files.readAllBytes(file) else EntityDefinitions.text(definition))
     }
+
+    // The answer class of an entity with secrets says when and by whom a row was deleted, as the domain class does.
+    private fun deletedValues(soft: Boolean): Map<String, String> =
+        mapOf(
+            "DeletedProperties" to if (soft) "\n" + SoftAnswer.PROPERTIES.trimEnd('\n') else "",
+            "DeletedArguments" to if (soft) SoftAnswer.ARGUMENTS else "",
+        )
 
     /**
      * The values of an owned entity's templates (empty for others): the permissions that lift the rule, the row class's base
