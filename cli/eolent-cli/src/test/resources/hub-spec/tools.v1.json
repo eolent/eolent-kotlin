@@ -429,6 +429,14 @@
           "type": "boolean",
           "default": false
         },
+        "import": {
+          "description": "The import of add_import. Omit: on for a new entity with ui and a create, left out with a note where it cannot be. true: also without ui, or refuse. false: none.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
         "dryRun": {
           "description": "List the steps without doing them.",
           "type": "boolean",
@@ -438,6 +446,46 @@
       "required": [
         "entity",
         "module"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "add_import",
+    "description": "Gives an existing entity its import (spec/import.md): POST /api/v1/\u003Cplural\u003E/actions/import takes rows with the properties of the create request, checks them (dryRun) or creates all of them or none, and needs \u003CModule\u003E.\u003CPlural\u003E.Import and the Create permission. A row may name a linked record of the module by its key or name, and a row whose key a record has is skipped. Writes the operation and its tests (they need Docker), the permission and the manifest; needs the create operation. In code that was changed by hand, what is not found is named to be added by hand. A repeat changes nothing. add_entity gives a new entity the same (its import argument).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module of the entity.",
+          "type": "string"
+        },
+        "entity": {
+          "description": "The entity to import; it must exist (add_entity) with its create.",
+          "type": "string"
+        },
+        "prefix": {
+          "description": "The prefix of the module\u0027s projects, when two modules share a name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "module",
+        "entity"
       ]
     },
     "annotations": {
@@ -724,6 +772,14 @@
               "code"
             ]
           },
+          "default": null
+        },
+        "import": {
+          "description": "As import of add_entity, for the first entity.",
+          "type": [
+            "boolean",
+            "null"
+          ],
           "default": null
         },
         "dryRun": {
