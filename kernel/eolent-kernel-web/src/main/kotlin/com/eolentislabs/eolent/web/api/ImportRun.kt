@@ -89,11 +89,19 @@ internal class ImportRun<T : Any>(
     // never ignored.
     private fun parse(source: Map<String, Any?>): Row<T> {
         val row = Row<T>()
+        // The same property in two spellings: neither value is chosen in silence.
+        val repeated =
+            source.keys
+                .groupBy { it.lowercase() }
+                .values
+                .filter { it.size > 1 }
+        repeated.forEach { row.add(it.last(), PlatformErrors.Items.INVALID) }
         for ((name, value) in source) {
             val reference = action.references.firstOrNull { it.textProperty.equals(name, ignoreCase = true) }
             val declared = action.properties.firstOrNull { it.equals(name, ignoreCase = true) }
             when {
                 reference != null -> {
+                    // A blank text names nothing, like an empty cell of a table: the same as leaving it out.
                     if (value is String && value.isNotBlank()) {
                         row.texts[reference] = value.trim()
                     } else if (value != null && value !is String) {

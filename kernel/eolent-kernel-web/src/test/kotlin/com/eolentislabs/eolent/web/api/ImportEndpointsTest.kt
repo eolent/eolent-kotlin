@@ -176,6 +176,25 @@ class ImportEndpointsTest {
     }
 
     @Test
+    fun `one property in two spellings is an error, and a blank text names nothing`() {
+        val answer =
+            import(
+                """
+                { "dryRun": true, "rows": [
+                    { "Name": "a", "name": "b" },
+                    { "name": "c", "Parent": "a", "parent": "b" },
+                    { "name": "d", "parent": "  " }
+                ] }
+                """,
+            )
+        assertEquals(
+            listOf("1 name Eolent.Validation.Invalid", "2 parent Eolent.Validation.Invalid"),
+            answer.errors.map { "${it.row} ${it.field} ${it.code}" },
+        )
+        assertEquals(1, answer.wouldCreate)
+    }
+
+    @Test
     fun `at most a thousand errors are answered, and the answer says so`() {
         val rows = List(1001) { "{}" }.joinToString()
         val answer = import("""{ "dryRun": true, "rows": [ $rows ] }""")
