@@ -399,6 +399,26 @@ class BatchContractTest
             assertEquals(1, jdbc.queryForObject("select count(*) from contract_deferred", Int::class.java))
         }
 
+        @Test
+        fun `a constraint that is not deferred from the start stays checked by each statement`() {
+            if (ContractDatabase.isMySql) return
+            jdbc.execute("create table if not exists contract_immediate (code varchar(20) unique deferrable initially immediate)")
+            jdbc.update("delete from contract_immediate")
+            batch(keep = true) { batch ->
+                batch.item { unitOfWork.run { jdbc.update("insert into contract_immediate values ('a')") } }
+                var after = false
+                assertFailsWith<UniqueViolationException> {
+                    batch.item {
+                        unitOfWork.run {
+                            jdbc.update("insert into contract_immediate values ('a')")
+                            after = true
+                        }
+                    }
+                }
+                assertFalse(after, "the statement itself was refused")
+            }
+        }
+
         companion object {
             private val TABLES = listOf("contract_note", "contract_label", "contract_invoice", "eolent_sequence", "eolent_outbox")
 

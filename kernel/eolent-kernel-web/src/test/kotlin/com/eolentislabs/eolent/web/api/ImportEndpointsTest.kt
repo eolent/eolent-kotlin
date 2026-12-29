@@ -150,12 +150,16 @@ class ImportEndpointsTest {
         assertEquals(emptyList(), done.errors)
         assertEquals(true, kept)
 
-        val wrong = import("""{ "dryRun": false, "rows": [ { "name": "c", "parent": "d" }, { "name": "d" }, {}, { "name": 1 } ] }""")
+        val wrong =
+            import(
+                """{ "dryRun": false, "rows": [ { "name": "c", "parent": "d" }, { "name": "d" }, {}, { "name": 1 }, { "name": null } ] }""",
+            )
         assertEquals(
             listOf(
                 "1 parent Eolent.Validation.UnknownValue",
                 "3 name Eolent.Validation.Required",
                 "4 name Eolent.Validation.Invalid",
+                "5 name Eolent.Validation.Required",
             ),
             wrong.errors.map { "${it.row} ${it.field} ${it.code}" },
         )

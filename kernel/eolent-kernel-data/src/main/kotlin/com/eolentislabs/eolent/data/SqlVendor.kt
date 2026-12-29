@@ -100,6 +100,18 @@ public enum class SqlVendor(
         private const val MYSQL_DEADLOCK = 1213
         private const val MYSQL_LOCK_WAIT_TIMEOUT = 1205
 
+        /**
+         * Whether [failure] of a commit says for certain that nothing was committed: a transaction that lost against a
+         * concurrent one, a broken constraint (class 23) or an error raised by a trigger (class P0). Any other failure, a
+         * lost connection above all, leaves it unknown.
+         */
+        internal fun isRefusedCommit(failure: Throwable): Boolean =
+            isSerializationFailure(failure) ||
+                generateSequence(failure) { it.cause }.filterIsInstance<SQLException>().any {
+                    val state = it.sqlState.orEmpty()
+                    state.startsWith("23") || state.startsWith("P0")
+                }
+
         /** Whether [failure] or one of its causes says the transaction lost against a concurrent one. */
         public fun isSerializationFailure(failure: Throwable): Boolean =
             generateSequence(failure) { it.cause }.filterIsInstance<SQLException>().any {

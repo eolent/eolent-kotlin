@@ -139,7 +139,7 @@ internal class ImportRun<T : Any>(
 
     private fun bind(row: Row<T>) {
         val missing =
-            action.required.filter { name -> name !in row.values && row.texts.keys.none { it.idProperty == name } }
+            action.required.filter { name -> row.values[name] == null && row.texts.keys.none { it.idProperty == name } }
         if (missing.isNotEmpty()) {
             missing.forEach { row.add(it, PlatformErrors.Items.REQUIRED) }
             return
