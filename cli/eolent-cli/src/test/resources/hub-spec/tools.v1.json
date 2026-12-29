@@ -235,7 +235,7 @@
           "type": "string"
         },
         "fields": {
-          "description": "The fields. The first string field names a row in lookups (a secret never does); omit for one required text field called name.",
+          "description": "The fields. A secret never names a row; otherwise a row is named in lookups by the first required string field a client writes, else by the first optional one, else by the key when it is a number, else by a short id (the last eight hexadecimal digits of its id); omit for one required text field called name.",
           "type": [
             "array",
             "null"
@@ -587,7 +587,7 @@
           "default": null
         },
         "fields": {
-          "description": "The fields of the first entity, as for add_entity. The first string field names a row in lookups (a secret never does); omit for one required text field called name.",
+          "description": "The fields of the first entity, as for add_entity. A secret never names a row; otherwise a row is named in lookups by the first required string field a client writes, else by the first optional one, else by the key when it is a number, else by a short id (the last eight hexadecimal digits of its id); omit for one required text field called name.",
           "type": [
             "array",
             "null"

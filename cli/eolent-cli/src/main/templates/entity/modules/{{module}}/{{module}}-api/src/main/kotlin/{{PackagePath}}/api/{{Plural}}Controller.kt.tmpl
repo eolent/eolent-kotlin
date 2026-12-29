@@ -55,15 +55,19 @@ class {{Plural}}Controller(
 {{/Soft}}) {
     @GetMapping("/api/v1/{{path}}")
     @EolentOperation("{{operationPrefix}}List")
-    // The default order never changes under a client that pages: a renamed {{entityWords}} does not move pages.
-    @EolentList(sortable = ["{{display}}", "createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "createdAt", filters = [ListFilter("{{display}}"), ListFilter("id", ListFilterType.UUID){{ReferenceFilters}}{{SoftFilter}}], searchable = true)
+    // {{SortComment}}
+    @EolentList(sortable = [{{SortableName}}"createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "{{DefaultSort}}", filters = [{{NameFilter}}ListFilter("id", ListFilterType.UUID){{ReferenceFilters}}{{SoftFilter}}], searchable = true)
     fun list(request: ListRequest): ListPage<{{Entity}}> {
         val after =
-{{^Lookup}}
+{{#PlainSortName}}
             request.after.takeIf { it.size == POSITION }?.let { (display, createdAt, id) ->
-                {{Entity}}Position(display, Instant.parse(createdAt), UUID.fromString(id))
+                {{Entity}}Position({{PositionArgument}}, Instant.parse(createdAt), UUID.fromString(id))
             }
-{{/Lookup}}
+{{/PlainSortName}}{{#NoSortName}}
+            request.after.takeIf { it.size == POSITION }?.let { (createdAt, id) ->
+                {{Entity}}Position(Instant.parse(createdAt), UUID.fromString(id))
+            }
+{{/NoSortName}}
 {{#Lookup}}
             request.after.takeIf { it.size == POSITION }?.let { (display, createdAt, sortOrder, id) ->
                 {{Entity}}Position(display, Instant.parse(createdAt), UUID.fromString(id), sortOrder.toInt())
@@ -71,8 +75,8 @@ class {{Plural}}Controller(
 {{/Lookup}}
         val query =
             {{Entity}}Query(
-                {{display}}s = request.equal["{{display}}"].orEmpty().map { it.toString() },
-                ids = request.equal["id"].orEmpty().map { it as UUID },
+{{#TextName}}                {{display}}s = request.equal["{{display}}"].orEmpty().map { it.toString() },
+{{/TextName}}                ids = request.equal["id"].orEmpty().map { it as UUID },
 {{#Soft}}                // filter[deleted]=true lists the deleted rows, for who holds Restore or Purge (403 for anyone else).
                 deleted = deletedList.requestsDeleted(request, RESTORE, PURGE),
 {{/Soft}}{{#Filters}}
@@ -84,7 +88,7 @@ class {{Plural}}Controller(
                 limit = request.limit,
             )
         val (found, total) = {{plural}}.list(query, request.includeTotal)
-        val position = { e: {{Entity}} -> listOf(e.{{display}}, e.createdAt.toString(){{#Lookup}}, e.sortOrder.toString(){{/Lookup}}, e.id.toString()) }
+        val position = { e: {{Entity}} -> listOf({{PositionHead}}e.createdAt.toString(){{#Lookup}}, e.sortOrder.toString(){{/Lookup}}, e.id.toString()) }
         return cursors.page(found.take(request.limit){{ListRespond}}, request, found.size > request.limit, position, total)
     }
 
