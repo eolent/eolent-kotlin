@@ -14,6 +14,7 @@
     { "operationId": "widgetsWidgetsCreate", "method": "POST", "path": "/api/v1/widgets", "permission": "Widgets.Widgets.Create", "entity": "Widget" },
     { "operationId": "widgetsWidgetsExport", "method": "GET", "path": "/api/v1/widgets/export", "permission": "Widgets.Widgets.Read", "feature": "Widgets.Export" },
     { "operationId": "widgetsStatusGet", "method": "GET", "path": "/api/v1/widgets-status", "tenancy": "none" },
+    { "operationId": "widgetsFlagsEcho", "method": "POST", "path": "/api/v1/widgets-flags", "tenancy": "none" },
     { "operationId": "widgetsMeGet", "method": "GET", "path": "/api/v1/widgets-me" }
   ]
 }

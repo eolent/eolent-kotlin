@@ -257,7 +257,7 @@ jobs:
           java eolent/Eolent.java entity add Priority --module Tracker --plural Priorities --lookup --row Low --row Normal --row High
           java eolent/Eolent.java entity add Ticket --module Tracker --field title:string:required:120 --field estimate:int \
             --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open' \
-            --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime \
+            --field cost:decimal:precision=10,2 --field done:bool:required --field isUrgent:bool --field due:date --field closedAt:datetime \
             --field reporter:long --field externalId:guid --field projectId:guid:ref=Project --field priorityId:guid:ref=Priority \
             --field apiToken:secret --field webhookSecret:secret:required
       - name: eolent migrations add, a change written by hand in both databases' files (the build below runs it)
@@ -485,7 +485,7 @@ jobs:
             --row Low --row Normal --row High --ui
           ticket=(entity add Ticket --module TimeTracking --field title:string:required:120 --field estimate:int
             --field 'status:string:required:20:values=Open|InProgress|Closed:default=Open'
-            --field cost:decimal:precision=10,2 --field done:bool:required --field due:date --field closedAt:datetime
+            --field cost:decimal:precision=10,2 --field done:bool:required --field isUrgent:bool --field due:date --field closedAt:datetime
             --field projectId:guid:ref=Project --field priorityId:guid:ref=Priority --ui)
           java eolent/Eolent.java "${ticket[@]}"
           java eolent/Eolent.java "${ticket[@]}" --json > "$RUNNER_TEMP/repeat.json"

@@ -113,4 +113,20 @@ class OpenApiTest {
             }
         assertEquals(ids.size, ids.toSet().size, ids.toString())
     }
+
+    @Test
+    fun `a Kotlin property that starts with is keeps its name in the description`() {
+        val schema = description.at("/components/schemas/WidgetFlags")
+        val names = setOf("isOpen", "isPublic", "done", "issue", "isMarked")
+        assertEquals(names, schema.get("properties").propertyNames().toSet())
+        assertEquals(
+            setOf("isOpen", "isPublic", "done", "issue"),
+            schema
+                .get("required")
+                .values()
+                .map { it.stringValue() }
+                .toSet(),
+        )
+        assertTrue(schema.get("properties").values().none { it.has("writeOnly") || it.has("readOnly") }, schema.toString())
+    }
 }
