@@ -146,6 +146,7 @@ public class EolentUnitOfWorkAutoConfiguration {
         sequences: JdbcSequences,
         idempotency: JdbcIdempotencyStore,
         handlers: ObjectProvider<DeletionHandler>,
+        dataSource: DataSource,
     ): UnitOfWork {
         val time = clock.getIfAvailable { Clock.systemUTC() }
         val idGenerator = ids.getIfAvailable { UuidV7Generator(time) }
@@ -162,6 +163,7 @@ public class EolentUnitOfWorkAutoConfiguration {
             sequences,
             idempotency,
             { handlers.orderedStream().toList() },
+            dataSource,
         )
     }
 
