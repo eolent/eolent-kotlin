@@ -51,7 +51,9 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,7 +69,10 @@ private val OPERATOR = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000
 
 private fun JsonNode.elements(): List<JsonNode> = (0 until size()).map { get(it) }
 
-/** A receiver on loopback: it records every request, and answers 204 or, for paths under /down, 500. */
+/**
+ * A receiver on loopback: it records every request, and answers 204 or, for paths under /down, 500. A path under /hold is
+ * answered only after [Receiver.held] is counted down.
+ */
 object Receiver {
     class Received(
         val path: String,
@@ -76,12 +81,16 @@ object Receiver {
     )
 
     val requests = ConcurrentLinkedQueue<Received>()
+
+    /** Requests to paths under /hold wait for this before they are answered. */
+    val held = CountDownLatch(1)
     private val server =
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
             executor = Executors.newVirtualThreadPerTaskExecutor()
             createContext("/") { exchange ->
                 val body = exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)
                 requests += Received(exchange.requestURI.path, exchange.requestHeaders.mapKeys { it.key.lowercase() }, body)
+                if (exchange.requestURI.path.startsWith("/hold")) held.await(30, TimeUnit.SECONDS)
                 exchange.sendResponseHeaders(if (exchange.requestURI.path.startsWith("/down")) 500 else 204, -1)
                 exchange.close()
             }
@@ -370,6 +379,132 @@ class WebhooksTest
             verify(secret, second)
             assertEquals(404, call("POST", "/api/v1/webhook-subscriptions/$subscription/actions/unknown").status)
         }
+
+        @Test
+        fun `a delivery resent while the receiver has it is sent once more`() {
+            val subscription = subscribe("/hold/r").body!!.get("id").stringValue()
+            publish(TENANT_A.id)
+            try {
+                awaitUntil(60) { Receiver.at("/hold/r").size == 1 }
+                val delivery = call("GET", "/api/v1/webhook-deliveries?filter[subscriptionId]=$subscription").body!!.get("items")
+                val id =
+                    delivery
+                        .elements()
+                        .single()
+                        .get("id")
+                        .stringValue()
+                // Twice during the same attempt: one more delivery, not two.
+                repeat(2) {
+                    val resent = call("POST", "/api/v1/webhook-deliveries/$id/actions/resend")
+                    assertEquals(202, resent.status, resent.text)
+                    assertEquals("delivering", resent.body!!.get("status").stringValue())
+                }
+                assertEquals(1, Receiver.at("/hold/r").size, "no second attempt while the first is in flight")
+            } finally {
+                Receiver.held.countDown()
+            }
+            awaitUntil(60) {
+                jdbc.queryForObject("select status from eolent_webhook_delivery", String::class.java) == "succeeded" &&
+                    Receiver.at("/hold/r").size == 2
+            }
+            Thread.sleep(300)
+            val (first, second) = Receiver.at("/hold/r")
+            assertEquals(first.headers["webhook-id"], second.headers["webhook-id"])
+        }
+
+        @Test
+        fun `a resend during an attempt that succeeds queues the delivery again`() = resendDuringAttempt(true, 204, null)
+
+        @Test
+        fun `a resend during an attempt that fails and would be retried queues the delivery for now`() =
+            resendDuringAttempt(false, 500, Duration.ofHours(1))
+
+        @Test
+        fun `a resend during the last failed attempt queues the delivery again`() = resendDuringAttempt(false, 500, null)
+
+        // At the level of the store, a day ahead: the application's own dispatcher, at the real time, leaves the delivery alone.
+        private fun resendDuringAttempt(
+            delivered: Boolean,
+            status: Int,
+            retryAfter: Duration?,
+        ) {
+            val (delivery, start) = failedOnce()
+            val second = start.plusSeconds(60)
+            assertTrue(store.take(delivery.copy(attempts = 1), second))
+            val resentAt = second.plusSeconds(1)
+            assertEquals(DeliveryStatus.DELIVERING, store.resend(delivery.id, TENANT_A.id, resentAt)!!.status)
+            val taken = delivery.copy(status = DeliveryStatus.DELIVERING, attempts = 1)
+            val end = second.plusSeconds(2)
+            assertTrue(
+                store.finish(taken, second, delivered, status, "answered $status", retryAfter?.let { end + it }, end),
+                "the end of the attempt is still its own",
+            )
+
+            val queued = store.delivery(delivery.id, TENANT_A.id)!!
+            assertEquals(DeliveryStatus.PENDING, queued.status)
+            assertEquals(0, queued.attempts)
+            assertEquals(null, queued.firstAttemptAt)
+            assertEquals(resentAt, queued.nextAttemptAt)
+            assertEquals(status, queued.lastStatus)
+            assertEquals("answered $status", queued.lastError)
+            assertMarkCleared()
+            // The next attempt ends as any other: the wish was used up.
+            assertTrue(store.take(queued, end))
+            assertTrue(store.finish(queued, end, true, 204, null, null, end))
+            assertEquals(DeliveryStatus.SUCCEEDED, store.delivery(delivery.id, TENANT_A.id)!!.status)
+        }
+
+        @Test
+        fun `a resend during an attempt survives its stale release`() {
+            val (delivery, start) = failedOnce()
+            val second = start.plusSeconds(60)
+            assertTrue(store.take(delivery.copy(attempts = 1), second))
+            val resentAt = second.plusSeconds(1)
+            store.resend(delivery.id, TENANT_A.id, resentAt)
+            assertEquals(1, store.release(second.plusSeconds(1)))
+
+            val queued = store.delivery(delivery.id, TENANT_A.id)!!
+            assertEquals(DeliveryStatus.PENDING, queued.status)
+            assertEquals(0, queued.attempts)
+            assertEquals(null, queued.firstAttemptAt)
+            assertEquals(resentAt, queued.nextAttemptAt)
+            assertMarkCleared()
+        }
+
+        @Test
+        fun `a resend of an ended delivery starts over`() {
+            val (delivery, start) = failedOnce()
+            val second = start.plusSeconds(60)
+            assertTrue(store.take(delivery.copy(attempts = 1), second))
+            assertTrue(store.finish(delivery.copy(attempts = 1), second, false, 500, "answered 500", null, second))
+            val resentAt = second.plusSeconds(1)
+
+            val queued = store.resend(delivery.id, TENANT_A.id, resentAt)!!
+
+            assertEquals(DeliveryStatus.PENDING, queued.status)
+            assertEquals(0, queued.attempts)
+            assertEquals(null, queued.firstAttemptAt)
+            assertEquals(resentAt, queued.nextAttemptAt)
+        }
+
+        // A delivery whose first attempt failed and waits for its retry, and the start of that attempt.
+        private fun failedOnce(): Pair<Delivery, Instant> {
+            val subscription = UUID.fromString(subscribe("/resend-store").body!!.get("id").stringValue())
+            val start = Instant.now().plusSeconds(86_400).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+            val delivery = pending(subscription, start).also(store::insertDelivery)
+            assertTrue(store.take(delivery, start))
+            assertTrue(store.finish(delivery, start, false, 500, "answered 500", start.plusSeconds(60), start))
+            return delivery to start
+        }
+
+        private fun assertMarkCleared() =
+            assertEquals(
+                0,
+                jdbc.queryForObject(
+                    "select count(*) from eolent_webhook_subscription where in_flight_delivery_id is not null",
+                    Int::class.java,
+                ),
+            )
 
         @Test
         fun `an internal address is refused, and a change of the subscription needs its version`() {

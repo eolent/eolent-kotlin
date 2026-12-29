@@ -210,14 +210,23 @@ public class JdbcWebhookStore(
         tenantKey: UUID,
         now: Instant,
     ): Delivery? {
-        // A delivery being attempted right now is left to that attempt.
+        // A resend starts over: its own retry period and backoff from the first wait. During an attempt the row stays with
+        // that attempt (its status and count, which its end is conditional on) and only records the wish: no time of a first
+        // attempt, which every taken delivery has. The end of the attempt, or its stale release, then queues it again. One
+        // statement, so it cannot fall between the two ends.
         jdbc
             .sql(
-                // A resend starts over: its own retry period and backoff from the first wait.
-                "update eolent_webhook_delivery set status = ?, next_attempt_at = ?, first_attempt_at = null, attempts = 0 " +
-                    "where id = ? and tenant_key = ? and status <> ?",
-            ).args(DeliveryStatus.PENDING.wireName, at(now), vendor.uuid(id), vendor.uuid(tenantKey), DeliveryStatus.DELIVERING.wireName)
-            .update()
+                "update eolent_webhook_delivery set status = case when status = ? then status else ? end, " +
+                    "attempts = case when status = ? then attempts else 0 end, first_attempt_at = null, next_attempt_at = ? " +
+                    "where id = ? and tenant_key = ?",
+            ).args(
+                DeliveryStatus.DELIVERING.wireName,
+                DeliveryStatus.PENDING.wireName,
+                DeliveryStatus.DELIVERING.wireName,
+                at(now),
+                vendor.uuid(id),
+                vendor.uuid(tenantKey),
+            ).update()
         return delivery(id, tenantKey)
     }
 
@@ -335,10 +344,15 @@ public class JdbcWebhookStore(
             retryingDeadlocks {
                 jdbc
                     .sql(
-                        "update eolent_webhook_delivery set status = ?, attempts = attempts + 1, last_status = ?, last_error = ?, " +
-                            "next_attempt_at = ? " +
+                        // No time of a first attempt: a resend arrived during this attempt (see resend), which wins over
+                        // whatever the attempt would leave. Its status and error are recorded all the same.
+                        "update eolent_webhook_delivery set status = case when first_attempt_at is null then ? else ? end, " +
+                            "attempts = case when first_attempt_at is null then 0 else attempts + 1 end, " +
+                            "last_status = ?, last_error = ?, " +
+                            "next_attempt_at = case when first_attempt_at is null then next_attempt_at else ? end " +
                             "where id = ? and status = ? and attempts = ? and last_attempt_at = ?",
                     ).args(
+                        DeliveryStatus.PENDING.wireName,
                         next.wireName,
                         status,
                         error?.take(MAX_ERROR),
@@ -387,8 +401,12 @@ public class JdbcWebhookStore(
             released +=
                 retryingDeadlocks {
                     jdbc
-                        .sql("update eolent_webhook_delivery set status = ? where id = ? and status = ? and last_attempt_at < ?")
-                        .args(DeliveryStatus.PENDING.wireName, vendor.uuid(id), DeliveryStatus.DELIVERING.wireName, at(before))
+                        // A resend that arrived during the released attempt starts over, like after its end.
+                        .sql(
+                            "update eolent_webhook_delivery set status = ?, " +
+                                "attempts = case when first_attempt_at is null then 0 else attempts end " +
+                                "where id = ? and status = ? and last_attempt_at < ?",
+                        ).args(DeliveryStatus.PENDING.wireName, vendor.uuid(id), DeliveryStatus.DELIVERING.wireName, at(before))
                         .update()
                 }
         }

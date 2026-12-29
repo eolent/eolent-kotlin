@@ -10,6 +10,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 **Fixed:**
 - A generated entity with a field such as `isOpen:bool` answered it as `open`, so clients and screens did not find it.
+- A webhook delivery resent while its attempt was still being recorded (status `delivering`) was answered as accepted and never sent again. It is now sent once more after that attempt ends, whatever its outcome.
 
 **Tests:** the generated API test checks that every field of the entity is in the answer under its own name.
 
