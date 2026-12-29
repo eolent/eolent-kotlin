@@ -186,6 +186,16 @@ class RecordingOutbox : OutboxWriter {
     }
 }
 
+/** Names that start with `is`, as a generated entity has them, next to ones that only look like it. */
+data class WidgetFlags(
+    val isOpen: Boolean?,
+    val isPublic: Boolean,
+    val done: Boolean?,
+    val issue: String,
+) {
+    var isMarked: Boolean = false
+}
+
 @RestController
 class WidgetsController(
     private val cursors: ListCursors,
@@ -253,6 +263,12 @@ class WidgetsController(
     @GetMapping("/api/v1/widgets-status")
     @EolentOperation("widgetsStatusGet")
     fun status(): Map<String, Any?> = mapOf("tenant" to TenantContext.currentTenantId?.toString())
+
+    @PostMapping("/api/v1/widgets-flags")
+    @EolentOperation("widgetsFlagsEcho")
+    fun flags(
+        @RequestBody body: WidgetFlags,
+    ): WidgetFlags = body
 
     @GetMapping("/api/v1/widgets-me")
     @EolentOperation("widgetsMeGet", authenticated = true)

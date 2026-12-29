@@ -378,6 +378,9 @@ internal class EntityCode(
             "defaultField" to (clientFields.firstOrNull { it.default != null }?.name ?: ""),
             "defaultValue" to (clientFields.firstOrNull { it.default != null }?.default ?: ""),
             "DISPLAY" to EntityNames.upperSnake(display.name),
+            // What the API shows: a secret only as whether it is set.
+            "ResponseFields" to
+                fields.joinToString { "\"${it.name}${if (it.type == FieldType.SECRET) "IsSet" else ""}\"" },
             "DomainProperties" to fields.joinToString("\n") { "    val ${it.name}: ${it.kotlinType}," },
             "DomainConstants" to
                 fields

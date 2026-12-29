@@ -123,7 +123,18 @@ class {{Plural}}ApiTest
         @Test
         fun `create, read{{#Update}}, list and change{{/Update}}{{^Update}} and list{{/Update}} a {{entityWords}}`() {
             val (id, etag) = create("{{TestFirst}}")
-            client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
+            val read =
+                client
+                    .get()
+                    .uri("/api/v1/{{path}}/$id")
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+            // Every field is in the answer under its own name, also one without a value.
+            val fields = listOf({{ResponseFields}})
+            assertEquals(emptyList(), fields - assertNotNull(read.responseBody).keys.map { it.toString() }.toSet())
             client.get().uri("/api/v1/{{path}}?filter[{{display}}]={{TestFirst}}").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
             val found =
                 client

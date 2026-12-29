@@ -5,6 +5,14 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Upgrade:**
+- **Breaking, only for an application whose requests or responses have a Kotlin yes/no property that starts with `is`:** `val isOpen: Boolean?` is now `isOpen` in JSON and in the OpenAPI description; it was `open`, against the entity's own definition. A client that reads `open` reads `isOpen` instead; a web project generates its client again. A property named with `@JsonProperty` keeps that name, and an application that added `@JsonProperty("isOpen")` as a workaround may remove it.
+
+**Fixed:**
+- A generated entity with a field such as `isOpen:bool` answered it as `open`, so clients and screens did not find it.
+
+**Tests:** the generated API test checks that every field of the entity is in the answer under its own name.
+
 ## 0.2.0-alpha.20
 
 No change of its own: the version is raised with eolent-dotnet and eolent-react (hub ADR 0024). Since `0.2.0-alpha.19` only documentation changed (the getting started page and the status line of `AGENTS.md` point at `0.2.0-alpha.19`).

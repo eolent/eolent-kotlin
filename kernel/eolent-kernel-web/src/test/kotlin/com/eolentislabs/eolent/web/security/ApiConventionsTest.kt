@@ -86,6 +86,21 @@ class ApiConventionsTest {
     }
 
     @Test
+    fun `a Kotlin property that starts with is keeps its name in a request and its answer`() {
+        val sent = """{ "isOpen": true, "isPublic": true, "done": null, "issue": "none", "isMarked": true }"""
+        val result =
+            client
+                .post()
+                .uri("/api/v1/widgets-flags")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(sent)
+                .exchange()
+                .returnResult(String::class.java)
+        assertEquals(200, result.status.value(), result.responseBody)
+        assertEquals(mapper.readTree(sent), mapper.readTree(result.responseBody))
+    }
+
+    @Test
     fun `a bad list parameter or a cursor of another order is a validation error that names it`() {
         val (status, body) = get("/api/v1/widgets?sort=secret&filter[owner]=x")
         assertEquals(400, status)

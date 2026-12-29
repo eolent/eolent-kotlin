@@ -4,12 +4,14 @@ import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.web.EolentProperties
+import com.eolentislabs.eolent.web.KotlinIsPropertyNames
 import com.eolentislabs.eolent.web.ProblemWriter
 import com.eolentislabs.eolent.web.openapi.EolentOpenApiCustomizer
 import com.eolentislabs.eolent.web.openapi.EolentOperationCustomizer
 import com.eolentislabs.eolent.web.openapi.KotlinRequiredProperties
 import com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration
 import com.eolentislabs.eolent.web.security.OperationRegistry
+import org.springdoc.core.providers.ObjectMapperProvider
 import org.springdoc.core.utils.SpringDocUtils
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.SmartInitializingSingleton
@@ -23,6 +25,7 @@ import org.springframework.core.Ordered
 import org.springframework.web.method.support.HandlerMethodArgumentResolver
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+import tools.jackson.databind.JacksonModule
 import java.time.Clock
 import java.util.Base64
 
@@ -37,7 +40,14 @@ public class EolentApiAutoConfiguration {
         // springdoc keeps this rule in a process-wide singleton, which is the only way it offers. Adding it again (each
         // application context does) changes nothing, and it means the same in every context.
         SpringDocUtils.getConfig().addRequestWrapperToIgnore(ListRequest::class.java)
+        // The description is made with springdoc's own mapper, which must name properties as the application's does.
+        // Its registry is process-wide too, and keeps one module per name.
+        ObjectMapperProvider.registerModules(KotlinIsPropertyNames.module())
     }
+
+    /** A Kotlin property `isOpen` is `isOpen` in every request and response (Spring Boot adds each module bean to its mapper). */
+    @Bean
+    public fun eolentKotlinIsPropertyNames(): JacksonModule = KotlinIsPropertyNames.module()
 
     @Bean
     public fun eolentOperationCustomizer(registry: OperationRegistry): EolentOperationCustomizer = EolentOperationCustomizer(registry)
