@@ -172,9 +172,14 @@ internal class Imports(
         val tests = ReferenceTests(own, module.pkg, create = true) { DefinitionReader.referred(module, manifest, it) }
         val owned = own.owned == EntityField.OWNED_DEPARTMENT
         val named = shape.named.mapNotNull { link -> namedTest(shape, own, link, tests) }
+        // A row names its department where the import can, else it gives the id as a create does.
+        val namesDepartment = owned && shape.departmentWriteAll != null
         val row =
             listOfNotNull(tests.body(own.fields, shape.key?.field?.name).ifEmpty { null }) +
-                listOfNotNull("\"departmentId\" to department".takeIf { owned })
+                listOfNotNull(
+                    "\"departmentId\" to department".takeIf { owned && !namesDepartment },
+                    "\"department\" to namedDepartment()".takeIf { namesDepartment },
+                )
         val values =
             module.values() + tests.values() +
                 mapOf(
@@ -192,6 +197,7 @@ internal class Imports(
                     "Key".takeIf { shape.key != null },
                     "Named".takeIf { named.isNotEmpty() },
                     "OwnedDepartment".takeIf { owned },
+                    "NamesDepartment".takeIf { namesDepartment },
                 )
         val engine = TemplateEngine(values, flags)
         Templates.index("import").forEach { template ->
@@ -271,12 +277,17 @@ internal class Imports(
                     }
                 "a row names the ${link.target} of ${link.property} by \"${link.text}\": its $by"
             }
+        val department =
+            listOfNotNull(
+                "a row names the department of departmentId by \"department\": its name, among the departments the caller may name"
+                    .takeIf { shape.departmentWriteAll != null },
+            )
         return listOf(
             "./gradlew build    (the generated import test runs on a real database)",
             "POST ${shape.path}/actions/import with {\"dryRun\":true,\"rows\":[...]} checks rows and \"dryRun\":false creates them; " +
                 "it takes $group.Import and $group.Create",
             "grant $group.Import to the roles that need it",
-        ) + named + shape.notes +
+        ) + named + department + shape.notes +
             listOfNotNull(
                 (
                     "with the web project: the definition of ${shape.entity} says import now, so its list gets Import from " +
