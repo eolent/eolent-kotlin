@@ -198,4 +198,17 @@ class ImportTest {
         ok("entity", "add", "Vendor", "--module", "Buying", "--attachments")
         assertEquals(after, definition("Vendor"))
     }
+
+    @Test
+    fun `an entity whose code would not build is refused and nothing is written`() {
+        vendors()
+        val before = snapshot()
+        for ((name, more) in listOf("Object" to emptyList(), "String" to emptyList(), "Entry" to listOf("--plural", "When"))) {
+            val (code, report) = eolent("entity", "add", name, "--module", "Buying", *more.toTypedArray())
+            assertEquals(1, code, report.toString())
+            assertTrue("would not build" in report["error"].asString(), report.toString())
+        }
+        assertEquals(1, eolent("entity", "add", "Field", "--module", "Buying").first)
+        assertEquals(before, snapshot())
+    }
 }

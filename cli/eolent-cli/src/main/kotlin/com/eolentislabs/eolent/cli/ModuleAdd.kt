@@ -702,6 +702,7 @@ internal class EntityAdd(
             else -> tool!!.nodeProblem(app.root)
         }
 
+    @Suppress("CyclomaticComplexMethod")
     private fun problem(
         entity: String?,
         plural: String?,
@@ -715,8 +716,18 @@ internal class EntityAdd(
             command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
             args.flag("import") && args.flag("no-import") -> "give --import or --no-import, not both"
             attachments && !operations.update -> "$entity: ${Attachments.NEEDS_UPDATE}"
-            else -> fieldProblem ?: operations.problem(args)
+            else -> nameProblem(entity, plural) ?: fieldProblem ?: operations.problem(args)
         }
+
+    // Only a new entity: one that exists keeps its name, whatever it is.
+    private fun nameProblem(
+        entity: String,
+        plural: String,
+    ): String? {
+        val app = knownModule?.app ?: Application.at(workingDirectory) ?: return null
+        val module = knownModule ?: ModuleNames(args.option("module")!!, app)
+        return EntityNameCheck.problem(entity, plural).takeIf { !Files.exists(app.root.resolve(EntityDefinitions.path(module, entity))) }
+    }
 
     private fun names(
         module: ModuleNames,
