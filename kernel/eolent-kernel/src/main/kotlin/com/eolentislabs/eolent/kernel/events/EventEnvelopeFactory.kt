@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.kernel.events
 
 import com.eolentislabs.eolent.kernel.audit.AuditRedaction
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
 import com.eolentislabs.eolent.kernel.manifest.ManifestEntity
 import com.eolentislabs.eolent.kernel.manifest.ManifestEvent
 import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
@@ -45,7 +46,7 @@ public class EventEnvelopeFactory(
     private val context: EventContextAccessor = EventContextAccessor.AMBIENT,
     private val trace: TraceContextSource = TraceContextSource.NONE,
     /** Turns data that is not a JSON tree into one; the application passes its own, which knows its types. */
-    private val mapper: ObjectMapper = JsonMapper.builder().build(),
+    private val mapper: ObjectMapper = JsonMapper.builder().addModule(KotlinIsPropertyNames.module()).build(),
 ) {
     private class Publisher(
         val manifest: ModuleManifest,

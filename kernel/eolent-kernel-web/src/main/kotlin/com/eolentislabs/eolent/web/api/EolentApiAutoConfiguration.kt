@@ -2,9 +2,9 @@ package com.eolentislabs.eolent.web.api
 
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
+import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.web.EolentProperties
-import com.eolentislabs.eolent.web.KotlinIsPropertyNames
 import com.eolentislabs.eolent.web.ProblemWriter
 import com.eolentislabs.eolent.web.openapi.EolentOpenApiCustomizer
 import com.eolentislabs.eolent.web.openapi.EolentOperationCustomizer

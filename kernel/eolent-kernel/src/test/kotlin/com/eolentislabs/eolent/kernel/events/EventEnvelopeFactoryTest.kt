@@ -25,7 +25,7 @@ class EventEnvelopeFactoryTest {
             {
               "manifestVersion": "0.2", "name": "shop", "version": "1.0.0",
               "entities": [
-                { "name": "Order", "sensitiveProperties": ["cardNumber"] },
+                { "name": "Order", "sensitiveProperties": ["cardNumber", "isBlacklisted"] },
                 { "name": "Catalog", "tenancy": "none" }
               ],
               "events": [
@@ -57,6 +57,29 @@ class EventEnvelopeFactoryTest {
         val orderId: String,
         val total: String,
     )
+
+    private data class OrderFlags(
+        val orderId: String,
+        val isUrgent: Boolean,
+        val isPaid: Boolean?,
+    )
+
+    private data class OrderRisk(
+        val isBlacklisted: Boolean,
+    )
+
+    @Test
+    fun `a property that starts with is keeps its name`() {
+        val event = TenantContext.run(tenant, user) { factory.create("shop.order.placed", OrderFlags("o-1", true, false)) }
+        assertEquals(setOf("orderId", "isUrgent", "isPaid"), event.data.propertyNames().toSet())
+    }
+
+    @Test
+    fun `a sensitive property that starts with is does not get out under another name`() {
+        TenantContext.run(tenant, user) {
+            assertFailsWith<InvalidEventException> { factory.create("shop.order.placed", OrderRisk(true)) }
+        }
+    }
 
     @Test
     fun `an event is stamped with the module, the time, the context and the trace`() {
