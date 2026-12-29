@@ -50,6 +50,7 @@ public data class AuditEntryView(
     @ApiNotNull val resource: Map<String, Any?>? = null,
     @ApiNotNull val changes: List<Map<String, Any?>>? = null,
     @ApiNotNull val changesTruncated: Boolean? = null,
+    @ApiNotNull val count: Int? = null,
     @ApiNotNull val suppressed: Int? = null,
     val traceId: String,
 )

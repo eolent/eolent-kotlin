@@ -38,6 +38,11 @@
       }
     },
     "changesTruncated": { "type": "boolean" },
+    "count": {
+      "description": "Only on the action entry of an import: the number of records created (spec/import.md).",
+      "type": "integer",
+      "minimum": 0
+    },
     "suppressed": { "type": "integer", "minimum": 1 },
     "approval": {
       "type": "object",

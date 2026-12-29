@@ -67,6 +67,23 @@ class AuditTest {
             .withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
             .getSchema(assertNotNull(javaClass.getResourceAsStream("/hub-spec/audit-entry.schema.json")))
 
+    @Test
+    fun `an import has one action entry with the count and no resource id`() {
+        TenantContext.run(tenant, user) {
+            val outbox = OutboxCollector(events, ids)
+            val trail = AuditTrail(modules, factory)
+            trail.recordImport(outbox, "shop", "Order", 3)
+            trail.recordImport(outbox, "shop", "Draft", 3)
+
+            val entry = entry(outbox.pending.single())
+            assertEquals("action", text(entry, "/kind"))
+            assertEquals("import", text(entry, "/action"))
+            assertEquals("Shop.Order", text(entry, "/resource/type"))
+            assertNull(text(entry, "/resource/id"))
+            assertEquals(3, entry.get("count").intValue())
+        }
+    }
+
     private fun example(name: String): ModuleManifest =
         assertNotNull(javaClass.getResourceAsStream("/hub-examples/$name")).let { ManifestReader.read(it, name) }
 

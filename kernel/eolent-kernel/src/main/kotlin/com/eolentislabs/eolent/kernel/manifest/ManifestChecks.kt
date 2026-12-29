@@ -35,6 +35,7 @@ internal object ManifestChecks {
         checkUi(manifest, problems)
         checkJobs(manifest, problems)
         checkSecrets(manifest, problems)
+        ImportChecks.check(manifest, problems)
         return problems
     }
 
