@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.data.contract
 
 import com.eolentislabs.eolent.data.OutboxSignal
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
 import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
@@ -252,16 +254,19 @@ class BatchContractTest
 
         @Test
         fun `a transaction that ended under the batch is never committed in part`() {
+            val attempts = AtomicInteger()
             val failure =
-                assertFailsWith<RuntimeException> {
+                assertFailsWith<PlatformException> {
                     batch(keep = true) { batch ->
+                        attempts.incrementAndGet()
                         batch.item { create("a") }
                         // What a deadlock does on MySQL: the whole transaction is gone and the next statement starts another.
                         quietly { batch.item { jdbc.execute("rollback") } }
                         quietly { batch.item { create("b") } }
                     }
                 }
-            assertTrue(failure.message.orEmpty().isNotEmpty())
+            assertEquals(PlatformErrors.UNAVAILABLE, failure.type)
+            assertTrue(attempts.get() > 1, "the batch was repeated")
             assertEquals(0, counts().getValue("contract_note"))
         }
 
@@ -319,6 +324,37 @@ class BatchContractTest
                 assertEquals(2, attempts.get())
                 assertEquals(53, counts().getValue("contract_note"))
             }
+        }
+
+        @Test
+        fun `a commit that the database refuses for certain undoes what the attempt did outside the database`() {
+            // MySQL locks what a serializable transaction reads, so it never refuses the commit itself.
+            if (ContractDatabase.isMySql) return
+            inTenant { listOf("x", "y").forEach { create(it) } }
+
+            fun titleFrom(
+                read: String,
+                write: String,
+            ) {
+                jdbc.queryForObject("select title from contract_note where code = ?", String::class.java, read)
+                jdbc.update("update contract_note set title = 'changed' where code = ?", write)
+            }
+            val undone = mutableListOf<Int>()
+            var attempt = 0
+            var overtaken = false
+            batch(keep = true) { batch ->
+                val number = ++attempt
+                batch.item { unitOfWork.runSerializable { titleFrom("x", "y") } }
+                BatchRollback.register { undone += number }
+                if (!overtaken) {
+                    overtaken = true
+                    // Each reads what the other writes, and the other commits first: the commit of the batch is refused.
+                    onOtherThread { inTenant { unitOfWork.runSerializable { titleFrom("y", "x") } } }
+                }
+            }
+            // The first attempt only asked for a serializable transaction; the second was refused at its commit; the third is kept.
+            assertEquals(3, attempt)
+            assertEquals(listOf(2), undone)
         }
 
         @Test

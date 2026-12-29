@@ -228,7 +228,13 @@ internal class BatchTransactions(
                 if (keep(result)) {
                     batch.execute("RELEASE SAVEPOINT $start")
                     committing = true
-                    translated("COMMIT") { connection.commit() }
+                    try {
+                        translated("COMMIT") { connection.commit() }
+                    } catch (failure: UncategorizedSQLException) {
+                        // A lost serialization or a deadlock says for certain that nothing was committed.
+                        committing = !SqlVendor.isSerializationFailure(failure)
+                        throw failure
+                    }
                     committed = true
                 }
                 result
