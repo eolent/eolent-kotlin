@@ -8,6 +8,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 **Upgrade:**
 - **Breaking, only for an application whose requests or responses have a Kotlin yes/no property that starts with `is`:** `val isOpen: Boolean?` is now `isOpen` in JSON and in the OpenAPI description; it was `open`, against the entity's own definition. A client that reads `open` reads `isOpen` instead; a web project generates its client again. A property named with `@JsonProperty` keeps that name, and an application that added `@JsonProperty("isOpen")` as a workaround may remove it.
 - **Breaking, only for an application that publishes an event whose data class has such a property without `@JsonProperty`:** subscribers and webhook receivers read `isOpen`; it was `open`. Events already waiting in the outbox keep the old name, so a subscriber accepts both until they are delivered.
+- **An event with a sensitive property that starts with `is`** (listed in the entity's `sensitiveProperties`) is refused now with an `InvalidEventException` when it is published, as any other sensitive property. It went out under its short name before: take it out of the event's data.
+- An application that constructs `EventEnvelopeFactory` with a mapper of its own passes a `JsonMapper` (it was `ObjectMapper`).
 
 **Fixed:**
 - The data of a published event kept the same fault: a Kotlin property `isOpen` was written as `open`, and a sensitive property that starts with `is` was not recognised and got out under the short name. The check now refuses it.

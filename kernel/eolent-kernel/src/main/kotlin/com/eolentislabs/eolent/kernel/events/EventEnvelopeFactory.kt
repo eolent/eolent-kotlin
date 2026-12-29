@@ -9,7 +9,6 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.manifest.ModuleManifest
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
 import java.net.URI
@@ -45,9 +44,14 @@ public class EventEnvelopeFactory(
     private val options: EventOptions = EventOptions(),
     private val context: EventContextAccessor = EventContextAccessor.AMBIENT,
     private val trace: TraceContextSource = TraceContextSource.NONE,
-    /** Turns data that is not a JSON tree into one; the application passes its own, which knows its types. */
-    private val mapper: ObjectMapper = JsonMapper.builder().addModule(KotlinIsPropertyNames.module()).build(),
+    /**
+     * Turns data that is not a JSON tree into one; the application passes its own, which knows its types. The factory adds
+     * [KotlinIsPropertyNames] to it: the check for sensitive properties needs the names the entity has.
+     */
+    mapper: JsonMapper = JsonMapper.builder().build(),
 ) {
+    private val mapper: JsonMapper = mapper.rebuild().addModule(KotlinIsPropertyNames.module()).build()
+
     private class Publisher(
         val manifest: ModuleManifest,
         val event: ManifestEvent,

@@ -82,6 +82,23 @@ class EventEnvelopeFactoryTest {
     }
 
     @Test
+    fun `a mapper of the application follows the same names`() {
+        val own =
+            EventEnvelopeFactory(
+                modules,
+                UuidV7Generator(clock),
+                clock,
+                EventOptions(URI("https://schemas.example.com/eolent/")),
+                trace = { trace },
+                mapper = JsonMapper.builder().build(),
+            )
+        TenantContext.run(tenant, user) {
+            assertTrue(own.create("shop.order.placed", OrderFlags("o-1", true, false)).data.has("isUrgent"))
+            assertFailsWith<InvalidEventException> { own.create("shop.order.placed", OrderRisk(true)) }
+        }
+    }
+
+    @Test
     fun `an event is stamped with the module, the time, the context and the trace`() {
         val event =
             TenantContext.run(tenant, user) {
