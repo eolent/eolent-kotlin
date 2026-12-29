@@ -1,0 +1,6 @@
+{
+  "Contracts.Contracts.NumberTaken.Title": "Het contractnummer is al in gebruik",
+  "Contracts.Contracts.NumberTaken.Detail": "Er bestaat al een contract met nummer {number} in deze tenant.",
+  "Contracts.Contracts.CodeTaken.Title": "De contractcode is al in gebruik",
+  "Contracts.Contracts.CodeTaken.Detail": "Er bestaat al een contract met code {code} in deze tenant."
+}

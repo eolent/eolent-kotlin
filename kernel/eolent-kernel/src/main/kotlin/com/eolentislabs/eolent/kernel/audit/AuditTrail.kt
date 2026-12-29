@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import java.util.UUID
 
 /**
  * Records the changes of audited entities in the outbox of the current unit of work (hub `spec/audit.md` section 1), so
@@ -33,13 +34,8 @@ public class AuditTrail(
         action: String? = null,
         actorExtensions: Map<String, String> = emptyMap(),
     ) {
-        val manifest = requireNotNull(modules.find(module)) { "The module \"$module\" is not installed." }
-        val declared =
-            requireNotNull(manifest.entities.find { it.name == entity }) { "The module \"$module\" declares no entity \"$entity\"." }
-        // Checked first: a misspelt entity is a programming error whether or not the audit module is installed.
-        if (!declared.auditing || modules.find(AUDIT_MODULE) == null) return
-        val tenantId = if (declared.tenancy == ManifestTenancy.TENANT_SCOPED) TenantContext.requireTenantId() else null
-        outbox.add(factory.createChange(kind, "${manifest.pascalName}.$entity", resourceId, tenantId, changes, action, actorExtensions))
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        outbox.add(factory.createChange(kind, resourceType, resourceId, tenantId, changes, action, actorExtensions))
     }
 
     /**
@@ -57,6 +53,35 @@ public class AuditTrail(
             "\"$action\" is not an action name: ASCII letters, digits and hyphens, at most $MAX_ACTION characters."
         }
         recordChange(outbox, module, entity, AuditKind.ACTION, resourceId, action = action)
+    }
+
+    /**
+     * Adds the one entry of an import of [count] records of [entity] (`kind` `action`, `action` `import`, no resource id,
+     * hub `spec/import.md` section 6); nothing when the entity's manifest turns `auditing` off.
+     */
+    public fun recordImport(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        count: Int,
+    ) {
+        require(count >= 0) { "An import creates no fewer than no records." }
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        outbox.add(factory.createImport(resourceType, tenantId, count))
+    }
+
+    // The resource type and tenant of an entry of [entity], or null when nothing is recorded for it.
+    private fun audited(
+        module: String,
+        entity: String,
+    ): Pair<String, UUID?>? {
+        val manifest = requireNotNull(modules.find(module)) { "The module \"$module\" is not installed." }
+        val declared =
+            requireNotNull(manifest.entities.find { it.name == entity }) { "The module \"$module\" declares no entity \"$entity\"." }
+        // Checked first: a misspelt entity is a programming error whether or not the audit module is installed.
+        if (!declared.auditing || modules.find(AUDIT_MODULE) == null) return null
+        val tenantId = if (declared.tenancy == ManifestTenancy.TENANT_SCOPED) TenantContext.requireTenantId() else null
+        return "${manifest.pascalName}.$entity" to tenantId
     }
 
     private companion object {

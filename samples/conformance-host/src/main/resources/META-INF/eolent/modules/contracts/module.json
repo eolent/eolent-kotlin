@@ -1,0 +1,115 @@
+{
+  "manifestVersion": "0.2",
+  "name": "contracts",
+  "version": "0.2.0-alpha.20",
+  "displayName": "Contracts",
+  "description": "The conformance sample's entities of the import category (hub spec/import.md): a contract has a number (its key), a code (a second unique rule), a serial without gaps and a link to a partner.",
+  "permissions": [
+    {
+      "name": "Contracts.Contracts",
+      "displayName": "Contracts"
+    },
+    {
+      "name": "Contracts.Contracts.Read",
+      "displayName": "Read contracts",
+      "parent": "Contracts.Contracts"
+    },
+    {
+      "name": "Contracts.Contracts.Create",
+      "displayName": "Create contracts",
+      "parent": "Contracts.Contracts"
+    },
+    {
+      "name": "Contracts.Contracts.Import",
+      "displayName": "Import contracts",
+      "parent": "Contracts.Contracts"
+    },
+    {
+      "name": "Contracts.Partners",
+      "displayName": "Partners"
+    },
+    {
+      "name": "Contracts.Partners.Create",
+      "displayName": "Create partners",
+      "parent": "Contracts.Partners"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Contract",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "import": true
+    },
+    {
+      "name": "Partner",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "contractsContractsList",
+      "method": "GET",
+      "path": "/api/v1/contracts",
+      "description": "The contracts of the current tenant.",
+      "permission": "Contracts.Contracts.Read",
+      "entity": "Contract"
+    },
+    {
+      "operationId": "contractsContractsCreate",
+      "method": "POST",
+      "path": "/api/v1/contracts",
+      "description": "Create a contract.",
+      "permission": "Contracts.Contracts.Create",
+      "entity": "Contract"
+    },
+    {
+      "operationId": "contractsContractsImport",
+      "method": "POST",
+      "path": "/api/v1/contracts/actions/import",
+      "description": "Check (dryRun) or create many records from rows, all of them or none. A row has the properties of the create request; a reference xId may be given as the text x. A wrong row is reported in errors, with 200.",
+      "permission": "Contracts.Contracts.Import",
+      "entity": "Contract"
+    },
+    {
+      "operationId": "contractsPartnersCreate",
+      "method": "POST",
+      "path": "/api/v1/partners",
+      "description": "Create a partner.",
+      "permission": "Contracts.Partners.Create",
+      "entity": "Partner"
+    }
+  ],
+  "errors": [
+    {
+      "code": "Contracts.Contracts.NumberTaken",
+      "status": 409,
+      "description": "A contract with this number exists in the tenant.",
+      "arguments": ["number"]
+    },
+    {
+      "code": "Contracts.Contracts.CodeTaken",
+      "status": 409,
+      "description": "A contract with this code exists in the tenant.",
+      "arguments": ["code"]
+    }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": [
+      "i18n/en.json",
+      "i18n/cs.json",
+      "i18n/de.json",
+      "i18n/es.json",
+      "i18n/fr.json",
+      "i18n/it.json",
+      "i18n/pt-BR.json",
+      "i18n/pl.json",
+      "i18n/nl.json",
+      "i18n/sk.json",
+      "i18n/ja.json",
+      "i18n/zh-Hans.json"
+    ]
+  }
+}

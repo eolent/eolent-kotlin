@@ -20,6 +20,8 @@ import jakarta.servlet.http.HttpServletRequestWrapper
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.web.filter.OncePerRequestFilter
 import org.springframework.web.util.ContentCachingResponseWrapper
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.json.JsonMapper
 import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
@@ -49,6 +51,7 @@ public class IdempotencyFilter(
     private val waitLimit: Duration = DEFAULT_WAIT,
 ) : OncePerRequestFilter() {
     private val log: System.Logger = System.getLogger(IdempotencyFilter::class.java.name)
+    private val mapper: JsonMapper = JsonMapper.builder().build()
 
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -59,6 +62,40 @@ public class IdempotencyFilter(
         val keys = request.getHeaders(HEADER)?.toList().orEmpty()
         val store = stores()
         if (operation?.idempotent != true || keys.isEmpty() || store == null) return chain.doFilter(request, response)
+        if (!operation.dryRunUnkeyed) return keyed(store, request, response, chain, keys, null)
+        // A request that only checks (an import with dryRun) has no side effect: its key is not looked at. The body says
+        // so, and is read first; what is not JSON claims nothing either, the handler refuses it.
+        val body = request.inputStream.readNBytes(ImportEndpoints.MAX_BODY_BYTES + 1)
+        if (body.size > ImportEndpoints.MAX_BODY_BYTES) return tooLarge(request, response)
+        val parsed =
+            try {
+                mapper.readTree(body)
+            } catch (
+                @Suppress("SwallowedException") malformed: JacksonException,
+            ) {
+                null
+            }
+        val dryRun = parsed?.let { ImportEndpoints.property(it, "dryRun") }
+        if (parsed == null || (dryRun?.isBoolean == true && dryRun.booleanValue())) {
+            return chain.doFilter(Buffered(request, body), response)
+        }
+        keyed(store, request, response, chain, keys, body)
+    }
+
+    private fun tooLarge(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) = writer.write(request, response, Problem(PlatformErrors.PAYLOAD_TOO_LARGE))
+
+    // [read] is the body when it was already read.
+    private fun keyed(
+        store: IdempotencyStore,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        chain: FilterChain,
+        keys: List<String>,
+        read: ByteArray?,
+    ) {
         // A header that is present but empty or repeated is a client mistake, not "no key": the protection it asked for is
         // not silently dropped.
         val key = keys.singleOrNull()?.takeIf(IdempotencyKeys::isValidKey)
@@ -74,8 +111,8 @@ public class IdempotencyFilter(
         // A key belongs to the caller in the tenant: a host principal that switches tenants has a set of keys in each.
         val subject = "${caller.id}@${TenantContext.currentTenantId ?: "host"}"
         // Read at most one byte more than the limit, so a larger body is refused without buffering it whole.
-        val body = request.inputStream.readNBytes(MAX_BODY_BYTES + 1)
-        if (body.size > MAX_BODY_BYTES) return writer.write(request, response, Problem(PlatformErrors.PAYLOAD_TOO_LARGE))
+        val body = read ?: request.inputStream.readNBytes(MAX_BODY_BYTES + 1)
+        if (read == null && body.size > MAX_BODY_BYTES) return tooLarge(request, response)
         val hash = IdempotencyKeys.requestHash(request.method, request.requestURI, request.queryString, body)
         val existing = store.find(subject, key)
         if (existing != null) return replay(store, request, response, subject, key, hash, existing)

@@ -9,6 +9,7 @@ import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWorkBatch
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
@@ -22,6 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Duration
 import java.util.concurrent.ThreadLocalRandom
+import javax.sql.DataSource
 
 private val DEFAULT_INITIAL_DELAY: Duration = Duration.ofMillis(20)
 private val DEFAULT_MAX_DELAY: Duration = Duration.ofMillis(500)
@@ -57,7 +59,8 @@ public data class UnitOfWorkOptions(
  * unique index, and [TenantRequiredException] for tenant-scoped data touched with no tenant.
  *
  * A unit of work begins its own transaction: it refuses to run inside one, where its commit would not be its own. The
- * transaction runs in the tenant of the scope that calls it (Hibernate takes the tenant when the session opens).
+ * transaction runs in the tenant of the scope that calls it (Hibernate takes the tenant when the session opens). Inside
+ * a batch ([runBatch]) a unit of work is a savepoint of the batch's transaction with a session of its own.
  */
 public class JpaUnitOfWork(
     transactions: PlatformTransactionManager,
@@ -73,7 +76,10 @@ public class JpaUnitOfWork(
     private val idempotency: JdbcIdempotencyStore? = null,
     /** The handlers of deleted entities, looked up when an attempt first deletes something (they may depend on the unit of work). */
     private val deletionHandlers: () -> List<DeletionHandler> = { emptyList() },
+    /** The data source of the transaction manager, for [runBatch]; without it a batch is refused. */
+    dataSource: DataSource? = null,
 ) : UnitOfWork {
+    private val batches = dataSource?.let { BatchTransactions(it, transactions, entityManager, options, idempotency, signal) }
     private val readCommitted = TransactionTemplate(transactions)
     private val serializable =
         TransactionTemplate(transactions).apply { isolationLevel = TransactionDefinition.ISOLATION_SERIALIZABLE }
@@ -85,7 +91,7 @@ public class JpaUnitOfWork(
         } catch (
             @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
         ) {
-            idempotency?.discardPending()
+            discardClaims()
             throw failure
         }
 
@@ -95,11 +101,17 @@ public class JpaUnitOfWork(
      * [UnitOfWorkOptions.maxAttempts] times. The work must be repeatable: it loads what it needs in every attempt. When the
      * attempts are used up it throws [ConcurrencyConflictException].
      */
-    override fun <T> runSerializable(work: (Outbox) -> T): T =
-        repeating(
+    override fun <T> runSerializable(work: (Outbox) -> T): T {
+        val batch = batches?.current()
+        if (batch != null && !batch.serializable) {
+            batch.serializableRequired = true
+            throw SerializableBatchRequired()
+        }
+        return repeating(
             lost = { it is ConcurrencyConflictException && it.cause?.let(SqlVendor::isSerializationFailure) == true },
             exhausted = { it },
         ) { attempt(serializable, work) }
+    }
 
     /**
      * For an operation without a precondition (last write wins): runs [work] as [run] does, and again from a fresh read
@@ -128,21 +140,33 @@ public class JpaUnitOfWork(
             ) {
                 // Only the failures `lost` names are repeated; every other one goes on unchanged, and the request's
                 // claim of an idempotency key is not saved any more.
-                if (!lost(failure) || attempt >= options.maxAttempts) {
-                    idempotency?.discardPending()
+                // A batch that lost its transaction is repeated as a whole, not the unit of work inside it.
+                if (!lost(failure) || attempt >= options.maxAttempts || batches?.current()?.lost != null) {
+                    discardClaims()
                     throw if (lost(failure)) exhausted(failure) else failure
                 }
-                Thread.sleep(delayAfter(attempt))
+                Thread.sleep(options.delayAfter(attempt))
                 attempt++
             }
         }
     }
 
+    // Inside a batch a failed item or unit of work does not end the request: its claim waits for the batch.
+    private fun discardClaims() {
+        if (batches?.current() == null) idempotency?.discardPending()
+    }
+
+    override fun <T> runBatch(
+        keep: (T) -> Boolean,
+        work: (UnitOfWorkBatch) -> T,
+    ): T = batches?.run(keep, work) ?: super.runBatch(keep, work)
+
     private fun <T> attempt(
         template: TransactionTemplate,
         work: (Outbox) -> T,
     ): T {
-        check(!TransactionSynchronizationManager.isActualTransactionActive()) {
+        val batch = batches?.current()
+        check(if (batch == null) !TransactionSynchronizationManager.isActualTransactionActive() else !batch.inUnit) {
             "A unit of work begins its own transaction; it cannot run inside another one, where its commit would not be its own."
         }
         val outbox = outboxes()
@@ -150,28 +174,37 @@ public class JpaUnitOfWork(
         val flushedDeletes = DeletionRecorder.start()
         var written = false
         var claims = emptyList<JdbcIdempotencyStore.Claim>()
+        batch?.inUnit = true
         try {
-            val result =
-                template.execute {
-                    val result = work(outbox)
-                    handleDeletions(outbox, flushedDeletes)
-                    number()
-                    // The changes first: a lost race or a unique violation shows here, and the numbers of the save exist
-                    // before the deferred events are built.
-                    entityManager.flush()
-                    val now = clock.instant()
-                    val messages =
-                        outbox.pending.map { OutboxMessage.of(it, now) } + outbox.deferred.map { OutboxMessage.of(it.build(), now) }
-                    table.insert(messages)
-                    written = messages.isNotEmpty()
-                    // Last, so the request that loses the race for its key waits here for the winner's commit, and its
-                    // whole work is rolled back with the refused claim.
-                    claims = idempotency?.saveClaims().orEmpty()
-                    Box(result)
-                }
-            idempotency?.saved(claims)
-            if (written) signal?.notifyWritten()
-            return checkNotNull(result).value
+            val body = {
+                val result = work(outbox)
+                handleDeletions(outbox, flushedDeletes)
+                number()
+                // The changes first: a lost race or a unique violation shows here, and the numbers of the save exist
+                // before the deferred events are built.
+                entityManager.flush()
+                val now = clock.instant()
+                val messages =
+                    outbox.pending.map { OutboxMessage.of(it, now) } + outbox.deferred.map { OutboxMessage.of(it.build(), now) }
+                table.insert(messages)
+                written = messages.isNotEmpty()
+                // Last, so the request that loses the race for its key waits here for the winner's commit, and its
+                // whole work is rolled back with the refused claim.
+                // Inside an item of a batch they wait: the claim belongs to the request, not to one item.
+                claims = if (batch == null || batch.items == 0) idempotency?.saveClaims().orEmpty() else emptyList()
+                Box(result)
+            }
+            if (batch == null) {
+                val result = template.execute { body() }
+                idempotency?.saved(claims)
+                if (written) signal?.notifyWritten()
+                return checkNotNull(result).value
+            }
+            // The commit, the claims and the signal belong to the batch.
+            val result = checkNotNull(batches).nested(batch, body)
+            batch.claims += claims
+            batch.written = batch.written || written
+            return result.value
         } catch (
             @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
         ) {
@@ -182,6 +215,7 @@ public class JpaUnitOfWork(
         } finally {
             DeletionRecorder.stop()
             outbox.clear()
+            batch?.inUnit = false
         }
     }
 
@@ -255,16 +289,14 @@ public class JpaUnitOfWork(
         }
         return failure
     }
+}
 
-    // Exponential, capped, and jittered between half and all of the step, so writers that lost together do not collide again.
-    private fun delayAfter(attempt: Int): Long {
-        val step = options.initialDelay.toMillis() shl (attempt - 1).coerceAtMost(MAX_DOUBLINGS)
-        val capped = step.coerceAtMost(options.maxDelay.toMillis())
-        return (capped * ThreadLocalRandom.current().nextDouble(HALF, 1.0)).toLong()
-    }
+private const val MAX_DOUBLINGS = 20
+private const val HALF = 0.5
 
-    private companion object {
-        const val MAX_DOUBLINGS = 20
-        const val HALF = 0.5
-    }
+// Exponential, capped, and jittered between half and all of the step, so writers that lost together do not collide again.
+internal fun UnitOfWorkOptions.delayAfter(attempt: Int): Long {
+    val step = initialDelay.toMillis() shl (attempt - 1).coerceAtMost(MAX_DOUBLINGS)
+    val capped = step.coerceAtMost(maxDelay.toMillis())
+    return (capped * ThreadLocalRandom.current().nextDouble(HALF, 1.0)).toLong()
 }

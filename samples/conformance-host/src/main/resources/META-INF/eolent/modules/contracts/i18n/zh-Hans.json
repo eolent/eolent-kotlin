@@ -1,0 +1,6 @@
+{
+  "Contracts.Contracts.NumberTaken.Title": "合同编号已被使用",
+  "Contracts.Contracts.NumberTaken.Detail": "此租户中已存在编号为 {number} 的合同。",
+  "Contracts.Contracts.CodeTaken.Title": "合同代码已被使用",
+  "Contracts.Contracts.CodeTaken.Detail": "此租户中已存在代码为 {code} 的合同。"
+}

@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.OutboxCollector
+import com.eolentislabs.eolent.kernel.persistence.BatchRollback
 import com.eolentislabs.eolent.kernel.settings.InMemorySettingStore
 import com.eolentislabs.eolent.kernel.settings.Settings
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -184,6 +185,17 @@ class RecordFilesServiceTest {
             assertEquals(0, service.count(owner))
             // The content stays for the keep time: the cleanup removes it, never the contract.
             assertEquals(2, store.content.size)
+        }
+    }
+
+    @Test
+    fun `the content of a file added inside a batch goes when the batch keeps nothing`() {
+        TenantContext.inTenant(tenant) {
+            val undos = mutableListOf<() -> Unit>()
+            BatchRollback.collecting(undos) { service.add(owner, upload("a.txt", "a"), outbox()) }
+            assertEquals(1, store.content.size)
+            undos.forEach { it() }
+            assertEquals(0, store.content.size)
         }
     }
 }
