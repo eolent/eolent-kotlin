@@ -27,7 +27,15 @@ internal class OpenBatch(
 ) {
     /** The connection as the sessions of the batch get it: only the batch ends its transaction. */
     val shared: Connection = withoutTransactionControl(connection)
-    val postgres: Boolean = connection.metaData.databaseProductName == "PostgreSQL"
+
+    // A constraint that PostgreSQL checks only at the commit would fail the whole batch there, or nothing at all when it
+    // is rolled back: it is checked at the end of the item it belongs to, and then put back for the next one. Only the
+    // constraints that are deferred from the start are put back: the others stay checked by each statement.
+    val checkDeferred: String by lazy {
+        if (connection.metaData.databaseProductName != "PostgreSQL") return@lazy ""
+        val names = connection.createStatement().use { it.executeQuery(DEFERRED).use { row -> if (row.next()) row.getString(1) else null } }
+        "SET CONSTRAINTS ALL IMMEDIATE; " + names?.let { "SET CONSTRAINTS $it DEFERRED; " }.orEmpty()
+    }
     val undos = mutableListOf<() -> Unit>()
     val claims = mutableListOf<JdbcIdempotencyStore.Claim>()
     var written = false
@@ -88,6 +96,15 @@ internal class OpenBatch(
         } as Connection
 
     private companion object {
+        // The constraints that are deferred from the start. A name that another table uses for a constraint that cannot be
+        // deferred is left out, because SET CONSTRAINTS would refuse it, and so is a schema this user may not use.
+        const val DEFERRED =
+            "select string_agg(distinct format('%I.%I', n.nspname, c.conname), ', ') from pg_constraint c " +
+                "join pg_namespace n on n.oid = c.connamespace where c.condeferred and has_schema_privilege(n.oid, 'USAGE') " +
+                "and not exists (select 1 from pg_constraint o where o.connamespace = c.connamespace and o.conname = c.conname " +
+                "and not o.condeferrable)"
+
+        // What Spring and Hibernate do to a connection at the end of a transaction or a session: only the batch does it here.
         val IGNORED = setOf("commit", "close", "setAutoCommit", "setTransactionIsolation", "setReadOnly")
     }
 }
@@ -231,8 +248,7 @@ internal class BatchTransactions(
                     try {
                         translated("COMMIT") { connection.commit() }
                     } catch (failure: UncategorizedSQLException) {
-                        // A lost serialization or a deadlock says for certain that nothing was committed.
-                        committing = !SqlVendor.isSerializationFailure(failure)
+                        committing = !SqlVendor.isRefusedCommit(failure)
                         throw failure
                     }
                     committed = true
@@ -318,16 +334,11 @@ internal class BatchTransactions(
         }
     }
 
-    // A constraint that PostgreSQL checks only at the commit would fail the whole batch there, or nothing at all when it
-    // is rolled back: it is checked at the end of the item it belongs to. One round trip for the three statements: an
-    // import closes two savepoints per row.
+    // One round trip for all the statements: an import closes two savepoints per row.
     private fun closing(
         batch: OpenBatch,
         point: String,
-    ): String {
-        val release = "RELEASE SAVEPOINT $point"
-        return if (batch.postgres) "SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; $release" else release
-    }
+    ): String = "${batch.checkDeferred}RELEASE SAVEPOINT $point"
 
     private fun quietly(work: () -> Unit) {
         try {
