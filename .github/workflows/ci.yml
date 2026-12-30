@@ -37,7 +37,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       # Compiles with warnings as errors, runs the unit tests and the ktlint check (spotlessCheck).
       # The data contracts run in the data job below, one per database of the matrix.
-      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test -x :modules:jobs:eolent-jobs-api:test -x :modules:settings:eolent-settings-api:test -x :modules:webhooks:eolent-webhooks-api:test -x :samples:outside-call:test
+      - run: ./gradlew build -x :kernel:eolent-kernel-data:test -x :modules:tenants:eolent-tenants-api:test -x :modules:audit:eolent-audit-api:test -x :modules:identity:eolent-identity-api:test -x :modules:jobs:eolent-jobs-api:test -x :modules:settings:eolent-settings-api:test -x :modules:webhooks:eolent-webhooks-api:test -x :modules:kafka:eolent-kafka:test -x :samples:outside-call:test
       - name: The image pull retries (tools/cli/retry.sh) against a fake docker
         run: tools/cli/check-retry.sh
       # The pin check behaves as written, and the bump workflow keeps its shape. The shape check is an aid; the control is the review of every pull request that touches .github/workflows (AGENTS.md).
@@ -284,6 +284,14 @@ jobs:
             --field projectId:guid:ref=Project --field ticketId:guid:required:ref=Ticket --delete --delete-permission Moderate --no-update
           java eolent/Eolent.java entity add Account --module Tracker --no-create --delete
           java eolent/Eolent.java entity add Note --module Tracker --field title:string:required:100 --delete --hard-delete
+          # Long text and a group of fields, and a delete turned soft on an entity whose lists have an item of their own.
+          java eolent/Eolent.java entity add Story --module Tracker --plural Stories --field title:string:required --field text:text \
+            --field 'street:string:group=Billing address' --delete --hard-delete
+          java eolent/Eolent.java entity soft-delete Tracker Story
+          # The import of an entity whose lists have an item of their own: written with the entity, and added to one that exists.
+          java eolent/Eolent.java entity add Article --module Tracker --field title:string:required --field text:text \
+            --field 'street:string:group=Billing address' --delete --import
+          java eolent/Eolent.java import add Tracker --entity Story
           java eolent/Eolent.java module add Vault --entity Source --field name:string:required --field password:secret:required
       - name: eolent job add and client add, per tenant and host, with and without a schedule and a credential (key, bearer, basic; their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
@@ -292,6 +300,8 @@ jobs:
         run: |
           java eolent/Eolent.java job add Cnb.Load --module Tracker --cron '0 6 * * 1-5' --time-zone Europe/Prague --calendar workingDays:CZ
           java eolent/Eolent.java job add Cleanup --module Tracker --tenancy host --no-run-permission
+          java eolent/Eolent.java job add Offers.Send --module Tracker --queue
+          jq -e '.jobs[] | select(.name == "Tracker.Offers.Send") | .queue' modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json
           java eolent/Eolent.java client add Svc --module Tracker --auth key
           java eolent/Eolent.java client add Octo --module Tracker --auth bearer --base-address https://api.example.com/octo
           java eolent/Eolent.java client add Bank --module Tracker --auth basic --base-address https://bank.example.com
@@ -991,6 +1001,16 @@ jobs:
           echo "EOLENT_MAIL_CATCHER_URL=http://127.0.0.1:18097" >> "$GITHUB_ENV"
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:18097/received > /dev/null && exit 0; sleep 1; done
           echo "The mail catcher did not start"; cat "$RUNNER_TEMP/catcher.log"; exit 1
+      # The broker of the Kafka categories (spec/kafka.md): one topic out, one trusted topic in and one of tenant A, each with
+      # one partition; the suite writes and reads them with samples/conformance-host/kafka-command.mjs.
+      - name: Start Kafka
+        run: |
+          . tools/cli/retry.sh
+          pull_image apache/kafka:4.1.1
+          docker run -d --name eolent-kafka -p 9092:9092 apache/kafka:4.1.1
+          topics() { docker exec eolent-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 "$@"; }
+          for i in $(seq 1 60); do topics --list > /dev/null 2>&1 && break; [ "$i" = 60 ] && { docker logs eolent-kafka; exit 1; }; sleep 2; done
+          for topic in eolent.out eolent.in eolent.in.a; do topics --create --topic "$topic" --partitions 1 --replication-factor 1; done
       # The sample host (samples/conformance-host) writes the tokens of the fixture principals when it starts, and issues
       # tokens with groups at its group token endpoint (EOLENT_GROUP_TOKENS_PORT, loopback only). It is a development
       # host: its signing key, its secret key and its data are public. EOLENT_INCOMING_WEBHOOK_SECRET is the test secret of
@@ -999,7 +1019,7 @@ jobs:
         run: |
           EOLENT_SAMPLE_TOKENS_FILE="$RUNNER_TEMP/tokens.env" EOLENT_GROUP_TOKENS_PORT=8091 \
             EOLENT_WEBHOOK_RECEIVER_ADDRESS=127.0.0.1:8098 \
-            nohup java -jar samples/conformance-host/build/libs/conformance-host.jar > "$RUNNER_TEMP/host.log" 2>&1 &
+            nohup java -jar samples/conformance-host/build/libs/conformance-host.jar --spring.profiles.active=kafka > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/openapi/v1.json > /dev/null && [ -s "$RUNNER_TEMP/tokens.env" ] && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/host.log"; exit 1
       # The hub's suite at the commit in hub-ref.txt, with every principal required. The files run in parallel and share tenant A; the roles paging test of the everyone role
@@ -1013,6 +1033,8 @@ jobs:
           EOLENT_REQUIRE_ALL_PRINCIPALS=1 \
           EOLENT_GROUP_TOKEN_URL=http://127.0.0.1:8091/group-tokens \
           EOLENT_WEBHOOK_RECEIVER_URL=http://127.0.0.1:8098 \
+          EOLENT_KAFKA_COMMAND="node $GITHUB_WORKSPACE/samples/conformance-host/kafka-command.mjs" \
+          EOLENT_REQUEST_TIMEOUT_MS=30000 \
           node --test conformance/tests/*.test.mjs
       # The export mode (--eolent.openapi.export) starts the host without a database: its description must be the served one.
       - name: The description exported without a database is the one the host serves
@@ -1121,7 +1143,7 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - name: Shared data contracts on a real ${{ matrix.image }} (Docker, Testcontainers)
-        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test :modules:identity:eolent-identity-api:test :modules:jobs:eolent-jobs-api:test :modules:settings:eolent-settings-api:test :modules:webhooks:eolent-webhooks-api:test :samples:outside-call:test -Peolent.db=${{ matrix.image }}
+        run: ./gradlew :kernel:eolent-kernel-data:test :modules:tenants:eolent-tenants-api:test :modules:audit:eolent-audit-api:test :modules:identity:eolent-identity-api:test :modules:jobs:eolent-jobs-api:test :modules:settings:eolent-settings-api:test :modules:webhooks:eolent-webhooks-api:test :modules:kafka:eolent-kafka:test :samples:outside-call:test -Peolent.db=${{ matrix.image }}
       - name: eolent db import reads a real ${{ matrix.image }}
         run: ./gradlew :cli:eolent-cli:test --tests 'com.eolentislabs.eolent.cli.db.*' -Peolent.db=${{ matrix.image }}
 

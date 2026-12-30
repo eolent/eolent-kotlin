@@ -70,7 +70,7 @@ no fixed tenant.
 | `eolent.data.outbox.dispatch` | `true` | run the loop that delivers committed events in this process |
 | `eolent.data.outbox.poll-interval` | `1s` | how long the loop waits for a commit before it looks for due events anyway |
 | `eolent.data.outbox.prune-interval` | `1h` | how often delivered events past their retention are removed |
-| `eolent.data.migrate-only` | `false` | start, migrate (the application's Flyway migrations, then the framework's and the modules' tables) and exit with 0 before any seed, bootstrap or request; the web server takes a free port and the outbox loop is off. The one-shot migration step of a deployment, before the host (which then runs with `spring.flyway.enabled=false` and `eolent.data.migrate=false`) |
+| `eolent.data.migrate-only` | `false` | start, migrate (the application's Flyway migrations, then the framework's and the modules' tables) and exit with 0 before any seed, bootstrap or request; the web server takes a free port, and the outbox loop and the job scheduler are off. The one-shot migration step of a deployment, before the host (which then runs with `spring.flyway.enabled=false` and `eolent.data.migrate=false`) |
 | `eolent.data.vendor` | — | `postgresql` or `mysql` when the database must not be asked; unset, the data layer reads it from a connection (the export below sets it from `spring.datasource.url`) |
 
 Each platform module migrates its own tables at startup, with a Flyway history of its own (`eolent_<module>_schema_history`).
@@ -97,6 +97,7 @@ With the jobs module installed (hub ADR 0019, `spec/jobs.md`).
 | `eolent.jobs.poll-interval` | `15s` | how often the scheduler looks for due occurrences, due attempts and stopped instances' attempts |
 | `eolent.jobs.run-retention` | `30d` | ended runs older than this are removed by the host job `Jobs.Runs.Prune` |
 | `eolent.jobs.max-concurrent-attempts` | `16` | attempts this instance runs at the same time |
+| `eolent.jobs.max-concurrent-entries` | `16` | entries of queued jobs this instance works on at the same time, a share of its own beside the attempts above |
 | `eolent.jobs.instance-name` | a random name | names this instance in the runs it owns (the `owner` of a running attempt) |
 
 ## Outgoing calls: `eolent.outgoing-addresses.*`

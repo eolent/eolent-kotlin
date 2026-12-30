@@ -400,7 +400,10 @@ internal object Inputs {
                 listOf("baseAddress" to "--base-address", "auth" to "--auth", "header" to "--header")
             }
         val words = options.flatMap { (input, option) -> Arguments.text(arguments, input)?.let { listOf(option, it) }.orEmpty() }
-        return if (tool == "add_job" && arguments["runPermission"] == false) words + "--no-run-permission" else words
+        if (tool != "add_job") return words
+        val permission = if (arguments["runPermission"] == false) listOf("--no-run-permission") else emptyList()
+        val queue = if (arguments["queue"] == true) listOf("--queue") else emptyList()
+        return words + permission + queue
     }
 
     private val webAuths = setOf("oidc", "own", "proxy")
@@ -460,6 +463,21 @@ internal object Inputs {
                 "the field \"$name\": $notWhole is a whole number"
             }
 
+            else -> {
+                textOptionProblem(name, field)
+            }
+        }
+    }
+
+    private fun textOptionProblem(
+        name: String,
+        field: Map<*, *>,
+    ): String? =
+        when {
+            field["group"].let { it != null && (it !is String || ':' in it) } -> {
+                "the field \"$name\": group is the title of a group: letters, digits and spaces"
+            }
+
             field["reference"].let { it != null && it !is String } -> {
                 "the field \"$name\": reference is an entity name"
             }
@@ -468,7 +486,6 @@ internal object Inputs {
                 null
             }
         }
-    }
 
     // values and default become ":values=A|B:default=A": a code holds neither separator. PascalCase and the length are
     // checked by the command line, which names values too.
@@ -519,6 +536,7 @@ internal object Inputs {
                 (field["reference"] as? String)?.let { append(":ref=").append(it) }
                 (field["values"] as? List<*>)?.let { append(":values=").append(it.joinToString("|")) }
                 (field["default"] as? String)?.let { append(":default=").append(it) }
+                (field["group"] as? String)?.let { append(":group=").append(it) }
             }
         }
 

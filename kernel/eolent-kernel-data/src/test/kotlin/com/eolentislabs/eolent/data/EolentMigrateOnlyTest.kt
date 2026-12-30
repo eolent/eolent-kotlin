@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** The one-shot migration step takes a free port and no outbox loop, and only while it is asked for. */
+/** The one-shot migration step takes a free port and no outbox or job loop, and only while it is asked for. */
 class EolentMigrateOnlyTest {
     private fun environment(vararg properties: Pair<String, String>): StandardEnvironment =
         StandardEnvironment().apply {
@@ -16,10 +16,11 @@ class EolentMigrateOnlyTest {
         }
 
     @Test
-    fun `migrate-only takes a free port and stops the outbox loop, over the application's settings`() {
+    fun `migrate-only takes a free port and stops the outbox and job loops, over the application's settings`() {
         val env = environment("eolent.data.migrate-only" to "true", "server.port" to "8080", "eolent.data.outbox.dispatch" to "true")
         assertEquals("0", env.getProperty("server.port"))
         assertEquals("false", env.getProperty("eolent.data.outbox.dispatch"))
+        assertEquals("false", env.getProperty("eolent.jobs.enabled"))
         assertNull(env.getProperty("eolent.data.migrate"), "the migrations themselves stay on")
     }
 

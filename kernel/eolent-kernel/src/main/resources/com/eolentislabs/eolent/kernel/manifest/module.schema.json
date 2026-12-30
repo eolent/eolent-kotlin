@@ -361,6 +361,11 @@
           }
         },
         "missedRuns": { "enum": ["runOnce", "skip"], "default": "runOnce" },
+        "queue": {
+          "description": "A queued job: it works through entries that the application adds with its changes (spec/jobs.md, section 9).",
+          "type": "boolean",
+          "default": false
+        },
         "runPermission": {
           "description": "A permission declared by this module that lets a person start the job: scope host for a host job, tenant otherwise.",
           "type": "string"

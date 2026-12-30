@@ -59,7 +59,9 @@ application's `src/test/kotlin/`.
 5. **A background job**: `java eolent/Eolent.java job add <Name> --module {{Module}} [--cron "<fields>" --time-zone <zone>]`
    (`add_job`) writes the job (a loop over items that goes on past a failed item and fails the run at the end), its
    test, its registration and its manifest entry with the run permission. The work is safe to run again for the same
-   occurrence. A client of an outside service: `client add <Service> --module {{Module}}` (`add_client`).
+   occurrence. With `--queue` it is a queued job instead, for work that follows a change (send this record): the use
+   case adds an entry with `JobEntries.add(job, key)` inside its unit of work, each entry is one run with that key, and
+   a failed one is run again with the run permission. A client of an outside service: `client add <Service> --module {{Module}}` (`add_client`).
 6. **An operation**: the controller method and its row in `module.json` (method, path, permission, operation id), and
    its permission in `module.json` and the contracts' permission names.
 7. **A permission**: only in `module.json`, named `{{Module}}.<Plural>.<Word>`, and checked where the operation runs.

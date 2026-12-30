@@ -13,3 +13,16 @@ create table contract_label (
     id uuid primary key,
     name varchar(100) not null
 );
+
+create table contract_card (
+    id uuid primary key,
+    tenant_id uuid not null
+);
+create table contract_card_more (
+    card_id uuid primary key,
+    number varchar(50) not null
+);
+create table contract_card_tag (
+    card_id uuid not null,
+    tag varchar(50) not null
+);

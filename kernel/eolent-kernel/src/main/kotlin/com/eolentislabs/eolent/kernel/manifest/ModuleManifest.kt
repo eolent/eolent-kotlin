@@ -259,6 +259,10 @@ public data class ManifestJob(
     val missedRuns: MissedRuns = MissedRuns.RUN_ONCE,
     /** A permission of the same module that lets a person start the job; without it nobody can. */
     val runPermission: String? = null,
+    /** A queued job, which works through the entries the application adds with its changes (hub `spec/jobs.md` section 9). */
+    val queue: Boolean = false,
+    /** Whether the manifest says `missedRuns`, which a queued job must not. */
+    val declaresMissedRuns: Boolean = false,
 ) {
     /** `host`: once for the deployment; `perTenant`: once per active tenant; `boundTenant`: once, in the bound tenant. */
     public enum class Tenancy(

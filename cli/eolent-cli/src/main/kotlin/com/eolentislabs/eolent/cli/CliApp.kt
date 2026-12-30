@@ -56,7 +56,7 @@ class CliApp internal constructor(
         }
     }
 
-    // The commands that add something to a module: an action, a job, a client, the files of a record.
+    // The commands that add something: an action, a job, a client, the files of a record, the Kafka module.
     private fun integration(
         words: String,
         args: Args,
@@ -66,6 +66,7 @@ class CliApp internal constructor(
             "import add" -> ImportAdd(args, workingDirectory).run()
             "action add" -> ActionAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "job add" -> JobAdd(args, workingDirectory).run()
+            "add kafka" -> KafkaAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
@@ -94,7 +95,7 @@ class CliApp internal constructor(
             }
 
             words == "entity soft-delete" -> {
-                SoftDeleteAdd(args, workingDirectory).run()
+                SoftDeleteAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
             words == "entity add" -> {
@@ -238,7 +239,7 @@ class CliApp internal constructor(
     }
 
     companion object {
-        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add", "import add")
+        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add", "import add", "add kafka")
 
         private const val USAGE_ERROR = "usage"
 
@@ -273,11 +274,13 @@ class CliApp internal constructor(
               entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
-                         A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
-                         type one of string, int, long, decimal, bool, date, datetime, guid, secret (a value that is
+                         A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
+                         :group=Title], type one of string, text (long text: 20000 characters, or a length up to 40000, a
+                         textarea, not in the items of a list, never the name of a row), int, long, decimal, bool, date, datetime, guid, secret (a value that is
                          written and never read back; its name ends in Password, Secret, Token, ApiKey or PrivateKey,
                          required is its only option and --ui is refused) (default:
-                         name:string:required:200). A row is named by the first required string field a client
+                         name:string:required:200). group=Title puts a field into a section of that title on the form and
+                         the record page. A row is named by the first required string field a client
                          writes, else by the first optional one (a field of values only when there is no other), else
                          by the --key when it is a number, else by a short id (the last 8 hex digits of its id); ref= names an entity of the same module (a list filter, required
                          only with :required, no foreign key); values= are the PascalCase
@@ -326,24 +329,32 @@ class CliApp internal constructor(
                          keeps the row, hidden; Restore and Purge bring it back or remove it for good. Changes the row, store,
                          use cases, controller, bean, permissions, manifest and tests, and writes a migration for both
                          databases. It never adds a delete (an entity without one is refused), checks every line it changes
-                         before it writes anything, and a repeat changes nothing.
+                         before it writes anything, and a repeat changes nothing. In an application with a web project
+                         the entity's screens are changed too (eolent-web soft-delete): the question, Undo, the Deleted view.
 
               action add <Module> <Entity> <verb> [--collection [--ui]] [--request <field>,...] [--response entity|<Record>]
                          An action on one row: POST /api/v1/<plural>/{id}/actions/<verb> (verb one word or words joined
                          by hyphens; its PascalCase form is not Read, Create, Update or Delete), the permission
                          <Module>.<Plural>.<Verb> after the entity's own, the manifest operation, the use case
                          <Entity><Verb>Action to fill in, and a test with and without the permission. --request fields
-                         are as for entity add without secret, ref=, values=, default= and server; the answer is the entity
+                         are as for entity add without secret, ref=, values=, default=, group= and server; the answer is the entity
                          (with its ETag) or a record of its own (--response RefreshResult).
 
+              add kafka
+                         Adds the optional Kafka module (spec/kafka.md) to the host, with the jobs module it needs: its
+                         dependency, a development broker in compose.yaml and eolent.kafka.* in the dev profile (the events
+                         of the application's modules go to the topic "events"). Reading a topic is configured by hand.
               job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<5 fields>"]
-                         [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission]
+                         [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission] [--queue]
                          A background job (spec/jobs.md, docs/integrations.md): its class in the application layer, its
                          registration, its manifest entry (the module prefix is added to the name) with the run
                          permission <Module>.Jobs.Run (<Module>.HostJobs.Run for a host job), and a test. Without --cron
                          it runs only when started. The job's work must be safe to run again for the same occurrence: it
                          is a loop over items that goes on past a failed item and fails the run at the end. Started by
                          POST /api/v1/jobs/{name}/actions/run (Idempotency-Key), its run read at GET /api/v1/job-runs/{id}.
+                         With --queue it is a queued job (spec/jobs.md section 9): code adds entries with JobEntries and each
+                         entry is one run. It takes no schedule, its tenancy is perTenant or boundTenant, and it has the run
+                         permission, which runs a failed entry again.
               client add <Service> --module <Module> [--base-address <https address>] [--auth none|key|bearer|basic] [--header <name>]
                          A client of an outside service (docs/integrations.md): its interface, its implementation on
                          EolentHttpClients (timeouts, safe retries, a circuit breaker), the setting <Module>.<Service>.
@@ -427,6 +438,7 @@ internal data class Args(
                 "--allow-database",
                 "--lookup",
                 "--no-run-permission",
+                "--queue",
                 "--attachments",
                 "--confirm-migrations",
                 "--no-wait",

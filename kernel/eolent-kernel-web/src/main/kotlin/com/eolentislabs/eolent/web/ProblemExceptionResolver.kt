@@ -9,11 +9,15 @@ import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
+import com.eolentislabs.eolent.kernel.persistence.UniqueRule
+import com.eolentislabs.eolent.kernel.persistence.UniqueRules
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.core.annotation.AnnotatedElementUtils
+import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.ErrorResponse
 import org.springframework.web.HttpMediaTypeNotAcceptableException
@@ -22,6 +26,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException
 import org.springframework.web.bind.MissingRequestHeaderException
 import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.method.HandlerMethod
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.servlet.HandlerExceptionResolver
@@ -29,6 +34,8 @@ import org.springframework.web.servlet.ModelAndView
 import org.springframework.web.servlet.NoHandlerFoundException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import tools.jackson.databind.DatabindException
+import java.lang.reflect.ParameterizedType
+import java.lang.reflect.Type
 
 /**
  * Turns every exception that reaches Spring MVC into a problem details response (hub `spec/error-format.md`): Eolent's
@@ -40,6 +47,8 @@ public class ProblemExceptionResolver(
     private val writer: ProblemWriter,
     /** Records a grant that asked for more than the caller holds (spec/audit.md section 1); absent without an audit stack. */
     private val denied: () -> DeniedAuditRecorder? = { null },
+    /** What the data layer knows of unique violations and their rules; absent without a data layer. */
+    private val unique: () -> UniqueRules? = { null },
 ) : HandlerExceptionResolver {
     private val logger: System.Logger = System.getLogger(ProblemExceptionResolver::class.java.name)
 
@@ -51,15 +60,51 @@ public class ProblemExceptionResolver(
     ): ModelAndView? {
         // The idempotency filter answers a lost race for a key from the winner; the exception has to reach it.
         if (exception is IdempotencyConflictException) return null
-        val problem = problemOf(exception)
+        // Eolent's own exceptions already say what they are; a save outside the unit of work is read here.
+        val violation = exception as? UniqueViolationException ?: if (exception is EolentException) null else unique()?.read(exception)
+        val rule = violation?.let { unique()?.ruleOf(it) }
+        val problem = if (violation != null) duplicate(rule, handler) else problemOf(exception)
         if (problem.type.status >= SERVER_ERROR) {
             // The operation or the handler, not the path: a path can carry identifiers that do not belong in a log.
             val where = AuditOperation.current ?: handler?.toString() ?: "no handler"
-            logger.log(System.Logger.Level.ERROR, "${request.method} $where failed with ${problem.type.code}", exception)
+            val failed = "${request.method} $where failed with ${problem.type.code}"
+            if (violation == null) {
+                logger.log(System.Logger.Level.ERROR, failed, exception)
+            } else {
+                // Without the exception: the database's message holds the values that the caller sent.
+                logger.log(
+                    System.Logger.Level.ERROR,
+                    "$failed: the unique rule ${violation.constraintName} of ${violation.tableName} does not include the tenant",
+                )
+            }
         }
         writer.write(request, response, problem)
         if (exception is PermissionNotHeldException) recordEscalation(request)
         return ModelAndView()
+    }
+
+    // A unique rule that no code of the module answered for (spec/error-format.md section 4a). Properties are named only
+    // when all of them are in what the operation answers, and nothing of the database's own names or values ever is.
+    private fun duplicate(
+        rule: UniqueRule?,
+        handler: Any?,
+    ): Problem {
+        // A fault only where the rule is known to leave the tenant out. Of a rule that is not known the specification says:
+        // "where it does not know the rule, it answers Eolent.Duplicate without properties"; that a unique rule of tenant
+        // data holds the tenant is the duty of the module that writes it.
+        if (rule?.acrossTenants == true) return Problem(PlatformErrors.INTERNAL)
+        val properties = rule?.properties ?: return Problem(PlatformErrors.DUPLICATE)
+        val answered = answeredType(handler)?.let(writer::propertiesOf).orEmpty()
+        if (!answered.containsAll(properties)) return Problem(PlatformErrors.DUPLICATE)
+        return Problem(PlatformErrors.DUPLICATE, mapOf("properties" to properties))
+    }
+
+    // What the handler answers: its declared return type, without the ResponseEntity around it.
+    private fun answeredType(handler: Any?): Type? {
+        val method = (handler as? HandlerMethod)?.method ?: return null
+        val type = method.genericReturnType
+        if (type is ParameterizedType && type.rawType == ResponseEntity::class.java) return type.actualTypeArguments.single()
+        return type.takeUnless { it == Void.TYPE || it == ResponseEntity::class.java }
     }
 
     private fun problemOf(exception: Exception): Problem =

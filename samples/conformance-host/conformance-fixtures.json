@@ -76,6 +76,9 @@
       "localization",
       "groups",
       "jobs",
+      "workQueue",
+      "kafkaOut",
+      "kafkaIn",
       "secretSettings",
       "webhooks",
       "incomingWebhooks",
@@ -94,6 +97,20 @@
     ],
     "culture": "cs",
     "tenancy": "multi"
+  },
+  "kafka": {
+    "commandEnv": "EOLENT_KAFKA_COMMAND",
+    "outTopic": "eolent.out",
+    "inTopic": "eolent.in",
+    "tenantTopic": "eolent.in.a",
+    "eventType": "widgets.widget.created",
+    "inboundType": "conformance.kafka.received",
+    "effectPath": "/api/v1/widgets?filter[name]={marker}"
+  },
+  "workQueue": {
+    "job": "Widgets.Jobs.Queue",
+    "addPath": "/conformance/queue",
+    "maxAttempts": 3
   },
   "jobs": {
     "succeeds": "Widgets.Jobs.Touch",

@@ -254,7 +254,7 @@
                 ]
               },
               "type": {
-                "description": "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
+                "description": "One of string, text, int, long, decimal, bool, date, datetime, guid, secret. A text is a long text: a textarea on the screens, no column of a list, left out of the items of a list by the API, never the name of a row and no key; it takes no values. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
                 "type": [
                   "string",
                   "null"
@@ -268,7 +268,7 @@
                 ]
               },
               "length": {
-                "description": "The longest text, for a string field (default 100).",
+                "description": "The longest text, for a string field (default 100) or a text field (default 20000, at most 40000).",
                 "type": [
                   "integer",
                   "null"
@@ -316,6 +316,13 @@
                 "description": "True for a field that only the module writes (a status it sets, a reference the other side gave, the last error): it is in the answer and in no create or update request, validator, generated sample body or web form; with values and default a new row starts at the default. Not for a secret, a reference (ref) or the field that names a row; the --field form server.",
                 "type": [
                   "boolean",
+                  "null"
+                ]
+              },
+              "group": {
+                "description": "The title of a section of the form and of the record page that holds the field, such as Billing address: letters, digits and single spaces, starting with a letter. Fields with the same title are one section, after the fields without one; the server does not change. Not for a server field; the --field form group=Title.",
+                "type": [
+                  "string",
                   "null"
                 ]
               }
@@ -497,7 +504,7 @@
   },
   {
     "name": "add_job",
-    "description": "Adds a background job to a module (spec/jobs.md): its class in the Application layer (a loop over items that goes on past a failed item and fails the run at the end), a test that builds its JobContext, its registration and its manifest entry, with a run permission that lets a person start it; the first job also wires the jobs module into the host (package, module, scheduler, operations, licence list). The answer\u0027s next steps name the migration, the run endpoint with its Idempotency-Key header and the endpoint that reads a run. The job\u0027s work is then written in the class: through the module\u0027s services, safe to run again for the same occurrence.",
+    "description": "Adds a background job to a module (spec/jobs.md): its class in the Application layer (a loop over items that goes on past a failed item and fails the run at the end), a test that builds its JobContext, its registration and its manifest entry, with a run permission that lets a person start it; the first job also wires the jobs module into the host (package, module, scheduler, operations, licence list). The answer\u0027s next steps name the migration, the run endpoint with its Idempotency-Key header and the endpoint that reads a run. The job\u0027s work is then written in the class: through the module\u0027s services, safe to run again for the same occurrence. With queue, a queued job instead (spec/jobs.md section 9): code adds an entry with a key in the unit of work of a change (IJobEntries), each entry is one run of the class, with its own attempts, and a person holding the run permission runs a failed entry, or all failed entries of the job, again.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -542,6 +549,11 @@
           "description": "Declare the run permission (\u003CModule\u003E.Jobs.Run, or \u003CModule\u003E.HostJobs.Run for a host job) so a person holding it can start the job; false for a job nobody starts by hand.",
           "type": "boolean",
           "default": true
+        },
+        "queue": {
+          "description": "A queued job: one run per entry that code adds, with a key. It takes no cron, timeZone or calendar, its tenancy is perTenant or boundTenant, and runPermission stays true.",
+          "type": "boolean",
+          "default": false
         },
         "prefix": {
           "description": "The prefix of the module\u0027s projects, when two modules share a name.",
@@ -654,7 +666,7 @@
                 ]
               },
               "type": {
-                "description": "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
+                "description": "One of string, text, int, long, decimal, bool, date, datetime, guid, secret. A text is a long text: a textarea on the screens, no column of a list, left out of the items of a list by the API, never the name of a row and no key; it takes no values. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
                 "type": [
                   "string",
                   "null"
@@ -668,7 +680,7 @@
                 ]
               },
               "length": {
-                "description": "The longest text, for a string field (default 100).",
+                "description": "The longest text, for a string field (default 100) or a text field (default 20000, at most 40000).",
                 "type": [
                   "integer",
                   "null"
@@ -716,6 +728,13 @@
                 "description": "True for a field that only the module writes (a status it sets, a reference the other side gave, the last error): it is in the answer and in no create or update request, validator, generated sample body or web form; with values and default a new row starts at the default. Not for a secret, a reference (ref) or the field that names a row; the --field form server.",
                 "type": [
                   "boolean",
+                  "null"
+                ]
+              },
+              "group": {
+                "description": "The title of a section of the form and of the record page that holds the field, such as Billing address: letters, digits and single spaces, starting with a letter. Fields with the same title are one section, after the fields without one; the server does not change. Not for a server field; the --field form group=Title.",
+                "type": [
+                  "string",
                   "null"
                 ]
               }

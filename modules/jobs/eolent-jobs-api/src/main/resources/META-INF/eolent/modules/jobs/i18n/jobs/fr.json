@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "Tâche déjà en cours d’exécution",
-  "Jobs.Runs.AlreadyRunning.Detail": "La tâche {job} a une exécution en cours. Attendez qu’elle se termine, puis relancez-la."
+  "Jobs.Runs.AlreadyRunning.Detail": "La tâche {job} a une exécution en cours. Attendez qu’elle se termine, puis relancez-la.",
+  "Jobs.Runs.QueuedJob.Title": "La tâche traite une file d’attente",
+  "Jobs.Runs.QueuedJob.Detail": "La tâche {job} traite sa file d’attente et ne peut pas être lancée à la main.",
+  "Jobs.Runs.NotFailed.Title": "L’entrée n’a pas échoué",
+  "Jobs.Runs.NotFailed.Detail": "Seule une entrée qui a échoué peut être relancée."
 }

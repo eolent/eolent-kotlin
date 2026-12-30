@@ -96,7 +96,9 @@ internal object ToolSpecs {
                             "name" to optional("The field name: letters and digits, starting with a letter.", "string"),
                             "type" to
                                 optional(
-                                    "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret " +
+                                    "One of string, text, int, long, decimal, bool, date, datetime, guid, secret. text " +
+                                        "is long text: a textarea on the form, left out of the items of a list by the API, " +
+                                        "never the name of a row and never a key. A secret " +
                                         "is a value of the record that is written and never read (hub spec/settings.md " +
                                         "section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, " +
                                         "ignoring case (or is one of these), it takes no other field option but required, " +
@@ -105,7 +107,12 @@ internal object ToolSpecs {
                                     "string",
                                 ),
                             "required" to optional("True when a value is required (default false).", "boolean"),
-                            "length" to optional("The longest text, for a string field (default 100).", "integer"),
+                            "length" to
+                                optional(
+                                    "The longest text, for a string field (default 100) or a text field (default 20000, at " +
+                                        "most 40000).",
+                                    "integer",
+                                ),
                             "precision" to optional("The number of digits of a decimal field (default 18).", "integer"),
                             "scale" to
                                 optional(
@@ -128,6 +135,13 @@ internal object ToolSpecs {
                                     "items" to mapOf("type" to "string"),
                                 ),
                             "default" to optional("With values: the value a create without the field starts at.", "string"),
+                            "group" to
+                                optional(
+                                    "The title of the group of the field on the screens, for example Billing address: letters, " +
+                                        "digits and single spaces. Fields of one title are shown together, the rest come first. " +
+                                        "Not for a server field.",
+                                    "string",
+                                ),
                             "server" to
                                 optional(
                                     "True for a field that only the module writes (a status it sets, a reference the other side " +
@@ -539,7 +553,9 @@ internal object ToolSpecs {
                     "(<Module>.HostJobs.Run for a host job) and a test that builds its JobContext; the jobs module is in the host " +
                     "from eolent new. The next steps name the run endpoint with its Idempotency-Key header and the endpoint that " +
                     "reads a run. Write the job's work in the class through the module's use cases, safe to run again for the " +
-                    "same occurrence.",
+                    "same occurrence. With queue, a queued job instead (spec/jobs.md section 9): code adds an entry with a key " +
+                    "in the unit of work of a change (JobEntries), each entry is one run of the class, with its own attempts, and " +
+                    "a person holding the run permission runs a failed entry, or all failed entries of the job, again.",
                 schema(
                     mapOf(
                         "module" to text(MODULE),
@@ -559,6 +575,13 @@ internal object ToolSpecs {
                                 "description" to "Declare the run permission so a person holding it can start the job.",
                                 "type" to "boolean",
                                 "default" to true,
+                            ),
+                        "queue" to
+                            mapOf(
+                                "description" to "A queued job: one run per entry that code adds, with a key. It takes no cron, " +
+                                    "timeZone or calendar, its tenancy is perTenant or boundTenant, and runPermission stays true.",
+                                "type" to "boolean",
+                                "default" to false,
                             ),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),
