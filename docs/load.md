@@ -70,7 +70,7 @@ Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,
 | `duplicates` | 0.4 s | 457 MB (106 MB) |
 | the counting pass of `run` with overwrite | 17 s | 463 MB (147 MB) |
 
-- The first run waits for the database, not for the tool: every record is created by the application's own create, one row at a time, in about a dozen statements each in this test application. Of its 41 minutes the program used the processor for 5. It loaded about 90 rows a second here; an idle machine will be faster (not measured).
+- The first run waits for the database: every record is created by the application's own create, one row at a time. The table was measured when a row also cost the load a dozen statements of its own. Since then a batch is written without a savepoint per row and the load's own tables once per batch: an invoice of this test application costs about 3 round trips (its create's own statements) instead of 12. The first run was not measured again with 200,000 invoices; with 5,000 on the same busy machine it took 37 to 50 s instead of 44 to 170 s. A run with nothing changed no longer reads record by record.
 - Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
 - What does grow: `duplicates` keeps the rows of the entities that have a merge rule, and the report and `check` keep the rows that were marked or rejected.
 
