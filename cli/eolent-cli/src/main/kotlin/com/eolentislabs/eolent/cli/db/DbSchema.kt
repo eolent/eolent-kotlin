@@ -114,6 +114,9 @@ internal data class DbColumn(
     /** The database sets the value on every change (`ON UPDATE CURRENT_TIMESTAMP(6)`): it can be the version of a row. */
     var maintained = false
 
+    /** The database writes the column itself on every change, at any precision. */
+    var changesItself = false
+
     /** A date column that holds, or defaults to, a zero date such as `0000-00-00`. */
     var zeroDates = false
 
