@@ -114,11 +114,16 @@ class UniqueRulesContractTest
                 assertFalse(rule.acrossTenants)
                 assertNull(rules.ruleOf(UniqueViolationException("ux_nothing", tableName = "contract_label")))
                 assertNull(rules.ruleOf(UniqueViolationException(null)))
+                // An index added after the table was read is known all the same.
+                jdbc.execute("create unique index ux_contract_label_later on contract_label (id, name)")
+                val later = UniqueViolationException("ux_contract_label_later", tableName = "contract_label")
+                assertEquals(listOf("id", "name"), rules.ruleOf(later)?.properties)
                 // A server that names no table: the name is of one rule only.
                 assertEquals(listOf("name"), rules.ruleOf(UniqueViolationException("ux_contract_label_name"))?.properties)
             } finally {
                 val on = if (ContractDatabase.isMySql) " on contract_label" else ""
                 jdbc.execute("drop index ux_contract_label_name$on")
+                jdbc.execute("drop index ux_contract_label_later$on")
             }
         }
 
@@ -127,7 +132,6 @@ class UniqueRulesContractTest
             jdbc.execute("create unique index ux_card_number on contract_card_more (number)")
             jdbc.execute("create unique index ux_card_tag on contract_card_tag (tag)")
             jdbc.execute("create unique index ux_card_tag_own on contract_card_tag (card_id, tag)")
-            // Read here, after the indexes: the shared one keeps what it read of a table.
             val several = TenancyOptions(mode = TenancyMode.MULTI)
             val rules = CatalogUniqueRules({ factory }, { dataSource }, { several })
             try {

@@ -51,6 +51,22 @@ public class JdbcDepartmentStore(
             .query(Int::class.java)
             .single()
 
+    override fun findActiveByNames(
+        normalizedNames: List<String>,
+        among: Set<UUID>?,
+    ): List<Department> {
+        if (normalizedNames.isEmpty() || among?.isEmpty() == true) return emptyList()
+        val ids = among.orEmpty().map(vendor::uuid)
+        val restriction = if (among == null) "" else " and id in (${marks(ids.size)})"
+        return jdbc
+            .sql("$SELECT where tenant_id = ? and is_active = ? and normalized_name in (${marks(normalizedNames.size)})$restriction")
+            .params(listOf(tenant(), true) + normalizedNames + ids)
+            .query(::department)
+            .list()
+    }
+
+    private fun marks(count: Int): String = List(count) { "?" }.joinToString()
+
     override fun add(department: Department) {
         jdbc
             .sql(
