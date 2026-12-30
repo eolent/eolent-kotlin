@@ -73,15 +73,16 @@ class ModuleAddTest {
         assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Category").first)
         assertEquals(0, eolent(app, "entity", "add", "VATClass", "--module", "Tracker").first)
         assertEquals(0, eolent(app, "entity", "add", "Day", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Quiz", "--module", "Tracker").first)
         assertEquals(0, eolent(app, "entity", "add", "Box", "--module", "Tracker", "--plural", "Boxs").first)
         val (code, repeat) = eolent(app, "entity", "add", "Box", "--module", "Tracker")
         assertEquals(0, code, repeat.toString())
         assertEquals(setOf("skipped"), statuses(repeat))
         val plurals =
-            listOf("Category", "VATClass", "Day", "Box").map {
+            listOf("Category", "VATClass", "Day", "Quiz", "Box").map {
                 mapper.readTree(app.resolve("modules/tracker/entities/$it.json").readText())["plural"].asString()
             }
-        assertEquals(listOf("Categories", "VATClasses", "Days", "Boxs"), plurals)
+        assertEquals(listOf("Categories", "VATClasses", "Days", "Quizzes", "Boxs"), plurals)
     }
 
     @Test

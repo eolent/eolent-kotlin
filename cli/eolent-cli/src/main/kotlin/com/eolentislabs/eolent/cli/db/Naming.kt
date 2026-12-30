@@ -92,7 +92,12 @@ internal object Naming {
     fun plural(name: String): String =
         when {
             name.length > 1 && name.endsWith('y') && name[name.length - 2] !in VOWELS -> name.dropLast(1) + "ies"
+
+            // Quiz: Quizzes, but Waltz: Waltzes.
+            name.length > 1 && name.endsWith('z') && name[name.length - 2] in VOWELS -> name + "zes"
+
             listOf("s", "x", "z", "ch", "sh").any(name::endsWith) -> name + "es"
+
             else -> name + "s"
         }
 
