@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.Naming
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ArrayNode
@@ -8,6 +9,8 @@ import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import kotlin.io.path.name
+import kotlin.io.path.readText
 
 /** The application in the current folder, from the eolent.json that `eolent new` wrote. */
 internal data class Application(
@@ -139,6 +142,24 @@ internal class FilePlan(
 
     val conflicts: Int get() = steps.count { it.status == FAILED }
 
+    /** Adds [lines] below the line [anchor] that `eolent new` wrote into [file], unless they are there. */
+    fun anchored(
+        file: String,
+        anchor: String,
+        lines: List<String>,
+    ) {
+        val path = root.resolve(file)
+        if (!Files.isRegularFile(path)) return fail(file, "$file is missing")
+        val text = Files.readString(path)
+        if (lines.all { it in text.lines() }) return change(file, text.toByteArray(), "")
+        if (text.lines().none { it.trim() == anchor }) {
+            return fail(file, "$file has no line '$anchor': add these lines by hand: ${lines.joinToString("; ")}")
+        }
+        val missing = lines.filter { it !in text.lines() }
+        val result = text.lines().flatMap { line -> if (line.trim() == anchor) listOf(line) + missing else listOf(line) }.joinToString("\n")
+        change(file, result.toByteArray(), "the module's lines below '$anchor'")
+    }
+
     fun template(
         name: String,
         engine: TemplateEngine,
@@ -215,9 +236,8 @@ internal class ModuleAdd(
             listOf("domain", "contracts", "application", "infrastructure", "api", "").map { layer ->
                 "include(\":modules:${module.kebab}:${module.kebab}${if (layer.isEmpty()) "" else "-$layer"}\")"
             }
-        anchored(plan, "settings.gradle.kts", SETTINGS_ANCHOR, includes)
-        anchored(
-            plan,
+        plan.anchored("settings.gradle.kts", SETTINGS_ANCHOR, includes)
+        plan.anchored(
             "build.gradle.kts",
             BUILD_ANCHOR,
             listOf("    implementation(project(\":modules:${module.kebab}:${module.kebab}\"))"),
@@ -227,34 +247,16 @@ internal class ModuleAdd(
         return EntityAdd(args, workingDirectory, module, manifest, plan, COMMAND, tool).run()
     }
 
-    private fun anchored(
-        plan: FilePlan,
-        file: String,
-        anchor: String,
-        lines: List<String>,
-    ) {
-        val path = workingDirectory.resolve(file)
-        if (!Files.isRegularFile(path)) return plan.fail(file, "$file is missing")
-        val text = Files.readString(path)
-        if (lines.all { it in text.lines() }) return plan.change(file, text.toByteArray(), "")
-        if (text.lines().none { it.trim() == anchor }) {
-            return plan.fail(file, "$file has no line '$anchor': add these lines by hand: ${lines.joinToString("; ")}")
-        }
-        val missing = lines.filter { it !in text.lines() }
-        val result = text.lines().flatMap { line -> if (line.trim() == anchor) listOf(line) + missing else listOf(line) }.joinToString("\n")
-        plan.change(file, result.toByteArray(), "the module's lines below '$anchor'")
-    }
-
     private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
 
-    private companion object {
-        const val COMMAND = "module add"
+    companion object {
+        private const val COMMAND = "module add"
 
         /** `module`, `add`, the name. */
-        const val WORDS = 3
+        private const val WORDS = 3
         const val SETTINGS_ANCHOR = "// The modules of this application (eolent module add writes their includes below this line)."
         const val BUILD_ANCHOR = "// The modules of this application (eolent module add writes one line per module below this one)."
-        val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
+        private val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
     }
 }
 
@@ -282,10 +284,31 @@ internal class EntityAdd(
     private var attachmentsNext: List<String> = emptyList()
     private var imported = AddedImport()
 
+    /**
+     * The plural an entity that is there already was written with: the default is for a new entity only. It is in the
+     * entity's definition; where that file is gone, the controller that lists the entity has it in its name.
+     */
+    private fun recordedPlural(entity: String): String? {
+        val app = knownModule?.app ?: Application.at(workingDirectory) ?: return null
+        val module = knownModule ?: args.option("module")?.let { ModuleNames(it, app) } ?: return null
+        if (!entity.all(Char::isLetterOrDigit)) return null
+        val definition = workingDirectory.resolve(EntityDefinitions.path(module, entity))
+        if (Files.isRegularFile(definition)) return Manifests.read(definition)?.get("plural")?.asString()
+        val api = app.root.resolve("modules/${module.kebab}/${module.kebab}-api/src/main/kotlin/${module.pkg.replace('.', '/')}/api")
+        if (!Files.isDirectory(api)) return null
+        val controllers = Files.list(api).use { files -> files.filter { it.name.endsWith("Controller.kt") }.sorted().toList() }
+        // A list of an entity with long text answers items of its own.
+        val listed = listOf("): ListPage<$entity> ", "): ListPage<${entity}ListItem> ")
+        return controllers
+            .firstOrNull { controller -> controller.readText().let { text -> listed.any { it in text } } }
+            ?.name
+            ?.removeSuffix("Controller.kt")
+    }
+
     @Suppress("CyclomaticComplexMethod")
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
-        val plural = args.option("plural") ?: entity?.let { "${it}s" }
+        val plural = args.option("plural") ?: entity?.let { recordedPlural(it) ?: Naming.plural(it) }
         val parsed = fields()
         val ownedProblem = if (parsed.second == null) ownedProblem(parsed.first) else null
         val (fields, key, fieldProblem) =
@@ -310,8 +333,8 @@ internal class EntityAdd(
                     )}): eolent module add ${module.pascal} first",
                 )
         keyIndexProblem(module, entity!!, key)?.let { return failed(it) }
-        val code = EntityCode(entity, fields, key, owned)
-        val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
+        val code = EntityCode(entity, fields, ApiRoute.of(manifest, entity, plural!!), key, owned)
+        val (definition, definitionProblem) = definition(module, manifest, entity, plural, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
         val definitionPath = EntityDefinitions.path(module, entity)
         // The default of --import is for a new entity only: a repeat of entity add keeps what the entity has.
@@ -436,22 +459,21 @@ internal class EntityAdd(
                 DefinitionReader.referred(module, manifest, it)
             }
         val values =
-            module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values() +
+            module.values() + names(module, entity, plural, code.route) + code.values() + operations.values() + tests.values() +
                 KeyErrors.values(
                     module,
                     plural,
                     code.key,
                 ) + Lookups.values(rows) + ("PositionSize" to "${code.name.positionSize(lookup)}") +
                 deletedValues(operations.softDelete) +
-                ownedValues(module, plural, tests)
+                ownedValues(module, plural, tests) + listItemValues(entity, fields, operations.softDelete)
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
-        Manifests.addEntity(manifest, module, entity, plural, operations, code.secrets.map { it.name }, owned)
+        Manifests.addEntity(manifest, module, entity, plural, code.route, operations, code.secrets.map { it.name }, owned)
         val keyTaken = code.key?.takeIf { operations.create || operations.update }?.let { KeyErrors(module, entity, plural, it) }
         keyTaken?.let { Manifests.addError(manifest, it.code, it.description) }
         if (attachments) {
-            val path = EntityDefinitions.apiPath(plural)
             attachmentsNext =
                 Attachments.plan(
                     plan,
@@ -460,7 +482,6 @@ internal class EntityAdd(
                     manifest,
                     entity,
                     plural,
-                    path,
                     ReferredEntity(entity, plural, fields, code.key?.field?.name, owned),
                     writeManifest = false,
                 ) { DefinitionReader.referred(module, manifest, it) }
@@ -507,6 +528,8 @@ internal class EntityAdd(
             there.get("importKey")?.let { definition.put("importKey", it.asString()) }
         }
         if (there?.get("attachments")?.asBoolean() == true) definition.put("attachments", true)
+        // --attachments on an entity that exists: the files step marks its definition; no second write of the same file.
+        if (attachments && there != null && there == definition.deepCopy().without("attachments")) return
         plan.add(path, if (there == definition) Files.readAllBytes(file) else EntityDefinitions.text(definition))
     }
 
@@ -599,6 +622,8 @@ internal class EntityAdd(
             setOfNotNull(
                 "Lookup".takeIf { lookup },
                 "Secrets".takeIf { code.secrets.isNotEmpty() },
+                // The controller declares a class of its own that needs the types of the fields.
+                "OwnTypes".takeIf { code.secrets.isNotEmpty() || fields.any { it.long } },
                 "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
                 "References".takeIf { references },
                 "Filters".takeIf { references || owned != null },
@@ -664,6 +689,7 @@ internal class EntityAdd(
                 "the web screens have no write-only input yet, so --ui cannot write the screens of an entity with a secret field; leave out --ui"
         }
         uiProblem(module.app)?.let { return null to it }
+        if (args.flag("ui")) tool!!.fieldsProblem(fields)?.let { return null to it }
         return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
             // A lookup: its references are a select of all its rows.
             if (lookup) it.first?.put("lookup", true)
@@ -742,16 +768,17 @@ internal class EntityAdd(
         module: ModuleNames,
         entity: String,
         plural: String,
+        route: ApiRoute,
     ): Map<String, String> {
         val table = tableOf(module, entity)
         return mapOf(
             "Entity" to entity,
-            "entity" to entity.replaceFirstChar { it.lowercase(Locale.ROOT) },
+            "entity" to route.variable,
             "entityWords" to EntityNames.words(entity).joinToString(" "),
             "Plural" to plural,
             "plural" to plural.replaceFirstChar { it.lowercase(Locale.ROOT) },
             "pluralWords" to EntityNames.words(plural).joinToString(" "),
-            "path" to EntityNames.words(plural).joinToString("-"),
+            "path" to route.path,
             "operationPrefix" to EntityNames.camel(module.kebab) + plural,
             "table" to table,
             "MigrationVersion" to Migrations.version(workingDirectory, table).toString(),
@@ -910,6 +937,7 @@ internal object Manifests {
         module: ModuleNames,
         entity: String,
         plural: String,
+        route: ApiRoute,
         operations: EntityOperations = EntityOperations(),
         sensitive: List<String> = emptyList(),
         owned: String? = null,
@@ -937,8 +965,8 @@ internal object Manifests {
         if (sensitive.isNotEmpty()) sensitive.forEach(declared.putArray("sensitiveProperties")::add)
         addOnce(manifest.withArray("entities"), "name", declared)
         val prefix = EntityNames.camel(module.kebab) + plural
-        val path = "/api/v1/${EntityNames.words(plural).joinToString("-")}"
-        val item = "$path/{${entity.replaceFirstChar { it.lowercase(Locale.ROOT) }}Id}"
+        val path = route.collection
+        val item = route.item
         val all =
             listOfNotNull(
                 listOf("List", "GET", path, "Read"),

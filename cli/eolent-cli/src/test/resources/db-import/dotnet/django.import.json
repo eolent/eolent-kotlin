@@ -1,0 +1,526 @@
+{
+  "formatVersion": 1,
+  "module": "Shop",
+  "database": "postgresql",
+  "serverVersion": "18.7",
+  "schema": "public",
+  "django": true,
+  "compatibility": [
+    {
+      "id": "insertsWithoutColumnList",
+      "question": "Does any code insert without a column list (INSERT INTO t VALUES (...)) or read by column position (SELECT * mapped by index)? A new column breaks both.",
+      "answer": "safe",
+      "why": "Django's ORM names every column it reads and writes. Only SQL written by hand in the application (raw(), cursor.execute()) can differ: look for it."
+    },
+    {
+      "id": "ormDropsUnknownColumns",
+      "question": "Does the other application's ORM compare its model with the database and drop or refuse columns it does not know (schema update, push or validate at deploy)?",
+      "answer": "safe",
+      "why": "Django's migrations compare the models with the earlier migrations, never with the database, so they do not see a column that was added beside them."
+    },
+    {
+      "id": "copiesByPosition",
+      "question": "Does any report, ETL job or replication copy these tables by column position or with a fixed column list?",
+      "answer": null,
+      "why": null
+    },
+    {
+      "id": "triggers",
+      "question": "Are there triggers on these tables that filling the new column would fire with an effect that matters?",
+      "answer": null,
+      "why": null
+    }
+  ],
+  "entities": [
+    {
+      "name": "Address",
+      "plural": "Addresses",
+      "root": "directory_address",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "street"
+    },
+    {
+      "name": "Client",
+      "plural": "Clients",
+      "root": "directory_party",
+      "requiredParts": [
+        "directory_client"
+      ],
+      "optionalParts": [
+        {
+          "table": "directory_individual",
+          "chosenBy": "partyType",
+          "value": "IN"
+        },
+        {
+          "table": "directory_organisation",
+          "chosenBy": "partyType",
+          "value": "OR"
+        }
+      ],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "title"
+    },
+    {
+      "name": "Vendor",
+      "plural": "Vendors",
+      "root": "directory_party",
+      "requiredParts": [
+        "directory_vendor"
+      ],
+      "optionalParts": [
+        {
+          "table": "directory_individual",
+          "chosenBy": "partyType",
+          "value": "IN"
+        },
+        {
+          "table": "directory_organisation",
+          "chosenBy": "partyType",
+          "value": "OR"
+        }
+      ],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "title"
+    },
+    {
+      "name": "Party",
+      "plural": "Parties",
+      "root": "directory_party",
+      "requiredParts": [],
+      "optionalParts": [],
+      "rootOnly": true,
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "title",
+      "note": "every row of the root, read-only, for references to the record itself"
+    }
+  ],
+  "tables": [
+    {
+      "table": "auth_user",
+      "decision": "skip",
+      "reason": "Django's own table",
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 8192,
+      "columns": []
+    },
+    {
+      "table": "directory_address",
+      "decision": "import",
+      "reason": null,
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 8192,
+      "key": {
+        "column": "id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "party_id_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "reference",
+          "property": "partyId",
+          "type": "guid",
+          "references": {
+            "table": "directory_party",
+            "enforced": true
+          },
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "street",
+          "databaseType": "character varying(200)",
+          "nullable": false,
+          "use": "field",
+          "property": "street",
+          "type": "string",
+          "length": 200,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "directory_client",
+      "decision": "import",
+      "reason": null,
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_ptr_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "party_ptr_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        },
+        {
+          "column": "credit_limit",
+          "databaseType": "numeric(10,2)",
+          "nullable": false,
+          "use": "field",
+          "property": "creditLimit",
+          "type": "decimal",
+          "precision": 10,
+          "scale": 2,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "api_token",
+          "databaseType": "character varying(64)",
+          "nullable": true,
+          "use": "secret",
+          "reason": "looks like a secret: left out of the API"
+        }
+      ]
+    },
+    {
+      "table": "directory_individual",
+      "decision": "import",
+      "reason": null,
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_id_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "party_id_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        },
+        {
+          "column": "born",
+          "databaseType": "date",
+          "nullable": true,
+          "use": "field",
+          "property": "born",
+          "type": "date"
+        }
+      ]
+    },
+    {
+      "table": "directory_organisation",
+      "decision": "import",
+      "reason": null,
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_id_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "party_id_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        },
+        {
+          "column": "trade_no",
+          "databaseType": "character varying(20)",
+          "nullable": false,
+          "use": "field",
+          "property": "tradeNo",
+          "type": "string",
+          "length": 20,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "directory_party",
+      "decision": "import",
+      "reason": null,
+      "rows": 4,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "rowsWithoutPart": 0,
+      "columns": [
+        {
+          "column": "id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "title",
+          "databaseType": "character varying(200)",
+          "nullable": false,
+          "use": "field",
+          "property": "title",
+          "type": "string",
+          "length": 200,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "party_type",
+          "databaseType": "character varying(2)",
+          "nullable": false,
+          "use": "field",
+          "property": "partyType",
+          "type": "string",
+          "length": 2,
+          "codes": [
+            {
+              "value": "IN",
+              "name": null
+            },
+            {
+              "value": "OR",
+              "name": null
+            }
+          ],
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "date_created",
+          "databaseType": "timestamp with time zone",
+          "nullable": false,
+          "use": "field",
+          "property": "dateCreated",
+          "type": "datetime",
+          "timestamp": {
+            "as": "createdAt",
+            "confirmed": null
+          },
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "date_modified",
+          "databaseType": "timestamp with time zone",
+          "nullable": false,
+          "use": "field",
+          "property": "dateModified",
+          "type": "datetime",
+          "timestamp": {
+            "as": "updatedAt",
+            "confirmed": null
+          },
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "owner_id",
+          "databaseType": "integer",
+          "nullable": true,
+          "use": "skip",
+          "reason": "foreign key to auth_user: it refers to a table that is not imported (import that table too to get a reference); its value is the other application's key and is not shown"
+        }
+      ]
+    },
+    {
+      "table": "directory_vendor",
+      "decision": "import",
+      "reason": null,
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_ptr_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "party_ptr_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        },
+        {
+          "column": "payment_days",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "field",
+          "property": "paymentDays",
+          "type": "int",
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "django_content_type",
+      "decision": "skip",
+      "reason": "Django's own table",
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 8192,
+      "columns": []
+    },
+    {
+      "table": "django_migrations",
+      "decision": "skip",
+      "reason": "Django's own table",
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 16384,
+      "columns": []
+    },
+    {
+      "table": "django_session",
+      "decision": "skip",
+      "reason": "Django's own table",
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 16384,
+      "columns": []
+    }
+  ],
+  "space": {
+    "note": "An estimate of the disk space the fill needs beyond what the tables use now (the transaction log, and on SQL Server the rewrite of a rowversion step, come on top).",
+    "extraBytes": 32948,
+    "tables": [
+      {
+        "table": "directory_address",
+        "rows": 0,
+        "bytes": 8192,
+        "extraBytes": 8192
+      },
+      {
+        "table": "directory_party",
+        "rows": 4,
+        "bytes": 24576,
+        "extraBytes": 24756
+      }
+    ]
+  },
+  "grants": [
+    "CREATE SCHEMA eolent AUTHORIZATION eolent_app;",
+    "GRANT USAGE ON SCHEMA \"public\" TO eolent_app;",
+    "GRANT SELECT ON \"public\".\"directory_address\" TO eolent_app;",
+    "GRANT SELECT ON \"public\".\"directory_client\" TO eolent_app;",
+    "GRANT SELECT ON \"public\".\"directory_individual\" TO eolent_app;",
+    "GRANT SELECT ON \"public\".\"directory_organisation\" TO eolent_app;",
+    "GRANT SELECT ON \"public\".\"directory_party\" TO eolent_app;",
+    "GRANT SELECT ON \"public\".\"directory_vendor\" TO eolent_app;"
+  ],
+  "risks": [
+    "Adding a column changes someone else's table: back up first and run the script against a copy, with the other application's own tests, before the real database.",
+    "The other application does not check the version: a form it opened before a change made here and saved after it overwrites that change without a word. One program should write a table at a time.",
+    "Changes the other application makes are not in the audit log and are not published as events. Rules that only its code enforces are not in the schema and are not enforced here.",
+    "The database lets anyone who may update a table change eolent_id, which breaks links to the record. Eolent adds no trigger against it; generated code never writes the column.",
+    "A foreign key never appears as a key of the database in the API; a column that holds one to a table that is not imported is left out.",
+    "The version is PostgreSQL's xmin: every update changes it, also one that changes nothing (a needless 412), and a dump and restore gives every row a new one.",
+    "Django: dumpdata and loaddata do not carry eolent_id, so rows loaded again get new identifiers; only a copy of the database keeps them. Defaults in the models are not in the database: each required column needs an answer. A form that was opened in the Django application before a change here, and is saved after it, writes its old values over the change without a warning."
+  ],
+  "problems": []
+}

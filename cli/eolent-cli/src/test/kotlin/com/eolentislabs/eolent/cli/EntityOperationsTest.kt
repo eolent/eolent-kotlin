@@ -192,7 +192,7 @@ class EntityOperationsTest {
 
     @Test
     fun `entity soft-delete turns a hard delete into the one entity add writes, and a repeat changes nothing`() {
-        converts("--field", "title:string:required:100", "--delete", "--delete-permission", "Moderate")
+        converts("--field", "title:string:required:100", "--field", "body:text", "--delete", "--delete-permission", "Moderate")
     }
 
     @Test
@@ -203,6 +203,12 @@ class EntityOperationsTest {
         val answer = controller.substring(controller.indexOf("\ndata class Comment("))
         assertTrue("val deletedAt: Instant? = null," in answer && "val deletedBy: UUID? = null," in answer, answer)
         assertTrue("updatedAt, deletedAt, deletedBy)" in answer, answer)
+    }
+
+    @Test
+    fun `with a secret and a long text the item of the list shows the deletion too, also after entity soft-delete`() {
+        val secret = arrayOf("--field", "title:string:required:100", "--field", "apiToken:secret", "--field", "body:text")
+        converts(*secret, "--delete", only = "CommentsController.kt")
     }
 
     private fun converts(
