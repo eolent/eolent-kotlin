@@ -37,14 +37,13 @@ internal class AttachmentsAdd(
             operations.firstOrNull { it["operationId"]?.asString().orEmpty().endsWith("List") }
                 ?: return failed("module.json has no list operation of $entity: not an entity made by eolent entity add")
         val plural = list["permission"].asString().split('.')[1]
-        val path = list["path"].asString().removePrefix("/api/v1/")
         if (operations.none { it["method"]?.asString() == "PATCH" && it["permission"]?.asString() == "${names.pascal}.$plural.Update" }) {
             return failed("$entity: ${Attachments.NEEDS_UPDATE}")
         }
         val plan = FilePlan(workingDirectory, args.dryRun)
         val referred = DefinitionReader.referred(names, manifest, entity)
         val next =
-            Attachments.plan(plan, workingDirectory, names, manifest, entity, plural, path, referred) {
+            Attachments.plan(plan, workingDirectory, names, manifest, entity, plural, referred) {
                 DefinitionReader.referred(names, manifest, it)
             }
         plan.commit(COMMAND)?.let { return it }
@@ -87,12 +86,11 @@ internal object Attachments {
         manifest: ObjectNode,
         entity: String,
         plural: String,
-        path: String,
         referred: ReferredEntity,
         writeManifest: Boolean = true,
         referredOf: (String) -> ReferredEntity,
     ): List<String> {
-        val variable = ApiNames.variable(manifest, entity)
+        val route = ApiRoute.of(manifest, entity, plural)
         val prefix = EntityNames.camel(module.kebab) + entity + "Files"
         val tests = ReferenceTests(referred, module.pkg, create = false, referredOf)
         val seeded = Isolation.seeded(module.app)
@@ -100,15 +98,15 @@ internal object Attachments {
             module.values() + tests.values() +
                 mapOf(
                     "Entity" to entity,
-                    "entity" to variable,
+                    "entity" to route.variable,
                     "entityWords" to EntityNames.words(entity).joinToString(" "),
                     "Plural" to plural,
                     "plural" to plural.replaceFirstChar { it.lowercase(Locale.ROOT) },
-                    "path" to path,
+                    "path" to route.path,
                     "operationPrefix" to prefix,
                 )
         plan.template("attachments", TemplateEngine(values, tests.flags() + Isolation.flags(seeded, EntityOperations())))
-        addToManifest(manifest, module, entity, plural, path, prefix)
+        addToManifest(manifest, module, entity, plural, route, prefix)
         if (writeManifest) {
             plan.change(
                 root.relativize(module.manifest).toString(),
@@ -121,7 +119,7 @@ internal object Attachments {
         return listOfNotNull(
             Isolation.hint(module.app, seeded),
             "a person with ${module.pascal}.$plural.Read lists and downloads the files of a $entity " +
-                "(GET /api/v1/$path/{${variable}Id}/files), one with ${module.pascal}.$plural.Update adds and removes them",
+                "(GET ${route.item}/files), one with ${module.pascal}.$plural.Update adds and removes them",
             "when a $entity has a state in which it refuses an update, refuse its files in that state too: ${entity}FilesController.owner",
             "deleting a $entity through the unit of work removes its files; where rows go another way (SQL) call RecordFiles.removeAll",
             "the files are kept in a folder (eolent.files.folder; ./files under the dev profile): deploy/compose.yaml " +
@@ -136,10 +134,10 @@ internal object Attachments {
         module: ModuleNames,
         entity: String,
         plural: String,
-        path: String,
+        route: ApiRoute,
         prefix: String,
     ) {
-        val item = "/api/v1/$path/{${ApiNames.variable(manifest, entity)}Id}/files"
+        val item = "${route.item}/files"
         val read = "${module.pascal}.$plural.Read"
         val update = "${module.pascal}.$plural.Update"
         val operations = manifest.withArray("operations")
