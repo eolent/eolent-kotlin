@@ -36,7 +36,11 @@
       "name": "conformance widget, changed"
     },
     "permission": "Widgets.Widgets.Create",
-    "sortProperty": "name"
+    "sortProperty": "name",
+    "jsonField": {
+      "property": "attributes",
+      "maxLength": 5000
+    }
   },
   "externalGrants": {
     "managedOperations": [

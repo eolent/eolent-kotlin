@@ -14,6 +14,7 @@ import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -52,6 +53,17 @@ import java.util.UUID
 data class Widget(
     val id: UUID,
     val name: String,
+    /** A JSON field (hub spec/api-conventions.md section 4): an object of any shape. */
+    val attributes: JsonField?,
+    val version: String,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+)
+
+/** A widget in a list: without the JSON field, which only the read of one widget returns. */
+data class WidgetListItem(
+    val id: UUID,
+    val name: String,
     val version: String,
     val createdAt: Instant,
     val updatedAt: Instant,
@@ -63,6 +75,7 @@ data class Widget(
 open class WidgetRow(
     @field:Id open var id: UUID = UUID(0, 0),
     @field:Column(nullable = false, length = 200) open var name: String = "",
+    @field:Column open var attributes: JsonField? = null,
     @field:Column(nullable = false, length = 64) open var etag: String = "",
     @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
@@ -73,7 +86,7 @@ open class WidgetRow(
     open var lockVersion: Long = 0
 
     // Open, like every member of an entity, so Hibernate can make lazy proxies of it.
-    open fun toWidget(): Widget = Widget(id, name, etag, createdAt, updatedAt)
+    open fun toWidget(): Widget = Widget(id, name, attributes, etag, createdAt, updatedAt)
 }
 
 /** The widgets of the current tenant, in the database: a widget of another tenant does not exist for the caller. */
@@ -93,7 +106,7 @@ class WidgetsController(
     // The default order is immutable: a widget renamed while a client pages under it does not
     // move to a later page and appear twice (the hub's suite renames widgets while it pages).
     @EolentList(sortable = ["name", "createdAt"], defaultSort = "createdAt", filters = [ListFilter("name")])
-    fun list(request: ListRequest): ListPage<Widget> {
+    fun list(request: ListRequest): ListPage<WidgetListItem> {
         val order =
             request.sort
                 .map { key ->
@@ -108,12 +121,18 @@ class WidgetsController(
         // even when that widget has since changed or no longer matches.
         val anchor =
             request.after.takeIf { it.size == POSITION }?.let { (name, createdAt, id) ->
-                Widget(UUID.fromString(id), name, "", Instant.parse(createdAt), Instant.EPOCH)
+                Widget(UUID.fromString(id), name, null, "", Instant.parse(createdAt), Instant.EPOCH)
             }
         val rest = if (anchor == null) matching else matching.filter { order.compare(it, anchor) > 0 }
         val total = if (request.includeTotal) matching.size.toLong() else null
         val position = { w: Widget -> listOf(w.name, w.createdAt.toString(), w.id.toString()) }
-        return cursors.page(rest.take(request.limit), request, rest.size > request.limit, position, total)
+        val more = rest.size > request.limit
+        val page = cursors.page(rest.take(request.limit), request, more, position, total)
+        return ListPage(
+            page.items.map { WidgetListItem(it.id, it.name, it.version, it.createdAt, it.updatedAt) },
+            page.nextCursor,
+            page.totalCount,
+        )
     }
 
     @PostMapping("/api/v1/widgets")
@@ -123,8 +142,9 @@ class WidgetsController(
         response: HttpServletResponse,
     ): Widget {
         val name = name(body)
+        val attributes = attributes(body)
         val now = now()
-        val widget = unitOfWork.run { outbox -> add(outbox, name, now) }
+        val widget = unitOfWork.run { outbox -> add(outbox, name, now, attributes) }
         response.status = CREATED
         response.setHeader("Location", "/api/v1/widgets/${widget.id}")
         Versions.setETag(response, widget.version)
@@ -156,6 +176,8 @@ class WidgetsController(
                 Versions.requireIfMatch(request, row.etag)
                 val before = shown(row)
                 if ("name" in patch) row.name = name(patch)
+                // A JSON value is replaced as a whole, and null clears it (JSON Merge Patch).
+                if ("attributes" in patch) row.attributes = attributes(patch)
                 row.etag = UUID.randomUUID().toString()
                 row.updatedAt = now()
                 audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, row.id.toString(), AuditChanges.between(before, shown(row)))
@@ -194,8 +216,9 @@ class WidgetsController(
         outbox: Outbox,
         name: String,
         now: Instant = now(),
+        attributes: JsonField? = null,
     ): Widget {
-        val row = WidgetRow(ids.next(), name, UUID.randomUUID().toString(), now, now).also(em::persist)
+        val row = WidgetRow(ids.next(), name, attributes, UUID.randomUUID().toString(), now, now).also(em::persist)
         audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), AuditChanges.between(null, shown(row)))
         outbox.publish("widgets.widget.created", mapOf("id" to row.id.toString(), "name" to name), row.id.toString())
         return row.toWidget()
@@ -207,9 +230,17 @@ class WidgetsController(
             .put("id", row.id.toString())
             .put("name", row.name)
             .put("createdAt", row.createdAt.toString())
+            .apply { row.attributes?.let { set("attributes", it.audited()) } }
 
     private fun find(id: String): WidgetRow =
         runCatching { UUID.fromString(id) }.getOrNull()?.let { em.find(WidgetRow::class.java, it) } ?: throw NotFoundException()
+
+    // Absent or null for none; an object of at most MAX_ATTRIBUTES characters otherwise.
+    private fun attributes(body: Map<String, Any?>): JsonField? {
+        val value = body["attributes"]?.let(JsonField::of) ?: return null
+        value.check("/attributes", MAX_ATTRIBUTES)?.let { throw ValidationException(listOf(it)) }
+        return value
+    }
 
     private fun name(body: Map<String, Any?>): String {
         val name = body["name"]
@@ -231,6 +262,7 @@ class WidgetsController(
         const val CREATED = 201
         const val NO_CONTENT = 204
         const val MAX_NAME = 200
+        const val MAX_ATTRIBUTES = 5000
         const val POSITION = 3
     }
 }

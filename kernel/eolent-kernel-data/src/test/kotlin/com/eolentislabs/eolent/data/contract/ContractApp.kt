@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.data.UniqueViolations
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.Outbox
@@ -183,6 +184,17 @@ open class ContractFolder(
     @field:Column(nullable = false, length = 100) open var title: String = "",
 ) : DepartmentOwnedEntity() {
     override val writeAllPermission: String get() = "Contract.Folders.WriteAll"
+}
+
+/** An entity with a JSON field, mapped without an annotation. */
+@Entity
+@Table(name = "contract_shape")
+open class ContractShape(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column open var attributes: JsonField? = null,
+) : TenantScopedEntity() {
+    @field:Version
+    open var version: Long = 0
 }
 
 /** An entity that is not tenant-scoped: no tenant needed. */
