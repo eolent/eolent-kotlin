@@ -234,10 +234,27 @@ class ImportTest {
     }
 
     @Test
+    fun `an import that the manifest declares and the generated file does not hold is left alone and said`() {
+        vendors("--import")
+        source("api", "VendorImport").toFile().delete()
+        val before = snapshot()
+        val report = ok("import", "add", "Buying", "--entity", "Vendor").toString()
+        assertTrue("the manifest says that Vendor has an import" in report && "VendorImport.kt" in report, report)
+        assertEquals(before, snapshot())
+    }
+
+    @Test
     fun `an entity whose code would not build is refused and nothing is written`() {
         vendors()
         val before = snapshot()
-        for ((name, more) in listOf("Object" to emptyList(), "String" to emptyList(), "Entry" to listOf("--plural", "When"))) {
+        val names =
+            listOf(
+                "Object" to emptyList(),
+                "String" to emptyList(),
+                "Entry" to listOf("--plural", "When"),
+                "Moment" to listOf("--plural", "Instant"),
+            )
+        for ((name, more) in names) {
             val (code, report) = eolent("entity", "add", name, "--module", "Buying", *more.toTypedArray())
             assertEquals(1, code, report.toString())
             assertTrue("would not build" in report["error"].asString(), report.toString())
