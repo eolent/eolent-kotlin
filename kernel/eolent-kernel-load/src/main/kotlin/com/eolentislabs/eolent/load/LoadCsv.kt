@@ -4,12 +4,14 @@ package com.eolentislabs.eolent.load
 internal object LoadCsv {
     private const val FORMULA_STARTS = "=+-@\t\r"
 
-    // A value that a spreadsheet would run as a formula is held back by an apostrophe.
-    fun guard(value: String): String = if (value.isNotEmpty() && value[0] in FORMULA_STARTS) "'$value" else value
+    // A value that a spreadsheet would run as a formula is held back by an apostrophe; so is one that already begins
+    // with apostrophes before such a value, or unguard would take one of its own.
+    fun guard(value: String): String = if (isHeldBack(value)) "'$value" else value
 
     // The value that guard held back.
-    fun unguard(value: String): String =
-        if (value.length > 1 && value[0] == '\'' && value[1] in FORMULA_STARTS) value.substring(1) else value
+    fun unguard(value: String): String = if (value.startsWith('\'') && isHeldBack(value)) value.substring(1) else value
+
+    private fun isHeldBack(value: String): Boolean = value.trimStart('\'').let { it.isNotEmpty() && it[0] in FORMULA_STARTS }
 
     fun line(values: List<String>): String =
         values.joinToString(",", postfix = "\n") { value ->
