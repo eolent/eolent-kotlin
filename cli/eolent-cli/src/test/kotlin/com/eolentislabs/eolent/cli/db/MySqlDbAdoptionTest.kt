@@ -200,7 +200,30 @@ internal class MySqlDbAdoptionTest : DbAdoptionContract() {
         println("mysql: $writes writes during the adoption of $ROWS rows, the longest $longest ms")
         assertEquals(null, failure)
         assertTrue(longest < LONGEST_WAIT, "a writer waited $longest ms")
-        assertEquals(listOf("0"), values("SELECT COUNT(*) FROM big WHERE eolent_id IS NULL"))
+        // Every row, filled or inserted, has a random value of its own.
+        val random = "'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$'"
+        assertEquals(
+            values("SELECT COUNT(*), COUNT(*), COUNT(*) FROM big"),
+            values("SELECT COUNT(eolent_id), COUNT(DISTINCT eolent_id), SUM(bin_to_uuid(eolent_id) REGEXP $random) FROM big"),
+        )
+        // The first group of a random value is not shared, as that of a time is.
+        assertTrue(values("SELECT COUNT(DISTINCT LEFT(bin_to_uuid(eolent_id), 8)) FROM big").single().toLong() > ROWS * 9 / 10)
+    }
+
+    @Test
+    fun `a binary log in statement format stops the script before its first change`() {
+        newShop()
+        import(*stopped)
+        val before = snapshot()
+        sql("", "SET GLOBAL binlog_format = 'STATEMENT'")
+        try {
+            val failure = assertFailsWith<AssertionError> { execute(statements("adopt")) }
+
+            assertTrue("set binlog_format to ROW or MIXED" in failure.message!!, failure.message)
+            assertEquals(before, snapshot())
+        } finally {
+            sql("", "SET GLOBAL binlog_format = 'ROW'")
+        }
     }
 
     private companion object {

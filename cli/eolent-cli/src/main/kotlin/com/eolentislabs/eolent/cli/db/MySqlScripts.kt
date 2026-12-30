@@ -28,6 +28,14 @@ internal class MySqlScripts(
             ),
         )
 
+    // In statement format a replica would make its own random values, also for the other application's inserts.
+    fun binaryLog(): ScriptStep =
+        stopIf(
+            "stop when the binary log is in statement format, in which a replica would get other identifiers",
+            "@@global.log_bin = 1 AND @@global.binlog_format = 'STATEMENT'",
+            "set binlog_format to ROW or MIXED",
+        )
+
     fun longTransactions(): ScriptStep {
         val grantee = "CONCAT('''', REPLACE(CURRENT_USER(), '@', '''@'''), '''')"
         val may =
@@ -245,7 +253,11 @@ internal class MySqlScripts(
     private fun literal(value: String): String = AdoptionScripts.literal(value)
 
     private companion object {
-        const val UUID = "uuid_to_bin(uuid())"
+        // A random UUID (version 4, variant 1): uuid() is of version 1, which can be guessed and holds the server's
+        // network address. MySQL makes a new one for every row, of an insert and of an update.
+        const val UUID =
+            "uuid_to_bin(concat(hex(random_bytes(6)), '4', substr(hex(random_bytes(2)), 2), '8', " +
+                "substr(hex(random_bytes(8)), 2)))"
         const val ONLINE = "ALGORITHM=INPLACE, LOCK=NONE"
         const val BATCH = 5000
         const val NAME_LIMIT = 64

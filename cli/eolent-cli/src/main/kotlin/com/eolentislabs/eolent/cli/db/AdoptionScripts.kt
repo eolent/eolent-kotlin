@@ -67,7 +67,7 @@ internal object AdoptionScripts {
             val scripts = MySqlScripts(schema, report.module)
             // The version columns first: the fill of the identifiers leaves the other application's own times alone.
             adopt =
-                scripts.session() + scripts.longTransactions() +
+                scripts.session() + scripts.binaryLog() + scripts.longTransactions() +
                 versioned.flatMap { scripts.addVersion(it.table.table) } +
                 identified.flatMap { scripts.adopt(it.table) }
             val removals =
@@ -162,6 +162,7 @@ internal object AdoptionScripts {
                 "-- Run it as a user that may change the tables, not as the application's user, with the mysql client:",
                 "--   mysql --host <host> --user <user> --password <database> < <file>   (never --force).",
                 "-- The user needs SELECT, INSERT, UPDATE, CREATE, ALTER and INDEX on the tables; no CREATE ROUTINE.",
+                "-- The binary log must not be in statement format: a replica would get other identifiers than the source.",
                 "-- MySQL has no transaction around a change of a table: every statement stands for itself.",
                 "-- It can be run again after a stop at any statement. A statement waits a second for a table that is in use,",
                 "-- then the script stops: run it again when the long transactions have ended.",
