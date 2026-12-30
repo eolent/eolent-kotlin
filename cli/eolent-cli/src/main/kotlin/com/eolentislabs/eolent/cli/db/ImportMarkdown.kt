@@ -107,20 +107,25 @@ internal object ImportMarkdown {
                 "with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property " +
                 "names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier " +
                 "(`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by " +
-                "columns that they show. `q` searches the text that names a record, or its number, and reads every row to search " +
-                "a text.",
+                "columns that they show. `q` searches the text that names a record, or its number, and the codes and numbers under " +
+                "Searched (chosen for you: columns of the list that are a code or a number by their name or unique alone, never a " +
+                "number of a person; to change them write `entities[].searchBy`, a list of property names). A search for a part " +
+                "of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, " +
+                "which servers log.",
         )
         line()
-        line("| Entity | Columns | Sorted by | Filtered by |")
-        line("|---|---|---|---|")
+        line("| Entity | Columns | Sorted by | Filtered by | Searched |")
+        line("|---|---|---|---|---|")
         report.entities.forEach {
             val columns = it.columns ?: ImportListColumns.of(report, it)
+            val named = named(report, it).takeIf(String::isNotEmpty)
+            val searched = (listOfNotNull(named) + ImportSearch.columns(report, it)).distinct()
             line(
-                "| ${it.name} | ${cell(
-                    columns.joinToString(),
-                )} | ${cell(it.sortBy.orEmpty().joinToString())} | ${cell(it.filterBy.orEmpty().joinToString())} |",
+                "| ${it.name} | ${cell(columns.joinToString())} | ${cell(it.sortBy.orEmpty().joinToString())} | " +
+                    "${cell(it.filterBy.orEmpty().joinToString())} | ${cell(searched.joinToString())} |",
             )
         }
+        searchedInFull(report)
         val unindexed = unindexed(report)
         if (unindexed.isNotEmpty()) {
             line()
@@ -132,6 +137,18 @@ internal object ImportMarkdown {
             unindexed.forEach { line("- $it") }
         }
         line()
+    }
+
+    private fun StringBuilder.searchedInFull(report: ImportReport) {
+        val scanned = ImportSearch.readInFull(report)
+        if (scanned.isEmpty()) return
+        line()
+        line(
+            "These searched columns are in large tables and no index starts with them, so every search reads all of their table. " +
+                "Take a column out with `searchBy`, or add an index that serves a search for a part of a text:",
+        )
+        line()
+        scanned.forEach { line("- $it") }
     }
 
     // The columns behind sortBy and filterBy that no index starts with: of each name, the first such column.

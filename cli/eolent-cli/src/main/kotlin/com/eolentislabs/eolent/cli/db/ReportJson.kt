@@ -246,6 +246,7 @@ internal object ReportJson {
             put("delete", entity.delete)
             put("displayField", entity.displayField)
             putIfThere("columns", entity.columns)
+            putIfThere("searchBy", entity.searchBy)
             putIfThere("sortBy", entity.sortBy)
             putIfThere("filterBy", entity.filterBy)
             putIfThere("note", entity.note)
@@ -500,6 +501,7 @@ internal object ReportJson {
             delete = node.boolean("delete"),
             displayField = node.textOrNull("displayField"),
             columns = node.textsOrNull("columns"),
+            searchBy = node.textsOrNull("searchBy"),
             sortBy = node.textsOrNull("sortBy"),
             filterBy = node.textsOrNull("filterBy"),
             note = node.textOrNull("note"),

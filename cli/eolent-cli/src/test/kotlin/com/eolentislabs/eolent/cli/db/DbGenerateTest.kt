@@ -327,6 +327,22 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `a code of the list is searched with what names the record`() {
+        answer()
+        change { report -> report.entities.single { it.name == "Product" }.searchBy = listOf("sku") }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        val store = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaProductStore.kt")
+        assertTrue("lower(r.name) like :search escape '!' or lower(r.sku) like :search escape '!'" in store, store)
+
+        app.resolve("modules").toFile().deleteRecursively()
+        change { report -> report.entities.single { it.name == "Product" }.searchBy = listOf("colour") }
+        assertEquals(1, generate("--module", "Shop"), output)
+        assertTrue("searchBy names colour, which is not a text of it" in output, output)
+    }
+
+    @Test
     fun `the application's readiness test asks liveness afterwards`() {
         answer()
         put(

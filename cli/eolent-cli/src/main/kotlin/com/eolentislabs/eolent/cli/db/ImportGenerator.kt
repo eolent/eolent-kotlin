@@ -554,13 +554,7 @@ internal class ImportGenerator(
     // Without a text field, a record is named by the end of its id (as one of `entity add` is) and searched by it: a picker
     // asks with q. No index holds it: the rows are scanned.
     private fun shortIdSearch(identifier: String): String {
-        // MySQL keeps a UUID as 16 bytes, PostgreSQL has a type of its own.
-        val text =
-            if (module.report.database == DbKind.MYSQL.provider) {
-                "lower(right(cast(function('hex', $identifier) as string), 8))"
-            } else {
-                "right(cast($identifier as string), 8)"
-            }
+        val text = shortId(identifier)
         return """
             |        filter.searchText?.takeIf { it.isNotBlank() }?.let { asked ->
             |            val part = asked.trim().lowercase()
@@ -576,18 +570,19 @@ internal class ImportGenerator(
             """.trimMargin()
     }
 
-    // What q of the list searches: the text that names a record, its shown number, or the end of its id.
+    // What q of the list searches: the text that names a record, its shown number or the end of its id, and the codes.
     private fun search(
         entity: GenEntity,
         identifier: String,
     ): String {
-        val text = entity.display?.takeIf { !it.column.number }?.let { "lower(${it.part.alias}.${it.column.member})" }
-        entity.number?.let { return numberSearch(it, text) }
-        if (text == null) return shortIdSearch(identifier)
+        val named = entity.display?.takeIf { !it.column.number }
+        val texts = (listOfNotNull(named) + entity.searched).map { "lower(${it.part.alias}.${it.column.member}) like :search escape '!'" }
+        entity.number?.let { return numberSearch(it, texts) }
+        if (named == null) return if (texts.isEmpty()) shortIdSearch(identifier) else shortIdOrTextSearch(identifier, texts)
         return """
             |        filter.searchText?.takeIf { it.isNotBlank() }?.let { text ->
             |            // The escape character keeps % and _ of the text literal.
-            |            conditions += "$text like :search escape '!'"
+            |            conditions += "${either(texts)}"
             |            val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
             |            parameters["search"] = "%${'$'}literal%"
             |        }
@@ -595,10 +590,37 @@ internal class ImportGenerator(
             """.trimMargin()
     }
 
+    // The end of an id as text: MySQL keeps a UUID as 16 bytes, PostgreSQL has a type of its own.
+    private fun shortId(identifier: String): String =
+        if (module.report.database == DbKind.MYSQL.provider) {
+            "lower(right(cast(function('hex', $identifier) as string), 8))"
+        } else {
+            "right(cast($identifier as string), 8)"
+        }
+
+    private fun either(conditions: List<String>): String = conditions.singleOrNull() ?: conditions.joinToString(" or ", "(", ")")
+
+    // No text names the record: q is its short id, or a text of a code.
+    private fun shortIdOrTextSearch(
+        identifier: String,
+        texts: List<String>,
+    ): String =
+        """
+        |        filter.searchText?.takeIf { it.isNotBlank() }?.let { asked ->
+        |            val part = asked.trim().lowercase()
+        |            val byId = "${shortId(identifier)} like :search escape '!'"
+        |            val byText = "${texts.joinToString(" or ")}"
+        |            conditions += if (part.length < $SHORT_ID_PART) "(${'$'}byText)" else "(${'$'}byId or ${'$'}byText)"
+        |            val literal = part.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        |            parameters["search"] = "%${'$'}literal%"
+        |        }
+        |
+        """.trimMargin()
+
     // People use the key as a number: q is that number, as it is written, and never a part of one.
     private fun numberSearch(
         number: GenProperty,
-        text: String?,
+        texts: List<String>,
     ): String {
         val key = "${number.part.alias}.${number.column.member}"
         val parse = "text.trim().takeIf { digits -> digits.all { it in '0'..'9' } }?.to${number.column.type}OrNull()"
@@ -610,7 +632,7 @@ internal class ImportGenerator(
             |
             """.trimMargin()
         val rest =
-            if (text == null) {
+            if (texts.isEmpty()) {
                 """
                 |            if (number == null) {
                 |                conditions += "1 = 0"
@@ -624,7 +646,7 @@ internal class ImportGenerator(
             } else {
                 """
                 |            // The escape character keeps % and _ of the text literal.
-                |            val byText = "$text like :search escape '!'"
+                |            val byText = "${either(texts)}"
                 |            val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
                 |            parameters["search"] = "%${'$'}literal%"
                 |            if (number == null) {

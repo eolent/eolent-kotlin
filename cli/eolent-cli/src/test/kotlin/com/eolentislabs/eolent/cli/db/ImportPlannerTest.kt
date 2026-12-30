@@ -105,4 +105,31 @@ class ImportPlannerTest {
         )
         assertEquals(listOf("customerId", "state", "total", "dueOn"), ImportListColumns.of(report, report.order()))
     }
+
+    @Test
+    fun `a search takes the codes and numbers of the list and never a number of a person`() {
+        val people =
+            table(
+                "people",
+                "id" to "int4",
+                "name" to "varchar",
+                "codigo_interno" to "varchar",
+                "tax_number" to "varchar",
+                "sigla" to "varchar",
+                "city" to "varchar",
+                "cpf" to "varchar",
+            )
+        people.uniques += DbUnique("people_sigla", listOf("sigla"), valid = true)
+        people.uniques += DbUnique("people_cpf", listOf("cpf"), valid = true)
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables += people
+        val report = ImportPlanner.plan(PlanInput("Sales", schema, null, null, null, emptyMap()))
+        val person = report.entities.single()
+        person.columns = listOf("codigoInterno", "taxNumber", "sigla", "city", "cpf")
+
+        assertEquals(listOf("codigoInterno", "sigla"), ImportSearch.columns(report, person))
+
+        person.searchBy = listOf("city", "name")
+        assertEquals(listOf("city"), ImportSearch.columns(report, person))
+    }
 }

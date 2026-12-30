@@ -94,6 +94,8 @@ internal data class GenEntity(
     val filters: List<GenListed> = emptyList(),
     /** The columns of the list after the one that names the record, as the screens name them. */
     val columns: List<String> = emptyList(),
+    /** The texts that `q` searches besides what names the record. */
+    val searched: List<GenProperty> = emptyList(),
 ) {
     /** The key of the table where people use it as a number; else null. */
     val number: GenProperty? get() = properties.firstOrNull { it.column.number }
@@ -377,7 +379,12 @@ internal object ImportModel {
                     it.column.number && (entity.displayField == null || entity.displayField == it.column.source.property)
                 }
         val built = GenEntity(entity, report.schema, parts, properties, references, created, updated, display)
-        return built.copy(sorts = sorts(built), filters = filters(built), columns = columns(report, built))
+        return built.copy(
+            sorts = sorts(built),
+            filters = filters(built),
+            columns = columns(report, built),
+            searched = searched(report, built),
+        )
     }
 
     // The key of the root table as a read-only property, where the owner says that people use it.
@@ -402,6 +409,20 @@ internal object ImportModel {
         val column = GenColumn(source, "key", root.table.keyType, nullable = false, number = true)
         return GenProperty(shown.property, kotlinType(key.type, zone = null), nullable = false, omit = false, part = root, column = column)
     }
+
+    private fun searched(
+        report: ImportReport,
+        entity: GenEntity,
+    ): List<GenProperty> =
+        ImportSearch
+            .columns(report, entity.source)
+            .map { name ->
+                entity.properties.firstOrNull {
+                    it.column.source.property == name && it.type == "String" && it.column.type == "String" && it.column.source.codes == null
+                } ?: throw ImportException(
+                    "${entity.name}: searchBy names $name, which is not a text of it: q searches texts that are no codes",
+                )
+            }.filter { it != entity.display }
 
     // A column that is named and not shown (left out, a fixed value, a time that was not confirmed) is passed over.
     private fun columns(

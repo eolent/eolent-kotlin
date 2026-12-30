@@ -43,17 +43,17 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 
 ## Lists
 
-The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and reads every row to search a text.
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the codes and numbers under Searched (chosen for you: columns of the list that are a code or a number by their name or unique alone, never a number of a person; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
 
-| Entity | Columns | Sorted by | Filtered by |
-|---|---|---|---|
-| Category | parentId | name | parentId |
-| Customer | createdAt, email | fullName, createdAt |  |
-| Order | customerId, status, orderedAt |  | customerId, status |
-| Buyer | kind, creditLimit, registeredOn, birthDate | name | kind |
-| PartySupplier | kind, registeredOn, birthDate, paymentDays | name | kind |
-| Party | kind, registeredOn | name | kind |
-| Product | categoryId, price, addedOn, sku | name | categoryId |
+| Entity | Columns | Sorted by | Filtered by | Searched |
+|---|---|---|---|---|
+| Category | parentId | name | parentId | name |
+| Customer | createdAt, email | fullName, createdAt |  | fullName, email |
+| Order | customerId, status, orderedAt |  | customerId, status |  |
+| Buyer | kind, creditLimit, registeredOn, birthDate | name | kind | name |
+| PartySupplier | kind, registeredOn, birthDate, paymentDays | name | kind | name |
+| Party | kind, registeredOn | name | kind | name |
+| Product | categoryId, price, addedOn, sku | name | categoryId | name, sku |
 
 No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
 
