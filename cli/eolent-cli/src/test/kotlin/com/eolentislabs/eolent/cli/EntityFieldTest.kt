@@ -134,8 +134,8 @@ class EntityFieldTest {
         assertEquals(listOf(FieldType.STRING, FieldType.STRING, FieldType.STRING), fields.map { it.type })
         assertEquals(listOf(true, false, true), fields.map { it.long })
         assertEquals(listOf(20000, 100, 40000), fields.map { it.length })
-        assertEquals("title", EntityCode("Memo", fields).name.wire)
-        assertEquals("id", EntityCode("Memo", fields.take(1)).name.wire)
+        assertEquals("title", EntityCode("Memo", fields, ApiRoute("memos", "memo")).name.wire)
+        assertEquals("id", EntityCode("Memo", fields.take(1), ApiRoute("memos", "memo")).name.wire)
     }
 
     @Test
