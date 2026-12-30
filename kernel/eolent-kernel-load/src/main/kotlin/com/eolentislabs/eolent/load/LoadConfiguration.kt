@@ -78,6 +78,9 @@ public object LoadProgram {
         listOf(
             "org.springframework.boot.SpringApplication",
             "org.springframework.boot.diagnostics.LoggingFailureAnalysisReporter",
+            // A load program listens on no port, but an application with controllers still sets its web context up.
+            "org.springframework.boot.tomcat.servlet.DeferredServletContainerInitializers",
+            "org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext",
             "org.hibernate.engine.jdbc.spi.SqlExceptionHelper",
             "org.hibernate.orm.jdbc.error",
         ).associate { "logging.level.$it" to "off" }
