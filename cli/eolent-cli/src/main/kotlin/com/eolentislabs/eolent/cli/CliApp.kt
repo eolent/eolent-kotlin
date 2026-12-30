@@ -108,7 +108,7 @@ class CliApp internal constructor(
             }
 
             words == "entity soft-delete" -> {
-                SoftDeleteAdd(args, workingDirectory).run()
+                SoftDeleteAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
             words == "entity add" -> {
@@ -281,17 +281,19 @@ class CliApp internal constructor(
                          --tenancy single (the default) makes the application of one organisation: one built-in
                          tenant, no tenants module and no host operators; multi makes a platform for many tenants.
 
-              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [--import|--no-import] [operations]
+              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
-                         A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
-                         type one of string, int, long, decimal, bool, date, datetime, guid, secret (a value that is
+                         A field is name:type[:required|:server|:sortable|:filterable|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
+                         :group=Title], type one of string, text (long text: 20000 characters, or a length up to 40000, a
+                         textarea, not in the items of a list, never the name of a row), int, long, decimal, bool, date, datetime, guid, secret (a value that is
                          written and never read back; its name ends in Password, Secret, Token, ApiKey or PrivateKey,
                          required is its only option and --ui is refused) (default:
-                         name:string:required:200). A row is named by the first required string field a client
+                         name:string:required:200). group=Title puts a field into a section of that title on the form and
+                         the record page. A row is named by the first required string field a client
                          writes, else by the first optional one (a field of values only when there is no other), else
                          by the --key when it is a number, else by a short id (the last 8 hex digits of its id); ref= names an entity of the same module (a list filter, required
                          only with :required, no foreign key); values= are the PascalCase
@@ -314,6 +316,12 @@ class CliApp internal constructor(
                          application's own code. For the screens of an entity made before the web project, run the
                          same entity add again with --ui: a file that is already the same is skipped, and a file changed by
                          hand stops the command before it writes anything.
+                         A list is read newest first; it sorts by createdAt and by the field that names a row, and filters
+                         by id, each reference and each field of values. sortable (or --sortable <field>) adds a sort by a
+                         required field that is no bool, guid, secret or long text, and filterable (or --filterable
+                         <field>) a filter: a date, time or number takes gte, gt, lte and lt too. Each gets an index.
+                         q finds a part of the name of a row and composes with both; no index serves it, so it reads the
+                         tenant's rows.
                          server (or --server <field>, repeatable) marks a field only the module writes (a status, a
                          supplier's reference, the last error): in the answer, in no request, sample body or form; a new
                          row starts at its default. --key <field> is the natural key the other side names a row by (a
@@ -340,14 +348,15 @@ class CliApp internal constructor(
                          keeps the row, hidden; Restore and Purge bring it back or remove it for good. Changes the row, store,
                          use cases, controller, bean, permissions, manifest and tests, and writes a migration for both
                          databases. It never adds a delete (an entity without one is refused), checks every line it changes
-                         before it writes anything, and a repeat changes nothing.
+                         before it writes anything, and a repeat changes nothing. In an application with a web project
+                         the entity's screens are changed too (eolent-web soft-delete): the question, Undo, the Deleted view.
 
               action add <Module> <Entity> <verb> [--collection [--ui]] [--request <field>,...] [--response entity|<Record>]
                          An action on one row: POST /api/v1/<plural>/{id}/actions/<verb> (verb one word or words joined
                          by hyphens; its PascalCase form is not Read, Create, Update or Delete), the permission
                          <Module>.<Plural>.<Verb> after the entity's own, the manifest operation, the use case
                          <Entity><Verb>Action to fill in, and a test with and without the permission. --request fields
-                         are as for entity add without secret, ref=, values=, default= and server; the answer is the entity
+                         are as for entity add without secret, ref=, values=, default=, group= and server; the answer is the entity
                          (with its ETag) or a record of its own (--response RefreshResult).
 
               job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<5 fields>"]
@@ -484,6 +493,8 @@ internal data class Args(
                 "--key",
                 "--key-within",
                 "--server",
+                "--sortable",
+                "--filterable",
                 "--request",
                 "--response",
                 "--owned",

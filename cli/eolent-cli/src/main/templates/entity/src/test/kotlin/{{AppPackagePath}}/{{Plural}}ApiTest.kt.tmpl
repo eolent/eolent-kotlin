@@ -135,8 +135,7 @@ class {{Plural}}ApiTest
             // Every field is in the answer under its own name, also one without a value.
             val fields = listOf({{ResponseFields}})
             assertEquals(emptyList(), fields - assertNotNull(read.responseBody).keys.map { it.toString() }.toSet())
-{{#FreeName}}            client.get().uri("/api/v1/{{path}}?filter[{{display}}]={{TestFirst}}").header("Authorization", "Bearer $token").exchange().expectStatus().isOk
-            val found =
+{{#FreeName}}            val found =
                 client
                     .get()
                     .uri("/api/v1/{{path}}?q={{TestSearch}}")
@@ -196,6 +195,31 @@ class {{Plural}}ApiTest
 {{/Update}}
         }
 
+{{#PagedSearch}}
+        @Test
+        fun `a search with more matches than the limit is paged`() {
+            val made = listOf("paged1", "paged2", "paged3").map { create(it).first }
+            val found = mutableListOf<String>()
+            var cursor: String? = null
+            do {
+                val answer =
+                    client
+                        .get()
+                        .uri("/api/v1/{{path}}?q=paged&limit=2" + cursor?.let { "&cursor=$it" }.orEmpty())
+                        .header("Authorization", "Bearer $token")
+                        .exchange()
+                        .expectStatus()
+                        .isOk
+                        .returnResult(Map::class.java)
+                val page = assertNotNull(answer.responseBody)
+                found += (page["items"] as List<*>).map { (it as Map<*, *>)["id"].toString() }
+                cursor = page["nextCursor"] as String?
+            } while (cursor != null)
+            assertEquals(found.distinct(), found)
+            assertTrue(found.containsAll(made), found.toString())
+        }
+
+{{/PagedSearch}}
 {{#Update}}
         @Test
         fun `a change from a stale version is refused`() {

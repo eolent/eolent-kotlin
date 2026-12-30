@@ -13,6 +13,8 @@
   "Eolent.NotAcceptable.Title": "Non accettabile",
   "Eolent.ExternallyManaged.Title": "I ruoli e le autorizzazioni concesse sono gestiti al di fuori di questa applicazione",
   "Eolent.RefusedByDatabase.Title": "Il database esistente ha rifiutato il record; non è stato scritto nulla",
+  "Eolent.Duplicate.Title": "Questo valore è già in uso",
+  "Eolent.Duplicate.Detail": "Un altro record ha lo stesso valore di {properties}.",
   "Eolent.PreconditionFailed.Title": "La precondizione non è soddisfatta",
   "Eolent.PayloadTooLarge.Title": "Il corpo della richiesta è troppo grande",
   "Eolent.UnsupportedMediaType.Title": "Tipo di supporto non supportato",

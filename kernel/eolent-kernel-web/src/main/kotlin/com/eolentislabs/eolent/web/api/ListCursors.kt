@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.json.JsonMapper
 import java.security.GeneralSecurityException
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
@@ -51,7 +52,7 @@ public class ListCursors(
         request: ListRequest,
         tenant: UUID?,
     ): String {
-        val payload = Payload(position, request.cursorScope, tenant?.toString(), (clock.instant() + lifetime).epochSecond)
+        val payload = Payload(position, digest(request), tenant?.toString(), (clock.instant() + lifetime).epochSecond)
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, secret, GCMParameterSpec(TAG_BITS, nonce)) }
         val json = mapper.createObjectNode()
@@ -80,11 +81,15 @@ public class ListCursors(
         val valid =
             payload != null &&
                 payload.expires >= clock.instant().epochSecond &&
-                payload.scope == request.cursorScope &&
+                payload.scope == digest(request) &&
                 payload.tenant == tenant?.toString()
         if (!valid) throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("cursor"))
         return payload.position
     }
+
+    // The cursor holds a digest of the scope, not the scope: a long search or many filter values do not make it long.
+    private fun digest(request: ListRequest): String =
+        encoder.encodeToString(MessageDigest.getInstance("SHA-256").digest(request.cursorScope.toByteArray()))
 
     private fun read(cursor: String): Payload? =
         try {
