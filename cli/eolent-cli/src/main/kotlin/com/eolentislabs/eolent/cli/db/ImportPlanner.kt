@@ -125,6 +125,7 @@ internal object ImportPlanner {
                 serverVersion = schema.serverVersion,
                 schema = schema.schema,
                 django = django,
+                driver = schema.driver,
                 compatibility =
                     QUESTIONS
                         .map { (id, question) ->
@@ -959,7 +960,7 @@ internal object ImportPlanner {
         report.problems = problems.distinct()
         report.space = space(report)
         report.grants = grants(report)
-        report.risks = risks(report) + notOurs(report, schema) + MySqlReport.risks(report, schema)
+        report.risks = risks(report) + notOurs(report, schema) + MySqlReport.risks(report, schema) + schema.unchecked
     }
 
     // A column of the adoption's name that cannot be used stops the import: it never renames, changes or removes one.

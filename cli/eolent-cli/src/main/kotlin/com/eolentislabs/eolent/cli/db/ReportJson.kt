@@ -179,6 +179,7 @@ internal object ReportJson {
             put("module", report.module)
             put("database", report.database)
             put("serverVersion", report.serverVersion)
+            putIfThere("driver", report.driver)
             put("schema", report.schema)
             put("django", report.django)
             put(
@@ -432,6 +433,7 @@ internal object ReportJson {
             module = root.text("module"),
             database = root.text("database"),
             serverVersion = root.text("serverVersion"),
+            driver = root.textOrNull("driver"),
             schema = root.text("schema"),
             django = root.boolean("django"),
             compatibility =

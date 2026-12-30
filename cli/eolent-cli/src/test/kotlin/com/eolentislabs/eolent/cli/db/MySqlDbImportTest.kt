@@ -356,6 +356,17 @@ class MySqlDbImportTest {
         assertTrue("no mark of this adoption" in run.output, run.output)
     }
 
+    @Test
+    fun `the report names the driver that was loaded, without its folder`() {
+        val shop = shop()
+        import(shop)
+
+        val jar = driver.fileName.toString()
+        assertEquals(jar, run.report().driver)
+        assertTrue("(driver `$jar`)" in run.read("Shop.import.md"))
+        assertFalse(driver.parent.toString() in run.read() + run.read("Shop.import.md"))
+    }
+
     private companion object {
         const val PORT = 3306
         val container: MySQLContainer by lazy { MySQLContainer(TestDatabase.image).also { it.start() } }

@@ -124,8 +124,9 @@ internal class DbImport(
         val driver = args.option("driver")?.let { workingDirectory.resolve(it).normalize() }
         val named = args.option("schema") ?: previous?.schema
 
+        var loaded: String? = null
         val schema =
-            DbConnections.open(kind, url, workingDirectory, driver) { connection ->
+            DbConnections.open(kind, url, workingDirectory, driver, { loaded = it }) { connection ->
                 when (kind) {
                     DbKind.POSTGRESQL -> {
                         PostgreSqlSchemaReader(connection, named ?: "public").read()
@@ -139,6 +140,7 @@ internal class DbImport(
                     }
                 }
             } ?: throw ImportException(notUnderstood(variable, provider))
+        schema.driver = loaded
 
         val report =
             ImportPlanner.plan(PlanInput(module, schema, chosen, previous, description, earlier(folder, module, schema)))

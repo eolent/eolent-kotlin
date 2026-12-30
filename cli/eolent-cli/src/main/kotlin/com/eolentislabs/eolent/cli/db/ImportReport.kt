@@ -19,6 +19,8 @@ internal class ImportReport(
     var grants: List<String> = emptyList(),
     var risks: List<String> = emptyList(),
     var problems: List<String> = emptyList(),
+    /** MySQL only: the jar the driver was loaded from, without its folder. eolent-dotnet has no such field. */
+    var driver: String? = null,
 ) {
     fun table(name: String): ReportTable? = tables.find { it.table == name }
 

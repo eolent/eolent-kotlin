@@ -32,10 +32,11 @@ internal object ImportMarkdown {
 
     private fun StringBuilder.header(report: ImportReport) {
         val django = if (report.django) ", a Django application" else ""
+        val driver = report.driver?.let { " (driver `$it`)" }.orEmpty()
         line("# Import report of the module ${report.module}")
         line()
         line(
-            "${report.database} ${report.serverVersion}, schema `${report.schema}`$django. Written by `eolent db import`: do not " +
+            "${report.database} ${report.serverVersion}$driver, schema `${report.schema}`$django. Written by `eolent db import`: do not " +
                 "edit this file, edit `${report.module}.import.json` beside it; a repeated import keeps your changes. Nothing in " +
                 "the database was changed.",
         )
