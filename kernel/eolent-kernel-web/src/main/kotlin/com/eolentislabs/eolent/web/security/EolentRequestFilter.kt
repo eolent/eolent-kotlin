@@ -14,6 +14,7 @@ import com.eolentislabs.eolent.kernel.audit.DeniedAttempt
 import com.eolentislabs.eolent.kernel.audit.DeniedAuditRecorder
 import com.eolentislabs.eolent.kernel.audit.NamedTenant
 import com.eolentislabs.eolent.kernel.audit.TenantSwitchAuditor
+import com.eolentislabs.eolent.kernel.errors.Confirmations
 import com.eolentislabs.eolent.kernel.errors.EolentException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
@@ -35,6 +36,21 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.web.filter.OncePerRequestFilter
 import java.util.UUID
+
+// The scope of an operation: its name for the audit log, and what its caller confirms (hub spec/warnings.md). Only a
+// caller confirms; a public operation, such as a webhook, never does.
+private fun inOperation(
+    request: HttpServletRequest,
+    operation: OperationRequirements?,
+    caller: Caller?,
+    block: () -> Unit,
+) {
+    if (operation == null) return block()
+    AuditOperation.run(operation.operationId) {
+        if (caller == null) return@run block()
+        Confirmations.run(Confirmations.parse(request.getHeaders(Confirmations.HEADER)?.toList().orEmpty()), block)
+    }
+}
 
 /** The values a tenant sets for features; the settings and features module provides them. */
 public fun interface TenantFeatures {
@@ -138,7 +154,7 @@ public class EolentRequestFilter(
         if (!acceptedSwitch(caller, tenantId, operation)) return writer.write(request, response, Problem(PlatformErrors.UNAVAILABLE))
         TenantContext.run(tenantId, caller) {
             val run = { proceed(request, response, chain, operation, caller, tenantId) }
-            if (operation != null) AuditOperation.run(operation.operationId, run) else run()
+            inOperation(request, operation, caller, run)
         }
     }
 

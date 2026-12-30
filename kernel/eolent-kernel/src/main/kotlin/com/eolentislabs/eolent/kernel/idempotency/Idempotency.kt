@@ -156,10 +156,29 @@ public object IdempotencyKeys {
         path: String,
         query: String?,
         body: ByteArray,
-    ): String {
+    ): String = hashOf(listOf(method.uppercase().toByteArray(), path.toByteArray(), query.orEmpty().toByteArray(), body))
+
+    /**
+     * As the other [requestHash], for a request that confirms warnings with [confirmations], the values of
+     * `Eolent-Confirm` (hub `spec/warnings.md` section 3): confirming makes another request. Without a value the hash is
+     * the same as without the parameter.
+     */
+    public fun requestHash(
+        method: String,
+        path: String,
+        query: String?,
+        body: ByteArray,
+        confirmations: List<String>,
+    ): String =
+        hashOf(
+            listOf(method.uppercase().toByteArray(), path.toByteArray(), query.orEmpty().toByteArray(), body) +
+                confirmations.map(String::toByteArray),
+        )
+
+    // Each part is prefixed with its length, so no two different requests give the same input.
+    private fun hashOf(parts: List<ByteArray>): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        // Each part is prefixed with its length, so no two different requests give the same input.
-        for (part in listOf(method.uppercase().toByteArray(), path.toByteArray(), query.orEmpty().toByteArray(), body)) {
+        for (part in parts) {
             digest.update(part.size.toString().toByteArray())
             digest.update(':'.code.toByte())
             digest.update(part)

@@ -77,6 +77,7 @@ internal object ManifestChecks {
                     "403 (a rule of the module), 409 or 422, " +
                     "every other status uses its platform code (spec/error-format.md section 2)"
             }
+            WarningChecks.problem(manifest, error)?.let { problems += "error code \"${error.code}\" $it" }
         }
         for (event in manifest.events.filter { it.direction == ManifestEvent.Direction.PUBLISHES }) {
             if (!event.name.startsWith(manifest.name + ".")) {

@@ -1,9 +1,11 @@
 package com.eolentislabs.eolent.web.openapi
 
+import com.eolentislabs.eolent.kernel.errors.Confirmations
 import com.eolentislabs.eolent.kernel.tenancy.Tenancy
 import com.eolentislabs.eolent.web.api.BulkType
 import com.eolentislabs.eolent.web.api.EolentBulk
 import com.eolentislabs.eolent.web.api.EolentList
+import com.eolentislabs.eolent.web.api.EolentWarns
 import com.eolentislabs.eolent.web.api.HistoryQuery
 import com.eolentislabs.eolent.web.api.IdempotencyFilter
 import com.eolentislabs.eolent.web.api.ListFilter
@@ -71,6 +73,7 @@ public class EolentOperationCustomizer(
         val input = !operation.parameters.isNullOrEmpty() || operation.requestBody != null
         val pathParameter = operation.parameters.orEmpty().any { it.`in` == "path" }
         headers(operation, requirements)
+        if (handlerMethod.hasMethodAnnotation(EolentWarns::class.java)) confirmHeader(operation)
         handlerMethod.getMethodAnnotation(EolentList::class.java)?.let { list(operation, it) }
         val history = handlerMethod.methodParameters.any { it.parameterType == HistoryQuery::class.java }
         if (history) history(operation)
@@ -260,6 +263,18 @@ public class EolentOperationCustomizer(
         private const val MAX_KEY_LENGTH = 255
         private val RANGES = listOf("gte", "gt", "lte", "lt")
     }
+}
+
+private fun confirmHeader(operation: Operation) {
+    operation.addParametersItem(
+        Parameter()
+            .name(Confirmations.HEADER)
+            .`in`("header")
+            .description(
+                "The keys of the warnings that a person confirmed, comma-separated: the confirm values of the errors " +
+                    "of the refusal. Send them only after asking the person.",
+            ).schema(StringSchema()),
+    )
 }
 
 /** The parts of the description that every operation shares: the `bearerAuth` scheme and the `Problem` schema. */

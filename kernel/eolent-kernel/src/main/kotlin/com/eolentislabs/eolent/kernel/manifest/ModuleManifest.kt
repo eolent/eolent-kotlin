@@ -223,6 +223,10 @@ public data class ManifestError(
     val status: Int,
     val description: String? = null,
     val arguments: List<String> = emptyList(),
+    /** A refusal that a person may confirm (hub `spec/warnings.md`). */
+    val warning: Boolean = false,
+    /** Who may confirm the warning: a tenant permission of the module; null means whoever may run the operation. */
+    val permission: String? = null,
 )
 
 public data class ManifestUi(

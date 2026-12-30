@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.data
 
+import com.eolentislabs.eolent.kernel.errors.Confirmations
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
@@ -159,7 +160,9 @@ public class JpaUnitOfWork(
     override fun <T> runBatch(
         keep: (T) -> Boolean,
         work: (UnitOfWorkBatch) -> T,
-    ): T = batches?.run(keep, work) ?: super.runBatch(keep, work)
+    ): T =
+        // Nothing is confirmed in bulk (hub spec/warnings.md section 6): in a batch a warning is an error.
+        Confirmations.without { batches?.run(keep, work) ?: super.runBatch(keep, work) }
 
     private fun <T> attempt(
         template: TransactionTemplate,
@@ -170,6 +173,8 @@ public class JpaUnitOfWork(
             "A unit of work begins its own transaction; it cannot run inside another one, where its commit would not be its own."
         }
         val outbox = outboxes()
+        // A repeated attempt asks its rules again; inside a batch nothing was passed.
+        if (batch == null) Confirmations.forget()
         installRecorder()
         val flushedDeletes = DeletionRecorder.start()
         var written = false

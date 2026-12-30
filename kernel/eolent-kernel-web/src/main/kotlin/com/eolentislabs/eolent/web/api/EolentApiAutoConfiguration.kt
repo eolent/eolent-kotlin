@@ -1,9 +1,12 @@
 package com.eolentislabs.eolent.web.api
 
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.audit.PersonNames
 import com.eolentislabs.eolent.kernel.audit.RecordHistoryReader
+import com.eolentislabs.eolent.kernel.errors.DeclaredWarnings
+import com.eolentislabs.eolent.kernel.errors.Warnings
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
 import com.eolentislabs.eolent.kernel.lines.LineLimit
@@ -13,6 +16,7 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestPermission
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.EolentProperties
 import com.eolentislabs.eolent.web.ProblemWriter
 import com.eolentislabs.eolent.web.openapi.EolentOpenApiCustomizer
@@ -60,6 +64,20 @@ public class EolentApiAutoConfiguration {
     /** A Kotlin property `isOpen` is `isOpen` in every request and response (Spring Boot adds each module bean to its mapper). */
     @Bean
     public fun eolentKotlinIsPropertyNames(): JacksonModule = KotlinIsPropertyNames.module()
+
+    /** The warnings that the rules of a module report (hub `spec/warnings.md`). */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentWarnings(
+        modules: ModuleSet,
+        access: AccessEvaluator,
+    ): Warnings =
+        DeclaredWarnings(modules) { permission ->
+            val caller = TenantContext.currentCaller
+            // As the permission of an operation: a host principal holds it within the tenant it acts in.
+            caller != null &&
+                access.holds(caller, if (caller.isHost) TenantContext.currentTenantId else caller.tenantId, PermissionName(permission))
+        }
 
     @Bean
     public fun eolentOperationCustomizer(registry: OperationRegistry): EolentOperationCustomizer = EolentOperationCustomizer(registry)
