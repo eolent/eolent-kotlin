@@ -301,6 +301,38 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `a name of a code that is not one word is refused before a file is written`() {
+        answer()
+        change { report ->
+            val coded = report.tables.flatMap { it.columns }.first { !it.codes.isNullOrEmpty() && it.use != "skip" }
+            coded.codes!!.first().name = "Natural person"
+        }
+
+        assertEquals(1, generate("--module", "Shop"), output)
+
+        assertTrue("is \"Natural person\", and a name is one PascalCase word" in output, output)
+        assertFalse(app.resolve("modules").exists())
+    }
+
+    @Test
+    fun `a second run names the screens that show what a definition was`() {
+        answer()
+        assertEquals(0, generate("--module", "Shop"), output)
+        put("web/package.json", "{}")
+
+        assertEquals(0, generate("--module", "Shop", "--ui", "--dry-run"), output)
+        assertFalse("are left as they are" in output, output)
+
+        change { report ->
+            report.tables.single { it.table == "products" }.columns +=
+                ReportColumn(column = "note", databaseType = "text", nullable = true, use = "field", property = "note", type = "string")
+        }
+        assertEquals(0, generate("--module", "Shop", "--ui", "--dry-run"), output)
+
+        assertTrue("The screens of Product are left as they are" in output, output)
+    }
+
+    @Test
     fun `screens are asked for only of an application that has a web`() {
         answer()
 

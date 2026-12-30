@@ -332,7 +332,10 @@ internal object ImportMarkdown {
                     }
                     val unnamed = column.codes.orEmpty().filter { it.name == null }
                     if (unnamed.isNotEmpty()) {
-                        add("${table.table}.${column.column}: name the codes ${unnamed.joinToString(", ") { it.value }}")
+                        add(
+                            "${table.table}.${column.column}: name the codes ${unnamed.joinToString(", ") { it.value }} " +
+                                "(each name one PascalCase word, as SaoPaulo)",
+                        )
                     }
                 }
             }

@@ -160,6 +160,8 @@ internal object ImportModel {
     private val MEMBER_RESERVED = setOf("key", "id", "version", "createdAt", "updatedAt", "rowVersion", "equals", "hashCode", "toString")
 
     /** What keeps a module from being generated, in the order of the report; empty when the report is answered. */
+    private val CODE_NAME = Regex("^[A-Z][A-Za-z0-9]*$")
+
     fun open(report: ImportReport): List<String> {
         val open = report.problems.filterNot(ImportPlanner::isLeftOut).toMutableList()
         report.compatibility.filter { it.answer == null }.forEach {
@@ -171,6 +173,17 @@ internal object ImportModel {
             table.columns.filter { it.timestamp != null && it.timestamp?.confirmed == null }.forEach { column ->
                 val what = if (column.timestamp!!.role == "createdAt") "create" else "change"
                 open += "${table.table}.${column.column}: is it the time of $what (timestamp.confirmed: true or false)?"
+            }
+        }
+        // A name becomes a value of a field, in the API and in the screens: one PascalCase word
+        // (spec/api-conventions.md, imported entities).
+        for (table in entities.flatMap { it.allTables() }.distinct().map { report.table(it)!! }) {
+            table.columns.filter { it.use != "skip" }.forEach { column ->
+                column.codes.orEmpty().filter { it.name?.matches(CODE_NAME) == false }.forEach {
+                    open +=
+                        "${table.table}.${column.column}: the name of the code ${it.value} is \"${it.name}\", and a name is " +
+                        "one PascalCase word, as SaoPaulo: correct the report"
+                }
             }
         }
         // Delete is a write: it needs the answers that switching writing on asks for.

@@ -162,8 +162,28 @@ internal class DbGenerate(
         }
         val next = next(app, names, report, listOfNotNull(noTest, readiness))
         // Screens that exist are a person's to keep: only a new entity gets them.
-        if (args.flag("ui")) return screens(app, names, added, next)
+        if (args.flag("ui")) {
+            val stale = if (record == null) null else staleScreens(names, model.entities - added.toSet())
+            return screens(app, names, added, next + listOfNotNull(stale))
+        }
         return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+    }
+
+    // Screens are written once. Where the definition of an entity that has them changed in this run, they show what it was:
+    // say so, and how to write them again.
+    private fun staleScreens(
+        names: ModuleNames,
+        kept: List<GenEntity>,
+    ): String? {
+        val changed =
+            kept
+                .map { it.name to EntityDefinitions.path(names, it.name) }
+                .filter { (_, path) -> plan.steps.any { it.action == "edit" && it.status != "skipped" && it.target == path } }
+        if (changed.isEmpty()) return null
+        return "The screens of ${changed.joinToString { it.first }} are left as they are, although what defines them changed. " +
+            "To write them again, run for each `npx --yes --package ${tool.packageSpec} eolent-web screens --definition " +
+            "<definition> --web ${WebCommand.WEB}`, delete the files that it names as different and that you have not " +
+            "changed, and run it again. Definitions: ${changed.joinToString { it.second }}"
     }
 
     private fun uiProblem(app: Application): String? =
