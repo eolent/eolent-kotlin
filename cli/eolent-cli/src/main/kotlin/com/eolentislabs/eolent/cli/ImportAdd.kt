@@ -73,10 +73,13 @@ internal class Imports(
     private val nodes = JsonNodeFactory.instance
 
     // A file as this command leaves it: what it plans, else what is there.
-    private fun read(path: String): String? {
+    private fun raw(path: String): String? {
         val bytes = plan.planned(path) ?: root.resolve(path).takeIf(Files::isRegularFile)?.let(Files::readAllBytes)
-        return bytes?.toString(Charsets.UTF_8)?.replace("\r\n", "\n")
+        return bytes?.toString(Charsets.UTF_8)
     }
+
+    // With plain line ends, whatever the file has.
+    private fun read(path: String): String? = raw(path)?.replace("\r\n", "\n")
 
     /**
      * [own] is the entity as the generated test makes a row of it. [definition] is the entity's definition that the
@@ -109,9 +112,11 @@ internal class Imports(
     private fun addValidate(path: String) {
         val text = read(path)!!
         val at = text.lastIndexOf("\n", text.indexOf("private fun newRow(")) + 1
+        val changed = text.substring(0, at) + VALIDATE_CREATE + text.substring(at)
         plan.edit(
             path,
-            (text.substring(0, at) + VALIDATE_CREATE + text.substring(at)).toByteArray(),
+            // A file with Windows line ends keeps them.
+            (if ("\r\n" in raw(path)!!) changed.replace("\n", "\r\n") else changed).toByteArray(),
             "validateCreate, which checks a row without writing it",
         )
     }
