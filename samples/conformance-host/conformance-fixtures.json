@@ -76,6 +76,7 @@
       "localization",
       "groups",
       "jobs",
+      "workQueue",
       "secretSettings",
       "webhooks",
       "incomingWebhooks",
@@ -94,6 +95,11 @@
     ],
     "culture": "cs",
     "tenancy": "multi"
+  },
+  "workQueue": {
+    "job": "Widgets.Jobs.Queue",
+    "addPath": "/conformance/queue",
+    "maxAttempts": 3
   },
   "jobs": {
     "succeeds": "Widgets.Jobs.Touch",

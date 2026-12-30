@@ -332,9 +332,28 @@ private fun checkJobs(
     for (job in manifest.jobs) {
         val what = "job \"${job.name}\""
         checkRunPermission(job, what, permissions, problems)
+        checkQueuedJob(job, what, problems)
         if (job.timeout.isZero || job.timeout.isNegative) problems += "$what has a timeout of zero"
         job.schedule?.let { checkSchedule(it, what, problems) }
     }
+}
+
+// A queued job has no times of its own, is always of a tenant, and needs a permission to run a failed entry again
+// (hub spec/jobs.md section 9).
+private fun checkQueuedJob(
+    job: ManifestJob,
+    what: String,
+    problems: MutableList<String>,
+) {
+    if (!job.queue) return
+    if (job.schedule != null) problems += "$what is queued and must not declare \"schedule\""
+    if (job.declaresMissedRuns || job.missedRuns != ManifestJob.MissedRuns.RUN_ONCE) {
+        problems += "$what is queued and must not declare \"missedRuns\""
+    }
+    if (job.tenancy == ManifestJob.Tenancy.HOST) {
+        problems += "$what is queued, so its tenancy must be \"perTenant\" or \"boundTenant\""
+    }
+    if (job.runPermission == null) problems += "$what is queued and must declare a \"runPermission\""
 }
 
 private fun checkRunPermission(

@@ -19,8 +19,10 @@ import com.eolentislabs.eolent.web.api.ListFilterType
 import com.eolentislabs.eolent.web.api.ListPage
 import com.eolentislabs.eolent.web.api.ListRequest
 import com.eolentislabs.eolent.web.api.page
+import com.eolentislabs.eolent.web.openapi.ApiNotNull
 import com.eolentislabs.eolent.web.openapi.ApiRequired
 import com.eolentislabs.eolent.web.security.EolentOperation
+import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -49,7 +51,7 @@ public data class JobRunResponse(
     val job: String,
     val tenantId: UUID? = null,
     val scheduledAt: Instant,
-    /** `schedule`, `manual` or `code`. */
+    /** `schedule`, `manual`, `code` or `queue`. */
     val trigger: String,
     val startedBy: JobStartedByResponse? = null,
     /** `queued`, `running`, `retryWaiting`, `succeeded`, `failed` or `skipped`. */
@@ -60,6 +62,14 @@ public data class JobRunResponse(
     val nextAttemptAt: Instant? = null,
     val error: String? = null,
     val traceparent: String? = null,
+    /** Only on an entry of a queued job: what it works on. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    val key: String? = null,
+)
+
+/** How many failed entries a call put back in their queue. */
+public data class JobRetryFailedResponse(
+    val count: Int,
 )
 
 /** A job's schedule. */
@@ -79,7 +89,16 @@ public data class JobResponse(
     val schedule: JobScheduleResponse? = null,
     val nextOccurrenceAt: Instant? = null,
     val paused: Boolean,
+    /** Whether this caller may start it now: it is not queued, and the caller holds its run permission. */
     val canBeStarted: Boolean,
+    /** `true` for a queued job; left out otherwise. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @ApiNotNull
+    val queue: Boolean? = null,
+    /** `true` for a queued job whose failed entries this caller may run again; left out otherwise. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @ApiNotNull
+    val canRetry: Boolean? = null,
 )
 
 /** The jobs, all on one page. */
@@ -140,6 +159,26 @@ public class JobsController(
         @PathVariable jobName: String,
         request: HttpServletRequest,
     ): JobRunResponse = show(service.run(jobName, host = false, key = request.getHeader(IDEMPOTENCY_KEY)))
+
+    // Queued jobs are always of a tenant, so the host has nothing to run again (hub spec/jobs.md section 9).
+    @PostMapping("/api/v1/jobs/{jobName}/actions/retry-failed")
+    @EolentOperation("jobsJobsRetryFailed")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public fun retryFailed(
+        @PathVariable jobName: String,
+    ): JobRetryFailedResponse = JobRetryFailedResponse(service.retryFailed(jobName))
+
+    @PostMapping("/api/v1/job-runs/{jobRunId}/actions/retry")
+    @EolentOperation("jobsJobRunsRetry")
+    @ApiResponse(
+        responseCode = "409",
+        description = "Problem details",
+        content = [Content(mediaType = PROBLEM_JSON, schema = Schema(ref = PROBLEM_REF))],
+    )
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public fun retry(
+        @PathVariable jobRunId: String,
+    ): JobRunResponse = show(service.retry(id(jobRunId)))
 
     // The host's run takes no Idempotency-Key, as the description of the platform says (a host operator starts a host job by hand).
     @PostMapping("/api/v1/host-jobs/{jobName}/actions/run")
@@ -291,6 +330,8 @@ private fun show(view: JobView): JobResponse =
         nextOccurrenceAt = view.nextOccurrenceAt,
         paused = view.paused,
         canBeStarted = view.canBeStarted,
+        queue = view.job.queue.takeIf { it },
+        canRetry = view.canRetry.takeIf { it },
     )
 
 private fun show(run: JobRunRecord): JobRunResponse =
@@ -308,6 +349,7 @@ private fun show(run: JobRunRecord): JobRunResponse =
         nextAttemptAt = run.nextAttemptAt,
         error = run.error,
         traceparent = run.traceparent,
+        key = run.key,
     )
 
 private fun show(holiday: Holiday): HolidayResponse =
