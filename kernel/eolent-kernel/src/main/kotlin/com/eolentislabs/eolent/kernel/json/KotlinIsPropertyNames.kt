@@ -1,4 +1,4 @@
-package com.eolentislabs.eolent.web
+package com.eolentislabs.eolent.kernel.json
 
 import tools.jackson.databind.JacksonModule
 import tools.jackson.databind.cfg.MapperConfig
@@ -18,11 +18,11 @@ import kotlin.reflect.jvm.javaSetter
  * method `isOpen()`, which Jackson reads as a Java bean's property `open`. A function `isOpen()` that is no property, and
  * a Java class, keep Jackson's rule; `@JsonProperty` wins over this.
  */
-internal object KotlinIsPropertyNames : NopAnnotationIntrospector() {
+public object KotlinIsPropertyNames : NopAnnotationIntrospector() {
     private const val PREFIX = "is"
 
-    /** Registered with the application's mapper and with the one the OpenAPI description is made with. */
-    fun module(): JacksonModule =
+    /** Registered with the application's mapper, with the one the OpenAPI description is made with, and with that of event data. */
+    public fun module(): JacksonModule =
         object : SimpleModule("eolent-kotlin-is-property-names") {
             override fun setupModule(context: SetupContext) {
                 super.setupModule(context)

@@ -221,7 +221,11 @@ public interface WebhookStore {
         tenantKey: UUID,
     ): Delivery?
 
-    /** Queues the delivery again (pending now, a new retry period), with the same event and so the same `webhook-id`. */
+    /**
+     * Queues the delivery again (pending now, a new retry period), with the same event and so the same `webhook-id`.
+     * During an attempt the delivery stays "delivering" and is queued when that attempt ends or is released, whatever
+     * its outcome; more resends during one attempt add one delivery.
+     */
     public fun resend(
         id: UUID,
         tenantKey: UUID,
@@ -249,7 +253,8 @@ public interface WebhookStore {
     /**
      * Ends the attempt that [take] started at [startedAt]: delivered, pending again at [nextAttemptAt], or failed when it is
      * null and [delivered] is false. False when that attempt is no longer the delivery's (it was released, and perhaps taken
-     * again by another attempt, which this end must not close).
+     * again by another attempt, which this end must not close). After a [resend] during the attempt, the delivery is
+     * pending again at the time of the resend instead, with no attempts counted; the attempt's status and error are kept.
      */
     @Suppress("LongParameterList")
     public fun finish(

@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.web.api
 
 import com.eolentislabs.eolent.kernel.access.DepartmentNames
 import com.eolentislabs.eolent.kernel.access.RecordScopes
+import com.eolentislabs.eolent.web.openapi.ApiNotNull
 import com.fasterxml.jackson.annotation.JsonInclude
 
 /**
@@ -123,5 +124,6 @@ public data class ImportResponse(
     val skipped: Int,
     val errors: List<ImportRowError>,
     /** Present, and true, only when [errors] was capped. */
+    @ApiNotNull
     val errorsTruncated: Boolean?,
 )
