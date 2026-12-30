@@ -127,8 +127,8 @@ internal class ImportDescriptions(
             .put("apiPath", ApiNames.apiPath(entity.plural))
             .put("idParam", ApiNames.variable(entity.name) + "Id")
             .put("operationPrefix", EntityNames.camel(names.kebab) + entity.plural)
-        // Without a text field that names a row, the screens show its identifier.
-        if (entity.properties.none { it.type == "String" && it.column.source.codes == null }) node.put("display", "id")
+        // What the report says names a row: the screens would otherwise pick a text field of their own, also one that may be empty.
+        node.put("display", entity.display?.name ?: "id")
         val fields = node.putArray("fields")
         for (property in entity.properties) {
             val source = property.column.source
@@ -152,6 +152,9 @@ internal class ImportDescriptions(
             .put("externalChanges", true)
         // The screens put a section of these records under a record they refer to, which filters the list by that reference.
         if (entity.references.any { reference -> entity.filters.none { it.reference == reference } }) node.put("listFilters", false)
+        // The sections of the entities that refer to one of these are put under this record too.
+        val same = sameRecordAs(entity)
+        if (same.isNotEmpty()) same.forEach(node.putArray("sameRecordAs")::add)
         if (entity.created == null) node.put("createdAt", false)
         node
             .put("delete", false)
@@ -161,6 +164,27 @@ internal class ImportDescriptions(
         // The list takes q together with its filters and sorts: its screen has a search box, and a picker reads its pages.
         node.put("search", true)
         return EntityDefinitions.text(node)
+    }
+
+    // The referred entities whose records include these under the same id: the same first table, and no table that these may
+    // lack. A sales order is the sale it is, so the lines of the sale are its lines.
+    private fun sameRecordAs(entity: GenEntity): List<String> {
+        val own =
+            entity.parts
+                .filterNot { it.optional }
+                .map { it.table }
+                .toSet()
+        val referred =
+            module.entities
+                .flatMap { it.references }
+                .filter { it.module == null }
+                .map { it.entity }
+                .toSet()
+        return module.entities
+            .filter { other ->
+                other != entity && other.name in referred && other.root == entity.root &&
+                    other.parts.filterNot { it.optional }.all { it.table in own }
+            }.map { it.name }
     }
 
     // What a form asks for: of a written entity, what a create cannot do without.

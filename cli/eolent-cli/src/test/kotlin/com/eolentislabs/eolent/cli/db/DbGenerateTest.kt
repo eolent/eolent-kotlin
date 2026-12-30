@@ -240,6 +240,37 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `an entity that is a record of a referred one says so for the screens`() {
+        answer()
+        // A promotion is a category that has a row in one more table.
+        change { report ->
+            report.entities.first { it.name == "Category" }.rootOnly = true
+            report.entities +=
+                ReportEntity("Promotion", "Promotions", "categories", listOf("promotions"), displayField = "name")
+            report.tables +=
+                ReportTable(
+                    table = "promotions",
+                    key = ReportKey("category_id", "int", "integer"),
+                    adoption = ReportAdoption("none", "xmin"),
+                    columns =
+                        mutableListOf(
+                            ReportColumn("category_id", "integer", use = "key"),
+                            ReportColumn("ends_on", "date", property = "endsOn", type = "date"),
+                        ),
+                )
+        }
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        // A product refers to a category, and a promotion is a category: its page shows the products too.
+        val promotion = read("modules/shop/entities/Promotion.json")
+        assertTrue("\"sameRecordAs\" : [ \"Category\" ]" in promotion, promotion)
+        val category = read("modules/shop/entities/Category.json")
+        assertTrue("sameRecordAs" !in category, category)
+        // What the report says names a row, the screens use too.
+        assertTrue("\"display\" : \"name\"" in category, category)
+    }
+
+    @Test
     fun `the application's readiness test asks liveness afterwards`() {
         answer()
         put(
