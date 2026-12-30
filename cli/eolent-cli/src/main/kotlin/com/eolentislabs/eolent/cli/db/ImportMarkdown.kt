@@ -52,9 +52,11 @@ internal object ImportMarkdown {
 
     private fun StringBuilder.unreachable(report: ImportReport) {
         val left = ImportModel.unreachable(report)
-        if (left.isEmpty()) return
+        val entities = report.problems.filter(ImportPlanner::isLeftOut)
+        if (left.isEmpty() && entities.isEmpty()) return
         line("## Left out of the module")
         line()
+        entities.forEach { line("- $it. Nothing is generated for it.") }
         left.forEach {
             line(
                 "- ${it.column} refers to the table ${it.table}, which has no entity: the module has no property for it. " +
@@ -145,11 +147,13 @@ internal object ImportMarkdown {
     }
 
     private fun StringBuilder.rest(report: ImportReport) {
+        val own = if (report.database == DbKind.MYSQL.provider) "database" else "schema"
         line("## Grants")
         line()
         line(
             "Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the " +
-                "user that runs the adoption script.",
+                "user that runs the adoption script. Create it first, run these statements as a user that may grant them, then give " +
+                "the application that user: its own tables go into the $own `eolent`.",
         )
         line()
         line("```sql")
@@ -205,12 +209,16 @@ internal object ImportMarkdown {
 
     private fun open(report: ImportReport): List<String> =
         buildList {
-            addAll(report.problems)
+            addAll(report.problems.filterNot(ImportPlanner::isLeftOut))
             report.compatibility.filter { it.answer == null }.forEach {
                 add("`compatibility.${it.id}` (safe or breaks): ${it.question}")
             }
             report.tables.filter { it.decision == ImportReport.IMPORT }.forEach { table ->
                 table.columns.forEach { column ->
+                    column.timestamp?.takeIf { it.confirmed == null }?.let {
+                        val what = if (it.role == "createdAt") "create" else "change"
+                        add("${table.table}.${column.column}: is it the time of $what (timestamp.confirmed: true or false)?")
+                    }
                     if (column.required?.let { it.needed && it.answer == null } == true && column.use != "key") {
                         add(
                             "${table.table}.${column.column}: where does its value come from on create (request, fixed, " +
