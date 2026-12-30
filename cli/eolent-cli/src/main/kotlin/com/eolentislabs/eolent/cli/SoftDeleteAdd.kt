@@ -488,7 +488,7 @@ internal class Code(
                 .orEmpty()
         // What a response is turned into when the entity has secrets (`.response()`), read from its own get.
         val respond =
-            Regex("return found(\\S*)\\n")
+            Regex("return found(\\S*)\\r?\\n")
                 .find(text)
                 ?.groupValues
                 ?.get(1)

@@ -168,6 +168,14 @@ class ImportTest {
         ok("import", "add", "Buying", "--entity", "Vendor")
         assertEquals(written, useCases.readText())
 
+        // The same with Windows line ends, which the file keeps.
+        val windows = written.replace("\r\n", "\n").replace("\n", "\r\n")
+        useCases.writeText(windows.replace(method.replace("\r\n", "\n").replace("\n", "\r\n"), ""))
+        Files.delete(source("api", "VendorImport"))
+        manifestFile.writeText(manifestFile.readText().replace(Regex(""""import"\s*:\s*true"""), "\"import\": false"))
+        ok("import", "add", "Buying", "--entity", "Vendor")
+        assertEquals(windows, useCases.readText())
+
         add("Later")
         val changed = source("application", "Laters")
         changed.writeText(changed.readText().replace("validateCreate", "check").replace("newRow", "build"))
