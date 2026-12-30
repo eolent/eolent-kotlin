@@ -7,10 +7,12 @@ import com.eolentislabs.eolent.identity.application.DepartmentQueries
 import com.eolentislabs.eolent.identity.application.DepartmentService
 import com.eolentislabs.eolent.identity.application.DepartmentStore
 import com.eolentislabs.eolent.identity.application.IdentityDepartmentMembership
+import com.eolentislabs.eolent.identity.application.IdentityDepartmentNames
 import com.eolentislabs.eolent.identity.application.IdentityStores
 import com.eolentislabs.eolent.identity.infrastructure.JdbcDepartmentMemberStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcDepartmentStore
 import com.eolentislabs.eolent.kernel.access.DepartmentMembership
+import com.eolentislabs.eolent.kernel.access.DepartmentNames
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
@@ -86,4 +88,9 @@ public class IdentityDepartmentsConfiguration {
         cache: DepartmentMembershipCache,
         departments: DepartmentStore,
     ): DepartmentMembership = IdentityDepartmentMembership(members, cache, departments)
+
+    /** How an import names a department (hub spec/import.md section 4). */
+    @Bean
+    @ConditionalOnMissingBean(DepartmentNames::class)
+    public fun eolentDepartmentNames(departments: DepartmentStore): DepartmentNames = IdentityDepartmentNames(departments)
 }
