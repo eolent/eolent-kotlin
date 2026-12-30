@@ -64,6 +64,7 @@ class CliApp internal constructor(
         workingDirectory: Path,
     ): Report =
         when (words) {
+            "import add" -> ImportAdd(args, workingDirectory).run()
             "action add" -> ActionAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "job add" -> JobAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()
@@ -242,7 +243,7 @@ class CliApp internal constructor(
     }
 
     companion object {
-        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add")
+        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add", "import add")
 
         private const val USAGE_ERROR = "usage"
 
@@ -271,10 +272,10 @@ class CliApp internal constructor(
                          --tenancy single (the default) makes the application of one organisation: one built-in
                          tenant, no tenants module and no host operators; multi makes a platform for many tenants.
 
-              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [operations]
+              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
@@ -315,6 +316,15 @@ class CliApp internal constructor(
                          client names the department, `departmentId`). Two permissions are added, <Module>.<Plural>.ReadAll
                          and .WriteAll, that lift the rule (the tenant administrator holds both); a row that is not visible is
                          a 404. Not for a lookup; --owned department needs the native create (the client names the department).
+
+              import add <Module> --entity <Entity>
+                         The import of an entity that exists, also one changed by hand (hub spec/import.md):
+                         POST /api/v1/<plural>/actions/import takes rows with the properties of the create request, checks
+                         them (dryRun) or creates all of them or none; it takes <Module>.<Plural>.Import and Create. A row
+                         may name a linked record of the module by its key or name, and a row whose key a record has is
+                         skipped. Needs the create; what is not found in the code is named and nothing is written.
+                         entity add and module add give a new entity the same: with --ui and a create it is on,
+                         --no-import leaves it out, --import asks for it also without --ui.
 
               entity soft-delete <Module> <Entity>
                          Turns the delete an entity has into the soft delete (the default of entity add --delete): a delete
@@ -435,6 +445,8 @@ internal data class Args(
                 "--no-wait",
                 "--include-large",
                 "--collection",
+                "--import",
+                "--no-import",
             )
         private val knownOptions =
             setOf(
