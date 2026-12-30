@@ -607,13 +607,13 @@ internal class EntityAdd(
         fields: List<EntityField>,
     ): Set<String> {
         val references = code.references.isNotEmpty()
+        val paged =
+            operations.create && !lookup && code.key == null && code.name.free && (code.name.text?.length ?: 0) >= PAGED_NAME
         return keyFlags(code) + ownedFlags() + code.name.flags(operations.create) +
             setOfNotNull(
                 "Lookup".takeIf { lookup },
                 // The generated test names three rows alike and reads them a page at a time.
-                "PagedSearch".takeIf {
-                    operations.create && !lookup && code.key == null && code.name.free && (code.name.text?.length ?: 0) >= PAGED_NAME
-                },
+                "PagedSearch".takeIf { paged },
                 "Secrets".takeIf { code.secrets.isNotEmpty() },
                 // The controller declares a class of its own that needs the types of the fields.
                 "OwnTypes".takeIf { code.secrets.isNotEmpty() || fields.any { it.long } },
@@ -627,7 +627,7 @@ internal class EntityAdd(
                 "CreateDefault".takeIf { code.clientFields.any { it.default != null } && operations.create },
                 // Also set by RowName, for an entity whose test searches.
                 "AssertTrue".takeIf {
-                    (code.clientValueFields.isNotEmpty() || code.key != null) && (operations.create || operations.update)
+                    paged || ((code.clientValueFields.isNotEmpty() || code.key != null) && (operations.create || operations.update))
                 },
                 "Remove".takeIf { code.key != null || operations.delete },
                 "RemoveHard".takeIf { (code.key != null || operations.delete) && !operations.softDelete },
