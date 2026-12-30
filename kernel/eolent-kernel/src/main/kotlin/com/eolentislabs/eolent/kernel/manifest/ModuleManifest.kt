@@ -168,6 +168,10 @@ public data class ManifestEntity(
     val boundTenant: Boolean = false,
     /** Records can be created many at a time from rows (hub spec/import.md). */
     val import: Boolean = false,
+    /** A picture among the files of a record can be published at a public address (hub spec/files.md section 8). */
+    val publicImages: Boolean = false,
+    /** The entity is the lines of another (hub spec/lines.md, ADR 0046), which this implementation does not support. */
+    val linesOf: String? = null,
 )
 
 /** The record access of an entity: whose rows a person sees, and the two tenant permissions that lift the rule. */

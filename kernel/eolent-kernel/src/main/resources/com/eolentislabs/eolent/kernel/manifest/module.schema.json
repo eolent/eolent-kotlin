@@ -165,6 +165,10 @@
         {
           "if": { "properties": { "recordAccess": { "type": "object" } }, "required": ["recordAccess"] },
           "then": { "properties": { "tenancy": { "const": "tenantScoped" } } }
+        },
+        {
+          "if": { "properties": { "linesOf": { "type": "string" } }, "required": ["linesOf"] },
+          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "recordAccess": false } }
         }
       ],
       "additionalProperties": false,
@@ -183,6 +187,16 @@
         },
         "import": {
           "description": "Records can be created many at a time from rows, with a check that writes nothing (spec/import.md, ADR 0041). The module must declare the entity's Import permission; an implementation refuses a manifest without it (the schema cannot enforce it).",
+          "type": "boolean",
+          "default": false
+        },
+        "linesOf": {
+          "description": "The entity is the lines of this entity of the same module, written as the module's PascalCase name, a dot and the entity name. Its records are written only through the parent's create and update; it has a list and no other operation and no permissions of its own (spec/lines.md, ADR 0046). Implementations that do not support it must refuse to load a manifest that sets it.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$"
+        },
+        "publicImages": {
+          "description": "A person with the entity's PublishImages permission can publish a JPEG or PNG among the files of a record at a public address (spec/files.md section 8, ADR 0053). The entity's records have files, and the module must declare the permission; an implementation refuses a manifest without it (the schema cannot enforce it).",
           "type": "boolean",
           "default": false
         },

@@ -5,6 +5,10 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added (public pictures, hub ADR 0053):**
+- A JPEG or PNG among the files of a record can be published at an address that opens without sign-in: a copy without metadata, made by the JDK (no new library; the runtime needs `java.desktop`). An entity opts in with `publicImages` and the permission `.PublishImages` (`docs/files.md`). The files module has a new migration (`eolent_public_images`), two settings and the public operation `filesPublicImageGet`, which every application with files now serves (404 until something is published). After a restore of the database, withdraw again what was withdrawn since the backup.
+- **Changed:** `RecordFilesApi` and `FileItem` have the new members `publications` and `publicUrl`; a manifest that sets `linesOf` is refused (the schema now knows it).
+
 **Fixed:**
 - The one-shot migration (`eolent.data.migrate-only`, `./gradlew eolentMigrate`, `eolent migrations apply`) no longer starts the job scheduler. It could still hold a connection while the application closed, and MySQL's driver then logged a "Communications link failure" although the migration had succeeded. The export of the API description, which must not reach a database, does not start it either.
 

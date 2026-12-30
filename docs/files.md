@@ -23,6 +23,15 @@ Both write `<Entity>FilesController`, its test, the four operations and the depe
 - **Deleting the record** removes its files in the same unit of work (the files module's deletion handler sees the entities the unit of work deletes); a row removed by SQL needs `RecordFiles.removeAll`. Removed content is kept 7 days, then the cleanup deletes it.
 - **A state that refuses changes**: when a record in some state refuses an update, refuse its files too, in `<Entity>FilesController.owner`.
 
+## Public pictures
+
+A JPEG or PNG among a record's files can be published at an address that opens without sign-in (hub `spec/files.md` section 8, ADR 0053). Give the entity `"publicImages": true` and the permission `<Module>.<Plural>.PublishImages` in `module.json`, and add two operations to the files controller: `PUT` and `DELETE .../files/{fileId}/public-image`, with that permission, `alsoRequires` the record's update, calling `RecordFilesApi.publish` and `unpublish`. The files module answers `GET /api/v1/public-images/{token}` itself.
+
+- What is published is a new copy made with the JDK's image reader and writer (the module `java.desktop` of the runtime): turned upright, in sRGB, scaled to `Files.Public.MaxSide` (1600), with no metadata of the original. A JPEG in CMYK is refused.
+- The address ends when the picture is taken back, its file removed or its record deleted; a soft delete hides it until the record is restored. A browser or a proxy may keep it for `Files.Public.CacheSeconds` (3600).
+- `eolent.files.public.base-url` (https, no path) gives pictures a host name of their own, which then answers nothing else. `eolent.files.public.requests-per-minute` (600) limits one client address, counted by each instance for itself; behind a proxy, set the forwarded headers so that the address is the client's.
+- **After a restore of the database**, publications withdrawn since the backup are public again: withdraw them once more.
+
 ## Files from another module's code
 
 A module that keeps files on its records through code, not only through the four operations of an entity (a mail module that stores attachments of received mail, a contract module that attaches a generated PDF), depends on `eolent-files-contracts` and injects `RecordFileService`. The contract holds `FileOwner` (the audit resource type of the record, `Contracts.Contract`, and its id), `FileUpload`, `RecordFile` (what another module sees of a file: never the storage key or the checksum), `FilePage` and the service:

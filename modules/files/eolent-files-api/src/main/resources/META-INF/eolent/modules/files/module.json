@@ -3,23 +3,32 @@
   "name": "files",
   "version": "0.2.0-alpha.20",
   "displayName": "Files",
-  "description": "Stores the files that other modules attach to their records (spec/files.md). It has no HTTP operations: they belong to the module of the record.",
+  "description": "Stores the files that other modules attach to their records (spec/files.md). The operations on the files of a record belong to the module of the record; the one operation of this module serves public pictures.",
   "settings": [
     { "name": "Files.Upload.MaxBytes", "displayName": "Largest file", "description": "In bytes.", "valueType": "integer", "default": 26214400, "scope": "global" },
-    { "name": "Files.Upload.AllowedTypes", "displayName": "Allowed file types", "description": "Extensions, comma-separated.", "valueType": "string", "default": "pdf,png,jpg,jpeg,gif,webp,docx,xlsx,pptx,doc,xls,ppt,odt,ods,odp,txt,csv,eml,msg,zip", "scope": "global" }
+    { "name": "Files.Upload.AllowedTypes", "displayName": "Allowed file types", "description": "Extensions, comma-separated.", "valueType": "string", "default": "pdf,png,jpg,jpeg,gif,webp,docx,xlsx,pptx,doc,xls,ppt,odt,ods,odp,txt,csv,eml,msg,zip", "scope": "global" },
+    { "name": "Files.Public.MaxSide", "displayName": "Longest side of a public picture", "description": "In pixels.", "valueType": "integer", "default": 1600, "scope": "global" },
+    { "name": "Files.Public.CacheSeconds", "displayName": "How long a public picture may be cached", "description": "In seconds.", "valueType": "integer", "default": 3600, "scope": "global" }
   ],
   "entities": [
     { "name": "StoredFile", "tenancy": "tenantScoped", "auditing": true, "description": "A file that belongs to a record of another module. Every download is audited as well (spec/files.md, section 7)." }
   ],
   "events": [
     { "name": "files.file.added", "direction": "publishes", "entity": "StoredFile", "description": "A file was added to a record. The data describes the file and names the record, never the content." },
-    { "name": "files.file.removed", "direction": "publishes", "entity": "StoredFile", "description": "The row of a file was removed, by a person or with its record." }
+    { "name": "files.file.removed", "direction": "publishes", "entity": "StoredFile", "description": "The row of a file was removed, by a person or with its record." },
+    { "name": "files.image.published", "direction": "publishes", "entity": "StoredFile", "description": "A picture was published. The data names the file, the record and the public address." },
+    { "name": "files.image.unpublished", "direction": "publishes", "entity": "StoredFile", "description": "A publication ended, by a person, with the file or with its record." }
   ],
   "errors": [
     { "code": "Files.Upload.Rejected", "status": 422, "description": "The scanner of the deployment refused the content." },
     { "code": "Files.Upload.Empty", "status": 400, "description": "Validation item: the file has no content." },
     { "code": "Files.Upload.TypeNotAllowed", "status": 400, "description": "Validation item: the extension is not in Files.Upload.AllowedTypes." },
-    { "code": "Files.Upload.ContentMismatch", "status": 400, "description": "Validation item: the content is not of the type that the extension says." }
+    { "code": "Files.Upload.ContentMismatch", "status": 400, "description": "Validation item: the content is not of the type that the extension says." },
+    { "code": "Files.Public.NotAnImage", "status": 400, "description": "Validation item: the content is not a JPEG or PNG picture." },
+    { "code": "Files.Public.ImageTooLarge", "status": 400, "description": "Validation item: the picture has too many pixels to be published." }
+  ],
+  "operations": [
+    { "operationId": "filesPublicImageGet", "method": "GET", "path": "/api/v1/public-images/{token}", "description": "A published picture. Public.", "tenancy": "none" }
   ],
   "localization": {
     "defaultCulture": "en",
