@@ -380,6 +380,8 @@ ID=$(curl -s -X POST -H "Authorization: Bearer $OPERATOR" -H 'Content-Type: appl
 
 This repository's CI does the same against its sample ([`check-reference-idp.sh`](../samples/conformance-host/check-reference-idp.sh) with [`reference-idp.properties`](../samples/conformance-host/src/main/resources/reference-idp.properties)) and against an application made by `eolent new`, configured only through the lines of its `deploy/.env.example` ([`tools/cli/check-reference-idp.sh`](../tools/cli/check-reference-idp.sh)); both run the checks of [`tools/reference-idp/check.sh`](../tools/reference-idp/check.sh).
 
+An application that keeps its accounts itself, with no identity provider, uses the same invitations and roles: [its own sign-in](own-sign-in.md).
+
 ## 5. What the host exposes
 
 - `GET /health/live` and `GET /health/ready`: no token, no tenant. `ready` answers 503 while the application's database does not answer (a valid connection within the check's time limit) and until the host has finished starting (the seeds and other start-up work have run), and again when it starts to shut down.
