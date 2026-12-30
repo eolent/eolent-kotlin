@@ -363,7 +363,7 @@ class PostgreSqlDbImportTest {
 
     @Test
     fun `rows hidden by row-level security are said to be missing`() {
-        val shop = shop()
+        val shop = labels()
         // A role is of the whole server, so each run has its own.
         val reader = "reader_${number.incrementAndGet()}"
         sql(
@@ -384,6 +384,10 @@ class PostgreSqlDbImportTest {
         assertTrue(run.report().risks.any { it.startsWith(own) })
         assertFalse(run.report().table("categories")!!.rowsExact)
         assertTrue(run.report().table("products")!!.rowsExact)
+        // A hidden category would look like a missing one, so the rows that name none are not counted.
+        assertNull(asked("category_id")!!.rowsWithoutTarget)
+        val uncounted = "labels.category_id: row-level security may hide rows of categories"
+        assertTrue(run.report().risks.any { it.startsWith(uncounted) }, run.report().risks.toString())
         run.change { it.table("categories")!!.decision = "skip" }
         import(limited)
         assertEquals(emptyList(), hidden())
