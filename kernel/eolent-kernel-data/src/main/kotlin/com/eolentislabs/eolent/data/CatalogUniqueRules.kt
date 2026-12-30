@@ -6,6 +6,8 @@ import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import jakarta.persistence.EntityManagerFactory
 import org.hibernate.engine.spi.SessionFactoryImplementor
+import org.hibernate.metamodel.mapping.BasicValuedModelPart
+import org.hibernate.persister.collection.AbstractCollectionPersister
 import org.hibernate.persister.entity.AbstractEntityPersister
 import java.sql.Connection
 import java.util.concurrent.ConcurrentHashMap
@@ -27,6 +29,8 @@ internal class CatalogUniqueRules(
     private class Table(
         val tenantData: Boolean,
         val properties: Map<String, String>,
+        /** For a second table of an entity or a table of its collection: the columns that point at the row that owns it. */
+        val owner: Set<String> = emptySet(),
     )
 
     private val tables: Map<String, Table> by lazy { mappedTables() }
@@ -59,10 +63,13 @@ internal class CatalogUniqueRules(
         val single = tenancy()?.builtInTenantId != null
         val rules =
             columns.mapValues { (_, names) ->
-                val properties = names.filter { it != TENANT_COLUMN }.map { mapped.properties[it] }
+                val owned = mapped.owner.isNotEmpty() && names.containsAll(mapped.owner)
+                val properties =
+                    names.filter { it != TENANT_COLUMN && !(owned && it in mapped.owner) }.map { mapped.properties[it] }
                 UniqueRule(
                     properties = if (properties.isEmpty() || null in properties) null else properties.filterNotNull(),
-                    acrossTenants = !single && mapped.tenantData && TENANT_COLUMN !in names,
+                    // A rule with the key of the owning row speaks of that row's values only, so of its tenant.
+                    acrossTenants = !single && mapped.tenantData && TENANT_COLUMN !in names && !owned,
                 )
             }
         known[table] = rules
@@ -86,22 +93,49 @@ internal class CatalogUniqueRules(
         return columns
     }
 
+    // The tables of the entities, and those an entity owns beside its own: a second table, a table of a collection or of
+    // a link. Such a table has no tenant column of its own and is tenant data when its owner is.
     private fun mappedTables(): Map<String, Table> {
         val sessions = factory()?.unwrap(SessionFactoryImplementor::class.java) ?: return emptyMap()
         val found = mutableMapOf<String, Table>()
+        val more = mutableMapOf<String, Table>()
         sessions.mappingMetamodel.forEachEntityDescriptor { descriptor ->
             val persister = descriptor as? AbstractEntityPersister ?: return@forEachEntityDescriptor
-            val properties = mutableMapOf<String, String>()
+            val main = simpleName(persister.tableName)
+            val tenantData = TenantScopedEntity::class.java.isAssignableFrom(persister.mappedClass)
+            val properties = mutableMapOf<String, MutableMap<String, String>>()
             persister.identifierColumnNames.singleOrNull()?.let { column ->
-                persister.identifierPropertyName?.let { properties[simpleName(column)] = it }
+                persister.identifierPropertyName?.let { properties.getOrPut(main) { mutableMapOf() }[simpleName(column)] = it }
             }
             persister.propertyNames.forEachIndexed { at, property ->
-                persister.getPropertyColumnNames(at).singleOrNull()?.let { column -> properties[simpleName(column)] = property }
+                persister.getPropertyColumnNames(at).singleOrNull()?.let { column ->
+                    // A basic property says which table of the entity holds it; any other is taken to be of the entity's own.
+                    val part = persister.findAttributeMapping(property) as? BasicValuedModelPart
+                    val table = simpleName(part?.containingTableExpression ?: persister.tableName)
+                    properties.getOrPut(table) { mutableMapOf() }[simpleName(column)] = property
+                }
             }
-            found[simpleName(persister.tableName)] =
-                Table(TenantScopedEntity::class.java.isAssignableFrom(persister.mappedClass), properties)
+            found[main] = Table(tenantData, properties[main].orEmpty())
+            persister.tableMappings.forEach { mapping ->
+                val table = simpleName(mapping.tableName)
+                if (table != main) {
+                    val owner =
+                        mapping.keyMapping.keyColumns
+                            .map { simpleName(it.columnName) }
+                            .toSet()
+                    more[table] = Table(tenantData, properties[table].orEmpty(), owner)
+                }
+            }
         }
-        return found
+        sessions.mappingMetamodel.forEachCollectionDescriptor { descriptor ->
+            val persister = descriptor as? AbstractCollectionPersister ?: return@forEachCollectionDescriptor
+            val owner = persister.ownerEntityPersister.mappedClass
+            val tenantData = TenantScopedEntity::class.java.isAssignableFrom(owner)
+            val key = persister.keyColumnNames.map(::simpleName).toSet()
+            more.putIfAbsent(simpleName(persister.tableName), Table(tenantData, emptyMap(), key))
+        }
+        // A table that is an entity's own stays that: a one-to-many is kept in the table of its elements.
+        return more + found
     }
 
     private fun simpleName(name: String): String = name.substringAfterLast('.').trim('"', '`').lowercase()

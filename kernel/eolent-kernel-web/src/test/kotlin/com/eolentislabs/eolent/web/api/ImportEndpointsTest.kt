@@ -14,6 +14,7 @@ import com.eolentislabs.eolent.kernel.localization.DefaultCultures
 import com.eolentislabs.eolent.kernel.localization.MessageLocalizer
 import com.eolentislabs.eolent.kernel.outbox.DeferredEvent
 import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWorkBatch
 import com.eolentislabs.eolent.kernel.security.Caller
@@ -99,7 +100,10 @@ class ImportEndpointsTest {
                     throw ValidationException(listOf(item(PlatformErrors.Items.UNKNOWN_VALUE, "parentId")))
                 }
             },
-            create = { row -> UUID.randomUUID().also { folders[row.getValue("name") as String] = it } },
+            create = { row ->
+                if (row["name"] == "taken") throw UniqueViolationException("uq_folder_name", tableName = "folder")
+                UUID.randomUUID().also { folders[row.getValue("name") as String] = it }
+            },
             key = ImportKey("name", of = { it["name"] }, find = { row -> folders[row["name"]] }),
             references =
                 listOf(
@@ -165,6 +169,16 @@ class ImportEndpointsTest {
         )
         assertEquals("The value is not known.", wrong.errors.first().detail)
         assertEquals(0, wrong.created)
+        assertEquals(false, kept)
+    }
+
+    // A rule of the database that no key of the import covers: the row is wrong, as it was before a create of one record
+    // answered such a violation with 409 Eolent.Duplicate.
+    @Test
+    fun `a taken unique value is an error of its row, not a refused request`() {
+        val answer = import("""{ "dryRun": false, "rows": [ { "name": "free" }, { "name": "taken" } ] }""")
+        assertEquals(listOf("2 null Eolent.Validation.Duplicate"), answer.errors.map { "${it.row} ${it.field} ${it.code}" })
+        assertEquals(0, answer.created)
         assertEquals(false, kept)
     }
 

@@ -50,6 +50,9 @@ class UniqueRulesContractTest
         @BeforeEach
         @AfterEach
         fun clear() {
+            jdbc.update("delete from contract_card_tag")
+            jdbc.update("delete from contract_card_more")
+            jdbc.update("delete from contract_card")
             jdbc.update("delete from contract_note")
             jdbc.update("delete from contract_label")
         }
@@ -116,6 +119,45 @@ class UniqueRulesContractTest
             } finally {
                 val on = if (ContractDatabase.isMySql) " on contract_label" else ""
                 jdbc.execute("drop index ux_contract_label_name$on")
+            }
+        }
+
+        @Test
+        fun `a second table and a collection table of a tenant entity are judged as its own table is`() {
+            jdbc.execute("create unique index ux_card_number on contract_card_more (number)")
+            jdbc.execute("create unique index ux_card_tag on contract_card_tag (tag)")
+            jdbc.execute("create unique index ux_card_tag_own on contract_card_tag (card_id, tag)")
+            // Read here, after the indexes: the shared one keeps what it read of a table.
+            val several = TenancyOptions(mode = TenancyMode.MULTI)
+            val rules = CatalogUniqueRules({ factory }, { dataSource }, { several })
+            try {
+                val second =
+                    refused {
+                        em.persist(ContractCard(ids.next(), "1"))
+                        em.persist(ContractCard(ids.next(), "1"))
+                    }
+                assertEquals("ux_card_number", second.constraintName)
+                assertEquals(true, rules.ruleOf(second)!!.acrossTenants)
+                val collection =
+                    refused {
+                        em.persist(ContractCard(ids.next(), "2", mutableListOf("red")))
+                        em.persist(ContractCard(ids.next(), "3", mutableListOf("red")))
+                    }
+                assertEquals("ux_card_tag", collection.constraintName)
+                assertEquals(true, rules.ruleOf(collection)!!.acrossTenants)
+                // With the key of the owning record the rule is of that record, so of its tenant.
+                val own = UniqueViolationException("ux_card_tag_own", tableName = "contract_card_tag")
+                assertFalse(rules.ruleOf(own)!!.acrossTenants)
+                val single = TenancyOptions(mode = TenancyMode.SINGLE, builtInTenantId = ids.next())
+                val alone = CatalogUniqueRules({ factory }, { dataSource }, { single })
+                assertEquals(false, alone.ruleOf(second)!!.acrossTenants)
+                assertEquals(listOf("number"), alone.ruleOf(second)!!.properties)
+            } finally {
+                val more = if (ContractDatabase.isMySql) " on contract_card_more" else ""
+                val tag = if (ContractDatabase.isMySql) " on contract_card_tag" else ""
+                jdbc.execute("drop index ux_card_number$more")
+                jdbc.execute("drop index ux_card_tag_own$tag")
+                jdbc.execute("drop index ux_card_tag$tag")
             }
         }
 

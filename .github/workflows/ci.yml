@@ -284,6 +284,10 @@ jobs:
           java eolent/Eolent.java entity add Story --module Tracker --plural Stories --field title:string:required --field text:text \
             --field 'street:string:group=Billing address' --delete --hard-delete
           java eolent/Eolent.java entity soft-delete Tracker Story
+          # The import of an entity whose lists have an item of their own: written with the entity, and added to one that exists.
+          java eolent/Eolent.java entity add Article --module Tracker --field title:string:required --field text:text \
+            --field 'street:string:group=Billing address' --delete --import
+          java eolent/Eolent.java import add Tracker --entity Story
           java eolent/Eolent.java module add Vault --entity Source --field name:string:required --field password:secret:required
       - name: eolent job add and client add, per tenant and host, with and without a schedule and a credential (key, bearer, basic; their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
