@@ -75,6 +75,7 @@ class ModuleAddTest {
         assertEquals(0, eolent(app, "entity", "add", "Day", "--module", "Tracker").first)
         assertEquals(0, eolent(app, "entity", "add", "Quiz", "--module", "Tracker").first)
         assertEquals(0, eolent(app, "entity", "add", "Box", "--module", "Tracker", "--plural", "Boxs").first)
+        assertEquals(0, eolent(app, "entity", "add", "Person", "--module", "Tracker", "--plural", "People").first)
         val (code, repeat) = eolent(app, "entity", "add", "Box", "--module", "Tracker")
         assertEquals(0, code, repeat.toString())
         assertEquals(setOf("skipped"), statuses(repeat))
@@ -84,12 +85,14 @@ class ModuleAddTest {
             }
         assertEquals(listOf("Categories", "VATClasses", "Days", "Quizzes", "Boxs"), plurals)
 
-        // A plain `s` is recognised in the manifest too, where the definition is gone.
-        val definition = app.resolve("modules/tracker/entities/Box.json")
-        val written = definition.readText()
-        Files.delete(definition)
-        assertEquals(0, eolent(app, "entity", "add", "Box", "--module", "Tracker").first)
-        assertEquals(written, definition.readText())
+        // It is read from the controller where the definition is gone.
+        for (entity in listOf("Box", "Person")) {
+            val definition = app.resolve("modules/tracker/entities/$entity.json")
+            val written = definition.readText()
+            Files.delete(definition)
+            assertEquals(0, eolent(app, "entity", "add", entity, "--module", "Tracker").first)
+            assertEquals(written, definition.readText())
+        }
     }
 
     @Test

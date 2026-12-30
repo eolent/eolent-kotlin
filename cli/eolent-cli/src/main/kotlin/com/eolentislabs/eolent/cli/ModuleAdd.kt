@@ -9,6 +9,8 @@ import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import kotlin.io.path.name
+import kotlin.io.path.readText
 
 /** The application in the current folder, from the eolent.json that `eolent new` wrote. */
 internal data class Application(
@@ -285,7 +287,7 @@ internal class EntityAdd(
 
     /**
      * The plural an entity that is there already was written with: the default is for a new entity only. It is in the
-     * entity's definition; where that file is gone, the plain `s` of earlier versions is recognised in the manifest.
+     * entity's definition; where that file is gone, the controller that lists the entity has it in its name.
      */
     private fun recordedPlural(entity: String): String? {
         val app = knownModule?.app ?: Application.at(workingDirectory) ?: return null
@@ -293,8 +295,10 @@ internal class EntityAdd(
         if (!entity.all(Char::isLetterOrDigit)) return null
         val definition = workingDirectory.resolve(EntityDefinitions.path(module, entity))
         if (Files.isRegularFile(definition)) return Manifests.read(definition)?.get("plural")?.asString()
-        val permissions = Manifests.read(module.manifest)?.get("permissions") ?: return null
-        return "${entity}s".takeIf { plural -> permissions.any { it["name"]?.asString() == "${module.pascal}.$plural" } }
+        val api = app.root.resolve("modules/${module.kebab}/${module.kebab}-api/src/main/kotlin/${module.pkg.replace('.', '/')}/api")
+        if (!Files.isDirectory(api)) return null
+        val controllers = Files.list(api).use { files -> files.filter { it.name.endsWith("Controller.kt") }.sorted().toList() }
+        return controllers.firstOrNull { "): ListPage<$entity> " in it.readText() }?.name?.removeSuffix("Controller.kt")
     }
 
     @Suppress("CyclomaticComplexMethod")
