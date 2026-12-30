@@ -12,6 +12,8 @@
   "Eolent.MethodNotAllowed.Title": "Metóda nie je povolená",
   "Eolent.NotAcceptable.Title": "Neprijateľné",
   "Eolent.ExternallyManaged.Title": "Roly a oprávnenia sa spravujú mimo tejto aplikácie",
+  "Eolent.Duplicate.Title": "Táto hodnota sa už používa",
+  "Eolent.Duplicate.Detail": "Iný záznam má rovnakú hodnotu: {properties}.",
   "Eolent.PreconditionFailed.Title": "Predpoklad nebol splnený",
   "Eolent.PayloadTooLarge.Title": "Telo požiadavky je príliš veľké",
   "Eolent.UnsupportedMediaType.Title": "Nepodporovaný typ média",
