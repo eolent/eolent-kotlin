@@ -51,6 +51,11 @@ class Unwritable {
     val value: String get() = error("cannot be read")
 }
 
+/** Formatting it in a message fails. */
+class Unprintable {
+    override fun toString(): String = error("cannot be printed")
+}
+
 /** An exception the application maps itself, with its own @ExceptionHandler. */
 class TeapotException : RuntimeException()
 
@@ -104,6 +109,22 @@ class ShopController(
     fun count(
         @RequestParam n: Int,
     ): Int = n
+
+    @GetMapping("/api/v1/duplicate")
+    fun duplicate(): Nothing {
+        fun item(
+            field: String,
+            arguments: Map<String, Any?>,
+        ) = ValidationItem(ErrorCode("Shop.Orders.Duplicate"), ProblemLocation.Pointer("/$field"), arguments = arguments)
+        throw ValidationException(
+            listOf(
+                item("given", mapOf("existingId" to java.util.UUID.fromString("0190b7a0-0000-7000-8000-000000000001"))),
+                item("missing", emptyMap()),
+                item("absent", mapOf("existingId" to null)),
+                item("failing", mapOf("existingId" to Unprintable())),
+            ),
+        )
+    }
 
     @GetMapping("/api/v1/invalid")
     fun invalid(): Nothing =
@@ -263,6 +284,28 @@ class ProblemDetailsTest {
         assertEquals(400, malformed.status.value())
         assertEquals("Eolent.Validation.Malformed", mapper.readTree(malformed.responseBody).at("/errors/0/code").stringValue())
         assertEquals(415, post(MediaType.TEXT_PLAIN, "hello").status.value())
+    }
+
+    @Test
+    fun `the detail of a validation item is formatted with its arguments, and a message that cannot be is left out`() {
+        val english = get("/api/v1/duplicate")
+        assertProblem(english, 400, "Eolent.Validation")
+        assertEquals(
+            "An order with this number exists: 0190b7a0-0000-7000-8000-000000000001.",
+            english.body.at("/errors/0/detail").stringValue(),
+        )
+        // The arguments of an item are not properties of the response.
+        assertNull(english.body.get("existingId"))
+        assertNull(english.body.at("/errors/0").get("existingId"))
+        for (index in 1..3) {
+            assertNotNull(english.body.at("/errors/$index").get("pointer"))
+            assertNull(english.body.at("/errors/$index").get("detail"))
+        }
+
+        assertEquals(
+            "Objednávka s tímto číslem existuje: 0190b7a0-0000-7000-8000-000000000001.",
+            get("/api/v1/duplicate", "Accept-Language" to "cs").body.at("/errors/0/detail").stringValue(),
+        )
     }
 
     @Test
