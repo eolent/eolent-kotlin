@@ -27,6 +27,7 @@ class EolentDataExportSettingsTest {
         assertEquals("mysql", env.getProperty("eolent.data.vendor"))
         assertEquals("false", env.getProperty("eolent.data.migrate"), "the export wins over the application's own setting")
         assertEquals("false", env.getProperty("eolent.data.outbox.dispatch"))
+        assertEquals("false", env.getProperty("eolent.jobs.enabled"))
         assertEquals("false", env.getProperty("spring.flyway.enabled"))
         assertEquals("false", env.getProperty("spring.jpa.properties.hibernate.boot.allow_jdbc_metadata_access"))
         assertEquals("org.hibernate.dialect.MySQLDialect", env.getProperty("spring.jpa.database-platform"))

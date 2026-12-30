@@ -97,6 +97,8 @@ class LoadTest {
             """"name": { "column": "other.title" }|``|``|does not read""",
             """"name": { "column": "title" }, "colour": { "column": "c" }|``|``|not a field""",
             """"count": { "column": "n" }|``|``|name""",
+            """"name": { "column": "a", "round": true }|``|``|"round" is for a decimal field""",
+            """"name": { "user": "a" }|``|``|needs the "users" part""",
         ],
     )
     fun `a mapping that does not fit the application is refused before anything is read`(
