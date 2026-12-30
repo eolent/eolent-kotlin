@@ -111,9 +111,10 @@ public class EolentWebAutoConfiguration {
     public fun eolentProblemResolverRegistration(
         writer: ProblemWriter,
         audit: ObjectProvider<com.eolentislabs.eolent.web.security.SecurityAudit>,
+        unique: ObjectProvider<com.eolentislabs.eolent.kernel.persistence.UniqueRules>,
     ): WebMvcConfigurer =
         object : WebMvcConfigurer {
-            private val resolver = ProblemExceptionResolver(writer) { audit.ifAvailable?.denied }
+            private val resolver = ProblemExceptionResolver(writer, { audit.ifAvailable?.denied }, { unique.ifAvailable })
 
             // Right after the resolver of @ExceptionHandler methods, so an application's own handlers still run first, and
             // before Spring's other resolvers, whose responses are not problem details.

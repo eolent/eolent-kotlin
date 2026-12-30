@@ -78,7 +78,8 @@ internal object EntityKeys {
             .takeIf { lookup && fields.any { it.name == "name" && it.server } }
     }
 
-    private fun isKey(field: EntityField): Boolean = field.type in KEY_TYPES && field.required && field.values.isEmpty() && !field.server
+    private fun isKey(field: EntityField): Boolean =
+        field.type in KEY_TYPES && field.required && field.values.isEmpty() && !field.server && !field.long
 
     /** The key, or the problem of a command line that cannot work (the rules the tool contract lists). */
     @Suppress("ReturnCount")

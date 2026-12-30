@@ -13,7 +13,9 @@ import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.kernel.outbox.OutboxOptions
 import com.eolentislabs.eolent.kernel.outbox.OutboxStore
 import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
+import com.eolentislabs.eolent.kernel.persistence.UniqueRules
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
@@ -166,6 +168,15 @@ public class EolentUnitOfWorkAutoConfiguration {
             dataSource,
         )
     }
+
+    /** What answers a unique violation that no code of a module takes (`409 Eolent.Duplicate`). */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentUniqueRules(
+        entityManagerFactory: ObjectProvider<EntityManagerFactory>,
+        dataSource: ObjectProvider<DataSource>,
+        tenancy: ObjectProvider<TenancyOptions>,
+    ): UniqueRules = CatalogUniqueRules({ entityManagerFactory.ifAvailable }, { dataSource.ifAvailable }, { tenancy.ifAvailable })
 
     @Bean
     @ConditionalOnMissingBean
