@@ -27,6 +27,7 @@ internal data class GenField(
  */
 @Suppress(
     "TooManyFunctions",
+    "LargeClass",
     "LongMethod",
     "CyclomaticComplexMethod",
     "StringShouldBeRawString",
@@ -591,7 +592,8 @@ internal class ImportWriteGenerator(
         |        }
         |    }
         |
-        |""".trimMargin()
+        |
+        """.trimMargin()
 
     /** The handlers of the controller that create and change. */
     fun handlers(

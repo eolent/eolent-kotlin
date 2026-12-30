@@ -232,7 +232,10 @@ class DbGenerateTest {
         assertTrue("override fun delete(key:" in writer && "em.remove(" in writer, writer)
         val controller = read(api("kotlin/com/example/tickets/shop/api/ProductsController.kt"))
         assertTrue("@DeleteMapping" in controller, controller)
-        assertTrue("\"delete\" : true" in read("modules/shop/entities/Product.json") || "\"delete\": true" in read("modules/shop/entities/Product.json"))
+        assertTrue(
+            "\"delete\" : true" in read("modules/shop/entities/Product.json") ||
+                "\"delete\": true" in read("modules/shop/entities/Product.json"),
+        )
     }
 
     @Test
