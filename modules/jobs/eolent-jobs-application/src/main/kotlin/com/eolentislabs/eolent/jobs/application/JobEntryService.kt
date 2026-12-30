@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.jobs.application
 import com.eolentislabs.eolent.jobs.contracts.JobEntries
 import com.eolentislabs.eolent.kernel.events.TraceContext
 import com.eolentislabs.eolent.kernel.jobs.JobTrigger
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.manifest.ManifestJob
 import com.eolentislabs.eolent.kernel.manifest.ModuleManifest
 import com.eolentislabs.eolent.kernel.tenancy.BoundTenantProvider
@@ -45,6 +46,8 @@ public class JobEntryService(
                 "The job \"$job\" is of a boundTenant module; its entries are added in the bound tenant only."
             }
         }
+        // A load adds no entry (hub spec/jobs.md section 9).
+        if (LoadScope.isActive) return
         store.addEntry(
             JobRunRecord(
                 id = UUID.randomUUID(),

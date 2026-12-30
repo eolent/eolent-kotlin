@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.jobs.api
 import com.eolentislabs.eolent.jobs.contracts.JobEntries
 import com.eolentislabs.eolent.jobs.contracts.JobStarter
 import com.eolentislabs.eolent.kernel.errors.ModuleException
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -356,6 +357,12 @@ class JobsApiTest
                 Seen.lines.sorted(),
             )
             assertEquals(emptyList(), entriesOf(USER_B))
+        }
+
+        @Test
+        fun `a load of old data adds no entry`() {
+            LoadScope.run { TenantContext.inTenant(TENANT_A.id) { unitOfWork.run { entries.add(QUEUE, "loaded") } } }
+            assertEquals(emptyList(), entriesOf())
         }
 
         @Test

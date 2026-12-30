@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.events.SystemComponent
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -60,6 +61,16 @@ public class AuditEntryFactory(
         tenantId: UUID?,
         count: Int,
     ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), "import", emptyMap(), count)
+
+    /**
+     * The audit event of a load of old data (hub `spec/load.md` section 7.1): `kind` `action`, `action` `load`, the
+     * entity with no id, and [count] records written.
+     */
+    public fun createLoad(
+        resourceType: String,
+        tenantId: UUID?,
+        count: Int,
+    ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), "load", emptyMap(), count)
 
     /**
      * The audit event of an opening of a resource (hub `spec/audit.md` section 1, kind `read`): a file's content, for
@@ -175,7 +186,7 @@ public class AuditEntryFactory(
         tenantId: UUID?,
         context: EventContext,
     ): EventEnvelope {
-        val id = ids.next()
+        val id = LoadScope.ordinaryIds(ids::next)
         val trace = events.currentTrace()
         entry.put("id", id.toString())
         entry.put("traceId", trace.traceId)
