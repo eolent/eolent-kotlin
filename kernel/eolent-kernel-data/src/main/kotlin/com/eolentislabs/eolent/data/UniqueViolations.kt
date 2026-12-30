@@ -18,10 +18,18 @@ public object UniqueViolations {
     public fun read(failure: Throwable): UniqueViolationException? {
         val sql = generateSequence(failure) { it.cause }.filterIsInstance<SQLException>()
         for (exception in sql) {
-            if (exception.sqlState == POSTGRES_UNIQUE) return UniqueViolationException(postgresConstraint(exception), failure)
+            if (exception.sqlState == POSTGRES_UNIQUE) {
+                return UniqueViolationException(
+                    serverMessage(exception, "getConstraint"),
+                    failure,
+                    serverMessage(exception, "getTable"),
+                )
+            }
             if (exception.errorCode == MYSQL_DUPLICATE_KEY) {
                 val key = exception.message?.let { MYSQL_KEY.find(it)?.groupValues?.get(1) }
-                return UniqueViolationException(key?.substringAfterLast('.'), failure)
+                // Two tables may each have an index of one name, so the table in front of it is kept.
+                val table = key?.substringBeforeLast('.', "")?.ifEmpty { null }
+                return UniqueViolationException(key?.substringAfterLast('.'), failure, table)
             }
         }
         return null
@@ -29,9 +37,12 @@ public object UniqueViolations {
 
     // The PostgreSQL driver carries the constraint in its server message; read by name, so the kernel does not depend on
     // the driver. The message text itself is in the server's language, so it is not parsed.
-    private fun postgresConstraint(exception: SQLException): String? =
+    private fun serverMessage(
+        exception: SQLException,
+        field: String,
+    ): String? =
         runCatching {
             val message = exception.javaClass.getMethod("getServerErrorMessage").invoke(exception) ?: return null
-            message.javaClass.getMethod("getConstraint").invoke(message) as String?
+            message.javaClass.getMethod(field).invoke(message) as String?
         }.getOrNull()
 }
