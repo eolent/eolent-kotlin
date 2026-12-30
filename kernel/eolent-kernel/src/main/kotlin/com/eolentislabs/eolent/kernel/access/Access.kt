@@ -51,15 +51,27 @@ public interface RoleGrants {
  * [hostTenantPermissions] (off by default) lets a host principal's host-level roles name tenant permissions, which
  * then count while it acts within a tenant, so an operator that may switch tenants can read a tenant's data there. Only
  * host-level roles count: a grant stored for a tenant never reaches a host principal.
+ *
+ * [boundCreates] refuses the create of a `boundTenant` entity outside its bound tenant.
  */
 public class AccessEvaluator(
     private val catalog: PermissionCatalog,
     private val grants: RoleGrants,
     private val hostTenantPermissions: Boolean = false,
+    private val boundCreates: BoundCreatePermissions? = null,
 ) {
     /**
-     * What [caller] holds when it acts in [tenantId] (null: no tenant, host principals only). This is the access
-     * endpoint's `permissions` and the "holds" of ADR 0011. Sorted.
+     * What [caller] passes a check with in [tenantId]: the access endpoint's `permissions`. It is what
+     * [effectivePermissions] gives, without the permissions that pass no check in this tenant.
+     */
+    public fun usablePermissions(
+        caller: Caller,
+        tenantId: UUID?,
+    ): Set<PermissionName> = effectivePermissions(caller, tenantId).filterTo(sortedSetOf()) { boundCreates?.refuses(it, tenantId) != true }
+
+    /**
+     * What [caller] holds when it acts in [tenantId] (null: no tenant, host principals only). This is the "holds" of
+     * ADR 0011. Sorted.
      */
     public fun effectivePermissions(
         caller: Caller,
@@ -78,6 +90,7 @@ public class AccessEvaluator(
         permission: PermissionName,
     ): Boolean {
         catalog.definitionOf(permission)
+        if (boundCreates?.refuses(permission, tenantId) == true) return false
         // An Everyone permission is answered here, locally: with an external grant source the check then needs no call to
         // it, so an outage of the source does not block it (section 2). Any other check goes the ordinary way.
         if (heldThroughEveryone(caller, tenantId, permission)) return true
