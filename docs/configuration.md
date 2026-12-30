@@ -52,6 +52,12 @@ no fixed tenant.
 | `eolent.list.cursor-key` | a new random key at each start | the AES-256 key of list cursors, 32 bytes in Base64, the same on every instance (`openssl rand -base64 32`). Unset, cursors end with a restart and do not work across instances, and the host logs a warning |
 | `eolent.list.cursor-lifetime` | `1h` | how long a cursor is valid |
 
+## Operations over several records: `eolent.bulk.*`
+
+| Setting | Default | What |
+|---|---|---|
+| `eolent.bulk.max-records` | `200` (1 to 1000) | the most records of one `delete-many`, `change-many` or `restore-many` request (hub `spec/many-rows.md`); outside the range the host does not start |
+
 ## Events: `eolent.events.*`
 
 | Setting | Default | What |

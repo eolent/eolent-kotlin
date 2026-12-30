@@ -63,6 +63,31 @@
       "name": "Notes.Stamps.Delete",
       "displayName": "Delete stamps",
       "parent": "Notes.Stamps"
+    },
+    {
+      "name": "Notes.Notes.DeleteMany",
+      "displayName": "Delete several notes at once",
+      "parent": "Notes.Notes"
+    },
+    {
+      "name": "Notes.Notes.ChangeMany",
+      "displayName": "Change several notes at once",
+      "parent": "Notes.Notes"
+    },
+    {
+      "name": "Notes.Stamps.Update",
+      "displayName": "Change stamps",
+      "parent": "Notes.Stamps"
+    },
+    {
+      "name": "Notes.Stamps.DeleteMany",
+      "displayName": "Delete several stamps at once",
+      "parent": "Notes.Stamps"
+    },
+    {
+      "name": "Notes.Stamps.ChangeMany",
+      "displayName": "Change several stamps at once",
+      "parent": "Notes.Stamps"
     }
   ],
   "entities": [
@@ -70,12 +95,14 @@
       "name": "Note",
       "tenancy": "tenantScoped",
       "auditing": true,
-      "softDelete": true
+      "softDelete": true,
+      "bulk": true
     },
     {
       "name": "Stamp",
       "tenancy": "tenantScoped",
-      "auditing": true
+      "auditing": true,
+      "bulk": true
     }
   ],
   "operations": [
@@ -190,6 +217,54 @@
       "description": "Delete a stamp for good.",
       "permission": "Notes.Stamps.Delete",
       "entity": "Stamp"
+    },
+    {
+      "operationId": "notesNotesChangeMany",
+      "method": "POST",
+      "path": "/api/v1/notes/actions/change-many",
+      "description": "Give several records the same values, all of them or none. A wrong record is reported in errors, with 200.",
+      "permission": "Notes.Notes.ChangeMany",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNotesDeleteMany",
+      "method": "POST",
+      "path": "/api/v1/notes/actions/delete-many",
+      "description": "Delete several records, all of them or none. A wrong record is reported in errors, with 200.",
+      "permission": "Notes.Notes.DeleteMany",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesNotesRestoreMany",
+      "method": "POST",
+      "path": "/api/v1/notes/actions/restore-many",
+      "description": "Restore several deleted records, all of them or none. A wrong record is reported in errors, with 200.",
+      "permission": "Notes.Notes.DeleteMany",
+      "entity": "Note"
+    },
+    {
+      "operationId": "notesStampsChangeMany",
+      "method": "POST",
+      "path": "/api/v1/stamps/actions/change-many",
+      "description": "Give several records the same values, all of them or none. A wrong record is reported in errors, with 200.",
+      "permission": "Notes.Stamps.ChangeMany",
+      "entity": "Stamp"
+    },
+    {
+      "operationId": "notesStampsDeleteMany",
+      "method": "POST",
+      "path": "/api/v1/stamps/actions/delete-many",
+      "description": "Delete several records, all of them or none. A wrong record is reported in errors, with 200.",
+      "permission": "Notes.Stamps.DeleteMany",
+      "entity": "Stamp"
+    },
+    {
+      "operationId": "notesStampsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/stamps/{stampId}",
+      "description": "Change a stamp (JSON Merge Patch).",
+      "permission": "Notes.Stamps.Update",
+      "entity": "Stamp"
     }
   ],
   "errors": [
@@ -197,6 +272,11 @@
       "code": "Notes.Notes.CodeTaken",
       "status": 409,
       "description": "A note with this code exists in the tenant, deleted or not."
+    },
+    {
+      "code": "Notes.Notes.Locked",
+      "status": 409,
+      "description": "A note labelled locked can be neither changed nor deleted."
     }
   ],
   "localization": {

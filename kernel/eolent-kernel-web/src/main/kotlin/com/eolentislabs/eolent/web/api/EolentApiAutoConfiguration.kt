@@ -100,6 +100,28 @@ public class EolentApiAutoConfiguration {
     @ConditionalOnMissingBean
     public fun eolentSoftDeleteEndpoints(access: AccessEvaluator): SoftDeleteEndpoints = SoftDeleteEndpoints(access)
 
+    /** The operations over several records (hub `spec/many-rows.md`). */
+    @Bean
+    @ConditionalOnMissingBean
+    @Suppress("LongParameterList") // What a batch needs: the unit of work, the audit trail, the manifests and the texts.
+    public fun eolentBulkEndpoints(
+        unitOfWork: ObjectProvider<UnitOfWork>,
+        audit: ObjectProvider<AuditTrail>,
+        modules: ModuleSet,
+        localizer: MessageLocalizer,
+        cultures: DefaultCultures,
+        mapper: ObjectProvider<JsonMapper>,
+        @Value("\${eolent.bulk.max-records:${BulkEndpoints.DEFAULT_MAX_RECORDS}}") maxRecords: Int,
+    ): BulkEndpoints =
+        BulkEndpoints(
+            { unitOfWork.getObject() },
+            { audit.ifAvailable },
+            modules,
+            localizer,
+            cultures,
+            BulkBodies(mapper.getIfAvailable { JsonMapper.builder().build() }, maxRecords),
+        )
+
     /** The history of a record (hub `spec/history.md`), with the audit module's reader, found when a request needs it. */
     @Bean
     @ConditionalOnMissingBean

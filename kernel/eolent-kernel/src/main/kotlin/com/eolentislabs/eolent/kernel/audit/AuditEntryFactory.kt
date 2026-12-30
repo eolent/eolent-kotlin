@@ -83,6 +83,17 @@ public class AuditEntryFactory(
     ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), "import", emptyMap(), count)
 
     /**
+     * The one entry of an operation over several records (hub `spec/many-rows.md` section 5): `kind` `action`, [action], no
+     * resource id, and [count] records.
+     */
+    public fun createMany(
+        resourceType: String,
+        tenantId: UUID?,
+        action: String,
+        count: Int,
+    ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), action, emptyMap(), count)
+
+    /**
      * The audit event of an opening of a resource (hub `spec/audit.md` section 1, kind `read`): a file's content, for
      * example. The caller writes it with an [OutboxWriter], in a transaction of its own, before the content leaves, so an
      * opening that happened is in the log whether or not any unit of work commits.

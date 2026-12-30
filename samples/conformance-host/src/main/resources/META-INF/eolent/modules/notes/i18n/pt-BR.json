@@ -1,4 +1,5 @@
 {
   "Notes.Notes.CodeTaken.Title": "O código da nota já está em uso",
-  "Notes.Notes.CodeTaken.Detail": "Já existe uma nota com este código neste tenant, excluída ou não."
+  "Notes.Notes.CodeTaken.Detail": "Já existe uma nota com este código neste tenant, excluída ou não.",
+  "Notes.Notes.Locked.Title": "Uma nota com o rótulo locked não pode ser alterada nem excluída"
 }

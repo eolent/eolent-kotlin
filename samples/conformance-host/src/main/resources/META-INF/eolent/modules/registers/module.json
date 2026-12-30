@@ -62,6 +62,21 @@
       "name": "Registers.Tickets.WriteAll",
       "displayName": "Change every ticket",
       "parent": "Registers.Tickets"
+    },
+    {
+      "name": "Registers.Tickets.Delete",
+      "displayName": "Delete tickets",
+      "parent": "Registers.Tickets"
+    },
+    {
+      "name": "Registers.Tickets.DeleteMany",
+      "displayName": "Delete several tickets at once",
+      "parent": "Registers.Tickets"
+    },
+    {
+      "name": "Registers.Tickets.ChangeMany",
+      "displayName": "Change several tickets at once",
+      "parent": "Registers.Tickets"
     }
   ],
   "entities": [
@@ -81,7 +96,8 @@
         "rule": "person",
         "readAll": "Registers.Tickets.ReadAll",
         "writeAll": "Registers.Tickets.WriteAll"
-      }
+      },
+      "bulk": true
     }
   ],
   "operations": [
@@ -174,6 +190,30 @@
       "method": "PATCH",
       "path": "/api/v1/tickets/{ticketId}",
       "permission": "Registers.Tickets.Update",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "registersTicketsChangeMany",
+      "method": "POST",
+      "path": "/api/v1/tickets/actions/change-many",
+      "description": "Give several records the same values, all of them or none. A wrong record is reported in errors, with 200.",
+      "permission": "Registers.Tickets.ChangeMany",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "registersTicketsDeleteMany",
+      "method": "POST",
+      "path": "/api/v1/tickets/actions/delete-many",
+      "description": "Delete several records, all of them or none. A wrong record is reported in errors, with 200.",
+      "permission": "Registers.Tickets.DeleteMany",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "registersTicketsDelete",
+      "method": "DELETE",
+      "path": "/api/v1/tickets/{ticketId}",
+      "description": "Delete a ticket for good.",
+      "permission": "Registers.Tickets.Delete",
       "entity": "Ticket"
     }
   ],

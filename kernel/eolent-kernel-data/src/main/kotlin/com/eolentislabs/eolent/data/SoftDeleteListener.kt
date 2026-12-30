@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.data
 
+import com.eolentislabs.eolent.kernel.persistence.VersionedRecord
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.hibernate.Hibernate
 import org.hibernate.engine.spi.SessionFactoryImplementor
@@ -92,6 +93,7 @@ internal class SoftDeleteListener(
             deletion.isDeleted = true
             deletion.deletedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
             deletion.deletedBy = TenantContext.currentCaller?.id
+            (entity as? VersionedRecord)?.newRecordVersion()
         }
         return true
     }

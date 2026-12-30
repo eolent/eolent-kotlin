@@ -92,7 +92,8 @@
       "softDelete",
       "import",
       "lines",
-      "history"
+      "history",
+      "bulk"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -427,6 +428,63 @@
         },
         "other": {
           "tokenEnv": "EOLENT_TOKEN_HS_OTHER"
+        }
+      }
+    }
+  },
+  "bulk": {
+    "collectionPath": "/api/v1/notes",
+    "record": {},
+    "textProperty": "title",
+    "resourceType": "Notes.Note",
+    "change": {
+      "property": "label",
+      "value": "done"
+    },
+    "lockedRecord": {
+      "label": "locked"
+    },
+    "lockedCode": "Notes.Notes.Locked",
+    "unlistedProperty": "code",
+    "principals": {
+      "noMany": {
+        "tokenEnv": "EOLENT_TOKEN_BK_NOMANY"
+      },
+      "noSingle": {
+        "tokenEnv": "EOLENT_TOKEN_BK_NOSINGLE"
+      },
+      "noRestore": {
+        "tokenEnv": "EOLENT_TOKEN_BK_NORESTORE"
+      }
+    },
+    "plain": {
+      "collectionPath": "/api/v1/stamps",
+      "record": {},
+      "textProperty": "title",
+      "resourceType": "Notes.Stamp",
+      "change": {
+        "property": "label",
+        "value": "done"
+      }
+    },
+    "owned": {
+      "collectionPath": "/api/v1/tickets",
+      "record": {},
+      "textProperty": "title",
+      "resourceType": "Registers.Ticket",
+      "change": {
+        "property": "label",
+        "value": "done"
+      },
+      "principals": {
+        "owner": {
+          "tokenEnv": "EOLENT_TOKEN_BK_OWNER"
+        },
+        "other": {
+          "tokenEnv": "EOLENT_TOKEN_BK_OTHER"
+        },
+        "auditor": {
+          "tokenEnv": "EOLENT_TOKEN_BK_AUDITOR"
         }
       }
     }

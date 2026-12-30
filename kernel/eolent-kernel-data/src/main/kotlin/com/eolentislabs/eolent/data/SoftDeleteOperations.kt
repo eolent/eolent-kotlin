@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.lines.RecordWithLines
 import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.persistence.VersionedRecord
 import jakarta.persistence.EntityManager
 
 /**
@@ -49,6 +50,7 @@ public class SoftDeleteOperations(
     ): T {
         val row = findDeleted(target.type, id)
         row.deletion = SoftDeletion()
+        (row as? VersionedRecord)?.newRecordVersion()
         // The lines of a record are shown by what its row says, so the row is written before anybody reads them.
         if (row is RecordWithLines) em.flush()
         audit?.recordChange(outbox, target.module, target.entity, AuditKind.RESTORE, id.toString())

@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.web.openapi
 
 import com.eolentislabs.eolent.kernel.tenancy.Tenancy
+import com.eolentislabs.eolent.web.api.BulkType
+import com.eolentislabs.eolent.web.api.EolentBulk
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.HistoryQuery
 import com.eolentislabs.eolent.web.api.IdempotencyFilter
@@ -18,6 +20,7 @@ import io.swagger.v3.oas.models.media.BooleanSchema
 import io.swagger.v3.oas.models.media.Content
 import io.swagger.v3.oas.models.media.IntegerSchema
 import io.swagger.v3.oas.models.media.MediaType
+import io.swagger.v3.oas.models.media.NumberSchema
 import io.swagger.v3.oas.models.media.ObjectSchema
 import io.swagger.v3.oas.models.media.Schema
 import io.swagger.v3.oas.models.media.StringSchema
@@ -62,6 +65,7 @@ public class EolentOperationCustomizer(
         requirements.feature?.let { operation.addExtension("x-eolent-feature", it.toString()) }
         // The handler of an import reads the body itself, to answer a body that is wrong as a whole in one shape.
         if (requirements.dryRunUnkeyed) operation.requestBody = importBody()
+        handlerMethod.getMethodAnnotation(EolentBulk::class.java)?.let { operation.requestBody = bulkBody(it) }
         operation.security = if (requirements.needsCaller) listOf(SecurityRequirement().addList(BEARER, emptyList())) else emptyList()
         // Read before the headers are added: a 400 comes from the operation's own query and body, or a malformed key.
         val input = !operation.parameters.isNullOrEmpty() || operation.requestBody != null
@@ -90,6 +94,34 @@ public class EolentOperationCustomizer(
                     ),
                 ),
             )
+
+    // The handler of many records reads the body itself; what set may carry is narrower than any type of the module.
+    private fun bulkBody(mark: EolentBulk): RequestBody {
+        val item =
+            ObjectSchema()
+                .addProperty("id", StringSchema())
+                .addProperty("version", StringSchema())
+                .required(listOf("id", "version"))
+        val body = ObjectSchema().addProperty("items", ArraySchema().items(item).minItems(1))
+        body.required(listOf("items"))
+        if (mark.set.isNotEmpty()) {
+            val set = ObjectSchema()
+            set.additionalProperties = false
+            set.minProperties = 1
+            for (property in mark.set) {
+                val schema =
+                    when (property.type) {
+                        BulkType.STRING -> StringSchema()
+                        BulkType.INTEGER -> IntegerSchema()
+                        BulkType.NUMBER -> NumberSchema()
+                        BulkType.BOOLEAN -> BooleanSchema()
+                    }
+                set.addProperty(property.name, schema)
+            }
+            body.addProperty("set", set).required(listOf("items", "set"))
+        }
+        return RequestBody().required(true).content(Content().addMediaType(JSON, MediaType().schema(body)))
+    }
 
     private fun headers(
         operation: Operation,

@@ -298,6 +298,7 @@ internal object ManifestChecks {
             }
         }
         checkHistory(manifest, tenantPermissions, problems)
+        BulkChecks(manifest, tenantPermissions, problems).run()
         val entities = manifest.entities.map { it.name }.toSet()
         for (event in manifest.events) {
             if (event.entity != null && event.entity !in entities) {

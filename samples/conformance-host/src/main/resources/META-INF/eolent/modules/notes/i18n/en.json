@@ -1,4 +1,5 @@
 {
   "Notes.Notes.CodeTaken.Title": "The note code is already used",
-  "Notes.Notes.CodeTaken.Detail": "A note with this code exists in this tenant, deleted or not."
+  "Notes.Notes.CodeTaken.Detail": "A note with this code exists in this tenant, deleted or not.",
+  "Notes.Notes.Locked.Title": "A note labelled locked cannot be changed or deleted"
 }

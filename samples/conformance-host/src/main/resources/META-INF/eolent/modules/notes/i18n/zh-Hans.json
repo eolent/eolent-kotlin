@@ -1,4 +1,5 @@
 {
   "Notes.Notes.CodeTaken.Title": "备忘录代码已被使用",
-  "Notes.Notes.CodeTaken.Detail": "此租户中已存在使用该代码的备忘录(无论是否已删除)。"
+  "Notes.Notes.CodeTaken.Detail": "此租户中已存在使用该代码的备忘录(无论是否已删除)。",
+  "Notes.Notes.Locked.Title": "带有 locked 标签的备注无法修改或删除"
 }
