@@ -86,19 +86,22 @@ internal class PlanUnique private constructor(
             if (parts.any { it.isEmpty() }) null else rule.key(parts)
         }
 
-    /** Takes the values of the row for it, or says which rule has given one of them away: its code and fields. */
+    /**
+     * Takes the values of the row for it, or says which rule has given one of them away: its code and fields. A refused
+     * row is noted under every rule that has given its value away, and takes no other value.
+     */
     fun claim(
         values: List<String?>,
         legacyId: String,
     ): Pair<String, String>? {
         val own = mine[LegacyIds.short(legacyId)]
-        rules.zip(values).forEach { (rule, value) ->
-            val holders = value?.let(rule.claimed::get) ?: return@forEach
-            if (holders.any { it.record == null || it.record != own }) {
-                holders += Holder(own, legacyId)
-                return rule.declared.code to rule.declared.fields.joinToString("+")
+        val taken =
+            rules.zip(values).mapNotNull { (rule, value) ->
+                val holders = value?.let(rule.claimed::get)
+                holders?.takeIf { all -> all.any { it.record == null || it.record != own } }?.let { rule to it }
             }
-        }
+        taken.forEach { (_, holders) -> holders += Holder(own, legacyId) }
+        taken.firstOrNull()?.let { (rule, _) -> return rule.declared.code to rule.declared.fields.joinToString("+") }
         rules.zip(values).forEach { (rule, value) ->
             if (value != null) rule.claimed.getOrPut(value) { mutableListOf() } += Holder(own, legacyId)
         }
