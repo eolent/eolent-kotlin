@@ -39,6 +39,7 @@ class {{Plural}}ImportTest
             tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
 
 {{#OwnedDepartment}}        // A department for the rows: the administrator holds writeAll, so it may name any active department of the tenant.
+        private val departmentName = "{{Entity}} import ${UUID.randomUUID()}"
         private val department: String by lazy {
             val made =
                 client
@@ -46,7 +47,7 @@ class {{Plural}}ImportTest
                     .uri("/api/v1/departments")
                     .header("Authorization", "Bearer $token")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(mapOf("name" to "{{Entity}} import ${UUID.randomUUID()}"))
+                    .body(mapOf("name" to departmentName))
                     .exchange()
                     .expectStatus()
                     .isCreated
@@ -54,7 +55,13 @@ class {{Plural}}ImportTest
             assertNotNull(made.responseBody)["id"].toString()
         }
 
-{{/OwnedDepartment}}{{#Helpers}}
+{{/OwnedDepartment}}{{#NamesDepartment}}        // The name of that department as a person may write it in a row.
+        private fun namedDepartment(): String {
+            assertNotNull(department)
+            return " ${departmentName.uppercase()} "
+        }
+
+{{/NamesDepartment}}{{#Helpers}}
 {{TestHelpers}}
 
 {{/Helpers}}
@@ -120,6 +127,16 @@ class {{Plural}}ImportTest
             assertEquals(listOf<Any?>(1, "eolentNoSuchProperty", "Eolent.Validation.UnknownValue"), listOf(error["row"], error["field"], error["code"]))
             assertEquals(0, answer["created"])
         }
+{{#NamesDepartment}}
+
+        @Test
+        fun `a department that no name matches is an unknown value of its row`() {
+            val answer = import(false, row() + ("department" to "no department ${UUID.randomUUID()}"))
+            val error = (answer["errors"] as List<*>).single() as Map<*, *>
+            assertEquals(listOf<Any?>(1, "department", "Eolent.Validation.UnknownValue"), listOf(error["row"], error["field"], error["code"]))
+            assertEquals(0, answer["created"])
+        }
+{{/NamesDepartment}}
 {{#NoRole}}
 
         @Test

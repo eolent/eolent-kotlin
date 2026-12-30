@@ -54,6 +54,9 @@ private class Row<T : Any>(
 private val DUPLICATE = ErrorCode("Eolent.Validation.Duplicate")
 private val AMBIGUOUS = ErrorCode("Eolent.Validation.Ambiguous")
 
+// A name as it is compared without case, character by character.
+private fun spelledAlike(name: String): String = String(CharArray(name.length) { name[it].uppercaseChar() })
+
 // The database compares the lower-cased name (spec/import.md section 4).
 private fun normal(text: String): String = text.trim().lowercase()
 
@@ -69,8 +72,12 @@ internal class ImportRun<T : Any>(
     // compares it, is seen as its repetition.
     private val records = HashMap<Any, Row<T>>()
 
-    fun execute(source: List<Map<String, Any?>>): ImportOutcome {
-        val rows = source.map(::parse)
+    /** [names] has, for each row of [source], the property names as the body writes them, a repeated one included. */
+    fun execute(
+        source: List<Map<String, Any?>>,
+        names: List<List<String>>,
+    ): ImportOutcome {
+        val rows = source.mapIndexed { index, row -> parse(row, names[index]) }
         action.references.filterNot { it.selfReference }.forEach { reference ->
             resolve(reference, rows.filter { reference in it.texts })
         }
@@ -87,16 +94,16 @@ internal class ImportRun<T : Any>(
 
     // The properties of the row under the names of the create request; what the request does not declare is an error,
     // never ignored.
-    private fun parse(source: Map<String, Any?>): Row<T> {
+    private fun parse(
+        source: Map<String, Any?>,
+        names: List<String>,
+    ): Row<T> {
         val row = Row<T>()
-        // The same property in two spellings: neither value is chosen in silence.
-        val repeated =
-            source.keys
-                .groupBy { it.lowercase() }
-                .values
-                .filter { it.size > 1 }
-        repeated.forEach { row.add(it.last(), PlatformErrors.Items.INVALID) }
-        for ((name, value) in source) {
+        // A property that the row holds more than once, however it is spelled, has no value to take: one error, on the
+        // spelling used last.
+        val repeated = names.groupBy(::spelledAlike).filterValues { it.size > 1 }
+        repeated.values.forEach { row.add(it.last(), PlatformErrors.Items.INVALID) }
+        for ((name, value) in source.filterKeys { spelledAlike(it) !in repeated }) {
             val reference = action.references.firstOrNull { it.textProperty.equals(name, ignoreCase = true) }
             val declared = action.properties.firstOrNull { it.equals(name, ignoreCase = true) }
             when {
@@ -238,7 +245,7 @@ internal class ImportRun<T : Any>(
                 row.texts.keys
                     .firstOrNull { it.idProperty.equals(name, ignoreCase = true) }
                     ?.textProperty ?: name
-            row.add(field, item.code)
+            row.add(field, item.code, item.arguments)
         }
     }
 

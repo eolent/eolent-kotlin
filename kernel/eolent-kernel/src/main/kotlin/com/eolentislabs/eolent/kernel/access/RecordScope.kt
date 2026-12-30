@@ -66,6 +66,33 @@ public fun interface DepartmentMembership {
     }
 }
 
+/** A department found by its name. */
+public data class NamedDepartment(
+    val id: UUID,
+    val name: String,
+)
+
+/**
+ * Finds departments by name, for input that carries names and not ids (an import). The identity module provides it;
+ * without it no name is known.
+ */
+public fun interface DepartmentNames {
+    /**
+     * The active departments of the current tenant whose name is one of [names], compared trimmed and without case; with
+     * [among] only those with one of these ids. One question to the database for all the names. Who may name which
+     * department is the caller's to say, through [among].
+     */
+    public fun findActive(
+        names: List<String>,
+        among: Set<UUID>?,
+    ): List<NamedDepartment>
+
+    public companion object {
+        /** No departments: an application without the identity module. */
+        public val NONE: DepartmentNames = DepartmentNames { _, _ -> emptyList() }
+    }
+}
+
 /**
  * What a use case asks before it stores the owner of a record of an entity with the rule `department` (hub
  * `spec/record-access.md` section 4); the refusals are the contract's.
