@@ -270,6 +270,11 @@ class LoadMergeContractTest : LoadHarness() {
             "Sales.Customer,'=1,$FIRST,no,yes,Acme s.r.o.",
             "Sales.Customer,'=1,$SECOND,yes,Yes,\"ACME, sro\"",
         )
+        // A name that a person corrected stays.
+        Files.writeString(mergeFile, Files.readString(mergeFile).replace("Acme s.r.o.", "The old Acme"))
+        val corrected = Files.readAllLines(mergeFile)
+        duplicates(host)
+        assertThat(Files.readAllLines(mergeFile)).isEqualTo(corrected)
         mergingRun(host)
         assertThat(companies(host)).containsExactly("C2 INV-1+INV-2", "C3")
 

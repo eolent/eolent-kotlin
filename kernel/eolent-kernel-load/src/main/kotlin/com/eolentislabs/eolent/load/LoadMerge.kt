@@ -193,8 +193,8 @@ internal class LoadDuplicates(
             else -> value.toString()
         }
 
-    // Puts the groups found into the file. What a person says in a line is never changed; a row that joins it is not
-    // confirmed.
+    // Puts the groups found into the file. What a line says is never changed, only an empty name is filled in; a row
+    // that joins it is not confirmed.
     private fun join(
         lines: MutableList<MergeLine>,
         entity: String,
@@ -202,7 +202,7 @@ internal class LoadDuplicates(
         names: Map<String, String>,
     ) {
         lines.replaceAll { line ->
-            val now = if (line.entity == entity) names[line.legacyId] else null
+            val now = if (line.entity == entity && line.name.isEmpty()) names[line.legacyId] else null
             if (now == null) line else line.copy(name = now)
         }
         val there = lines.filter { it.entity == entity }.associate { it.legacyId to it.group }
