@@ -189,8 +189,8 @@ data class {{Entity}}(
 {{ResponseProperties}}
     val version: String,
     val createdAt: Instant,
-    val updatedAt: Instant,
+    val updatedAt: Instant,{{DeletedProperties}}
 )
 
-private fun {{Entity}}Record.response() = {{Entity}}(id, {{ResponseArguments}}, version, createdAt, updatedAt)
+private fun {{Entity}}Record.response() = {{Entity}}(id, {{ResponseArguments}}, version, createdAt, updatedAt{{DeletedArguments}})
 {{/Secrets}}{{ListItem}}

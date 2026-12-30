@@ -79,6 +79,10 @@ internal class WriteTools(
                     listOf("attachments", "add", text("module")!!, text("entity")!!)
                 }
 
+                "add_import" -> {
+                    listOf("import", "add", text("module")!!, "--entity", text("entity")!!)
+                }
+
                 "soft_delete_entity" -> {
                     listOf("entity", "soft-delete", text("module")!!, text("entity")!!)
                 }
@@ -169,6 +173,7 @@ internal class WriteTools(
                 "eolent job add" to "add_job",
                 "eolent client add" to "add_client",
                 "eolent attachments add" to "add_attachments",
+                "eolent import add" to "add_import",
                 "eolent entity soft-delete" to "soft_delete_entity",
                 "eolent new" to "new_application",
                 "eolent login status" to "login_status",
@@ -232,6 +237,7 @@ internal object Inputs {
             "lookup",
             "runPermission",
             "attachments",
+            "import",
             "confirmMigrations",
             "includeLarge",
             "wait",
@@ -361,6 +367,8 @@ internal object Inputs {
         words += flag(arguments, "ui")
         words += LookupInputs.words(arguments)
         for (name in listOf("noCreate", "noUpdate")) words += flag(arguments, name)
+        // Left out or null: the command line's default.
+        (arguments["import"] as? Boolean)?.let { words += if (it) "--import" else "--no-import" }
         if (!operations) return words
         Arguments.text(arguments, "key")?.let { words += listOf("--key", it) }
         Arguments.text(arguments, "keyWithin")?.let { words += listOf("--key-within", it) }
@@ -404,6 +412,7 @@ internal object Inputs {
             "new_application", "add_migration" -> listOf("name")
             "add_module" -> listOf("name", "entity")
             "add_entity" -> listOf("entity", "module")
+            "add_import" -> listOf("module", "entity")
             "add_job" -> listOf("module", "name")
             "add_action" -> listOf("module", "entity", "verb")
             "add_client" -> listOf("module", "service")

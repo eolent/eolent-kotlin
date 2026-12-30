@@ -20,7 +20,8 @@ internal object ToolSpecs {
             "call or with what arguments. The tools and the command line do the same work (new_application = eolent new, add_module = " +
             "eolent module add, add_entity = eolent entity add, add_migration = eolent migrations add, add_web_project = eolent web " +
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
-            "eolent client add, add_attachments = eolent attachments add, soft_delete_entity = eolent entity soft-delete, " +
+            "eolent client add, add_attachments = eolent attachments add, add_import = eolent import add, " +
+            "soft_delete_entity = eolent entity soft-delete, " +
             "login_status = eolent login status, deploy = eolent deploy): " +
             "a guide that names a command means the tool beside it. Signing in (eolent login) needs a person at a browser, so there " +
             "is no tool for it: when login_status says nobody is signed in, ask the person to run it. deploy changes a remote " +
@@ -187,6 +188,10 @@ internal object ToolSpecs {
             "default" to null,
         )
 
+    // true, false or left out: the command line has a default of its own.
+    private fun importInput(description: String): Map<String, Any?> =
+        mapOf("description" to description, "type" to listOf("boolean", "null"), "default" to null)
+
     private val lookup =
         flag(
             "Make the entity a lookup, a list a tenant manages (a priority, a category): its fields are name, code and sortOrder " +
@@ -351,6 +356,7 @@ internal object ToolSpecs {
                             ),
                         "lookup" to lookup,
                         "rows" to rows,
+                        "import" to importInput("As import of add_entity, for the first entity."),
                         "dryRun" to flag(DRY_RUN),
                     ),
                     listOf("name", "entity"),
@@ -425,6 +431,11 @@ internal object ToolSpecs {
                                 "With delete: the permission's last word (Moderate gives " +
                                     "<Module>.<Plural>.Moderate); Delete when omitted.",
                             ),
+                        "import" to
+                            importInput(
+                                "The import of add_import. Omit: on for a new entity with ui and a create, left out with a note " +
+                                    "where it cannot be. true: also without ui, or refuse. false: none.",
+                            ),
                         "dryRun" to flag(DRY_RUN),
                     ),
                     listOf("entity", "module"),
@@ -466,6 +477,27 @@ internal object ToolSpecs {
                     mapOf(
                         "module" to text("The module of the entity."),
                         "entity" to text("The entity whose records get files; it must exist (add_entity)."),
+                        "prefix" to prefix,
+                        "dryRun" to flag(DRY_RUN),
+                    ),
+                    listOf("module", "entity"),
+                ),
+                Kind.WRITE,
+            ),
+            tool(
+                "add_import",
+                "Gives an existing entity its import (spec/import.md): POST /api/v1/<plural>/actions/import " +
+                    "takes rows with the properties of the create request, checks them (dryRun) or creates all of " +
+                    "them or none, and needs <Module>.<Plural>.Import and the Create permission. A row may name a " +
+                    "linked record of the module by its key or name, and a row whose key a record has is skipped. " +
+                    "Writes the operation and its tests (they need Docker), the permission and the manifest; needs " +
+                    "the create operation. In code that was changed by hand, what is not found is named to be added " +
+                    "by hand. A repeat changes nothing. add_entity gives a new entity the same (its import " +
+                    "argument).",
+                schema(
+                    mapOf(
+                        "module" to text("The module of the entity."),
+                        "entity" to text("The entity to import; it must exist (add_entity) with its create."),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),
                     ),

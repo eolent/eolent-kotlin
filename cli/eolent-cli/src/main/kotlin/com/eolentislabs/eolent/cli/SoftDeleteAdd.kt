@@ -317,6 +317,14 @@ internal class FileEdit(
         "${step.what}: this line was not found (changed by hand?), so it was not converted: ${step.anchor.trim().lines().first()}"
 }
 
+/** What the answer class of an entity with secrets gets with the soft delete: the same from `entity add` and `entity soft-delete`. */
+internal object SoftAnswer {
+    const val PROPERTIES =
+        "    /** When and by whom a deleted record was deleted: set only in the list of deleted records (`filter[deleted]=true`). */\n" +
+            "    val deletedAt: Instant? = null,\n    val deletedBy: UUID? = null,\n"
+    const val ARGUMENTS = ", deletedAt, deletedBy"
+}
+
 /** The text of the soft entity, as the templates of `entity add` write it. */
 internal class Code(
     private val module: ModuleNames,
@@ -545,13 +553,32 @@ internal class Code(
                 .orEmpty()
         // What a response is turned into when the entity has secrets (`.response()`), read from its own get.
         val respond =
-            Regex("return found(\\S*)\\n")
+            Regex("return found(\\S*)\\r?\\n")
                 .find(text)
                 ?.groupValues
                 ?.get(1)
                 .orEmpty()
         val posts = "import org.springframework.web.bind.annotation.PostMapping\n"
+        // With secrets the API answers a class of its own, which shows when and by whom a row was deleted too.
+        val shown =
+            if (respond.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(
+                    FileEdit.Step(
+                        "    val updatedAt: Instant,\n)\n",
+                        "    val updatedAt: Instant,\n" + SoftAnswer.PROPERTIES + ")\n",
+                        what = "the properties of the answer",
+                    ),
+                    FileEdit.Step(
+                        "version, createdAt, updatedAt)\n",
+                        "version, createdAt, updatedAt${SoftAnswer.ARGUMENTS})\n",
+                        what = "what the answer is made of",
+                    ),
+                )
+            }
         // An entity with long text has an item of its own for its lists: it takes the two values of a deleted record too.
+        // This comes after the answer of an entity with secrets, whose class by then no longer ends as the item's does.
         val listItem =
             if ("data class ${entity}ListItem(" !in text) {
                 emptyList()
@@ -627,7 +654,7 @@ internal class Code(
                             "        const val PURGE = \"${module.pascal}.$plural.Purge\"\n",
                         what = "the constants of the controller",
                     ),
-                ) + listItem,
+                ) + shown + listItem,
         )
     }
 

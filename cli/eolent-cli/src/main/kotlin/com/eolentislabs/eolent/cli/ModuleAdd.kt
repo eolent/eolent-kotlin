@@ -280,6 +280,7 @@ internal class EntityAdd(
     private val owned = args.option("owned")
     private val attachments = args.flag("attachments")
     private var attachmentsNext: List<String> = emptyList()
+    private var imported = AddedImport()
 
     @Suppress("CyclomaticComplexMethod")
     fun run(): Report {
@@ -312,17 +313,20 @@ internal class EntityAdd(
         val code = EntityCode(entity, fields, key, owned)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
+        val definitionPath = EntityDefinitions.path(module, entity)
+        // The default of --import is for a new entity only: a repeat of entity add keeps what the entity has.
+        val isNew = !Files.exists(workingDirectory.resolve(definitionPath))
         val isolationSeeded = Isolation.seeded(module.app)
-        planFiles(module, manifest, entity, plural, code, rows, isolationSeeded)
+        val importInto = definition.takeIf { wantsImport(isNew) }
+        planFiles(module, manifest, entity, plural, code, rows, isolationSeeded, importInto)?.let { return failed(it) }
         EntityKeys.noteMirror(plan, workingDirectory, module, entity, key, operations)
         owned?.let { EntityKeys.noteOwned(plan, workingDirectory, module, entity, plural, it) }
-        val definitionPath = EntityDefinitions.path(module, entity)
         val guesses =
             guessed.map {
                 "check the picker names of $it in $definitionPath (no ${EntityDefinitions.path(module, it)}: " +
                     "its list's path came from the manifest and its naming field is assumed to be name) before --ui"
             }
-        plan.add(definitionPath, EntityDefinitions.text(definition!!))
+        planDefinition(definitionPath, definition!!)
         plan.commit(command)?.let { return it }
         val next =
             (
@@ -332,12 +336,12 @@ internal class EntityAdd(
                         plural,
                         isolationSeeded,
                         module.app,
-                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext
+                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + imported.next
             ).distinct()
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
-            Report(command, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+            Report(command, ok = true, dryRun = args.dryRun, steps = plan.steps + imported.steps, error = null, next = next)
         }
     }
 
@@ -424,7 +428,8 @@ internal class EntityAdd(
         code: EntityCode,
         rows: List<Pair<String, String>>,
         isolationSeeded: Isolation.Seeded,
-    ) {
+        importInto: ObjectNode?,
+    ): String? {
         val fields = code.fields
         val tests =
             ReferenceTests(ReferredEntity(entity, plural, fields, code.key?.field?.name, owned), module.pkg, operations.create) {
@@ -437,6 +442,7 @@ internal class EntityAdd(
                     plural,
                     code.key,
                 ) + Lookups.values(rows) + ("PositionSize" to "${code.name.positionSize(lookup)}") +
+                deletedValues(operations.softDelete) +
                 ownedValues(module, plural, tests) + listItemValues(entity, fields, operations.softDelete)
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
@@ -460,12 +466,56 @@ internal class EntityAdd(
                 ) { DefinitionReader.referred(module, manifest, it) }
         }
         ValueMessages.add(plan, manifest, module, plural, code.valueFields, keyTaken?.messages().orEmpty())
+        if (importInto != null) {
+            val own = ReferredEntity(entity, plural, fields, code.key?.field?.name, owned)
+            val added = Imports(plan, workingDirectory, module, manifest).add(entity, importInto) { own }
+            if (added.problem == null) {
+                imported = added
+            } else if (args.flag("import")) {
+                return added.problem
+            } else {
+                imported =
+                    AddedImport(steps = listOf(ReportStep("create", "the import of $entity", "skipped", "left out: ${added.problem}")))
+            }
+        }
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
             Manifests.text(manifest),
             "the entity $entity, its permissions and operations",
         )
+        return null
     }
+
+    // Asked for with --import; without a word on it, a new entity with screens and a create gets one.
+    private fun wantsImport(isNew: Boolean): Boolean =
+        when {
+            args.flag("import") -> true
+            args.flag("no-import") -> false
+            else -> isNew && args.flag("ui") && operations.create
+        }
+
+    // A definition that says the same is left as it is, whatever the order of its properties: `import add` and
+    // `attachments add` append theirs, and a repeat of this command keeps them.
+    private fun planDefinition(
+        path: String,
+        definition: ObjectNode,
+    ) {
+        val file = workingDirectory.resolve(path)
+        val there = runCatching { JsonMapper.builder().build().readTree(Files.readString(file)) }.getOrNull() as? ObjectNode
+        if (there?.get("import")?.asBoolean() == true) {
+            definition.put("import", true)
+            there.get("importKey")?.let { definition.put("importKey", it.asString()) }
+        }
+        if (there?.get("attachments")?.asBoolean() == true) definition.put("attachments", true)
+        plan.add(path, if (there == definition) Files.readAllBytes(file) else EntityDefinitions.text(definition))
+    }
+
+    // The answer class of an entity with secrets says when and by whom a row was deleted, as the domain class does.
+    private fun deletedValues(soft: Boolean): Map<String, String> =
+        mapOf(
+            "DeletedProperties" to if (soft) "\n" + SoftAnswer.PROPERTIES.trimEnd('\n') else "",
+            "DeletedArguments" to if (soft) SoftAnswer.ARGUMENTS else "",
+        )
 
     /**
      * The values of an owned entity's templates (empty for others): the permissions that lift the rule, the row class's base
@@ -634,12 +684,20 @@ internal class EntityAdd(
         if (args.dryRun) {
             val screens =
                 ReportStep("run", "eolent-web screens (${tool!!.packageSpec})", "planned", "the screens of $entity in ${WebCommand.WEB}/")
-            return Report(command, ok = true, dryRun = true, steps = plan.steps + screens, error = null, next = next)
+            return Report(command, ok = true, dryRun = true, steps = plan.steps + imported.steps + screens, error = null, next = next)
         }
         val (steps, error) = tool!!.run("screens", listOf("--definition", definitionPath, "--web", WebCommand.WEB), module.app.root)
         val ui = listOf("eolent web sync", "cd ${WebCommand.WEB} && npm run typecheck && npm test")
         // The backend's files are written either way; a failed screens step says so and can be repeated.
-        return Report(command, ok = error == null, dryRun = false, steps = plan.steps + steps, error = error, next = next + ui)
+        return Report(
+            command,
+            ok = error == null,
+            dryRun = false,
+            steps = plan.steps + imported.steps + steps,
+            error = error,
+            next =
+                next + ui,
+        )
     }
 
     /** With --ui: the web project must be there, and Node.js to write the screens into it; checked before anything is written. */
@@ -656,6 +714,7 @@ internal class EntityAdd(
             else -> tool!!.nodeProblem(app.root)
         }
 
+    @Suppress("CyclomaticComplexMethod")
     private fun problem(
         entity: String?,
         plural: String?,
@@ -667,9 +726,20 @@ internal class EntityAdd(
             !plural!!.matches(PASCAL) -> "the plural '$plural' must be PascalCase"
             command == COMMAND && args.option("module") == null -> "give the module: --module <Module>"
             command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
+            args.flag("import") && args.flag("no-import") -> "give --import or --no-import, not both"
             attachments && !operations.update -> "$entity: ${Attachments.NEEDS_UPDATE}"
-            else -> fieldProblem ?: operations.problem(args)
+            else -> fieldProblem ?: operations.problem(args) ?: nameProblem(entity, plural)
         }
+
+    // Only a new entity: one that exists keeps its name, whatever it is.
+    private fun nameProblem(
+        entity: String,
+        plural: String,
+    ): String? {
+        val app = knownModule?.app ?: Application.at(workingDirectory) ?: return null
+        val module = knownModule ?: ModuleNames(args.option("module")!!, app)
+        return EntityNameCheck.problem(entity, plural).takeIf { !Files.exists(app.root.resolve(EntityDefinitions.path(module, entity))) }
+    }
 
     private fun names(
         module: ModuleNames,
