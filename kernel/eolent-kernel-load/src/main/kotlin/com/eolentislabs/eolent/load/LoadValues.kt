@@ -51,6 +51,19 @@ internal class PreparedRow {
     /** The legacy identifier each reference field points to; the new id is looked up in the map. */
     val references = mutableListOf<Pair<PlanField, String>>()
     var rejection: LoadRowException? = null
+
+    /** Marks that the values alone give, a value that was put in: code and field. */
+    val marks = mutableListOf<Pair<String, String>>()
+
+    /** The values that a rule changed: field, rule and difference. */
+    val changes = mutableListOf<Triple<String, String, BigDecimal>>()
+
+    /** Old users of this row that have no user here. */
+    val unmatchedUsers = mutableListOf<String>()
+    var inexactTime = false
+
+    /** Every mark of the record that was written for this row, set in the transaction of its write. */
+    var written: List<Pair<String, String>> = emptyList()
 }
 
 /** The rules of section 3 of hub `spec/load.md` and the values of section 12.1. */
@@ -120,6 +133,7 @@ internal object LoadValues {
         source: String,
         entry: PlanEntry,
         row: List<Any?>,
+        users: Map<String, UUID?> = emptyMap(),
     ): PreparedRow {
         val prepared = PreparedRow()
         try {
@@ -135,7 +149,7 @@ internal object LoadValues {
                         reference(source, entry, field.target, field, row)
                             .also { if (it == null) prepared.values[field.name] = null else prepared.references += field to it }
                     } else {
-                        val converted = convert(plan, entry, field, row, prepared)
+                        val converted = convert(plan, entry, field, row, prepared, users)
                         prepared.values[field.name] = converted?.first
                         converted?.second
                     }
@@ -164,20 +178,50 @@ internal object LoadValues {
     }
 
     /** The value of a field as the request takes it, and its canonical text for the hash; null for no value. */
-    private fun convert(
+    fun convert(
         plan: LoadPlan,
         entry: PlanEntry,
         field: PlanField,
         row: List<Any?>,
         prepared: PreparedRow,
+        users: Map<String, UUID?>,
     ): Pair<Any, String>? {
+        if (field.rule.user != null) return user(plan, entry, field, row, prepared, users)
         var value = raw(entry, field, row)
         if (value is String) {
             checked(value, field.name)
             val trimmed = Text.trim(value)
-            value = if (trimmed.isEmpty() && !field.rule.keepEmpty) null else trimmed
+            val held = if (trimmed.isEmpty() && !field.rule.keepEmpty) null else trimmed
+            if (trimmed.length != value.length) {
+                prepared.changes += Triple(field.name, if (held == null) "blank" else "trimmed", BigDecimal.ZERO)
+            }
+            value = held
         }
-        return value?.let { typed(plan, field, it) }
+        if (value == null && field.rule.default != null) {
+            value = field.rule.default
+            prepared.marks += "defaulted" to field.name
+        }
+        return value?.let { typed(plan, field, it, prepared) }
+    }
+
+    private fun user(
+        plan: LoadPlan,
+        entry: PlanEntry,
+        field: PlanField,
+        row: List<Any?>,
+        prepared: PreparedRow,
+        users: Map<String, UUID?>,
+    ): Pair<Any, String>? {
+        val old = row[entry.columns.getValue(field.columns.single())]
+        if (old == LoadBadValue) throw LoadRowException(Codes.INVALID, field.name)
+        if (old == null || old == "") return null
+        val key = text(old, field.name)
+        val found = users[key]
+        if (found == null) {
+            prepared.unmatchedUsers += key
+            return null
+        }
+        return typed(plan, field, found, prepared)
     }
 
     // The value the rule of a field takes from the row.
@@ -234,6 +278,7 @@ internal object LoadValues {
         plan: LoadPlan,
         field: PlanField,
         value: Any,
+        prepared: PreparedRow,
     ): Pair<Any, String> {
         val type = field.type
         val wrong = { LoadRowException(Codes.INVALID, field.name) }
@@ -254,7 +299,7 @@ internal object LoadValues {
             }
 
             type in WHOLE || type in DECIMAL -> {
-                numeric(field, value)
+                numeric(field, value, prepared)
             }
 
             type == UUID::class -> {
@@ -270,7 +315,9 @@ internal object LoadValues {
             }
 
             else -> {
-                val moment = moment(plan.timeZone, value)?.instant ?: throw wrong()
+                val read = moment(plan.timeZone, value) ?: throw wrong()
+                prepared.inexactTime = prepared.inexactTime || read.inexact
+                val moment = read.instant
                 val held: Any = if (type == Instant::class) moment else moment.atOffset(ZoneOffset.UTC)
                 held to written(moment)
             }
@@ -280,8 +327,18 @@ internal object LoadValues {
     private fun numeric(
         field: PlanField,
         value: Any,
+        prepared: PreparedRow,
     ): Pair<Any, String> {
-        val number = number(value, field.name)
+        var number = number(value, field.name)
+        val scale = field.scale
+        if (scale != null) {
+            // Half away from zero.
+            val rounded = number.setScale(scale, RoundingMode.HALF_UP)
+            if (rounded.compareTo(number) != 0) {
+                prepared.changes += Triple(field.name, "rounded", rounded - number)
+                number = rounded
+            }
+        }
         val canonical = LegacyIds.decimalText(number)
         // Written without trailing zeros, so a whole number held as 5.00 is read as 5.
         val held: Any? =
@@ -304,7 +361,7 @@ internal object LoadValues {
         return (held ?: throw LoadRowException(Codes.INVALID, field.name)) to canonical
     }
 
-    private fun uuid(value: Any): UUID? {
+    fun uuid(value: Any): UUID? {
         if (value is UUID) return value
         val hex = (value as? String)?.removeSurrounding("{", "}")?.replace("-", "")
         if (hex == null || !UUID_DIGITS.matches(hex)) return null
