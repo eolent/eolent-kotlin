@@ -210,7 +210,7 @@ open class Product(
 ) : BoundTenantEntity()
 ```
 
-The further tables of such a record are `BoundTenantEntity` classes too. In any other tenant the rows do not exist (empty lists, `404`), a write is `403`, and the permission of a `POST` on the entity's collection passes no check, the tenant administrator's included; `GET /api/v1/me/access` leaves it out there. That permission cannot be used by an operation of another kind of entity. Native SQL and plain JDBC are outside these checks.
+The further tables of such a record are `BoundTenantEntity` classes too. In any other tenant the rows do not exist (empty lists, `404`), a write is `403`, and the permission of a `POST` on the entity's collection passes no check, the tenant administrator's included; `GET /api/v1/me/access` leaves it out there. That permission cannot be used by an operation of another kind of entity. Code that runs without a tenant (a host job, an import of the application's own) is refused as well: run it in the bound tenant, `TenantContext.inTenant(bound) { ... }`, or declare the job `boundTenant`. Native SQL and plain JDBC are outside these checks.
 
 ## Tables of another application
 
