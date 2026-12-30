@@ -233,6 +233,7 @@ internal abstract class DbAdoptionContract {
         run.typed = "another"
         assertEquals(1, adopt("--apply"), run.output)
         assertEquals(1, adopt("--apply", "--database", "another"), run.output)
+        assertTrue("the name of the database ($name)" in run.output, run.output)
         assertEquals(before, snapshot())
         assertTrue(!run.path("Shop.applied.json").exists())
 

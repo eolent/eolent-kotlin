@@ -69,6 +69,8 @@ internal class DbAdopt(
             if (url.isNullOrEmpty()) throw ImportException("set the environment variable $variable to the connection string")
             adopt(module, report, variable, url)
             done(null)
+        } catch (refusal: Refusal) {
+            done(refusal.message)
         } catch (exception: ImportException) {
             done(DbConnections.scrub(exception.message.orEmpty(), url))
         } catch (exception: SQLException) {
@@ -147,6 +149,12 @@ internal class DbAdopt(
         }
     }
 
+    // A refusal in the command's own words, made of names that it shows anyway: nothing of the connection to take out,
+    // and a database that is named like the module would take the module's name with it.
+    private class Refusal(
+        message: String,
+    ) : RuntimeException(message)
+
     // What the script is made of now, from the database and the report: the file has to say the same.
     private fun match(
         connection: Connection,
@@ -167,7 +175,7 @@ internal class DbAdopt(
             }
         val changes = SchemaChanges.compare(report, now, generated = false, importedOnly = true)
         if (changes.isNotEmpty()) {
-            throw ImportException(
+            throw Refusal(
                 "the database changed since the import, so nothing is run; run eolent db import --module $module again:\n" +
                     SchemaChanges.lines(changes).trimEnd(),
             )
@@ -175,7 +183,7 @@ internal class DbAdopt(
         val scripts = AdoptionScripts.generate(now, schema)
         val made = AdoptionScripts.parse(if (rollback) scripts.rollback else scripts.adopt)
         if (made.map { it.sql } != written.map { it.sql }) {
-            throw ImportException(
+            throw Refusal(
                 "import/$name is not the script that the database and the report make now (one of them changed, or the file " +
                     "was edited), so nothing is run; run eolent db import --module $module again",
             )
@@ -231,11 +239,11 @@ internal class DbAdopt(
         val typed =
             args.option("database")
                 ?: environment.ask("Type the name of the database to run these ${target.steps.size} steps on $server: ")
-                ?: throw ImportException(
+                ?: throw Refusal(
                     "there is no terminal to ask at: give --database <name of the database> to run the statements on $database on $server",
                 )
         if (typed.trim() != database) {
-            throw ImportException("the name that was given is not the name of the database ($database): nothing was run")
+            throw Refusal("the name that was given is not the name of the database ($database): nothing was run")
         }
         return Place(server, database, target, together)
     }
