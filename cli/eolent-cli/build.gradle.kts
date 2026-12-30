@@ -19,6 +19,13 @@ dependencies {
     implementation(libs.mcp.json.jackson3)
     // The SDK logs through SLF4J; without a provider it writes three warning lines on stderr at every start.
     runtimeOnly("org.slf4j:slf4j-nop")
+    // eolent db import reads PostgreSQL with the driver the kernel is tested with. There is no MySQL driver here: its
+    // licence keeps it out of every Eolent artifact (hub ADR 0014, decision 5); the command loads the application's.
+    implementation("org.postgresql:postgresql")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-mysql")
+    // GPLv2 with the Universal FOSS Exception: test scope only.
+    testRuntimeOnly("com.mysql:mysql-connector-j")
     constraints {
         // Reactor comes from the Spring Boot BOM (a release); the SDK alone would ask for a release candidate.
         implementation("io.projectreactor:reactor-core") { version { require("3.9.0") } }
@@ -245,6 +252,8 @@ tasks.jar {
             zipTree(jar).matching {
                 exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF")
                 exclude("module-info.class", "META-INF/versions/*/module-info.class")
+                // The OSGi manifest of a bundled library means nothing in a jar that bundles it.
+                exclude("META-INF/versions/*/OSGI-INF/**")
                 exclude("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module", "META-INF/services/**")
             }
         }
@@ -306,6 +315,8 @@ tasks.test {
             .asFile.absolutePath,
     )
     systemProperty("eolent.cli.version", project.version.toString())
+    // The database tests of eolent db import run on one database per run, as the data contracts do.
+    systemProperty("eolent.db", providers.gradleProperty("eolent.db").getOrElse("postgres:18"))
     systemProperty(
         "eolent.launcher.source",
         layout.projectDirectory
