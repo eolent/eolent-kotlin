@@ -203,20 +203,36 @@ class DbGenerateTest {
     }
 
     @Test
-    fun `delete and a key that cannot be had keep writing off`() {
+    fun `a key that cannot be had keeps writing off`() {
         answer()
         switchWritingOn()
         change { report ->
-            report.entities.single { it.name == "Product" }.delete = true
             report.tables
                 .single { it.table == "products" }
                 .key!!
                 .generated = false
         }
         assertEquals(1, generate("--module", "Shop"))
-        assertTrue("delete is not generated yet" in output, output)
         assertTrue("a key that the database does not give" in output, output)
         assertFalse(app.resolve("modules").exists())
+    }
+
+    @Test
+    fun `delete switched on in the report removes the parts first and needs writing`() {
+        answer()
+        change { report -> report.entities.single { it.name == "Product" }.delete = true }
+        assertEquals(1, generate("--module", "Shop"))
+        assertTrue("Product: delete needs writing to be switched on" in output, output)
+
+        switchWritingOn()
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        assertTrue("\"shopProductsDelete\"" in manifest, manifest)
+        val writer = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaProductWriter.kt")
+        assertTrue("override fun delete(key:" in writer && "em.remove(" in writer, writer)
+        val controller = read(api("kotlin/com/example/tickets/shop/api/ProductsController.kt"))
+        assertTrue("@DeleteMapping" in controller, controller)
+        assertTrue("\"delete\" : true" in read("modules/shop/entities/Product.json") || "\"delete\": true" in read("modules/shop/entities/Product.json"))
     }
 
     @Test

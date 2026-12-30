@@ -214,7 +214,8 @@ internal class ImportGenerator(
 
     private fun writePermissions(entity: GenEntity): String =
         "\n    const val CREATE = \"${module.name}.${entity.plural}.Create\"" +
-            "\n    const val UPDATE = \"${module.name}.${entity.plural}.Update\""
+            "\n    const val UPDATE = \"${module.name}.${entity.plural}.Update\"" +
+            if (entity.deletable) "\n    const val DELETE = \"${module.name}.${entity.plural}.Delete\"" else ""
 
     private fun lookup(entity: GenEntity): GenFile {
         val key = lookupKey(entity.root.keyType)
@@ -434,7 +435,7 @@ internal class ImportGenerator(
                 "org.springframework.web.bind.annotation.RequestBody",
                 "org.springframework.web.bind.annotation.RestController",
                 "java.util.UUID",
-            ),
+            ) + if (entity.deletable) listOf("org.springframework.web.bind.annotation.DeleteMapping") else emptyList(),
             """
             |/** The ${entity.plural} over HTTP: a list and one record, each declared in the manifest. $NOTICE */
             |@RestController
