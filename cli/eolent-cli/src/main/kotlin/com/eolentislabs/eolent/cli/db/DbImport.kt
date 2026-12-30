@@ -199,7 +199,7 @@ internal class DbImport(
             if (report.module == module || report.database != schema.kind.provider) return@forEach
             report.tables.filter { it.decision == ImportReport.IMPORT }.forEach { table ->
                 val name = if (report.schema == schema.schema) table.table else report.schema + "." + table.table
-                tables.putIfAbsent(name, EarlierTable(report.module, entityOf(report, table.table)?.name))
+                tables.putIfAbsent(name, EarlierTable(report.module, entityOf(report, table.table)?.name, table.key?.column))
             }
         }
         return tables

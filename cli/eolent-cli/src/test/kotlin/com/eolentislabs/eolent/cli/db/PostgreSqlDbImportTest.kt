@@ -146,6 +146,26 @@ class PostgreSqlDbImportTest {
     }
 
     @Test
+    fun `a foreign key to another unique column is no reference, also across modules`() {
+        val shop = shop()
+        sql(
+            shop,
+            "CREATE TABLE shop.countries (id int PRIMARY KEY, code varchar(2) NOT NULL UNIQUE)",
+            "CREATE TABLE shop.places (id int PRIMARY KEY, country_id int NOT NULL REFERENCES shop.countries (id), " +
+                "country_code varchar(2) NOT NULL REFERENCES shop.countries (code))",
+        )
+        assertEquals(0, run.run(shop, "--module", "Geo", "--schema", "shop", "--tables", "countries"), run.output)
+
+        import(shop, "--schema", "shop", "--tables", "places")
+
+        val byKey = run.report().column("places", "country_id")
+        assertEquals("reference" to "Geo", byKey.use to byKey.references!!.module)
+        val byCode = run.report().column("places", "country_code")
+        assertEquals("skip" to null, byCode.use to byCode.references)
+        assertTrue(byCode.reason!!.startsWith("foreign key to countries: it refers to a column that is not the primary key"), byCode.reason)
+    }
+
+    @Test
     fun `a table that is left out takes its entities out until it is back`() {
         val shop = shop()
         import(shop, "--schema", "shop")
