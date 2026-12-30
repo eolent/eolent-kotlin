@@ -66,6 +66,8 @@ internal data class ImportShape(
     val validates: Boolean,
     /** What could not be read, for the person who runs the command. */
     val notes: List<String>,
+    /** For an entity owned by a department whose rows may name it: the permission that lifts the rule for writing. */
+    val departmentWriteAll: String? = null,
 ) {
     val named: List<ImportLink> get() = links.filter { it.name != null }
 
@@ -135,16 +137,48 @@ internal class ImportReader(
         val notes = mutableListOf<String>()
         val key = key(entity, plural, useCases, properties, notes)
         val links = links(entity, useCases, properties, notes)
-        if ("departmentId" in properties && links.none { it.property == "departmentId" }) {
-            notes +=
-                "departmentId: a row names a department by its id (departments belong to the identity module); a person of " +
-                "one department may leave it out"
-        }
+        val department = department(entity, useCases, properties, links, notes)
         val prefix = create["operationId"].asString().removeSuffix("Create")
         return ImportRead(
-            ImportShape(entity, plural, create["path"].asString(), prefix, properties, secrets, key, links, validates, notes),
+            ImportShape(
+                entity,
+                plural,
+                create["path"].asString(),
+                prefix,
+                properties,
+                secrets,
+                key,
+                links,
+                validates,
+                notes,
+                department,
+            ),
             null,
         )
+    }
+
+    // An entity owned by a department: its use cases choose the department of a new row, and name the permission.
+    private fun department(
+        entity: String,
+        useCases: String,
+        properties: List<String>,
+        links: List<ImportLink>,
+        notes: MutableList<String>,
+    ): String? {
+        if ("departmentId" !in properties || links.any { it.property == "departmentId" }) return null
+        val writeAll =
+            WRITE_ALL
+                .find(useCases)
+                ?.groupValues
+                ?.get(1)
+                ?.takeIf { CHOOSES_DEPARTMENT.containsMatchIn(useCases) }
+        if (writeAll == null) {
+            notes += "departmentId: a row gives the department's id, as a create does"
+        } else if (properties.any { it.equals("department", ignoreCase = true) }) {
+            notes += "departmentId: $entity has a field department of its own, so a row gives the department's id"
+            return null
+        }
+        return writeAll
     }
 
     private fun createOperation(entity: String): JsonNode? =
@@ -253,6 +287,9 @@ internal class ImportReader(
         private val PARAMETER = Regex("""(\w+): (\w+)""")
         private val REQUIRED_CHECK = Regex("""\bstore\.exists([A-Z]\w*)\(\w+\.(\w+)\)""")
         private val OPTIONAL_CHECK = Regex("""\b\w+\.(\w+)\?\.let \{ if \(!store\.exists([A-Z]\w*)\(it\)\)""")
+
+        private val CHOOSES_DEPARTMENT = Regex("""\bRecordOwnership\.chooseDepartment\(""")
+        private val WRITE_ALL = Regex("""\bconst val WRITE_ALL = "([^"$]+)"""")
 
         // The list's one filter without a type is the text that names a row.
         private val NAME_FILTER = Regex("""ListFilter\("(\w+)"\)""")
