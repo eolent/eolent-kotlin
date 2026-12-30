@@ -114,7 +114,8 @@
           "property": "parentId",
           "type": "guid",
           "references": {
-            "table": "categories"
+            "table": "categories",
+            "enforced": true
           }
         }
       ]
@@ -298,7 +299,8 @@
           "property": "categoryId",
           "type": "guid",
           "references": {
-            "table": "categories"
+            "table": "categories",
+            "enforced": true
           },
           "required": {
             "answer": null,

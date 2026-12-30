@@ -313,6 +313,7 @@ internal object ReportJson {
                         put("table", it.table)
                         putIfThere("module", it.module)
                         putIfThere("entity", it.entity)
+                        putIfThere("enforced", it.enforced)
                     }
                 },
             )
@@ -526,7 +527,12 @@ internal object ReportJson {
             zone = node.textOrNull("zone"),
             references =
                 node.objectOrNull("references")?.let {
-                    ReportReference(it.text("table"), it.textOrNull("module"), it.textOrNull("entity"))
+                    ReportReference(
+                        it.text("table"),
+                        it.textOrNull("module"),
+                        it.textOrNull("entity"),
+                        it.booleanOrNull("enforced"),
+                    )
                 },
             declaredReference =
                 node.objectOrNull("declaredReference")?.let {

@@ -74,8 +74,8 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Column | Type | Use | Field | Remark |
 |---|---|---|---|---|
 | id | integer | key |  | the key inside the database, never in the API |
-| category_id | integer | reference | categoryId: guid | refers to categories; declared, not held by the database; rows without a target: 1; required without a default: not answered |
-| main | integer, null | reference | mainId: guid | refers to categories; declared, not held by the database; rows without a target: 1 |
+| category_id | integer | reference | categoryId: guid | refers to categories; no enforced foreign key: optional in the API, and a row that names a missing record shows no value; declared, not held by the database; rows without a target: 1; required without a default: not answered |
+| main | integer, null | reference | mainId: guid | refers to categories; no enforced foreign key: optional in the API, and a row that names a missing record shows no value; declared, not held by the database; rows without a target: 1 |
 | code | character varying(20), null | field | code: string |  |
 
 ### order_lines

@@ -330,7 +330,8 @@
           "property": "appleId",
           "type": "guid",
           "references": {
-            "table": "tbl_Äpfel"
+            "table": "tbl_Äpfel",
+            "enforced": true
           }
         },
         {
@@ -341,7 +342,8 @@
           "property": "codeId",
           "type": "guid",
           "references": {
-            "table": "tbl_members"
+            "table": "tbl_members",
+            "enforced": true
           }
         }
       ]

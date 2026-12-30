@@ -142,6 +142,24 @@ internal class FilePlan(
 
     val conflicts: Int get() = steps.count { it.status == FAILED }
 
+    /** Adds [lines] below the line [anchor] that `eolent new` wrote into [file], unless they are there. */
+    fun anchored(
+        file: String,
+        anchor: String,
+        lines: List<String>,
+    ) {
+        val path = root.resolve(file)
+        if (!Files.isRegularFile(path)) return fail(file, "$file is missing")
+        val text = Files.readString(path)
+        if (lines.all { it in text.lines() }) return change(file, text.toByteArray(), "")
+        if (text.lines().none { it.trim() == anchor }) {
+            return fail(file, "$file has no line '$anchor': add these lines by hand: ${lines.joinToString("; ")}")
+        }
+        val missing = lines.filter { it !in text.lines() }
+        val result = text.lines().flatMap { line -> if (line.trim() == anchor) listOf(line) + missing else listOf(line) }.joinToString("\n")
+        change(file, result.toByteArray(), "the module's lines below '$anchor'")
+    }
+
     fun template(
         name: String,
         engine: TemplateEngine,
@@ -218,9 +236,8 @@ internal class ModuleAdd(
             listOf("domain", "contracts", "application", "infrastructure", "api", "").map { layer ->
                 "include(\":modules:${module.kebab}:${module.kebab}${if (layer.isEmpty()) "" else "-$layer"}\")"
             }
-        anchored(plan, "settings.gradle.kts", SETTINGS_ANCHOR, includes)
-        anchored(
-            plan,
+        plan.anchored("settings.gradle.kts", SETTINGS_ANCHOR, includes)
+        plan.anchored(
             "build.gradle.kts",
             BUILD_ANCHOR,
             listOf("    implementation(project(\":modules:${module.kebab}:${module.kebab}\"))"),
@@ -230,34 +247,16 @@ internal class ModuleAdd(
         return EntityAdd(args, workingDirectory, module, manifest, plan, COMMAND, tool).run()
     }
 
-    private fun anchored(
-        plan: FilePlan,
-        file: String,
-        anchor: String,
-        lines: List<String>,
-    ) {
-        val path = workingDirectory.resolve(file)
-        if (!Files.isRegularFile(path)) return plan.fail(file, "$file is missing")
-        val text = Files.readString(path)
-        if (lines.all { it in text.lines() }) return plan.change(file, text.toByteArray(), "")
-        if (text.lines().none { it.trim() == anchor }) {
-            return plan.fail(file, "$file has no line '$anchor': add these lines by hand: ${lines.joinToString("; ")}")
-        }
-        val missing = lines.filter { it !in text.lines() }
-        val result = text.lines().flatMap { line -> if (line.trim() == anchor) listOf(line) + missing else listOf(line) }.joinToString("\n")
-        plan.change(file, result.toByteArray(), "the module's lines below '$anchor'")
-    }
-
     private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
 
-    private companion object {
-        const val COMMAND = "module add"
+    companion object {
+        private const val COMMAND = "module add"
 
         /** `module`, `add`, the name. */
-        const val WORDS = 3
+        private const val WORDS = 3
         const val SETTINGS_ANCHOR = "// The modules of this application (eolent module add writes their includes below this line)."
         const val BUILD_ANCHOR = "// The modules of this application (eolent module add writes one line per module below this one)."
-        val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
+        private val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
     }
 }
 
