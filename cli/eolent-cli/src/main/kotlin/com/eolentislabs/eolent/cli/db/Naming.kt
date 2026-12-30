@@ -145,7 +145,7 @@ internal object Naming {
     }
 }
 
-/** Column names that say a column holds personal data or a secret. */
+/** Column names that say a column holds personal data, a secret, or who did something. */
 internal object Sensitive {
     private val SECRET_PARTS =
         listOf("password", "passwd", "secret", "token", "apikey", "api_key", "privatekey", "private_key", "credential")
@@ -182,6 +182,63 @@ internal object Sensitive {
             "no",
         )
 
+    // Who did something, or whose it is: such a column holds persons, often as initials that look like codes. A name that
+    // only suggests it is held back too.
+    private val ACTOR_PARTS =
+        listOf(
+            "owner",
+            "assign",
+            "agent",
+            "author",
+            "creator",
+            "operator",
+            "approver",
+            "reviewer",
+            "manager",
+            "responsible",
+            "salesrep",
+            "salesman",
+            "salesperson",
+            "employee",
+            "technician",
+            "autor",
+            "responsavel",
+            "vendedor",
+            "usuario",
+        )
+    private val ACTOR_WORDS =
+        setOf(
+            "by",
+            "who",
+            "whom",
+            "rep",
+            "staff",
+            "member",
+            "editor",
+            "handler",
+            "seller",
+            "buyer",
+            "clerk",
+            "cashier",
+            "supervisor",
+            "requester",
+            "requestor",
+            "reporter",
+            "submitter",
+            "signer",
+            "inspector",
+            "auditor",
+            "driver",
+            "teacher",
+            "doctor",
+            "nurse",
+            "consultant",
+            "advisor",
+            "adviser",
+            "broker",
+            "worker",
+        )
+
     fun looksSecret(column: String): Boolean {
         val lower = column.lowercase()
         return SECRET_PARTS.any { it in lower } || Naming.words(column).any { it in SECRET_WORDS || it.endsWith("hash") }
@@ -189,6 +246,9 @@ internal object Sensitive {
 
     fun looksPersonalOrSecret(column: String): Boolean {
         val lower = column.lowercase()
-        return looksSecret(column) || PERSONAL_PARTS.any { it in lower } || Naming.words(column).any { it in PERSONAL_WORDS }
+        val words = Naming.words(column)
+        return looksSecret(column) || (PERSONAL_PARTS + ACTOR_PARTS).any { it in lower } ||
+            // "createdby" is one word.
+            words.any { it in PERSONAL_WORDS || it in ACTOR_WORDS || it.endsWith("by") }
     }
 }

@@ -31,6 +31,12 @@ internal class DbSchema(
 
     /** What the reader could not read (no right, a timeout). */
     val notes = mutableListOf<String>()
+
+    /** What the reader did not look at, because a table has too many rows to be read through. */
+    val unchecked = mutableListOf<String>()
+
+    /** MySQL only: the name of the jar the driver was loaded from, without its folder. */
+    var driver: String? = null
 }
 
 internal class DbTable(

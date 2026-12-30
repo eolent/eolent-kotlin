@@ -7,10 +7,12 @@ import java.sql.ResultSet
  * Reads a MySQL schema (a database) from `information_schema`, in one read-only transaction of a session that the server
  * holds read-only.
  */
+@Suppress("TooManyFunctions") // One function for each thing MySQL tells about a table.
 internal class MySqlSchemaReader(
     connection: Connection,
     schema: String,
-) : SchemaReader(connection, schema) {
+    exactCountBelow: Long = EXACT_COUNT_BELOW,
+) : SchemaReader(connection, schema, exactCountBelow) {
     override fun quote(name: String): String = "`" + name.replace("`", "``") + "`"
 
     // MySQL goes on in a transaction after a statement that failed or ran out of time.
@@ -188,31 +190,46 @@ internal class MySqlSchemaReader(
         }
     }
 
-    // What a type allows and the planner cannot take: only the rows say whether a column does.
+    // What a type allows and the planner cannot take: only the rows say whether a column does. A table with too many rows
+    // is not read through, and the report says which columns were left unchecked.
     private fun readValues(result: DbSchema) {
         result.tables.filter { it.unsupported == null }.forEach { table ->
             table.columns.forEach { column ->
-                val name = quote(column.name)
-                val read =
-                    attempt {
-                        when {
-                            column.baseType == "tinyint1" || column.baseType == "bit1" -> {
-                                column.otherThanYesNo = exists(table.name, "$name NOT IN (0, 1)")
-                            }
-
-                            column.baseType == "bigint" && column.unsigned -> {
-                                column.overflowsLong = exists(table.name, "$name > ${Long.MAX_VALUE}")
-                            }
-
-                            column.baseType in DATES -> {
-                                column.zeroDates =
-                                    column.default?.let(ZERO_DATE::containsMatchIn) == true ||
-                                    exists(table.name, ZERO_PATTERNS.joinToString(" OR ") { "CAST($name AS CHAR) LIKE '$it'" })
-                            }
-                        }
-                    }
-                if (!read) result.notes += "${table.name}.${column.name}: its values could not be checked"
+                column.zeroDates = column.baseType in DATES && column.default?.let(ZERO_DATE::containsMatchIn) == true
             }
+            val open = table.columns.filter { question(it) != null && !it.zeroDates }
+            if (tooLarge(table)) {
+                if (open.isNotEmpty()) {
+                    result.unchecked +=
+                        "${table.name}: too many rows to read through, so it was not checked for " +
+                        open.joinToString(", ") { "${question(it)} in ${it.name}" }
+                }
+                return@forEach
+            }
+            open.forEach { column ->
+                if (!attempt { check(table.name, column) }) result.notes += "${table.name}.${column.name}: its values could not be checked"
+            }
+        }
+    }
+
+    // What the rows are asked about a column; null when nothing is.
+    private fun question(column: DbColumn): String? =
+        when {
+            column.baseType == "tinyint1" || column.baseType == "bit1" -> "values other than 0 and 1"
+            column.baseType == "bigint" && column.unsigned -> "values too large for a signed 64-bit number"
+            column.baseType in DATES -> "zero dates"
+            else -> null
+        }
+
+    private fun check(
+        table: String,
+        column: DbColumn,
+    ) {
+        val name = quote(column.name)
+        when (column.baseType) {
+            "tinyint1", "bit1" -> column.otherThanYesNo = exists(table, "$name NOT IN (0, 1)")
+            "bigint" -> column.overflowsLong = exists(table, "$name > ${Long.MAX_VALUE}")
+            else -> column.zeroDates = exists(table, ZERO_PATTERNS.joinToString(" OR ") { "CAST($name AS CHAR) LIKE '$it'" })
         }
     }
 

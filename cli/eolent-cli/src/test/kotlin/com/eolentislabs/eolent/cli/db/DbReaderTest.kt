@@ -55,6 +55,37 @@ class DbReaderTest {
     }
 
     @Test
+    fun `a short host, user or database is removed as a whole word`() {
+        val text = "no entry for host db, user \"al\", database s1 (db:5432): all details"
+
+        listOf(
+            "jdbc:postgresql://db:5432/s1?user=al",
+            "jdbc:mysql://al:x@db:5432/s1",
+        ).forEach { connection ->
+            assertEquals("no entry for host ***, user \"***\", database *** (***): all details", DbConnections.scrub(text, connection))
+        }
+    }
+
+    @Test
+    fun `a column that says who did something is not read for codes`() {
+        listOf(
+            "owner",
+            "OwnerId",
+            "created_by",
+            "createdby",
+            "UpdatedBy",
+            "assigned_to",
+            "assignee",
+            "sales_rep",
+            "agent",
+            "approver",
+            "author",
+            "operator",
+        ).forEach { assertTrue(Sensitive.looksPersonalOrSecret(it), it) }
+        listOf("status", "kind", "type", "currency", "priority").forEach { assertFalse(Sensitive.looksPersonalOrSecret(it), it) }
+    }
+
+    @Test
     fun `a MySQL check and a list check give codes`() {
         val table = DbTable("t")
         val column = DbColumn("status", "varchar(10)", "varchar")
@@ -121,6 +152,80 @@ class DbReaderTest {
         }
     }
 
+    @Test
+    fun `PostgreSQL reads no codes of who did something, and no large table through`() {
+        assumeTrue(TestDatabase.runs("postgres"))
+        PostgreSQLContainer(TestDatabase.image).use { container ->
+            container.start()
+            execute(container.jdbcUrl, container.username, container.password, ACTORS)
+            val url = container.jdbcUrl + credentials('&', container.username, container.password)
+
+            fun read(limit: Long) =
+                DbConnections.open(DbKind.POSTGRESQL, url, folder, null) { PostgreSqlSchemaReader(it, "public", limit).read() }!!
+
+            val whole = read(SchemaReader.EXACT_COUNT_BELOW)
+            assertActors(whole)
+            assertEquals(emptyList(), whole.unchecked)
+            assertEquals(2L, whole.rowsWithoutPart["tickets"])
+
+            val limited = read(2)
+            assertEquals(emptyMap(), limited.rowsWithoutPart)
+            assertEquals(emptyMap(), limited.sharedKeys.single().seenWith)
+            assertEquals(2, limited.unchecked.size, limited.unchecked.toString())
+        }
+    }
+
+    @Test
+    fun `MySQL reads no codes of who did something, and no large table through`() {
+        assumeTrue(TestDatabase.runs("mysql"))
+        MySQLContainer(TestDatabase.image).withDatabaseName("shop").use { container ->
+            container.start()
+            execute(
+                container.jdbcUrl + "?allowMultiQueries=true",
+                "root",
+                container.password,
+                ACTORS + "UPDATE tickets SET flag = 2 WHERE id = 1; ANALYZE TABLE tickets, notes;",
+            )
+            val url =
+                container.jdbcUrl + "?allowPublicKeyRetrieval=true&useSSL=false" +
+                    credentials('&', "root", container.password).replace('?', '&')
+            var loaded: String? = null
+
+            fun read(limit: Long) =
+                DbConnections.open(DbKind.MYSQL, url, folder, mysqlDriver(), { loaded = it }) {
+                    MySqlSchemaReader(it, "shop", limit).read()
+                }!!
+
+            val whole = read(SchemaReader.EXACT_COUNT_BELOW)
+            assertActors(whole)
+            assertEquals(emptyList(), whole.unchecked)
+            assertTrue(
+                whole.tables
+                    .single { it.name == "tickets" }
+                    .column("flag")!!
+                    .otherThanYesNo,
+            )
+            assertEquals(mysqlDriver().fileName.toString(), loaded)
+
+            val limited = read(2)
+            assertFalse(
+                limited.tables
+                    .single { it.name == "tickets" }
+                    .column("flag")!!
+                    .otherThanYesNo,
+            )
+            assertTrue(limited.unchecked.any { it.startsWith("tickets:") && "in flag" in it }, limited.unchecked.toString())
+            assertEquals(emptyMap(), limited.rowsWithoutPart)
+            assertEquals(emptyMap(), limited.sharedKeys.single().seenWith)
+        }
+    }
+
+    private fun assertActors(schema: DbSchema) {
+        val tickets = schema.tables.single { it.name == "tickets" }
+        assertEquals(listOf("new", "old"), tickets.column("status")!!.codes)
+        ACTOR_COLUMNS.forEach { assertNull(tickets.column(it)!!.codes, it) }
+    }
+
     private fun credentials(
         next: Char,
         user: String,
@@ -158,6 +263,19 @@ class DbReaderTest {
         )
     }
 }
+
+private val ACTOR_COLUMNS = listOf("owner", "created_by", "assigned_to", "sales_rep", "agent")
+
+// Four tickets whose persons are initials that look like codes, and a table that shares their key.
+private val ACTORS =
+    "CREATE TABLE tickets (id int PRIMARY KEY, status varchar(3) NOT NULL, flag boolean NOT NULL, " +
+        ACTOR_COLUMNS.joinToString { "$it varchar(3) NOT NULL" } + ");" +
+        "CREATE TABLE notes (id int PRIMARY KEY, FOREIGN KEY (id) REFERENCES tickets (id));" +
+        listOf("1, 'new'", "2, 'new'", "3, 'old'", "4, 'old'").joinToString("") {
+            "INSERT INTO tickets (id, status, flag, ${ACTOR_COLUMNS.joinToString()}) VALUES ($it, FALSE, " +
+                "${ACTOR_COLUMNS.joinToString { "'jd'" }});"
+        } +
+        "INSERT INTO notes VALUES (1), (2);"
 
 internal fun mysqlDriver(): Path =
     Path.of(
