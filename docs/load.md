@@ -55,7 +55,20 @@ An agent passes `--confirm` or `--confirm-changes` only with the consent of the 
 
 ## Large databases
 
-`tools/measure-load.sh` measures every command on PostgreSQL over a large old database.
+Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,000 customers and 200,000 invoices, four fifths of them with a paid date. The machine was a laptop with 10 processor cores, heavily busy with other work (load average 50 to 120), and PostgreSQL in a container with 8 GB. Memory is the peak of the whole process, the runtime included; the heap was at most 512 MB.
+
+| Command | Time | Memory (heap) |
+|---|---|---|
+| `plan` | 3.7 s | 493 MB (148 MB) |
+| `run`, the first | 41 min | 523 MB (187 MB) |
+| `run` again, nothing changed | 1 min 52 s | 482 MB (169 MB) |
+| `check` | 10 s | 480 MB (137 MB) |
+| `duplicates` | 0.4 s | 457 MB (106 MB) |
+| the counting pass of `run` with overwrite | 17 s | 463 MB (147 MB) |
+
+- The first run waits for the database, not for the tool: every record is created by the application's own create, one row at a time, in about a dozen statements each in this test application. Of its 41 minutes the program used the processor for 5. It loaded about 90 rows a second here; an idle machine will be faster (not measured).
+- Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
+- What does grow: `duplicates` keeps the rows of the entities that have a merge rule, and the report and `check` keep the rows that were marked or rejected.
 
 ## Nobody writes during a check
 
