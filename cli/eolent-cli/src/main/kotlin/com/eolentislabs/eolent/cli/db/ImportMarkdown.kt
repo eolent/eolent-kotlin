@@ -1,0 +1,238 @@
+package com.eolentislabs.eolent.cli.db
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Locale
+
+/** The report for a person: what `import/<Module>.import.json` holds, with what still has to be answered first. */
+@Suppress("TooManyFunctions") // One function per part of the file, as eolent-dotnet has them.
+internal object ImportMarkdown {
+    private const val MEGABYTE = 1_048_576.0
+
+    private val LINE_ENDINGS = Regex("\r\n|[\r\n\u000C\u0085\u2028\u2029]")
+
+    fun render(report: ImportReport): String =
+        buildString {
+            header(report)
+            unreachable(report)
+            entities(report)
+            tables(report)
+            space(report)
+            rest(report)
+        }
+
+    private fun StringBuilder.line(text: String = "") {
+        append(text).append('\n')
+    }
+
+    private fun cell(value: String?): String = value.orEmpty().replace("|", "\\|").replace(LINE_ENDINGS, " ")
+
+    private fun number(value: Long): String = String.format(Locale.ROOT, "%,d", value)
+
+    private fun size(bytes: Long): String = BigDecimal(bytes / MEGABYTE).setScale(1, RoundingMode.HALF_UP).toPlainString() + " MB"
+
+    private fun StringBuilder.header(report: ImportReport) {
+        val django = if (report.django) ", a Django application" else ""
+        val driver = report.driver?.let { " (driver `$it`)" }.orEmpty()
+        line("# Import report of the module ${report.module}")
+        line()
+        line(
+            "${report.database} ${report.serverVersion}$driver, schema `${report.schema}`$django. Written by `eolent db import`: do not " +
+                "edit this file, edit `${report.module}.import.json` beside it; a repeated import keeps your changes. Nothing in " +
+                "the database was changed.",
+        )
+        line()
+        line("## To answer")
+        line()
+        val open = open(report)
+        open.forEach { line("- $it") }
+        if (open.isEmpty()) line("Nothing is open.")
+        line()
+    }
+
+    private fun StringBuilder.unreachable(report: ImportReport) {
+        val left = ImportModel.unreachable(report)
+        if (left.isEmpty()) return
+        line("## Left out of the module")
+        line()
+        left.forEach {
+            line(
+                "- ${it.column} refers to the table ${it.table}, which has no entity: the module has no property for it. " +
+                    "Import that table, or leave it so.",
+            )
+        }
+        line()
+    }
+
+    private fun StringBuilder.entities(report: ImportReport) {
+        line("## Entities")
+        line()
+        line(
+            "Every entity is read-only until writing is switched on for it (`writing.enabled`), after two answers: does the other " +
+                "application's code keep other data up to date from these tables (balances, stock, totals)? Has it stopped writing " +
+                "them? **It does not check the version: a form opened there before a change here and saved after it overwrites that " +
+                "change without a word. One program should write a table at a time.** Changes the other application makes are not " +
+                "shown in the audit log.",
+        )
+        line()
+        line("| Entity | Tables | Writing | Delete | Shown by | Note |")
+        line("|---|---|---|---|---|---|")
+        report.entities.forEach { entity ->
+            val tables =
+                (listOf(entity.root) + entity.requiredParts).joinToString(" + ") +
+                    entity.optionalParts.joinToString("") { "; ${it.table} when ${it.chosenBy ?: "?"} = ${it.value ?: "?"}" }
+            val writing =
+                when {
+                    entity.rootOnly -> "never"
+                    entity.writing.enabled -> "on"
+                    else -> "off"
+                }
+            val delete = if (entity.delete) "on" else "off"
+            line(
+                "| ${entity.name} (${entity.plural}) | ${cell(tables)} | $writing | $delete | ${entity.displayField.orEmpty()} | " +
+                    "${cell(entity.note)} |",
+            )
+        }
+        line()
+    }
+
+    private fun StringBuilder.tables(report: ImportReport) {
+        line("## Tables")
+        report.tables.forEach { table ->
+            line()
+            line("### ${table.table}")
+            line()
+            if (table.decision != ImportReport.IMPORT) {
+                line("Skipped: ${table.reason.orEmpty()}.")
+                return@forEach
+            }
+            val estimate = if (table.rowsExact) "" else " (estimate)"
+            val without =
+                table.rowsWithoutPart
+                    ?.takeIf { it > 0 }
+                    ?.let { " ${number(it)} rows have no part: only the entity over the root shows them." }
+                    .orEmpty()
+            val triggers = table.triggers?.let { " Triggers: ${it.joinToString(", ")}." }.orEmpty()
+            val engine = table.engine?.let { " Engine: $it, without transactions." }.orEmpty()
+            line(
+                "${number(table.rows)} rows$estimate, ${size(table.bytes)}. Identifier: ${table.adoption!!.identifier}. " +
+                    "Version: ${table.adoption!!.version}.$without$triggers$engine",
+            )
+            line()
+            line("| Column | Type | Use | Field | Remark |")
+            line("|---|---|---|---|---|")
+            table.columns.forEach { column ->
+                val nullable = if (column.nullable) ", null" else ""
+                val field = column.property?.let { "$it: ${column.type.orEmpty()}" }.orEmpty()
+                line(
+                    "| ${cell(column.column)} | ${cell(column.databaseType)}$nullable | ${column.use} | ${cell(field)} | " +
+                        "${cell(remarks(column).joinToString("; "))} |",
+                )
+            }
+        }
+        line()
+    }
+
+    private fun StringBuilder.space(report: ImportReport) {
+        line("## Space")
+        line()
+        line("${report.space.note} About **${size(report.space.extraBytes)}**.")
+        line()
+        report.space.tables.forEach {
+            line("- ${it.table}: ${number(it.rows)} rows, ${size(it.bytes)} now, about ${size(it.extraBytes)} more")
+        }
+        line()
+    }
+
+    private fun StringBuilder.rest(report: ImportReport) {
+        line("## Grants")
+        line()
+        line(
+            "Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the " +
+                "user that runs the adoption script.",
+        )
+        line()
+        line("```sql")
+        report.grants.forEach { line(it) }
+        line("```")
+        line()
+        line("## Risks to the other application")
+        line()
+        report.risks.forEach { line("- $it") }
+        report.compatibility.filter { it.why != null }.forEach {
+            line(
+                "- Answered for you, `compatibility.${it.id}` is `${it.answer.orEmpty()}`: ${it.why} " +
+                    "Change the answer in the JSON file if it is not so here.",
+            )
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod") // One function per part of the file, as eolent-dotnet has them.
+    private fun remarks(column: ReportColumn): List<String> =
+        buildList {
+            column.reason?.let { add(it) }
+            column.references?.let { reference ->
+                add("refers to ${reference.table}" + reference.module?.let { " of the module $it" }.orEmpty())
+                if (reference.enforced != true) {
+                    add("no enforced foreign key: optional in the API, and a row that names a missing record shows no value")
+                }
+            }
+            column.declaredReference?.takeIf { it.answer == "yes" }?.let { declared ->
+                val missing =
+                    declared.rowsWithoutTarget
+                        ?.takeIf { it > 0 }
+                        ?.let { "; rows without a target: $it" }
+                        .orEmpty()
+                add("declared, not held by the database$missing")
+            }
+            if (column.confirmName) add("confirm the name (abbreviation)")
+            column.zone?.let { add("time without a zone, $it") }
+            column.codes?.let { codes -> add("codes: " + codes.joinToString(", ") { "${it.value} = ${it.name ?: "?"}" }) }
+            column.timestamp?.let {
+                val confirmed =
+                    when (it.confirmed) {
+                        null -> "not confirmed"
+                        true -> "confirmed"
+                        false -> "no"
+                    }
+                add("${it.role}? $confirmed")
+            }
+            column.required?.let { required ->
+                val lead = if (required.needed) "required without a default: " else "the other application may set it on every save: "
+                add(lead + (required.answer?.let { it + required.value?.let { value -> " $value" }.orEmpty() } ?: "not answered"))
+            }
+        }
+
+    private fun open(report: ImportReport): List<String> =
+        buildList {
+            addAll(report.problems)
+            report.compatibility.filter { it.answer == null }.forEach {
+                add("`compatibility.${it.id}` (safe or breaks): ${it.question}")
+            }
+            report.tables.filter { it.decision == ImportReport.IMPORT }.forEach { table ->
+                table.columns.forEach { column ->
+                    if (column.required?.let { it.needed && it.answer == null } == true && column.use != "key") {
+                        add(
+                            "${table.table}.${column.column}: where does its value come from on create (request, fixed, " +
+                                "timeOfCreate, timeOfChange)? Needed to switch writing on.",
+                        )
+                    }
+                    column.declaredReference?.takeIf { it.answer == null }?.let { asked ->
+                        val missing =
+                            asked.rowsWithoutTarget
+                                ?.takeIf { it > 0 }
+                                ?.let { " Rows that name no row of it: $it." }
+                                .orEmpty()
+                        add(
+                            "${table.table}.${column.column}: does it hold the key of a row of `${asked.table}`, without a foreign " +
+                                "key that says so? Answer `declaredReference.answer` with yes or no.$missing",
+                        )
+                    }
+                    val unnamed = column.codes.orEmpty().filter { it.name == null }
+                    if (unnamed.isNotEmpty()) {
+                        add("${table.table}.${column.column}: name the codes ${unnamed.joinToString(", ") { it.value }}")
+                    }
+                }
+            }
+        }
+}

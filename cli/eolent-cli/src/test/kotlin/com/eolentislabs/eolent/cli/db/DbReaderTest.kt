@@ -55,6 +55,23 @@ class DbReaderTest {
     }
 
     @Test
+    fun `a short password goes also from a string that is no URL`() {
+        listOf(
+            "not a connection string;password=7x",
+            "password=\"7x",
+            "junk password=7x host=db",
+            "password = '7x';junk",
+            "postgresql://shop:7x@db.example.com/shop",
+            "jdbc:postgresql:junk?pwd=7x",
+            "jdbc:mysql:shop:7x@db",
+        ).forEach { connection ->
+            val text = DbConnections.scrub("refused: 7x, key97x", connection)
+
+            assertFalse("7x" in text, "$connection: $text")
+        }
+    }
+
+    @Test
     fun `a short host, user or database is removed as a whole word`() {
         val text = "no entry for host db, user \"al\", database s1 (db:5432): all details"
 
@@ -214,7 +231,7 @@ class DbReaderTest {
                     .column("flag")!!
                     .otherThanYesNo,
             )
-            assertTrue(limited.unchecked.any { it.startsWith("tickets:") && "in flag" in it }, limited.unchecked.toString())
+            assertTrue(limited.unchecked.any { it.text.startsWith("tickets:") && "in flag" in it.text }, limited.unchecked.toString())
             assertEquals(emptyMap(), limited.rowsWithoutPart)
             assertEquals(emptyMap(), limited.sharedKeys.single().seenWith)
         }
