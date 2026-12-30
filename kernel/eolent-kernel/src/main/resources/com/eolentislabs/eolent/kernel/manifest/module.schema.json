@@ -207,6 +207,12 @@
           "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
           "uniqueItems": true
         },
+        "translatedProperties": {
+          "description": "Names of text properties whose values are also kept in the other content languages (spec/content-languages.md). The module depends on localization.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+          "uniqueItems": true
+        },
         "recordAccess": {
           "description": "Shows each person only the records that are theirs (spec/record-access.md). Requires tenancy tenantScoped, which is the default. Implementations that do not support it must refuse to load a manifest that sets it.",
           "type": "object",

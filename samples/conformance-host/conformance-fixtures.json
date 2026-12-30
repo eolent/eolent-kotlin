@@ -82,6 +82,12 @@
     "holder": "tenantA",
     "plain": "tenantALimited"
   },
+  "contentLanguages": {
+    "collectionPath": "/api/v1/widgets",
+    "createBody": {},
+    "property": "name",
+    "otherProperty": "createdAt"
+  },
   "deployment": {
     "capabilities": [
       "audit",
@@ -105,7 +111,8 @@
       "peopleLookup",
       "softDelete",
       "import",
-      "moduleForbidden"
+      "moduleForbidden",
+      "contentLanguages"
     ],
     "culture": "cs",
     "tenancy": "multi"

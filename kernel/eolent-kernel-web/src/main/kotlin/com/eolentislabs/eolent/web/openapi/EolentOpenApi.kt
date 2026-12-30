@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.web.openapi
 
 import com.eolentislabs.eolent.kernel.tenancy.Tenancy
+import com.eolentislabs.eolent.web.api.ContentLanguageParameter
+import com.eolentislabs.eolent.web.api.EolentContentLanguage
 import com.eolentislabs.eolent.web.api.EolentImported
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.IdempotencyFilter
@@ -69,6 +71,10 @@ public class EolentOperationCustomizer(
         headers(operation, requirements)
         if (handlerMethod.hasMethodAnnotation(EolentImported::class.java)) operation.addExtension("x-eolent-imported", true)
         handlerMethod.getMethodAnnotation(EolentList::class.java)?.let { list(operation, it) }
+        val translated = handlerMethod.getMethodAnnotation(EolentList::class.java)?.translated == true
+        if (translated || handlerMethod.hasMethodAnnotation(EolentContentLanguage::class.java)) {
+            query(operation, ContentLanguageParameter.NAME, StringSchema(), "A content language to answer in, as `localized`")
+        }
         json(operation)
         problems(operation, requirements, input || handlerMethod.hasMethodAnnotation(EolentList::class.java), pathParameter)
         return operation

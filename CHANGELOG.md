@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added (texts in several languages, hub ADR 0054):**
+- A manifest entity lists `translatedProperties`, the module declares a `TranslatedRecords` bean and its operations call `ContentTranslations` (`docs/content-languages.md`): `translations` on a record, `?language` with `localized`, search in every offered language, audit items. The setting `Localization.ContentLanguages` and the operation `localizationContentLanguagesGet` come with the localization module. The kernel's migration `V5` adds the table `eolent_translation`.
+
 **Changed:**
 - **The default plural of a new entity is English:** a name ending in `s`, `x`, `z`, `ch` or `sh` gets `es` (`VATClass`: `VATClasses`), one ending in a vowel and `z` doubles it (`Quiz`: `Quizzes`), one ending in a consonant and `y` gets `ies` (`Category`: `Categories`), any other `s`. It was always `s`. An entity that is there keeps the plural it has; `--plural` still names another.
 **Fixed:**

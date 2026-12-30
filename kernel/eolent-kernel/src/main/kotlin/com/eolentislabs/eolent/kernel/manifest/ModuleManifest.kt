@@ -168,6 +168,8 @@ public data class ManifestEntity(
     val boundTenant: Boolean = false,
     /** Records can be created many at a time from rows (hub spec/import.md). */
     val import: Boolean = false,
+    /** The text properties whose values are also kept in the other content languages (hub spec/content-languages.md). */
+    val translatedProperties: List<String> = emptyList(),
 )
 
 /** The record access of an entity: whose rows a person sees, and the two tenant permissions that lift the rule. */

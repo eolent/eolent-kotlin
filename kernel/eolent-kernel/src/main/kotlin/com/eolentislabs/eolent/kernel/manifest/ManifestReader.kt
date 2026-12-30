@@ -283,6 +283,7 @@ private fun entity(node: JsonNode) =
         import = node.get("import")?.booleanValue() ?: false,
         auditReads = node.get("auditReads")?.booleanValue() ?: false,
         sensitiveProperties = node.texts("sensitiveProperties"),
+        translatedProperties = node.texts("translatedProperties"),
         recordAccess =
             node.get("recordAccess")?.takeIf { it.isObject }?.let {
                 ManifestRecordAccess(
