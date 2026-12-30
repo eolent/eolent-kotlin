@@ -124,7 +124,7 @@ class ImportedTableContractTest
                     override fun findBySlug(slug: String): TenantInfo? = null
                 }
             val modules = ShopModules().shopModuleSet()
-            return BoundTableReadiness({ modules }, provider, { directory }, { factory }, { dataSource }).isReady()
+            return BoundTableReadiness({ modules }, provider, { directory }, { factory }).isReady()
         }
 
         @Test
