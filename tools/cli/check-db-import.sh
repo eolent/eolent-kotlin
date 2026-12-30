@@ -45,6 +45,7 @@ if [[ "$database" == postgresql ]]; then
   user=postgres
   url="jdbc:postgresql://127.0.0.1:$db_port/shopdb"
   connection="$url?user=$user&password=$password"
+  app_url=$url
   # Over TCP: the server that initialises the database listens on its socket only.
   sql() { docker exec -i -e PGPASSWORD="$password" "$container" psql -h 127.0.0.1 -U postgres -d shopdb -X -q -t -A -v ON_ERROR_STOP=1; }
   schema=(--schema shop)
@@ -56,12 +57,15 @@ else
   user=root
   url="jdbc:mysql://127.0.0.1:$db_port/shopdb?allowPublicKeyRetrieval=true&useSSL=false"
   connection="$url&user=$user&password=$password"
+  # The application's own tables are in a database of their own on the same server (README).
+  app_url="jdbc:mysql://127.0.0.1:$db_port/acme?allowPublicKeyRetrieval=true&useSSL=false"
   # The check makes triggers as the other application's owner.
   sql() { docker exec -i -e MYSQL_PWD="$password" "$container" mysql -h 127.0.0.1 --protocol=tcp -uroot -N -B shopdb; }
   schema=()
   shop=""
 fi
 for _ in $(seq 1 90); do echo "SELECT 1;" | sql > /dev/null 2>&1 && break; sleep 2; done
+[[ "$database" == postgresql ]] || echo "CREATE DATABASE acme;" | sql
 sql < "$hub/conformance/fixtures/sample-shop/$database.sql" > /dev/null
 
 step "A new application, with the launcher pinned to the command line of this build"
@@ -74,6 +78,8 @@ sed -e "s/{{Version}}/$version/" -e "s/{{Sha256}}/$sha/" "$here/../../cli/launch
 java launcher/Eolent.java new Acme --tenancy multi --auth own --database "$database" > /dev/null
 cd Acme
 eolent() { java eolent/Eolent.java "$@"; }
+# The command line takes the MySQL driver from the built application.
+./gradlew bootJar -q -Peolent.repository="$staging" --max-workers=4 < /dev/null > "$work/first.log" 2>&1 || { tail -n 30 "$work/first.log"; exit 1; }
 
 step "eolent db import: the report, the owner's answers, the modules"
 export EOLENT_DB_CONNECTION="$connection"
@@ -113,7 +119,7 @@ mode=(--eolent.access.host-principals-may-hold-tenant-permissions=true
   --eolent.identity.seed[0].email=admin@alpha.example --eolent.identity.seed[0].permissions=$permissions
   --eolent.identity.seed[1].tenant-id=$b --eolent.identity.seed[1].principal-id=$user_b
   --eolent.identity.seed[1].email=admin@beta.example --eolent.identity.seed[1].permissions=$permissions)
-java -jar build/libs/app.jar --spring.profiles.active=dev --server.port="$port" --spring.datasource.url="$url" \
+java -jar build/libs/app.jar --spring.profiles.active=dev --server.port="$port" --spring.datasource.url="$app_url" \
   --spring.datasource.username="$user" --spring.datasource.password="$password" "${mode[@]}" > "$work/host.log" 2>&1 &
 host_pid=$!
 for _ in $(seq 1 90); do

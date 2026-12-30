@@ -1,7 +1,7 @@
 // What the hub's categories do not ask, against the application of check-db-import.sh:
 //   - two writers of one record at once: one is told 412 and nothing of the other's change is lost,
 //   - a trigger of the other application that refuses answers 409 and writes nothing, and its message stays out of sight,
-//   - a trigger that gives the key of a new row itself: PostgreSQL tells the key, MySQL does not and nothing is written.
+//   - a trigger that gives the key of a new row itself (identity or AUTO_INCREMENT): the key is read back.
 // Usage: node writes.mjs <postgresql|mysql>, with EOLENT_BASE_URL, EOLENT_TOKEN_TENANT_A and EOLENT_SQL_COMMAND.
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -70,13 +70,15 @@ const trigger = mysql
   ? [
       `CREATE TRIGGER products_rules BEFORE INSERT ON products FOR EACH ROW BEGIN ` +
         `IF NEW.name LIKE 'refuse%' THEN SET @m = CONCAT('no such name: ', NEW.name); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @m; END IF; ` +
-        `IF NEW.name LIKE 'ownkey%' THEN SET NEW.product_id = 100000; END IF; END`,
+        `IF NEW.name LIKE 'ownkey%' THEN SET NEW.product_id = 100000; END IF; ` +
+        `IF NEW.name LIKE 'lowkey%' THEN SET NEW.product_id = 5000; END IF; END`,
       'DROP TRIGGER products_rules;',
     ]
   : [
       `CREATE FUNCTION shop.products_rules() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ` +
         `IF NEW.name LIKE 'refuse%' THEN RAISE EXCEPTION 'no such name: %', NEW.name; END IF; ` +
-        `IF NEW.name LIKE 'ownkey%' THEN NEW.product_id := 100000; END IF; RETURN NEW; END $$; ` +
+        `IF NEW.name LIKE 'ownkey%' THEN NEW.product_id := 100000; END IF; ` +
+        `IF NEW.name LIKE 'lowkey%' THEN NEW.product_id := 5000; END IF; RETURN NEW; END $$; ` +
         `CREATE TRIGGER products_rules BEFORE INSERT ON shop.products FOR EACH ROW EXECUTE FUNCTION shop.products_rules();`,
       'DROP TRIGGER products_rules ON shop.products;',
     ];
@@ -88,15 +90,14 @@ try {
   assert.equal(refused.body.code, 'Eolent.RefusedByDatabase');
   assert.ok(!refused.text.includes('refuse-me-42'), refused.text);
   assert.equal(await count(), before);
-  const own = await call('POST', '/api/v1/products', product('TRG-2', 'ownkey-1'));
-  if (mysql) {
-    assert.ok(own.status >= 400, own.text);
-    assert.equal(await count(), before);
-  } else {
+  // Both databases tell the key of the new row, also one that the trigger chose, above or below the counter.
+  for (const [sku, name, key] of [['TRG-2', 'ownkey-1', '100000'], ['TRG-3', 'lowkey-1', '5000']]) {
+    const own = await call('POST', '/api/v1/products', product(sku, name));
     assert.equal(own.status, 201, own.text);
-    assert.equal(await sql(`SELECT product_id FROM shop.products WHERE sku = 'TRG-2';`), '100000');
+    assert.equal(own.body.name, name);
+    assert.equal(await sql(`SELECT product_id FROM ${shop}products WHERE sku = '${sku}';`), key);
   }
-  console.log(`triggers: a refusal is 409; a key given by the trigger answers ${own.status}`);
+  console.log('triggers: a refusal is 409; a key given by the trigger is read back');
 } finally {
   await sql(trigger[1]);
 }
