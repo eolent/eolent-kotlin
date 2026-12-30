@@ -12,6 +12,7 @@
   "Eolent.MethodNotAllowed.Title": "Methode nicht erlaubt",
   "Eolent.NotAcceptable.Title": "Nicht akzeptabel",
   "Eolent.ExternallyManaged.Title": "Rollen und Zuweisungen werden außerhalb dieser Anwendung verwaltet",
+  "Eolent.RefusedByDatabase.Title": "Die vorhandene Datenbank hat den Datensatz abgelehnt; nichts wurde geschrieben",
   "Eolent.PreconditionFailed.Title": "Die Vorbedingung ist fehlgeschlagen",
   "Eolent.PayloadTooLarge.Title": "Der Anfragetext ist zu groß",
   "Eolent.UnsupportedMediaType.Title": "Nicht unterstützter Medientyp",

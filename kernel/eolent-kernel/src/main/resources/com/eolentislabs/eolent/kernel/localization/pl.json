@@ -12,6 +12,7 @@
   "Eolent.MethodNotAllowed.Title": "Metoda niedozwolona",
   "Eolent.NotAcceptable.Title": "Nieakceptowalne",
   "Eolent.ExternallyManaged.Title": "Rolami i uprawnieniami zarządza się poza tą aplikacją",
+  "Eolent.RefusedByDatabase.Title": "Istniejąca baza danych odrzuciła rekord; nic nie zostało zapisane",
   "Eolent.PreconditionFailed.Title": "Warunek wstępny nie został spełniony",
   "Eolent.PayloadTooLarge.Title": "Treść żądania jest za duża",
   "Eolent.UnsupportedMediaType.Title": "Nieobsługiwany typ nośnika",
