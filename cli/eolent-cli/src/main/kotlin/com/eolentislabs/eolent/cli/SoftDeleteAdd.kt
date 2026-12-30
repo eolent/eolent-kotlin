@@ -35,6 +35,8 @@ internal class SoftDeleteAdd(
         val declared =
             manifest["entities"]?.firstOrNull { it["name"]?.asString() == entity }
                 ?: return failed("the module $module has no entity $entity: eolent entity add $entity --module $module first")
+        // Nothing to convert: a second migration of the same columns would stop the application at its start.
+        if (declared["softDelete"]?.asBoolean() == true) return alreadySoft(names, entity)
         val operations = manifest["operations"]?.filter { it["entity"]?.asString() == entity }.orEmpty()
         val list =
             operations.firstOrNull { it["operationId"]?.asString().orEmpty().endsWith("List") }
@@ -47,7 +49,6 @@ internal class SoftDeleteAdd(
                 ?: return failed("$entity has no delete: it is not given one by this command (eolent entity add $entity --delete)")
         val plural = list["permission"].asString().split('.')[1]
         val path = list["path"].asString().removePrefix("/api/v1/")
-        val again = declared["softDelete"]?.asBoolean() == true
         val plan = FilePlan(workingDirectory, args.dryRun)
         val problems = mutableListOf<String>()
         val deletePermission = delete["permission"].asString().substringAfterLast('.')
@@ -79,22 +80,37 @@ internal class SoftDeleteAdd(
         val migration = migration(plan, app, names, entity)
         plan.commit(COMMAND)?.let { return it }
         val next =
-            if (again && plan.steps.all { it.status == "skipped" }) {
-                emptyList()
-            } else {
-                listOf(
-                    "from now on a delete keeps the row: it is hidden and can be restored or purged",
-                    "the migration ${migration.first} (both databases) adds the columns of the deleted rows: eolent migrations apply, " +
-                        "then ./gradlew build (the generated test proves delete, the deleted list, restore and purge)",
-                    "grant ${names.pascal}.$plural.Restore and ${names.pascal}.$plural.Purge to the roles that may bring deleted " +
-                        "records back or remove them for good; one who holds neither cannot list the deleted rows",
-                    "rows deleted before this change were removed for good, there is nothing to restore; a unique key now also counts " +
-                        "the deleted rows (a deleted record keeps its value until it is purged)",
-                    "the web screens: run eolent web sync, and the definition of $entity gets softDelete when the web kit knows it",
-                )
-            }
+            listOf(
+                "from now on a delete keeps the row: it is hidden and can be restored or purged",
+                "the migration ${migration.first} (both databases) adds the columns of the deleted rows: eolent migrations apply, " +
+                    "then ./gradlew build (the generated test proves delete, the deleted list, restore and purge)",
+                "grant ${names.pascal}.$plural.Restore and ${names.pascal}.$plural.Purge to the roles that may bring deleted " +
+                    "records back or remove them for good; one who holds neither cannot list the deleted rows",
+                "rows deleted before this change were removed for good, there is nothing to restore; a unique key now also counts " +
+                    "the deleted rows (a deleted record keeps its value until it is purged)",
+                "the web screens: run eolent web sync, and the definition of $entity gets softDelete when the web kit knows it",
+            )
         return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
     }
+
+    private fun alreadySoft(
+        names: ModuleNames,
+        entity: String,
+    ) = Report(
+        COMMAND,
+        ok = true,
+        dryRun = args.dryRun,
+        steps =
+            listOf(
+                ReportStep(
+                    "edit",
+                    workingDirectory.relativize(names.manifest).toString(),
+                    "skipped",
+                    "$entity is soft already: a delete keeps the row, and nothing was written",
+                ),
+            ),
+        error = null,
+    )
 
     private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
 
