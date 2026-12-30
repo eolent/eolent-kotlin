@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Answers the open questions of the import report of the sample shop (the hub's conformance/fixtures/sample-shop), the way its owner would.
 
-Usage: answer.py import/<Module>.import.json
+Usage: answer.py import/<Module>.import.json, with SHOWN_KEY=no to leave the keys on the server (search.mjs reads it too).
 """
 import json
+import os
 import sys
 
 CODES = {"new": "New", "paid": "Paid", "shipped": "Shipped", "P": "Person", "C": "Company"}
@@ -37,6 +38,12 @@ for table in report["tables"]:
                 required["answer"] = "timeOfCreate" if "date" in column["databaseType"] or "time" in column["databaseType"] else "fixed"
                 if required["answer"] == "fixed":
                     required["value"] = "1"
+
+# People know an order by its number, which is the key (hub ADR 0018, decision 21).
+for table in report["tables"]:
+    asked = (table.get("key") or {}).get("shown")
+    if asked:
+        asked["answer"] = "no" if os.environ.get("SHOWN_KEY") == "no" else "yes"
 
 # A party's customer and supplier are records over the root, their own part and the person or company part that "kind" chooses.
 if report["module"] == "Shop":
