@@ -247,7 +247,7 @@ A module is a manifest plus the code behind it. Here, a module `notes` with one 
 }
 ```
 
-The rules of names (module prefix, operation ids, permissions) are the hub's ([module author guide](https://github.com/eolent/eolent/blob/main/docs/module-author-guide.md), sections 1 and 3 onward; its section 2 describes the command line, which `eolent module add` and `entity add` of this stack follow too, see section 2).
+The rules of names (module prefix, operation ids, permissions) are the hub's ([module author guide](https://github.com/eolent/eolent/blob/main/docs/module-author-guide.md), sections 1 and 3 onward; its section 2 describes the command line, which `eolent module add` and `entity add` of this stack follow too, see section 2). A new entity takes a path that no other module of the application serves: the two commands read the manifests of your modules and of the installed libraries (which `./gradlew` lists, downloading them if needed) and refuse, before writing anything, a plural whose path is taken, such as `Users` beside the identity module. Give the entity another name or `--plural`. `EOLENT_PATH_CHECK=sources` reads your own modules only, without `./gradlew`. A dry run runs no Gradle either, and says that the installed libraries were not read.
 
 **The table**, in your own migration (`src/main/resources/db/migration/postgresql/V1__note.sql`; a tenant-scoped table has a `tenant_id` that is not null):
 
