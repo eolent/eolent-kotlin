@@ -30,9 +30,14 @@ internal class BoundTableReadiness(
     @Volatile
     private var passed = false
 
+    // What the log said last: a probe that fails the same way again says nothing.
+    @Volatile
+    private var logged: String? = null
+
     override fun isReady(): Boolean {
         val problem = tenantProblem() ?: tableProblem()
-        if (problem != null) log.log(System.Logger.Level.WARNING, "Not ready: $problem.")
+        if (problem != null && problem != logged) log.log(System.Logger.Level.WARNING, "Not ready: $problem.")
+        logged = problem
         return problem == null
     }
 

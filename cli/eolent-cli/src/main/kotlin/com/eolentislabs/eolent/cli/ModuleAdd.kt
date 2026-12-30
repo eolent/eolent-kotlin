@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.Naming
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ArrayNode
@@ -8,6 +9,8 @@ import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import kotlin.io.path.name
+import kotlin.io.path.readText
 
 /** The application in the current folder, from the eolent.json that `eolent new` wrote. */
 internal data class Application(
@@ -281,10 +284,31 @@ internal class EntityAdd(
     private var attachmentsNext: List<String> = emptyList()
     private var imported = AddedImport()
 
+    /**
+     * The plural an entity that is there already was written with: the default is for a new entity only. It is in the
+     * entity's definition; where that file is gone, the controller that lists the entity has it in its name.
+     */
+    private fun recordedPlural(entity: String): String? {
+        val app = knownModule?.app ?: Application.at(workingDirectory) ?: return null
+        val module = knownModule ?: args.option("module")?.let { ModuleNames(it, app) } ?: return null
+        if (!entity.all(Char::isLetterOrDigit)) return null
+        val definition = workingDirectory.resolve(EntityDefinitions.path(module, entity))
+        if (Files.isRegularFile(definition)) return Manifests.read(definition)?.get("plural")?.asString()
+        val api = app.root.resolve("modules/${module.kebab}/${module.kebab}-api/src/main/kotlin/${module.pkg.replace('.', '/')}/api")
+        if (!Files.isDirectory(api)) return null
+        val controllers = Files.list(api).use { files -> files.filter { it.name.endsWith("Controller.kt") }.sorted().toList() }
+        // A list of an entity with long text answers items of its own.
+        val listed = listOf("): ListPage<$entity> ", "): ListPage<${entity}ListItem> ")
+        return controllers
+            .firstOrNull { controller -> controller.readText().let { text -> listed.any { it in text } } }
+            ?.name
+            ?.removeSuffix("Controller.kt")
+    }
+
     @Suppress("CyclomaticComplexMethod")
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
-        val plural = args.option("plural") ?: entity?.let { "${it}s" }
+        val plural = args.option("plural") ?: entity?.let { recordedPlural(it) ?: Naming.plural(it) }
         val parsed = fields()
         val ownedProblem = if (parsed.second == null) ownedProblem(parsed.first) else null
         val (fields, key, fieldProblem) =
