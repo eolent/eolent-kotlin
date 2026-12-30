@@ -231,6 +231,52 @@ class LoadAddTest {
     }
 
     @Test
+    fun `codes for a field of fixed values are drafted as a map and listed as gaps`() {
+        val values = """"type":"string","required":true,"values":["Open","Paid"]"""
+        entity(
+            "Order",
+            "Orders",
+            """{"name":"state",$values}, {"name":"priority",$values}, {"name":"channel",$values}, {"name":"kind",$values},
+               {"name":"done",$values}""",
+        )
+        write(
+            "import/Sales.import.json",
+            """
+            { "module": "Sales", "schema": "public", "entities": [ { "name": "Order", "root": "orders" } ],
+              "tables": [ { "table": "orders", "decision": "import", "key": { "column": "id" }, "columns": [
+                { "column": "state", "type": "int", "codes": [ { "value": "1", "name": "Open" }, { "value": "2", "name": null } ] },
+                { "column": "priority", "type": "int" },
+                { "column": "channel", "type": "string" },
+                { "column": "kind", "type": "string", "codes": [ { "value": "Paid" }, { "value": "x", "name": "Void" } ] },
+                { "column": "done", "type": "string", "codes": [ { "value": "o", "name": "Open" } ] } ] } ] }
+            """,
+        )
+
+        assertEquals(0, run("load", "add"), out.toString())
+
+        val fields = mapper.readTree(read("load/mapping.json"))["entities"][0]["fields"]
+        assertEquals("""{"1":"Open","2":"?"}""", fields["state"]["map"].toString())
+        assertEquals("""{"?":"?"}""", fields["priority"]["map"].toString())
+        assertEquals("""{"Open":"Open","Paid":"Paid"}""", fields["channel"]["map"].toString())
+        assertEquals("""{"Paid":"Paid","x":"Void"}""", fields["kind"]["map"].toString())
+        assertEquals("""{"o":"Open"}""", fields["done"]["map"].toString())
+        val gaps = read("load/gaps.md").lines().filter { it.startsWith("- column ") }
+        assertEquals(
+            listOf(
+                "- column orders.state holds codes and Sales.Order.state takes only Open, Paid: fill in each \"?\" of its " +
+                    "\"map\" with one of these.",
+                "- column orders.priority holds numbers and Sales.Order.priority takes only Open, Paid: no codes were read, " +
+                    "so replace the \"?\" of its \"map\" by an entry for each old value.",
+                "- column orders.channel goes into Sales.Order.channel, which takes only Open, Paid, and no codes were read: " +
+                    "its \"map\" passes these values as they are; add every other old value to it.",
+                "- column orders.kind: its codes are named Void, which Sales.Order.kind does not take (it takes only Open, " +
+                    "Paid): change them in its \"map\".",
+            ),
+            gaps,
+        )
+    }
+
+    @Test
     fun `without a description it says how to make one`() {
         assertEquals(1, run("load", "add"))
 

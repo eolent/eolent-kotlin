@@ -29,6 +29,8 @@ internal data class LoadField(
     val required: Boolean,
     val defaulted: Boolean,
     val reference: String?,
+    /** The values a field of fixed values takes; empty for any other field. */
+    val values: List<String> = emptyList(),
 )
 
 /** An entity that has a definition the load cannot use. */
@@ -58,6 +60,8 @@ internal data class OldColumn(
     val use: String?,
     val property: String?,
     val references: String?,
+    /** The portable type of the report; null when only names are known. */
+    val type: String?,
     /** Value to name; a code without a name has null. */
     val codes: List<Pair<String, String?>>,
 )
@@ -111,6 +115,7 @@ internal data class OldDatabase(
                                     use = null,
                                     property = text(about, "property"),
                                     references = null,
+                                    type = null,
                                     codes = about["codes"]?.properties().orEmpty().map { it.key to it.value.asString() },
                                 )
                             },
@@ -131,6 +136,7 @@ internal data class OldDatabase(
                         text(column, "use"),
                         text(column, "property"),
                         column["references"]?.takeUnless(JsonNode::isNull)?.let { text(it, "table") },
+                        text(column, "type"),
                         all(column["codes"]).map { requireNotNull(text(it, "value")) { "a code without a value" } to text(it, "name") },
                     )
                 },
@@ -285,7 +291,11 @@ internal class LoadDrafting(
             rule.put("column", column.name)
         } else {
             rule.put("column", column.name)
-            codes(from, column, rule)
+            if (field.type == "string" && field.values.isNotEmpty() && column.type in CODED) {
+                fixedValues(from, target, field, column, rule, gaps)
+            } else {
+                codes(from, column, rule)
+            }
         }
         taken += field.name
         return Field(field, rule, full, column.name)
@@ -424,5 +434,48 @@ internal class LoadDrafting(
             node.putObject("target").put("entity", entry.target.full).put("field", amount.field.name)
             return node
         }
+    }
+}
+
+private val WHOLE = setOf("int", "long")
+
+/** The old types whose values are codes of a field of fixed values: whole numbers, text, or not known. */
+private val CODED = WHOLE + "string" + null
+
+private const val FILL = "?"
+
+// An old column of codes or of free text in a field that takes only some values: the "map" is drafted with what
+// is known, and "?" marks what a person says. A row with a value that is not mapped is rejected.
+private fun fixedValues(
+    from: String,
+    target: LoadEntity,
+    field: LoadField,
+    column: OldColumn,
+    rule: ObjectNode,
+    gaps: MutableList<String>,
+) {
+    val where = "column $from.${column.name}"
+    val into = "${target.full}.${field.name}"
+    val takes = field.values.joinToString()
+    val map = rule.putObject("map")
+    if (column.codes.isNotEmpty()) {
+        column.codes.forEach { (value, name) -> map.put(value, name ?: value.takeIf { it in field.values } ?: FILL) }
+        val entries = map.properties().map { it.value.asString() }
+        val refused = column.codes.mapNotNull { it.second }.filterNot { it in field.values }
+        if (FILL in entries) {
+            gaps += "$where holds codes and $into takes only $takes: fill in each \"$FILL\" of its \"map\" with one of these."
+        }
+        if (refused.isNotEmpty()) {
+            gaps += "$where: its codes are named ${refused.joinToString()}, which $into does not take (it takes only " +
+                "$takes): change them in its \"map\"."
+        }
+    } else if (column.type in WHOLE) {
+        map.put(FILL, FILL)
+        gaps += "$where holds numbers and $into takes only $takes: no codes were read, so replace the \"$FILL\" of its " +
+            "\"map\" by an entry for each old value."
+    } else {
+        field.values.forEach { map.put(it, it) }
+        gaps += "$where goes into $into, which takes only $takes, and no codes were read: its \"map\" passes these " +
+            "values as they are; add every other old value to it."
     }
 }
