@@ -59,6 +59,14 @@ class ErrorsTest {
     }
 
     @Test
+    fun `an item that is printed names its arguments without their values`() {
+        val item = ValidationItem(PlatformErrors.Items.INVALID, arguments = mapOf("email" to "jana@example.com"))
+        assertTrue("email" in item.toString())
+        assertFalse("jana" in item.toString() || "jana" in listOf(item).toString())
+        assertFalse("jana" in ValidationException(listOf(item)).toString())
+    }
+
+    @Test
     fun `validation errors need an item, cap at 100 and say so`() {
         assertFailsWith<IllegalArgumentException> { ValidationException(emptyList()) }
         val many = (1..150).map { ValidationItem(PlatformErrors.Items.REQUIRED, ProblemLocation.Pointer("/f$it")) }
