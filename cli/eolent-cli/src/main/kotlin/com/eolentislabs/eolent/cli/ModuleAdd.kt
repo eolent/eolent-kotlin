@@ -313,8 +313,8 @@ internal class EntityAdd(
                     )}): eolent module add ${module.pascal} first",
                 )
         keyIndexProblem(module, entity!!, key)?.let { return failed(it) }
-        val code = EntityCode(entity, fields, key, owned)
-        val (definition, definitionProblem) = definition(module, manifest, entity, plural!!, code, fields)
+        val code = EntityCode(entity, fields, ApiRoute.of(manifest, entity, plural!!), key, owned)
+        val (definition, definitionProblem) = definition(module, manifest, entity, plural, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
         val definitionPath = EntityDefinitions.path(module, entity)
         // The default of --import is for a new entity only: a repeat of entity add keeps what the entity has.
@@ -440,7 +440,7 @@ internal class EntityAdd(
             }
         val list = ListSpec(fields, code.name, code.key, lookup)
         val values =
-            module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values() +
+            module.values() + names(module, entity, plural, code.route) + code.values() + operations.values() + tests.values() +
                 KeyErrors.values(
                     module,
                     plural,
@@ -452,11 +452,10 @@ internal class EntityAdd(
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + list.flags() + tests.flags() + isolation + lookupIsolation))
-        Manifests.addEntity(manifest, module, entity, plural, operations, code.secrets.map { it.name }, owned)
+        Manifests.addEntity(manifest, module, entity, plural, code.route, operations, code.secrets.map { it.name }, owned)
         val keyTaken = code.key?.takeIf { operations.create || operations.update }?.let { KeyErrors(module, entity, plural, it) }
         keyTaken?.let { Manifests.addError(manifest, it.code, it.description) }
         if (attachments) {
-            val path = EntityDefinitions.apiPath(plural)
             attachmentsNext =
                 Attachments.plan(
                     plan,
@@ -465,7 +464,6 @@ internal class EntityAdd(
                     manifest,
                     entity,
                     plural,
-                    path,
                     ReferredEntity(entity, plural, fields, code.key?.field?.name, owned),
                     writeManifest = false,
                 ) { DefinitionReader.referred(module, manifest, it) }
@@ -512,6 +510,8 @@ internal class EntityAdd(
             there.get("importKey")?.let { definition.put("importKey", it.asString()) }
         }
         if (there?.get("attachments")?.asBoolean() == true) definition.put("attachments", true)
+        // --attachments on an entity that exists: the files step marks its definition; no second write of the same file.
+        if (attachments && there != null && there == definition.deepCopy().without("attachments")) return
         plan.add(path, if (there == definition) Files.readAllBytes(file) else EntityDefinitions.text(definition))
     }
 
@@ -760,16 +760,17 @@ internal class EntityAdd(
         module: ModuleNames,
         entity: String,
         plural: String,
+        route: ApiRoute,
     ): Map<String, String> {
         val table = tableOf(module, entity)
         return mapOf(
             "Entity" to entity,
-            "entity" to entity.replaceFirstChar { it.lowercase(Locale.ROOT) },
+            "entity" to route.variable,
             "entityWords" to EntityNames.words(entity).joinToString(" "),
             "Plural" to plural,
             "plural" to plural.replaceFirstChar { it.lowercase(Locale.ROOT) },
             "pluralWords" to EntityNames.words(plural).joinToString(" "),
-            "path" to EntityNames.words(plural).joinToString("-"),
+            "path" to route.path,
             "operationPrefix" to EntityNames.camel(module.kebab) + plural,
             "table" to table,
             "MigrationVersion" to Migrations.version(workingDirectory, table).toString(),
@@ -928,6 +929,7 @@ internal object Manifests {
         module: ModuleNames,
         entity: String,
         plural: String,
+        route: ApiRoute,
         operations: EntityOperations = EntityOperations(),
         sensitive: List<String> = emptyList(),
         owned: String? = null,
@@ -955,8 +957,8 @@ internal object Manifests {
         if (sensitive.isNotEmpty()) sensitive.forEach(declared.putArray("sensitiveProperties")::add)
         addOnce(manifest.withArray("entities"), "name", declared)
         val prefix = EntityNames.camel(module.kebab) + plural
-        val path = "/api/v1/${EntityNames.words(plural).joinToString("-")}"
-        val item = "$path/{${entity.replaceFirstChar { it.lowercase(Locale.ROOT) }}Id}"
+        val path = route.collection
+        val item = route.item
         val all =
             listOfNotNull(
                 listOf("List", "GET", path, "Read"),
