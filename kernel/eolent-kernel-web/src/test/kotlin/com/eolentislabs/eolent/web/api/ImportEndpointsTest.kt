@@ -17,6 +17,7 @@ import com.eolentislabs.eolent.kernel.localization.ModuleMessages
 import com.eolentislabs.eolent.kernel.localization.ResourceFile
 import com.eolentislabs.eolent.kernel.outbox.DeferredEvent
 import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWorkBatch
 import com.eolentislabs.eolent.kernel.security.Caller
@@ -105,7 +106,7 @@ class ImportEndpointsTest {
                 row
             },
             validate = { row ->
-                if (row["name"] == "taken") {
+                if (row["name"] == "held") {
                     val arguments = mapOf("existingId" to "f-1")
                     throw ValidationException(listOf(ValidationItem(ErrorCode("Files.Folders.NameTaken"), arguments = arguments)))
                 }
@@ -113,7 +114,10 @@ class ImportEndpointsTest {
                     throw ValidationException(listOf(item(PlatformErrors.Items.UNKNOWN_VALUE, "parentId")))
                 }
             },
-            create = { row -> UUID.randomUUID().also { folders[row.getValue("name") as String] = it } },
+            create = { row ->
+                if (row["name"] == "taken") throw UniqueViolationException("uq_folder_name", tableName = "folder")
+                UUID.randomUUID().also { folders[row.getValue("name") as String] = it }
+            },
             key = ImportKey("name", of = { it["name"] }, find = { row -> folders[row["name"]] }),
             references =
                 listOf(
@@ -182,9 +186,19 @@ class ImportEndpointsTest {
         assertEquals(false, kept)
     }
 
+    // A rule of the database that no key of the import covers: the row is wrong, as it was before a create of one record
+    // answered such a violation with 409 Eolent.Duplicate.
+    @Test
+    fun `a taken unique value is an error of its row, not a refused request`() {
+        val answer = import("""{ "dryRun": false, "rows": [ { "name": "free" }, { "name": "taken" } ] }""")
+        assertEquals(listOf("2 null Eolent.Validation.Duplicate"), answer.errors.map { "${it.row} ${it.field} ${it.code}" })
+        assertEquals(0, answer.created)
+        assertEquals(false, kept)
+    }
+
     @Test
     fun `the detail of a row's error is formatted with the arguments of its item`() {
-        val answer = import("""{ "dryRun": true, "rows": [ { "name": "taken" } ] }""")
+        val answer = import("""{ "dryRun": true, "rows": [ { "name": "held" } ] }""")
         assertEquals("Taken by f-1.", answer.errors.single().detail)
     }
 
@@ -196,21 +210,40 @@ class ImportEndpointsTest {
     }
 
     @Test
-    fun `one property in two spellings is an error, and a blank text names nothing`() {
+    fun `a property given twice is one error on the last spelling, and a blank text names nothing`() {
         val answer =
             import(
                 """
                 { "dryRun": true, "rows": [
-                    { "Name": "a", "name": "b" },
-                    { "name": "c", "Parent": "a", "parent": "b" },
-                    { "name": "d", "parent": "  " }
+                    { "name": "a", "Name": "b" },
+                    { "name": "c", "parent": "a", "parent": "b", "parent": "a" },
+                    { "name": "d", "parent": "a", "Parent": "a" },
+                    { "name": "e", "nothing": 1, "Nothing": 2 },
+                    { "name": "f", "parent": "  " },
+                    { "name": 1, "name": "g" },
+                    { "other": 1, "name": "h", "Name": "h", "other": { "x": [1] } }
                 ] }
                 """,
             )
         assertEquals(
-            listOf("1 name Eolent.Validation.Invalid", "2 parent Eolent.Validation.Invalid"),
+            listOf(
+                "1 Name Eolent.Validation.Invalid",
+                "2 parent Eolent.Validation.Invalid",
+                "3 Parent Eolent.Validation.Invalid",
+                "4 Nothing Eolent.Validation.Invalid",
+                "6 name Eolent.Validation.Invalid",
+                "7 other Eolent.Validation.Invalid",
+                "7 Name Eolent.Validation.Invalid",
+            ),
             answer.errors.map { "${it.row} ${it.field} ${it.code}" },
         )
+        assertEquals(1, answer.wouldCreate)
+    }
+
+    @Test
+    fun `the rows that count are those of the last rows property`() {
+        val answer = import("""{ "dryRun": true, "rows": [ { "name": "a", "name": "a" } ], "rows": [ { "name": "b" } ] }""")
+        assertEquals(emptyList(), answer.errors)
         assertEquals(1, answer.wouldCreate)
     }
 

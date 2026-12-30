@@ -24,10 +24,10 @@ import {{Package}}.domain.{{Entity}} as {{Entity}}Record
 import jakarta.servlet.http.HttpServletRequest
 {{/IfMatch}}
 import jakarta.servlet.http.HttpServletResponse
-{{#Secrets}}
+{{#OwnTypes}}
 import java.math.BigDecimal
 import java.time.LocalDate
-{{/Secrets}}
+{{/OwnTypes}}
 {{#Delete}}
 import org.springframework.web.bind.annotation.DeleteMapping
 {{/Delete}}
@@ -57,7 +57,7 @@ class {{Plural}}Controller(
     @EolentOperation("{{operationPrefix}}List")
     // {{SortComment}}
     @EolentList(sortable = [{{SortableName}}"createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "{{DefaultSort}}", filters = [{{NameFilter}}ListFilter("id", ListFilterType.UUID){{ReferenceFilters}}{{SoftFilter}}], searchable = true)
-    fun list(request: ListRequest): ListPage<{{Entity}}> {
+    fun list(request: ListRequest): ListPage<{{ListType}}> {
         val after =
 {{#PlainSortName}}
             request.after.takeIf { it.size == POSITION }?.let { (display, createdAt, id) ->
@@ -88,7 +88,7 @@ class {{Plural}}Controller(
                 limit = request.limit,
             )
         val (found, total) = {{plural}}.list(query, request.includeTotal)
-        val position = { e: {{Entity}} -> listOf({{PositionHead}}e.createdAt.toString(){{#Lookup}}, e.sortOrder.toString(){{/Lookup}}, e.id.toString()) }
+        val position = { e: {{ListType}} -> listOf({{PositionHead}}e.createdAt.toString(){{#Lookup}}, e.sortOrder.toString(){{/Lookup}}, e.id.toString()) }
         return cursors.page(found.take(request.limit){{ListRespond}}, request, found.size > request.limit, position, total)
     }
 
@@ -193,4 +193,4 @@ data class {{Entity}}(
 )
 
 private fun {{Entity}}Record.response() = {{Entity}}(id, {{ResponseArguments}}, version, createdAt, updatedAt{{DeletedArguments}})
-{{/Secrets}}
+{{/Secrets}}{{ListItem}}
