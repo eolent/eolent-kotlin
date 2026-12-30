@@ -47,7 +47,7 @@ A MySQL source needs the MySQL driver, which no Eolent artifact brings: add `run
 
 Each takes `--json`; `--dry-run` writes nothing (`run --dry-run` is a plan; a dry check does not count for a close). The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
 
-A run that stops goes on when it is started again. When the connection is lost while a batch is committed, the load does not write that batch again, because it may have arrived: the run stops, and the next one finds what did.
+A run that stops goes on when it is started again. When a commit fails and the database did not say that it refused it (a lost connection, a server that shuts down), the load does not write that batch again, because it may have arrived: the run stops, and the next one finds what did.
 
 An agent passes `--confirm` or `--confirm-changes` only with the consent of the person whose data it is.
 

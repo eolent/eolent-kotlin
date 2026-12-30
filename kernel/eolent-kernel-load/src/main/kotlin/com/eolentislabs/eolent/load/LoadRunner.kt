@@ -711,14 +711,20 @@ internal class LoadRun(
     ): Map<PreparedRow, LoadRowException?> {
         val fast = context.unitOfWork as? BatchesWithoutSavepoints
         if (fast != null) {
+            // Set when the work of an attempt has ended: a failure from there on is one of the commit.
+            var committing = false
             try {
-                return fast.runBatchWithoutSavepoints { writeBatch(it, entry, rows, alone = false) }
+                return fast.runBatchWithoutSavepoints { batch ->
+                    committing = false
+                    writeBatch(batch, entry, rows, alone = false).also { committing = true }
+                }
             } catch (
                 @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
             ) {
-                // Whatever failed, the second pass finds the row or fails with what stops the run. A connection that is
-                // gone may have committed: nothing is written again on it.
-                if (failure is LoadRefusedException || connectionLost(failure)) throw failure
+                // Whatever failed, the second pass finds the row or fails with what stops the run. A commit that failed
+                // without the database saying no may have arrived: its rows would be refused for their own keys, so
+                // nothing is written again; the next run finds what arrived in the map.
+                if (failure is LoadRefusedException || (committing && !commitRefused(failure))) throw failure
                 LOG.log(System.Logger.Level.INFO) { "Load of ${entry.entity}: a batch is written again row by row" }
             }
         }
@@ -1017,9 +1023,13 @@ internal fun rejection(failure: RuntimeException): LoadRowException? {
     }
 }
 
-// SQL state class 08: the connection is gone, and nobody knows whether the commit arrived.
-private fun connectionLost(failure: RuntimeException): Boolean =
-    causes(failure).filterIsInstance<SQLException>().any { it.sqlState.orEmpty().startsWith("08") }
+// A lost serialization, an integrity rule or a trigger that raises: the database says that it did not commit.
+private fun commitRefused(failure: RuntimeException): Boolean =
+    SqlVendor.isSerializationFailure(failure) ||
+        causes(failure).filterIsInstance<SQLException>().any {
+            val state = it.sqlState.orEmpty()
+            state.startsWith("23") || state.startsWith("P0")
+        }
 
 /** Whether somebody else changed the record between the look of the run and its write. */
 internal fun isConflict(failure: RuntimeException): Boolean =

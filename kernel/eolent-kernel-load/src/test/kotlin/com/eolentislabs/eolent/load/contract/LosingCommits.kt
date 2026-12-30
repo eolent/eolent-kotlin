@@ -15,6 +15,9 @@ import javax.sql.DataSource
 object LostAnswer {
     val armed = AtomicBoolean()
     val lost = AtomicInteger()
+
+    /** The SQL state of the failure the application gets. */
+    @Volatile var state = "08006"
 }
 
 /** Put into an application under test: its connections lose the answer of the commit that [LostAnswer] names. */
@@ -45,7 +48,7 @@ open class LosingCommits {
                 val result = method.forward(target, args)
                 if (method.name == "commit" && mapped && LostAnswer.armed.compareAndSet(true, false)) {
                     LostAnswer.lost.incrementAndGet()
-                    throw SQLException("the connection was lost after the commit", "08006")
+                    throw SQLException("the answer of the commit was lost", LostAnswer.state)
                 }
                 result
             }
