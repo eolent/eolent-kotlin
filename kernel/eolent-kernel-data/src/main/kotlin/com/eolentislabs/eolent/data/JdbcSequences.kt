@@ -37,6 +37,18 @@ public class JdbcSequences(
         jdbc.sql(sql).args(vendor.uuid(tenant), key, first, first).update()
     }
 
+    override fun raise(
+        key: String,
+        last: Long,
+    ) {
+        require(last < Long.MAX_VALUE) { "A sequence cannot be raised to the largest number." }
+        ensure(key)
+        jdbc
+            .sql("update eolent_sequence set next_value = ? where tenant_id = ? and seq_key = ? and next_value <= ?")
+            .args(last + 1, vendor.uuid(TenantContext.requireTenantId()), key, last)
+            .update()
+    }
+
     override fun last(key: String): Long? {
         SequenceKeys.requireValid(key)
         return jdbc

@@ -284,6 +284,14 @@ jobs:
             --field projectId:guid:ref=Project --field ticketId:guid:required:ref=Ticket --delete --delete-permission Moderate --no-update
           java eolent/Eolent.java entity add Account --module Tracker --no-create --delete
           java eolent/Eolent.java entity add Note --module Tracker --field title:string:required:100 --delete --hard-delete
+          # Long text and a group of fields, and a delete turned soft on an entity whose lists have an item of their own.
+          java eolent/Eolent.java entity add Story --module Tracker --plural Stories --field title:string:required --field text:text \
+            --field 'street:string:group=Billing address' --delete --hard-delete
+          java eolent/Eolent.java entity soft-delete Tracker Story
+          # The import of an entity whose lists have an item of their own: written with the entity, and added to one that exists.
+          java eolent/Eolent.java entity add Article --module Tracker --field title:string:required --field text:text \
+            --field 'street:string:group=Billing address' --delete --import
+          java eolent/Eolent.java import add Tracker --entity Story
           java eolent/Eolent.java module add Vault --entity Source --field name:string:required --field password:secret:required
       - name: eolent job add and client add, per tenant and host, with and without a schedule and a credential (key, bearer, basic; their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets
@@ -748,6 +756,9 @@ jobs:
           check() { cmp -s "hub/$1" "$2" || { echo "::error file=$2::$2 differs from $1 at hub commit $ref"; status=1; }; }
           check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
+          # The load of old data (spec/load.md): the schema of the mapping, its examples and the pinned derived ids.
+          check spec/load-mapping.schema.json kernel/eolent-kernel-load/src/main/resources/com/eolentislabs/eolent/load/load-mapping.schema.json
+          check conformance/data/load-vectors.json kernel/eolent-kernel-load/src/test/resources/hub-spec/load-vectors.json
           # The tools of eolent mcp (names, inputs, annotations); McpServerTest compares the server with this copy.
           check spec/tooling/tools.v1.json cli/eolent-cli/src/test/resources/hub-spec/tools.v1.json
           # The pinned holidays of the built-in calendars; WorkingDayCalendarsTest compares Jollyday's days with this copy.
@@ -768,6 +779,12 @@ jobs:
           done
           for copy in kernel/eolent-kernel/src/test/resources/hub-examples/*.module.json; do
             [ -f "hub/spec/examples/$(basename "$copy")" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }
+          done
+          for example in hub/spec/load-examples/*/*.json; do
+            check "${example#hub/}" "kernel/eolent-kernel-load/src/test/resources/hub-spec/${example#hub/spec/}"
+          done
+          for copy in kernel/eolent-kernel-load/src/test/resources/hub-spec/load-examples/*/*.json; do
+            [ -f "hub/spec/${copy#kernel/eolent-kernel-load/src/test/resources/hub-spec/}" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }
           done
           exit $status
 

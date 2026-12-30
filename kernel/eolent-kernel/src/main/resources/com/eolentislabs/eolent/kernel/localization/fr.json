@@ -12,6 +12,8 @@
   "Eolent.MethodNotAllowed.Title": "Méthode non autorisée",
   "Eolent.NotAcceptable.Title": "Non acceptable",
   "Eolent.ExternallyManaged.Title": "Les rôles et les autorisations accordées sont gérés en dehors de cette application",
+  "Eolent.Duplicate.Title": "Cette valeur est déjà utilisée",
+  "Eolent.Duplicate.Detail": "Un autre enregistrement a la même valeur pour {properties}.",
   "Eolent.PreconditionFailed.Title": "La précondition a échoué",
   "Eolent.PayloadTooLarge.Title": "Le corps de la requête est trop volumineux",
   "Eolent.UnsupportedMediaType.Title": "Type de média non pris en charge",

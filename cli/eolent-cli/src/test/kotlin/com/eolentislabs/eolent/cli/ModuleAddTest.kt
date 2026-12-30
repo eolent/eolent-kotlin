@@ -644,7 +644,7 @@ class ModuleAddTest {
             error("entity", "add", "Ticket", "--module", "Tracker", "--field", "count:int:server")
                 .contains("at least one field a client writes"),
         )
-        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "title:text").contains("is not one of"))
+        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "title:blob").contains("is not one of"))
         assertTrue(
             error(
                 "entity",
@@ -965,6 +965,37 @@ class ModuleAddTest {
             ).contains("cannot be a --server field"),
         )
         assertFalse(app.resolve("modules/tracker/tracker-domain/src/main/kotlin/com/example/tickets/tracker/domain/Customer.kt").exists())
+    }
+
+    @Test
+    fun `long text is left out of the items of a list, and the definition says long and groups`() {
+        val fields =
+            listOf("title:string:required", "body:text:required", "street:string:group=Billing address", "note:text:group=billing address")
+                .flatMap { listOf("--field", it) }
+                .toTypedArray()
+        val (code, report) = eolent(app, "module", "add", "Supply", "--entity", "Memo", *fields, "--delete")
+        assertEquals(0, code, report.toString())
+        val controller = controller("Memos")
+        assertTrue("ListPage<MemoListItem>" in controller, controller)
+        val item = controller.substringAfter("data class MemoListItem(").substringBefore("private fun Memo.listItem()")
+        assertTrue("val title: String," in item && "val street: String?," in item && "val deletedAt: Instant?," in item, item)
+        assertFalse("body" in item || "note" in item, item)
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V1__supply_memo.sql").readText()
+        assertTrue("body mediumtext not null," in mysql && "note mediumtext," in mysql, mysql)
+        val definition = definition("Memo")
+        assertEquals(listOf("body", "note"), definition["fields"].filter { it["long"] != null }.map { it["name"].asString() })
+        assertEquals(20000, definition["fields"][1]["length"].asInt())
+        assertEquals(
+            """[{"name":"billingAddress","title":{"en":"Billing address"},"fields":["street","note"]}]""",
+            definition["groups"].toString(),
+        )
+    }
+
+    @Test
+    fun `an entity whose only text is long is named by a display that is not the long text`() {
+        val (code, report) = eolent(app, "module", "add", "Supply", "--entity", "Memo", "--field", "body:text:required")
+        assertEquals(0, code, report.toString())
+        assertEquals("id", definition("Memo")["display"].asString())
     }
 
     private fun module(path: String): String = app.resolve("modules/supply/$path").readText()
