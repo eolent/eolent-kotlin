@@ -24,6 +24,8 @@ import javax.sql.DataSource
 internal class OpenBatch(
     private val connection: Connection,
     val serializable: Boolean,
+    /** Whether each unit of work and item is a savepoint; without it one failure loses the whole batch. */
+    val savepoints: Boolean,
 ) {
     /** The connection as the sessions of the batch get it: only the batch ends its transaction. */
     val shared: Connection = withoutTransactionControl(connection)
@@ -44,6 +46,9 @@ internal class OpenBatch(
 
     /** Set when the transaction can no longer be kept: the database ended it, or a savepoint could not be undone. */
     var lost: Throwable? = null
+
+    /** Without savepoints: the first failure of an item or unit of work, which the batch cannot be kept after. */
+    var failed: Throwable? = null
 
     /** A unit of work asked for a serializable transaction: the batch starts again in one. */
     var serializableRequired = false
@@ -126,6 +131,11 @@ internal class BatchLost(
     cause: Throwable,
 ) : IllegalStateException("The transaction of the batch cannot go on.", cause)
 
+/** Something failed in a batch without savepoints and the work went on: nothing of it can be kept. */
+internal class BatchNeedsSavepoints(
+    cause: Throwable,
+) : IllegalStateException("A unit of work failed inside a batch without savepoints.", cause)
+
 /** An item of a batch asked for a serializable transaction: not an error of the item. */
 internal class SerializableBatchRequired : IllegalStateException("The batch starts again in a serializable transaction.")
 
@@ -152,6 +162,7 @@ internal class BatchTransactions(
     /** [UnitOfWork.runBatch]: attempts until one is not ended by the database. */
     fun <T> run(
         keep: (T) -> Boolean,
+        savepoints: Boolean,
         work: (UnitOfWorkBatch) -> T,
     ): T {
         check(current() == null && !TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -166,7 +177,7 @@ internal class BatchTransactions(
         while (true) {
             var last: OpenBatch? = null
             try {
-                return once(serializable, keep, { work(items) }) { batch, committed ->
+                return once(OpenBatchKind(serializable, savepoints), keep, { work(items) }) { batch, committed ->
                     last = batch
                     ended(batch, committed)
                 }
@@ -222,7 +233,7 @@ internal class BatchTransactions(
 
     /** Runs [work] on a new connection and commits when [keep] says so, else rolls back. */
     private fun <T> once(
-        serializable: Boolean,
+        kind: OpenBatchKind,
         keep: (T) -> Boolean,
         work: () -> T,
         ended: (OpenBatch, committed: Boolean) -> Unit,
@@ -231,8 +242,8 @@ internal class BatchTransactions(
             val autoCommit = connection.autoCommit
             val isolation = connection.transactionIsolation
             connection.autoCommit = false
-            if (serializable) connection.transactionIsolation = Connection.TRANSACTION_SERIALIZABLE
-            val batch = OpenBatch(connection, serializable)
+            if (kind.serializable) connection.transactionIsolation = Connection.TRANSACTION_SERIALIZABLE
+            val batch = OpenBatch(connection, kind.serializable, kind.savepoints)
             current.set(batch)
             var committing = false
             var committed = false
@@ -242,6 +253,7 @@ internal class BatchTransactions(
                 val start = batch.savepoint()
                 val result = BatchRollback.collecting(batch.undos) { work() }
                 batch.requireUsable()
+                batch.failed?.let { throw BatchNeedsSavepoints(it) }
                 if (keep(result)) {
                     batch.execute("RELEASE SAVEPOINT $start")
                     committing = true
@@ -275,17 +287,15 @@ internal class BatchTransactions(
         work: () -> T,
     ): T {
         batch.requireUsable()
+        if (!batch.savepoints) return unguarded(batch, work)
         val point = batch.savepoint()
         val mark = batch.undos.size
         var done = false
         try {
-            val result =
-                outside.execute {
-                    onItsOwnSession(batch) { joined.execute { Box(work()) } }
-                }
+            val result = onItsOwnSession(batch, work)
             batch.execute(closing(batch, point))
             done = true
-            return checkNotNull(result).value
+            return result
         } catch (
             @Suppress("TooGenericExceptionCaught") failure: Throwable,
         ) {
@@ -295,6 +305,21 @@ internal class BatchTransactions(
             if (!done) rollBack(batch, point, mark)
         }
     }
+
+    // Nothing here can be undone alone: a failure is remembered, so that work which goes on after it keeps nothing.
+    private fun <T> unguarded(
+        batch: OpenBatch,
+        work: () -> T,
+    ): T =
+        try {
+            onItsOwnSession(batch, work)
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: Throwable,
+        ) {
+            if (SqlVendor.isSerializationFailure(failure) || transactionEnded(failure)) batch.lost = failure
+            if (batch.failed == null) batch.failed = failure
+            throw failure
+        }
 
     private fun rollBack(
         batch: OpenBatch,
@@ -310,28 +335,32 @@ internal class BatchTransactions(
         batch.undo(mark)
     }
 
-    // The session is bound as the open-session-in-view filter binds one: Spring's transaction, the shared entity
-    // manager and the repositories use it, and its JDBC connection is the batch's.
+    // Spring's transaction on a session of its own, bound as the open-session-in-view filter binds one: the shared entity
+    // manager and the repositories use it, and its JDBC connection is the batch's. What the caller has is suspended first.
     private fun <T> onItsOwnSession(
         batch: OpenBatch,
         work: () -> T,
     ): T {
-        val factory = entityManager.entityManagerFactory
-        val session =
-            factory
-                .unwrap(SessionFactory::class.java)
-                .withOptions()
-                .connection(batch.shared)
-                .openSession()
-        val previous = TransactionSynchronizationManager.unbindResourceIfPossible(factory)
-        TransactionSynchronizationManager.bindResource(factory, EntityManagerHolder(session))
-        try {
-            return work()
-        } finally {
-            TransactionSynchronizationManager.unbindResourceIfPossible(factory)
-            previous?.let { TransactionSynchronizationManager.bindResource(factory, it) }
-            session.close()
-        }
+        val result =
+            outside.execute {
+                val factory = entityManager.entityManagerFactory
+                val session =
+                    factory
+                        .unwrap(SessionFactory::class.java)
+                        .withOptions()
+                        .connection(batch.shared)
+                        .openSession()
+                val previous = TransactionSynchronizationManager.unbindResourceIfPossible(factory)
+                TransactionSynchronizationManager.bindResource(factory, EntityManagerHolder(session))
+                try {
+                    joined.execute { Box(work()) }
+                } finally {
+                    TransactionSynchronizationManager.unbindResourceIfPossible(factory)
+                    previous?.let { TransactionSynchronizationManager.bindResource(factory, it) }
+                    session.close()
+                }
+            }
+        return checkNotNull(result).value
     }
 
     // One round trip for all the statements: an import closes two savepoints per row.
@@ -347,6 +376,11 @@ internal class BatchTransactions(
             LOG.log(System.Logger.Level.WARNING, "The connection of a batch could not be reset", failure)
         }
     }
+
+    private class OpenBatchKind(
+        val serializable: Boolean,
+        val savepoints: Boolean,
+    )
 
     private class Box<T>(
         val value: T,

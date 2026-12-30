@@ -358,7 +358,7 @@ class LoadCheckContractTest : LoadHarness() {
         assertThatThrownBy { run(host, mapping = PEOPLE) }.isInstanceOf(LoadRefusedException::class.java)
     }
 
-    // Each row has a savepoint of its own, so the rows before a failing one are not written again.
+    // The batch is written once without savepoints, given up and written again row by row: its creates run twice.
     @Test
     fun `a row that fails inside a batch leaves the rows before it written exactly once`(output: CapturedOutput) {
         val host = host()
@@ -371,7 +371,7 @@ class LoadCheckContractTest : LoadHarness() {
 
         val result = run(host, batchSize = 10)
 
-        assertThat(calls["INV-4"]).isEqualTo(1)
+        assertThat(calls["INV-4"]).isEqualTo(2)
         val rejected = result.rejected.single()
         assertThat(listOf(rejected.entity, rejected.legacyId, rejected.code))
             .containsExactly("Sales.Invoice", "oldshop:bills:5", "Eolent.Validation.Invalid")

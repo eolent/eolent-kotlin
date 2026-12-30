@@ -49,6 +49,10 @@ Each takes `--json`; `--dry-run` writes nothing (`run --dry-run` is a plan; a dr
 
 An agent passes `--confirm` or `--confirm-changes` only with the consent of the person whose data it is.
 
+## A create can run twice
+
+The load writes a batch of rows in one transaction. When a row of it fails, the whole batch is rolled back and written again with each row on its own, so that the bad row is rejected alone. The application's create therefore runs again for the rows of such a batch. What it changes in the database is rolled back with the batch; what it does outside the database (a file, a call to another service, a value kept in memory) is registered to be undone with `BatchRollback`, or is left out while `LoadScope.isActive`.
+
 ## Personal data
 
 `load/users.csv`, `load/merge.csv` and `load/report/` hold personal data: they are readable by their owner only and `load add` puts them in `.gitignore`. The load writes no value of an old record to a log.

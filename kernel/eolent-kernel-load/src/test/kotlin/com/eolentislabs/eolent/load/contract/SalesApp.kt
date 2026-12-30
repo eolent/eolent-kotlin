@@ -187,6 +187,9 @@ class Switches {
     var before: ((String) -> Unit)? = null
     var rebuilt = 0
 
+    /** The code of a customer whose create makes a save that fails, and goes on. */
+    var failedSaveFor: String? = null
+
     /** Called inside the rebuild of the customers. */
     var rebuilding: (() -> Unit)? = null
     var creates = 0
@@ -218,6 +221,18 @@ open class SalesUseCases(
 
     /** What an ordinary create does: a record, an event, an e-mail, a job run, an event written on its own and a log line. */
     fun createCustomer(request: CreateCustomer): UUID {
+        if (switches.failedSaveFor == request.code) {
+            // A second row of the load key: the save fails, and the create goes on as if nothing had happened.
+            try {
+                unitOfWork.run { _ ->
+                    em.createNativeQuery("insert into eolent_load_key (id, fingerprint) values (1, 'again')").executeUpdate()
+                }
+            } catch (
+                @Suppress("TooGenericExceptionCaught") refused: RuntimeException,
+            ) {
+                System.getLogger("sales").log(System.Logger.Level.DEBUG, "The second key is refused", refused)
+            }
+        }
         val id =
             unitOfWork.run { outbox ->
                 switches.before?.invoke(request.code)
