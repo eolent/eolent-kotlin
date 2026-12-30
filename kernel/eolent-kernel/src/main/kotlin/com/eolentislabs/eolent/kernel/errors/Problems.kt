@@ -43,6 +43,14 @@ public data class ValidationItem(
     val detail: String? = null,
     val arguments: Map<String, Any?> = emptyMap(),
 ) {
+    /** For modules compiled before items had [arguments]: they call this constructor of the compiled class. */
+    @Deprecated("Kept for compiled code only.", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        code: ErrorCode,
+        location: ProblemLocation = ProblemLocation.Request,
+        detail: String? = null,
+    ) : this(code, location, detail, emptyMap())
+
     /** Names the arguments without their values, so an item that is logged does not put them in the log. */
     override fun toString(): String = "ValidationItem(code=$code, location=$location, detail=$detail, arguments=${arguments.keys})"
 }

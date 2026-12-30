@@ -67,6 +67,21 @@ class ErrorsTest {
     }
 
     @Test
+    fun `a module compiled before items had arguments still finds its constructors`() {
+        // The code is a value class: in compiled code it is its text, and a constructor has a marker at its end.
+        val earlier = listOf(String::class.java, ProblemLocation::class.java, String::class.java)
+        val constructors =
+            ValidationItem::class.java.declaredConstructors.map { it.parameterTypes.toList() }.filter {
+                it.take(
+                    3,
+                ) == earlier
+            }
+        assertTrue(constructors.any { it.size == 4 && it[3].simpleName == "DefaultConstructorMarker" })
+        // The one with the bit mask, which Kotlin calls when a parameter is left out.
+        assertTrue(constructors.any { it.size == 5 && it[3] == Int::class.java })
+    }
+
+    @Test
     fun `validation errors need an item, cap at 100 and say so`() {
         assertFailsWith<IllegalArgumentException> { ValidationException(emptyList()) }
         val many = (1..150).map { ValidationItem(PlatformErrors.Items.REQUIRED, ProblemLocation.Pointer("/f$it")) }
