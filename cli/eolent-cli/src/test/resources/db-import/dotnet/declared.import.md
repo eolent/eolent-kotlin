@@ -11,6 +11,7 @@ postgresql 18.7, schema `shop`. Written by `eolent db import`: do not edit this 
 - categories.name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - customers.email: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - customers.full_name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
+- customers.created_at: is it the time of create (timestamp.confirmed: true or false)?
 - labels.category_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - orders.customer_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - orders.status: name the codes new, paid, shipped
@@ -171,10 +172,11 @@ An estimate of the disk space the fill needs beyond what the tables use now (the
 
 ## Grants
 
-Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script.
+Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script. Create it first, run these statements as a user that may grant them, then give the application that user: its own tables go into the schema `eolent`.
 
 ```sql
-CREATE SCHEMA eolent AUTHORIZATION eolent_app;
+CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;
+ALTER ROLE eolent_app SET search_path = eolent;
 GRANT USAGE ON SCHEMA "shop" TO eolent_app;
 GRANT SELECT ON "shop"."categories" TO eolent_app;
 GRANT SELECT ON "shop"."customers" TO eolent_app;

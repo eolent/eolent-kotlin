@@ -105,6 +105,8 @@ internal class ReportKey(
     var type: String = "",
     var databaseType: String = "",
     var generated: Boolean = false,
+    /** The value the database gives is a default of the column, not an identity or AUTO_INCREMENT. */
+    var fromDefault: Boolean = false,
 )
 
 internal class ReportAdoption(
