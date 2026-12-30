@@ -396,8 +396,9 @@ class LoadSecondRunContractTest : LoadHarness() {
             if (id == second) elsewhere(host, "update sales_project set title = 'person', version = version + 100 where id = ?", id)
         }
 
-        // The delete of the module itself succeeds: inside its transaction the row is gone. The version is compared after
-        // it, and the row is taken back.
+        // What keeps the record differs. PostgreSQL shows the module the person's version, so its delete succeeds: inside
+        // its transaction the row is gone, the versions are compared after it and the row is taken back. MySQL's
+        // transaction still reads the version of before, so the delete itself finds no row with it.
         val gone = mutableListOf<Boolean>()
         host.switches.afterDelete = { id ->
             gone +=
@@ -409,7 +410,7 @@ class LoadSecondRunContractTest : LoadHarness() {
 
         val result = deleteGone(host)
 
-        assertThat(gone).containsExactly(true, true)
+        assertThat(gone).isEqualTo(if (LoadDatabase.isMySql) listOf(true) else listOf(true, true))
         assertThat(result.deletedGone).isOne()
         assertThat(listed(result)).containsExactly("projects:2 gone")
         assertThat(projects(host)).containsExactly("person")
