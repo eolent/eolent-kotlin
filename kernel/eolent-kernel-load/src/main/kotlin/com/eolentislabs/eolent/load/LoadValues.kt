@@ -212,7 +212,9 @@ internal object LoadValues {
             }
 
             else -> {
-                mapped(field, old(checkNotNull(rule.column)).let { value -> field.transform?.apply(value) ?: value })
+                val value = old(checkNotNull(rule.column))
+                // What a transform answers counts, also when it is no value.
+                mapped(field, if (field.transform == null) value else field.transform.apply(value))
             }
         }
     }

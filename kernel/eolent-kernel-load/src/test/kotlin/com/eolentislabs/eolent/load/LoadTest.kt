@@ -138,6 +138,17 @@ class LoadTest {
         assertThat(with.hash).isEqualTo(without.hash).isNotEqualTo(prepare(NAME, 1, "y").hash)
     }
 
+    @Test
+    fun `a transform that answers no value leaves the field empty`() {
+        val transforms = listOf(LoadTransform("drop") { null })
+        val plan = plan("""$NAME, "count": { "column": "n", "transform": "drop" }""", transforms = transforms)
+
+        val row = LoadValues.prepare(plan, "old", plan.entries[0], listOf<Any?>(1, "7", "x"))
+
+        assertThat(row.rejection).isNull()
+        assertThat(row.values["count"]).isNull()
+    }
+
     @ParameterizedTest
     @CsvSource("5.00, true", "5.5, false", "five, false")
     fun `a whole number is read exactly or the row is rejected`(
@@ -171,6 +182,7 @@ class LoadTest {
         fields: String,
         entry: String = ENTRY,
         rest: String = "",
+        transforms: List<LoadTransform> = emptyList(),
     ): LoadPlan {
         val manifest =
             """
@@ -185,7 +197,7 @@ class LoadTest {
             LoadMapping.parse(
                 """{ "mappingVersion": "1", "source": "old", "timeZone": "Europe/Prague"$rest, "entities": [ { $entry, "fields": { $fields } } ] }""",
             )
-        return LoadPlan.build(mapping, writers, emptyList(), ModuleSet.of(listOf(ManifestReader.read(manifest, "shop"))))
+        return LoadPlan.build(mapping, writers, transforms, ModuleSet.of(listOf(ManifestReader.read(manifest, "shop"))))
     }
 
     private fun prepare(
