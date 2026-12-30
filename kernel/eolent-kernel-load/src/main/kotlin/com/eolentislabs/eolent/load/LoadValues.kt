@@ -223,8 +223,10 @@ internal object LoadValues {
 
             else -> {
                 val value = old(checkNotNull(rule.column))
-                // What a transform answers counts, also when it is no value.
-                mapped(field, if (field.transform == null) value else field.transform.apply(value))
+                // What a transform answers counts, also when it is no value. It gets an object as its JSON text, as it
+                // gets every value of a JSON column.
+                val given = if (value is JsonField) value.text else value
+                mapped(field, if (field.transform == null) value else field.transform.apply(given))
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.load.contract
 
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.load.JdbcLoadSource
 import com.eolentislabs.eolent.load.LoadFailedException
 import com.eolentislabs.eolent.load.LoadMapping
@@ -141,6 +142,33 @@ class LoadSourceContractTest : LoadHarness() {
         assertThat(result.sourceUserCanWrite).isTrue()
         assertThat(host.customers().single { it.code == "C1" }.note).isEqualTo("first note")
         assertThat(host.invoices().single { it.number == "INV-1" }.paidAt).isEqualTo(Instant.parse("2024-03-06T13:00:00Z"))
+    }
+
+    @Test
+    fun `a JSON field is loaded from columns of the JSON types`() {
+        val old = oldDatabase()
+        // PostgreSQL has two types for JSON, MySQL one.
+        val other = if (LoadDatabase.isMySql) "json" else "jsonb"
+        execute(
+            old,
+            "alter table clients add data $other",
+            "alter table clients add extra json",
+            """update clients set data = '{"colour": "red", "sizes": [1, 2], "note": null}' where id = 1""",
+            "update clients set data = '[1]' where id = 3",
+            """update clients set extra = '{ "colour" : "blue" }' where id = 4""",
+        )
+        val host = host()
+        val name = """"name": { "join": ["first", "last"] },"""
+        val mapping = OLD_MAPPING.replace(name, """$name "profile": { "first": ["data", "extra"] },""")
+
+        val result = run(host, mapping = mapping, source = JdbcLoadSource.of(url(old)))
+
+        assertThat(result.rejected.map { "${it.legacyId} ${it.field} ${it.code}" })
+            .contains("oldshop:clients:3 profile Eolent.Validation.Invalid")
+        val stored = host.customers().associate { it.code to it.profile }
+        assertThat(stored["C1"]).isEqualTo(JsonField.parse("""{"colour":"red","sizes":[1,2],"note":null}"""))
+        assertThat(stored["C4"]).isEqualTo(JsonField.parse("""{"colour":"blue"}"""))
+        assertThat(stored["C5"]).isNull()
     }
 
     @Test

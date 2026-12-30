@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.load.contract
 
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.load.EolentLoadConfiguration
@@ -199,6 +200,28 @@ class LoadContractTest : LoadHarness() {
             assertThat(written).doesNotContainIgnoringCase(secret)
         }
         assertThat(result.rejected.joinToString()).doesNotContain("oldshop")
+    }
+
+    @Test
+    fun `a folder may hold a JSON field as an object or as its text`() {
+        val host = host()
+        val clients = clients(4)
+        clients[0]["data"] = mapOf("colour" to "red", "sizes" to listOf(1, 2))
+        clients[1]["data"] = """{ "colour" : "blue" }"""
+        clients[2]["data"] = listOf(1)
+        // An object is for a JSON field only.
+        clients[3]["note"] = mapOf("a" to 1)
+        write("clients", clients)
+        write("bills", emptyList())
+        val note = "\"note\": { \"column\": \"note\" }"
+
+        val result = run(host, mapping = MAPPING.replace(note, "$note, \"profile\": { \"column\": \"data\" }"))
+
+        assertThat(result.rejected.map { "${it.legacyId} ${it.field} ${it.code}" }.sorted())
+            .containsExactly("oldshop:clients:3 profile Eolent.Validation.Invalid", "oldshop:clients:4 note Eolent.Validation.Invalid")
+        // The order of members is the database's to keep or not: the values are compared.
+        assertThat(host.customers().sortedBy { it.code }.map { it.profile })
+            .containsExactly(JsonField.parse("""{"colour":"red","sizes":[1,2]}"""), JsonField.parse("""{"colour":"blue"}"""))
     }
 
     @Test

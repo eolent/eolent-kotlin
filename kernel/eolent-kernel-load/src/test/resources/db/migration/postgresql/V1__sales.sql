@@ -7,6 +7,7 @@ create table sales_customer (
     note varchar(200) null,
     referred_by_id uuid null,
     seller_id uuid null,
+    profile jsonb null,
     invoice_total decimal(19, 2) not null,
     version bigint not null,
     is_deleted boolean not null default false,
