@@ -41,7 +41,12 @@ public class EolentPlatformAutoConfiguration {
     public fun eolentOwnTokenIssuer(
         properties: EolentProperties,
         clock: Clock,
-    ): OwnTokenIssuer = OwnTokenIssuer(checkNotNull(properties.jwt.secret), clock)
+    ): OwnTokenIssuer =
+        OwnTokenIssuer(
+            checkNotNull(properties.jwt.secret),
+            clock,
+            audience = properties.jwt.audience?.ifBlank { null },
+        )
 }
 
 /** `eolent.jwt.secret` is set and not empty: an empty value counts as unset, as for every `eolent.jwt.*` setting. */
