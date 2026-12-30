@@ -25,6 +25,7 @@ It writes `<Entity>Import.kt` (the controller and the `ImportAction` bean), `<En
 - A linked record of the module may be named by a text in the property without `Id` (`vendor` for `vendorId`): the code or name of a lookup, else the other entity's key, else the field that names its rows. It is compared trimmed and without case, among the records the caller can see. A text that several records have is `Eolent.Validation.Ambiguous`; give the id then.
 - A record owned by a department may name it by `department` instead of `departmentId`: the name of an active department, compared trimmed and without case. The caller may name their own departments, or every department of the tenant with the entity's `WriteAll`. Any other name, one of a department that exists too, is `Eolent.Validation.UnknownValue`, and so is every name in an application without the identity module. A person of one department may leave both out, as for a create. An entity with a field `department` of its own takes the id only.
 - A row whose key (`--key`, or a lookup's code) a visible record has is skipped, so the same file can be sent again.
+- A row that holds a property twice, in one or two spellings, is `Eolent.Validation.Invalid` on the spelling used last, and no value of it is taken.
 - A secret is never imported.
 - A wrong row is reported in `errors` of the `200` answer, and then nothing is created. `dryRun` reports the same without creating.
 - The limit of rows is `eolent.import.max-rows`, 5,000 by default.
