@@ -5,12 +5,15 @@ import java.nio.file.Path
 /** What a command says in words: counts, and a few rows of each kind. All of them are in the JSON. */
 internal object LoadSaid {
     private const val ROWS_NAMED = 3
+    private const val ROWS_OF_A_VALUE = 4
 
     fun of(plan: LoadPlanReport): String {
         val lines = mutableListOf("Read, nothing written:")
         plan.entries.forEach {
             lines +=
-                "  ${it.entity} from ${it.table}: ${it.read} rows, ${it.rejected} would be rejected, ${it.merged} merged, " +
+                "  ${it.entity} from ${it.table}: ${it.read} rows, ${it.rejected} would be rejected" +
+                (if (it.forReferred == 0) "" else " (${it.forReferred} only because a row they refer to is)") +
+                ", ${it.merged} merged, " +
                 "${it.leftOut} left out"
         }
 
@@ -27,6 +30,23 @@ internal object LoadSaid {
             "Would be rejected",
             grouped(plan.rejected.map { "${it.entity} ${it.field.orEmpty()} ${it.code}" to (it.legacyId ?: "a row without a key") }),
         )
+        section(
+            "Values that only one record may hold, held more than once",
+            plan.repeated.groupBy { "${it.entity} ${it.fields.joinToString("+")} ${it.code}" }.map { (what, found) ->
+                val named =
+                    found.take(ROWS_NAMED).joinToString("; ") { repeat ->
+                        repeat.legacyIds.take(ROWS_OF_A_VALUE).joinToString(" = ") +
+                            (if (repeat.legacyIds.size > ROWS_OF_A_VALUE) " = ..." else "") +
+                            if (repeat.alreadyThere) ", held in the application already" else ""
+                    }
+                "  $what: ${found.size} values ($named${if (found.size > ROWS_NAMED) "; ..." else ""})"
+            },
+        )
+        if (plan.repeated.isNotEmpty()) {
+            lines +=
+                "A run refuses all of them but the first. Such rows are not loaded as they are: merge them (a rule in " +
+                "\"merge\", then `duplicates`, then confirm the groups), or map the field so that the values differ."
+        }
         section("Would be marked", plan.marked.map { "  ${it.entity} ${it.field} ${it.code}: ${it.count}" })
         section("To look at", grouped(plan.listed.map { "${it.entity} ${it.code}" to it.legacyId }))
         section(
@@ -41,8 +61,8 @@ internal object LoadSaid {
         if (plan.sourceUserCanWrite) lines += "The user of the old database can write it: give the load a user that only reads."
         if (plan.noChecks) lines += "The mapping declares no checks of its own."
         lines +=
-            "Unique values, references the database enforces and the rules of the modules show only in a run: rehearse " +
-            "into a database that is thrown away."
+            "The rules of the modules, references the database enforces and unique values that neither the database nor a " +
+            "writer declares show only in a run: rehearse into a database that is thrown away."
         return lines.joinToString("\n")
     }
 

@@ -51,6 +51,10 @@ A run that stops goes on when it is started again. When a commit fails and the d
 
 An agent passes `--confirm` or `--confirm-changes` only with the consent of the person whose data it is.
 
+## Unique values
+
+`plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected because the row they refer to is. It reads the unique indexes of the tables and `LoadWriter.unique`, where a writer declares what its module checks in code. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.
+
 ## A create can run twice
 
 The load writes a batch of rows in one transaction. When a row of it fails, the whole batch is rolled back and written again with each row on its own, so that the bad row is rejected alone. The application's create therefore runs again for the rows of such a batch. What it changes in the database is rolled back with the batch; what it does outside the database (a file, a call to another service, a value kept in memory) is registered to be undone with `BatchRollback`, or is left out while `LoadScope.isActive`.
@@ -82,4 +86,4 @@ Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,
 
 ## What only a run shows
 
-`plan` does not write, so unique values, references the database enforces and the rules of the modules show only in a run. Rehearse into a database that is thrown away.
+`plan` does not write, so the rules of the modules, references the database enforces and unique values that neither an index nor a writer declares show only in a run. Rehearse into a database that is thrown away.

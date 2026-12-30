@@ -27,6 +27,8 @@ public data class LoadPlanEntry(
     val leftOut: Int,
     val merged: Int,
     val rejected: Int,
+    /** How many of the rejected rows are rejected only because a row that they refer to is. */
+    val forReferred: Int = 0,
 )
 
 /** Records that would be loaded with a mark that the values alone give. Marks of a module's rules appear in a run. */
@@ -39,8 +41,8 @@ public data class LoadPlanMark(
 
 /**
  * What a run would do, as far as the old data, the mapping and the application's model say (hub `spec/load.md`
- * section 1). What only the module and the database can tell, such as a unique value or a business rule, shows in a
- * run. It names old rows, which can be personal data.
+ * section 1), with the unique values that the database and the writers declare. What only the module and the database can
+ * tell, such as a business rule, shows in a run. It names old rows, which can be personal data.
  */
 public class LoadPlanReport internal constructor(
     /** Per entry, in the order of loading. */
@@ -61,6 +63,8 @@ public class LoadPlanReport internal constructor(
     public val noChecks: Boolean,
     /** Why a run would be refused as a whole, beyond the mapping itself. */
     public val problems: List<String>,
+    /** The rows that hold one value of which only one record may. */
+    public val repeated: List<LoadPlanRepeat>,
 ) {
     /** Without any value or identifier of an old record. */
     override fun toString(): String = "load plan: ${entries.size} entries, ${problems.size} problems"
@@ -89,6 +93,9 @@ internal class LoadLook(
 
     // The rows that would have a record, per entity: those of this plan and those the database has.
     private val there = HashMap<String, HashSet<UUID>>()
+    private val made = HashMap<String, HashMap<UUID, UUID>>()
+    private val refusedRows = HashMap<String, HashSet<UUID>>()
+    private val repeated = mutableListOf<LoadPlanRepeat>()
     private val unmatched = HashSet<String>()
     private var users: Map<String, UUID?> = emptyMap()
     private var into: Map<Pair<String, String>, String> = emptyMap()
@@ -97,9 +104,11 @@ internal class LoadLook(
         val lines = request.mergeFile?.let(LoadMergeFile::read).orEmpty()
         into = LoadMergeFile.confirmed(lines)
         for (entity in plan.entries.map { it.entity }.distinct()) {
-            val here = HashSet<UUID>()
-            context.unitOfWork.run { context.store.rows(entity) { here += LegacyIds.short(it.legacyId) } }
-            there[entity] = here
+            val here = HashMap<UUID, UUID>()
+            context.unitOfWork.run { context.store.rows(entity) { here[LegacyIds.short(it.legacyId)] = it.newId } }
+            there[entity] = HashSet(here.keys)
+            made[entity] = here
+            refusedRows[entity] = HashSet()
         }
         return request.source.open().use { snapshot ->
             val tables = plan.entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } }.distinct()
@@ -120,6 +129,7 @@ internal class LoadLook(
                 canWrite,
                 request.mapping.checks.isEmpty(),
                 problems,
+                repeated,
             )
         }
     }
@@ -151,6 +161,8 @@ internal class LoadLook(
         val counts = LoadEntryResult(entry.entity, entry.mapping.name)
         var merged = 0
         var refused = 0
+        var behind = 0
+        val unique = context.unitOfWork.run { PlanUnique.read(context.records, entry, made.getValue(entry.entity)) }
         // A row is there for the entries after its own; a reference to a row of the same entry needs "later".
         val added = mutableListOf<UUID>()
         rowsOf(snapshot, plan, source, entry, users, counts) { row, rows ->
@@ -160,11 +172,23 @@ internal class LoadLook(
                 return@rowsOf
             }
             if (rows > 1) row.rejection = LoadRowException(Codes.DUPLICATE)
-            val later = references(entry, row)
+            val values =
+                unique.values(row) { field, target ->
+                    val entity = checkNotNull(field.target).entity
+                    val wanted = LegacyIds.short(into[entity to target] ?: target)
+                    wanted to made.getValue(entity)[wanted]
+                }
+            var onlyBehind = false
+            val later = references(entry, row) { onlyBehind = true }
             row.rejection = row.rejection ?: tried(entry, row)
+            if (row.rejection == null && legacyId != null) {
+                unique.claim(values, legacyId)?.let { (code, field) -> row.rejection = LoadRowException(code, field) }
+            }
             val rejection = row.rejection
             if (rejection != null) {
                 refused += rows
+                if (onlyBehind) behind += rows
+                if (legacyId != null) refusedRows.getValue(entry.entity) += LegacyIds.short(legacyId)
                 rejected += LoadRejection(entry.entity, legacyId, rejection.field, rejection.code)
                 return@rowsOf
             }
@@ -173,7 +197,8 @@ internal class LoadLook(
             notice(entry, row, legacyId)
         }
         there.getValue(entry.entity) += added
-        return LoadPlanEntry(entry.entity, entry.mapping.name, counts.read, counts.leftOut, merged, refused)
+        repeated += unique.repeats(entry.entity)
+        return LoadPlanEntry(entry.entity, entry.mapping.name, counts.read, counts.leftOut, merged, refused, behind)
     }
 
     // Rejects a reference that no row would have a record for, and answers those of "later", which are counted when all
@@ -181,6 +206,7 @@ internal class LoadLook(
     private fun references(
         entry: PlanEntry,
         row: PreparedRow,
+        referredIsRefused: () -> Unit,
     ): List<Waiting> {
         val later = mutableListOf<Waiting>()
         for ((field, target) in row.references) {
@@ -190,6 +216,7 @@ internal class LoadLook(
             if (field.name in entry.mapping.later) {
                 later += Waiting(entry.entity, field.name, entity, wanted)
             } else {
+                if (row.rejection == null && wanted in refusedRows.getValue(entity)) referredIsRefused()
                 row.rejection = row.rejection ?: LoadRowException(Codes.UNKNOWN_VALUE, field.name)
             }
         }

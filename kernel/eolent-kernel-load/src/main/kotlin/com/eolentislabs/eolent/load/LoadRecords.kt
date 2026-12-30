@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.loading.SavedRecord
 import jakarta.persistence.EntityManager
+import org.hibernate.Session
 import org.hibernate.engine.spi.SessionFactoryImplementor
 import org.hibernate.event.service.spi.EventListenerRegistry
 import org.hibernate.event.spi.EventType
@@ -21,11 +22,14 @@ import org.hibernate.event.spi.PreInsertEvent
 import org.hibernate.event.spi.PreInsertEventListener
 import org.hibernate.event.spi.PreUpdateEvent
 import org.hibernate.event.spi.PreUpdateEventListener
+import org.hibernate.jdbc.ReturningWork
 import org.hibernate.metamodel.mapping.AttributeMapping
 import org.hibernate.metamodel.mapping.EmbeddableValuedModelPart
 import org.hibernate.metamodel.mapping.SelectableMapping
+import org.hibernate.persister.entity.AbstractEntityPersister
 import org.hibernate.persister.entity.EntityPersister
 import java.math.BigDecimal
+import java.sql.Connection
 import java.util.Collections
 import java.util.UUID
 import java.util.WeakHashMap
@@ -89,6 +93,40 @@ internal class LoadRecords(
                     query.setMaxResults(PAGE).resultList
                 }
             page.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } }
+            if (page.size < PAGE) return
+            after = page.last()[0] as UUID
+        }
+    }
+
+    /** The unique indexes of the table of [type]. */
+    fun uniqueIndexes(type: KClass<*>): List<UniqueIndex> {
+        val persister = persister(type) as? AbstractEntityPersister ?: return emptyList()
+        val read = ReturningWork { connection: Connection -> LoadIndexes.read(persister, connection) }
+        return em.unwrap(Session::class.java).doReturningWork(read)
+    }
+
+    /** The values of [properties] of every record that holds all of them, the deleted ones included. */
+    fun holders(
+        type: KClass<*>,
+        properties: List<String>,
+        row: (UUID, List<Any>) -> Unit,
+    ) {
+        val id = checkNotNull(persister(type)).identifierPropertyName
+        val entity = factory.jpaMetamodel.entity(type.java).name
+        // The names are of the data model, never of the mapping's text.
+        val selected = properties.joinToString { "e.$it" }
+        val present = properties.joinToString(" and ") { "e.$it is not null" }
+        var after: UUID? = null
+        while (true) {
+            val page =
+                SoftDeleteViews.including(em) {
+                    val next = if (after == null) "" else " and e.$id > :after"
+                    val query =
+                        em.createQuery("select e.$id, $selected from $entity e where $present$next order by e.$id", Array<Any?>::class.java)
+                    after?.let { query.setParameter("after", it) }
+                    query.setMaxResults(PAGE).resultList
+                }
+            page.forEach { found -> row(found[0] as UUID, found.drop(1).map { it!! }) }
             if (page.size < PAGE) return
             after = page.last()[0] as UUID
         }
