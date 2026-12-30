@@ -106,7 +106,7 @@ class ImportEndpointsTest {
                 row
             },
             validate = { row ->
-                if (row["name"] == "taken") {
+                if (row["name"] == "held") {
                     val arguments = mapOf("existingId" to "f-1")
                     throw ValidationException(listOf(ValidationItem(ErrorCode("Files.Folders.NameTaken"), arguments = arguments)))
                 }
@@ -198,7 +198,7 @@ class ImportEndpointsTest {
 
     @Test
     fun `the detail of a row's error is formatted with the arguments of its item`() {
-        val answer = import("""{ "dryRun": true, "rows": [ { "name": "taken" } ] }""")
+        val answer = import("""{ "dryRun": true, "rows": [ { "name": "held" } ] }""")
         assertEquals("Taken by f-1.", answer.errors.single().detail)
     }
 
