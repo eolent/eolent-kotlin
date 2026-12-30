@@ -72,7 +72,7 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "status"
+      "displayField": null
     },
     {
       "name": "Buyer",
@@ -789,7 +789,8 @@
     ]
   },
   "grants": [
-    "CREATE SCHEMA eolent AUTHORIZATION eolent_app;",
+    "CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;",
+    "ALTER ROLE eolent_app SET search_path = eolent;",
     "GRANT USAGE ON SCHEMA \"shop\" TO eolent_app;",
     "GRANT SELECT ON \"shop\".\"categories\" TO eolent_app;",
     "GRANT SELECT ON \"shop\".\"customers\" TO eolent_app;",
