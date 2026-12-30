@@ -464,6 +464,9 @@ internal class WebCommand(
                 "write the login, POST /api/v1/login, in your application: your accounts and passwords, so it is yours to write. " +
                     "$WEB/README.md says what the form sends and expects. It answers a token of OwnTokenIssuer with the account's " +
                     "e-mail, and says it is verified only when it is: an invited person is bound by that address. " +
+                    "The token's subject is the account's id, never one given to another account; " +
+                    "with tenancy multi it carries tenant_id (without it a token is a host operator's). " +
+                    "Do not set eolent.identity.sign-in.principal-id-issuers. " +
                     "How: https://github.com/eolent/eolent-kotlin/blob/main/docs/own-sign-in.md",
             ).takeIf { auth == "own" }.orEmpty()
         val next =
