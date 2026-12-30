@@ -69,7 +69,8 @@ class BoundTenantContractTest
             @Bean
             open fun shopModules(): ModuleSet =
                 ModuleSet.of(
-                    listOf(
+                    // With the contract's own module: the application's entities and soft-delete targets are its.
+                    ContractApp.CONTRACT_MODULES.manifests +
                         ManifestReader.read(
                             """
                             { "manifestVersion": "0.2", "name": "shop", "version": "1.0.0",
@@ -77,7 +78,6 @@ class BoundTenantContractTest
                             """,
                             "shop",
                         ),
-                    ),
                 )
         }
 
