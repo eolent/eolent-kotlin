@@ -22,6 +22,7 @@ internal data class PlanInput(
  */
 @Suppress("TooManyFunctions", "LargeClass") // The rules as eolent-dotnet has them, so that a change of one is found in the same place.
 internal object ImportPlanner {
+    private val NEXTVAL = Regex("""nextval\('([^']+)'""")
     private const val IDENTIFIER = AdoptionMarks.IDENTIFIER
     private const val VERSION = AdoptionMarks.VERSION
 
@@ -188,7 +189,14 @@ internal object ImportPlanner {
             entry.reason = reason
         } else {
             val key = table.column(table.primaryKey[0])!!
-            entry.key = ReportKey(key.name, fieldType(input.schema.kind, key)!!, key.type, key.identity || key.default != null)
+            entry.key =
+                ReportKey(
+                    key.name,
+                    fieldType(input.schema.kind, key)!!,
+                    key.type,
+                    key.identity || key.default != null,
+                    key.default != null,
+                )
         }
         return entry
     }
@@ -1144,6 +1152,7 @@ internal object ImportPlanner {
         if (entity.writing.otherApplicationStoppedWriting !in setOf("yes", "no")) {
             against += "answer whether the other application has stopped writing these tables (otherApplicationStoppedWriting)"
         }
+        keyProblem(report, report.table(entity.root)!!)?.let { against += "${entity.root}.$it" }
         entity.allTables().forEach { name ->
             val table = report.table(name)!!
             table.engine?.let {
@@ -1154,6 +1163,34 @@ internal object ImportPlanner {
             }
         }
         return against
+    }
+
+    // Why the key of a new record cannot be had; null when it can. A UUID is made by the application. Otherwise the database
+    // gives it, and on MySQL only the value of AUTO_INCREMENT is told to the one who inserts.
+    private fun keyProblem(
+        report: ImportReport,
+        table: ReportTable,
+    ): String? {
+        val key = table.key ?: return null
+        return when {
+            key.type == "guid" -> {
+                null
+            }
+
+            report.database != DbKind.MYSQL.provider -> {
+                (
+                    "${key.column} is a key that the database does not give (no identity, sequence or default), so a new " +
+                        "record cannot be created"
+                ).takeUnless { key.generated }
+            }
+
+            else -> {
+                (
+                    "${key.column} is a key that the database does not give by AUTO_INCREMENT, the only value MySQL tells " +
+                        "the one who inserts, so a new record cannot be created"
+                ).takeUnless { key.generated && !key.fromDefault }
+            }
+        }
     }
 
     private fun unanswered(column: ReportColumn): Boolean {
@@ -1239,8 +1276,24 @@ internal object ImportPlanner {
                     else -> "SELECT, INSERT, UPDATE"
                 }
             grants += "GRANT $rights ON ${quote(report.schema)}.${quote(table)} TO $user;"
+            // A serial column of PostgreSQL takes its value from a sequence, which the one who inserts must be allowed to use.
+            sequence(report, table).takeIf { writers.isNotEmpty() }?.let { grants += "GRANT USAGE ON SEQUENCE $it TO $user;" }
         }
         return grants
+    }
+
+    // The sequence behind the key of a table, as `nextval` names it; null for an identity and outside PostgreSQL.
+    private fun sequence(
+        report: ImportReport,
+        table: String,
+    ): String? {
+        val key = report.table(table)!!.columns.firstOrNull { it.use == KEY } ?: return null
+        val name =
+            key.default
+                ?.let { NEXTVAL.find(it) }
+                ?.groupValues
+                ?.get(1) ?: return null
+        return if ('.' in name) name else "\"${report.schema.replace("\"", "\"\"")}\".$name"
     }
 
     private fun risks(report: ImportReport): List<String> {
@@ -1271,6 +1324,19 @@ internal object ImportPlanner {
             risks +=
                 "These tables have triggers, which the fill fires: " +
                 imported.filter { it.triggers != null }.joinToString(", ") { "${it.table} (${it.triggers!!.joinToString(", ")})" } + "."
+        }
+        // Said before writing is switched on; on PostgreSQL every key that the database gives can be read back.
+        val unwritable =
+            report
+                .usable()
+                .map { it.root }
+                .distinct()
+                .sorted()
+                .filter { report.database == DbKind.MYSQL.provider && keyProblem(report, report.table(it)!!) != null }
+        if (unwritable.isNotEmpty()) {
+            risks +=
+                "No entity over one of these tables can be written, only read, because its key is not a UUID and not " +
+                "AUTO_INCREMENT: ${unwritable.joinToString(", ")}."
         }
         if (imported.any { it.checks != null }) {
             risks += "Check constraints are not translated into validation rules; the database refuses the value and the request fails."

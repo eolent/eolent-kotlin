@@ -220,7 +220,7 @@ internal class DbGenerate(
         }
         val descriptions = ImportDescriptions(model, names, others)
         append("modules/${names.kebab}/AGENTS.md", "what an imported module is") { it + descriptions.guide() }
-        plan.add(workingDirectory.relativize(names.manifest).toString().replace('\\', '/'), descriptions.manifest())
+        plan.add(workingDirectory.relativize(names.manifest).toString().replace('\\', '/'), descriptions.manifest(plan))
         model.entities.forEach { plan.add(EntityDefinitions.path(names, it.name), descriptions.definition(it)) }
         ImportGenerator(model, names, others).files().forEach { plan.add(it.path, it.text.toByteArray()) }
     }
@@ -248,7 +248,8 @@ internal class DbGenerate(
             boundTenant(app, names)?.let(::add)
             addAll(warnings)
             add("./gradlew build    (the generated test runs on a real database, over tables made from the report)")
-            add("grant ${report.module}.<Plural>.Read to the roles that need it")
+            val actions = if (report.entities.any { it.writing.enabled }) "Read, .Create and .Update" else "Read"
+            add("grant ${report.module}.<Plural>.$actions to the roles that need it")
             add(ImportGenerator.NOTICE)
         }
 

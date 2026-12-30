@@ -106,6 +106,52 @@ class DbGenerateTest {
         assertTrue("never rewritten" in output, output)
     }
 
+    private fun switchWritingOn(entity: String = "Product") =
+        change { report ->
+            val written = report.entities.single { it.name == entity }
+            written.writing = ReportWriting(true, "no", "no")
+            report.tables
+                .filter { it.table in written.allTables() }
+                .flatMap { it.columns }
+                .filter { it.required != null && it.use != "key" }
+                .forEach { it.required!!.answer = "request" }
+        }
+
+    @Test
+    fun `an entity whose writing is on is created and changed, and the others stay read-only`() {
+        answer()
+        switchWritingOn()
+        assertEquals(0, generate("--module", "Shop"), output)
+        assertTrue("\"Shop.Products.Create\"" in manifest && "\"Shop.Products.Update\"" in manifest, manifest)
+        assertTrue("\"Shop.Product.Duplicate\"" in manifest, manifest)
+        assertFalse("\"Shop.PartyCustomers.Create\"" in manifest)
+        val definition = read("modules/shop/entities/Product.json")
+        assertTrue("\"create\" : true" in definition && "\"update\" : true" in definition, definition)
+        val controller = read(api("kotlin/com/example/tickets/shop/api/ProductsController.kt"))
+        assertTrue("@PostMapping" in controller && "ifMatch = true" in controller, controller)
+        val row = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/ShopProductsRow.kt")
+        assertTrue("@DynamicInsert" in row && "GenerationType.IDENTITY" in row, row)
+        val writer = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaProductWriter.kt")
+        assertTrue("ImportedRows.lock(" in writer, writer)
+    }
+
+    @Test
+    fun `delete and a key that cannot be had keep writing off`() {
+        answer()
+        switchWritingOn()
+        change { report ->
+            report.entities.single { it.name == "Product" }.delete = true
+            report.tables
+                .single { it.table == "products" }
+                .key!!
+                .generated = false
+        }
+        assertEquals(1, generate("--module", "Shop"))
+        assertTrue("delete is not generated yet" in output, output)
+        assertTrue("a key that the database does not give" in output, output)
+        assertFalse(app.resolve("modules").exists())
+    }
+
     @Test
     fun `a dry run writes nothing`() {
         answer()

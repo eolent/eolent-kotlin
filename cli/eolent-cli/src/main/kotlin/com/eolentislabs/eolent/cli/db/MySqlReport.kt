@@ -57,6 +57,7 @@ internal object MySqlReport {
     // An enum whose values the report names.
     private fun listsItsValues(column: DbColumn): Boolean = column.baseType == "enum" && column.codes != null
 
+    @Suppress("LongMethod")
     fun risks(
         report: ImportReport,
         schema: DbSchema,
@@ -119,6 +120,11 @@ internal object MySqlReport {
         ) {
             "These names differ only in upper and lower case: a server that ignores case (on Windows or macOS) cannot hold " +
                 "both: $it."
+        }
+        say(imported.filter { it.first.triggers != null }.map { it.second.name }) {
+            "These tables have triggers. They can be written: what a trigger refuses with SIGNAL answers 409. The key of a new " +
+                "row is read back only from AUTO_INCREMENT, so a trigger that gives that key itself makes creating fail, with " +
+                "nothing written: $it."
         }
         val prefix = Naming.commonPrefix(imported.map { it.second.name }, 2)
         if (prefix != null && !report.django) {

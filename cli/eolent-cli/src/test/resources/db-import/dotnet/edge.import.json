@@ -277,7 +277,8 @@
         "column": "member_id",
         "type": "int",
         "databaseType": "integer",
-        "generated": true
+        "generated": true,
+        "fromDefault": true
       },
       "adoption": {
         "identifier": "present",
@@ -360,7 +361,8 @@
         "column": "id",
         "type": "guid",
         "databaseType": "uuid",
-        "generated": true
+        "generated": true,
+        "fromDefault": true
       },
       "adoption": {
         "identifier": "key",

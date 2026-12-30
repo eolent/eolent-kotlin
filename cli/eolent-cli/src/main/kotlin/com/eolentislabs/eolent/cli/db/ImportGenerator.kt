@@ -30,7 +30,9 @@ internal class ImportGenerator(
         module.tables.map(::row) +
             listOfNotNull(time()) +
             module.entities.flatMap { entity ->
-                listOf(
+                listOfNotNull(
+                    writer(entity)?.let { source("application", "${entity.name}Writer", it.port().first, it.port().second) },
+                    writer(entity)?.writer()?.let { (imports, body) -> source("infrastructure", "Jpa${entity.name}Writer", imports, body) },
                     permissions(entity),
                     lookup(entity),
                     record(entity),
@@ -41,6 +43,9 @@ internal class ImportGenerator(
                     configuration(entity),
                 )
             }
+
+    private fun writer(entity: GenEntity): ImportWriteGenerator? =
+        if (entity.writable) ImportWriteGenerator(module, names, others, entity) else null
 
     // A source file of one layer: the package and imports follow from the layer, imports are sorted and only the used ones.
     private fun source(
@@ -82,6 +87,8 @@ internal class ImportGenerator(
                 append("@Entity(name = \"${table.rowClass}\")\n")
                 append("@Table(name = ${quoted(table.source.table)}, $where = ${quoted(module.report.schema)})\n")
                 append("@BoundTenant(\"$kebab\")\n")
+                // Only what was given is sent, so the database keeps its own defaults and the other columns as they are.
+                if (table.writable) append("@DynamicInsert\n@DynamicUpdate\n")
                 append("@Filter(name = BoundFilters.TENANT, condition = \"'$kebab' in (:modules)\")\n")
                 append("open class ${table.rowClass} : BoundTenantEntity() {\n")
                 val members = mutableListOf<String>()
@@ -99,13 +106,15 @@ internal class ImportGenerator(
                     } else {
                         "The key of the table; it stays inside the application."
                     }
+                val generated = if (table.keyGenerated) "    @field:GeneratedValue(strategy = GenerationType.IDENTITY)\n" else ""
                 members +=
                     "    /** $about */\n" +
-                    "    @field:Id\n" +
+                    "    @field:Id\n" + generated +
                     "    @field:Column(name = ${quoted(table.keyColumn)})\n" +
                     "    open var key: ${table.keyType} = ${initial(table.keyType)}\n"
                 table.columns.forEach { column ->
-                    val declared = if (column.nullable) "${column.type}? = null" else "${column.type} = ${initial(column.type)}"
+                    val declared =
+                        if (column.optionalInRow) "${column.type}? = null" else "${column.type} = ${initial(column.type)}"
                     // Hibernate converts through the JDBC time zone (UTC in Eolent) and the JVM's otherwise, which moves a
                     // value without a zone: these types read what the column holds.
                     val direct =
@@ -115,7 +124,7 @@ internal class ImportGenerator(
                             else -> ""
                         }
                     members +=
-                        direct + "    @field:Column(name = ${quoted(column.source.column)})\n" +
+                        direct + "    @field:Column(name = ${quoted(column.source.column)}${access(table, column)})\n" +
                         "    open var ${backtick(column.member)}: $declared\n"
                 }
                 table.versionColumn?.let {
@@ -140,8 +149,12 @@ internal class ImportGenerator(
                 "jakarta.persistence.Entity",
                 "jakarta.persistence.Id",
                 "jakarta.persistence.Table",
+                "org.hibernate.annotations.DynamicInsert",
+                "org.hibernate.annotations.DynamicUpdate",
                 "org.hibernate.annotations.Filter",
                 "org.hibernate.annotations.Generated",
+                "jakarta.persistence.GeneratedValue",
+                "jakarta.persistence.GenerationType",
                 "org.hibernate.annotations.JdbcType",
                 "org.hibernate.type.descriptor.jdbc.LocalDateJdbcType",
                 "org.hibernate.type.descriptor.jdbc.LocalDateTimeJdbcType",
@@ -150,6 +163,18 @@ internal class ImportGenerator(
             body,
         )
     }
+
+    // Which statements of a written table carry a column.
+    private fun access(
+        table: GenTable,
+        column: GenColumn,
+    ): String =
+        when {
+            !table.writable -> ""
+            column.written == "timeOfCreate" || column.written == "fixed" -> ", updatable = false"
+            column.written == null && column.source.use !in setOf("field", "reference") -> ", insertable = false, updatable = false"
+            else -> ""
+        }
 
     private fun time(): GenFile? {
         if (!module.zoned) return null
@@ -166,6 +191,9 @@ internal class ImportGenerator(
             |
             |    /** The instant of a time of the database. */
             |    fun at(local: LocalDateTime): Instant = local.atZone(zoneId).toInstant()
+            |
+            |    /** The time of the database of an instant. */
+            |    fun local(instant: Instant): LocalDateTime = LocalDateTime.ofInstant(instant, zoneId)
             |}
             """.trimMargin(),
         )
@@ -179,10 +207,14 @@ internal class ImportGenerator(
             """
             |/** The permissions of the ${entity.plural}, as the ${module.name} module's manifest declares them. */
             |object ${entity.plural}Permissions {
-            |    const val READ = "${module.name}.${entity.plural}.Read"
+            |    const val READ = "${module.name}.${entity.plural}.Read"${if (entity.writable) writePermissions(entity) else ""}
             |}
             """.trimMargin(),
         )
+
+    private fun writePermissions(entity: GenEntity): String =
+        "\n    const val CREATE = \"${module.name}.${entity.plural}.Create\"" +
+            "\n    const val UPDATE = \"${module.name}.${entity.plural}.Update\""
 
     private fun lookup(entity: GenEntity): GenFile {
         val key = lookupKey(entity.root.keyType)
@@ -209,6 +241,9 @@ internal class ImportGenerator(
             |
             |    /** The identifiers of the records with these keys of the table. */
             |    fun idsOfKeys(keys: Collection<$key>): Map<$key, UUID>
+            |
+            |    /** The keys of the table of the records with these identifiers, for a module that writes a reference to them. */
+            |    fun keysOfIds(ids: Collection<UUID>): Map<UUID, $key>
             |}
             """.trimMargin(),
         )
@@ -235,22 +270,43 @@ internal class ImportGenerator(
                 )}"
             }
         val codes =
-            entity.properties.filter { named(it) }.joinToString("") { property ->
-                val codesName = codesObject(entity, property)
-                val cases =
-                    property.column.source.codes!!.filter { it.name != null }.joinToString("\n") {
-                        "            ${literal(it.value)} -> ${literal(it.name!!)}"
-                    }
-                "\n\n/** The names of the codes of ${property.name}; a stored code without a name is shown as stored. */\n" +
-                    "object $codesName {\n    fun name(code: String): String =\n        when (code) {\n$cases\n            else -> code\n        }\n}"
-            }
+            entity.properties
+                .filter { named(it) || (entity.writable && coded(it)) }
+                .joinToString("") { codes(entity, it) }
+        val readOnly = if (entity.writable) "" else " Read-only."
         return source(
             "application",
             entity.name,
             listOf("com.fasterxml.jackson.annotation.JsonInclude") + TYPE_IMPORTS,
-            "/** $about, as the API shows it. Read-only. */\ndata class ${entity.name}(\n${members.joinToString("\n")}\n)$codes\n",
+            "/** $about, as the API shows it.$readOnly */\ndata class ${entity.name}(\n${members.joinToString("\n")}\n)$codes\n",
         )
     }
+
+    // The names of the codes of a property as the API shows them, and for a written entity the code a request names.
+    private fun codes(
+        entity: GenEntity,
+        property: GenProperty,
+    ): String {
+        val all = property.column.source.codes!!
+        val members = mutableListOf<String>()
+        if (named(property)) {
+            val cases =
+                all.filter { it.name != null }.joinToString("\n") {
+                    "            ${literal(it.value)} -> ${literal(it.name!!)}"
+                }
+            members += "    fun name(code: String): String =\n        when (code) {\n$cases\n            else -> code\n        }\n"
+        }
+        if (entity.writable) {
+            val cases = all.joinToString("\n") { "            ${literal(it.name ?: it.value)} -> ${literal(it.value)}" }
+            members +=
+                "    /** The stored code that a request names, or null for a name that is none. */\n" +
+                "    fun code(name: String): String? =\n        when (name) {\n$cases\n            else -> null\n        }\n"
+        }
+        return "\n\n/** The codes of ${property.name}; a stored code without a name is shown as stored. */\n" +
+            "object ${codesObject(entity, property)} {\n${members.joinToString("\n")}}"
+    }
+
+    private fun coded(property: GenProperty): Boolean = property.column.source.use != "reference" && property.column.source.codes != null
 
     private fun store(entity: GenEntity): GenFile =
         source(
@@ -283,20 +339,25 @@ internal class ImportGenerator(
             """.trimMargin(),
         )
 
-    private fun useCases(entity: GenEntity): GenFile =
-        source(
-            "application",
-            entity.plural,
-            listOf(
-                "com.eolentislabs.eolent.kernel.errors.NotFoundException",
-                "com.eolentislabs.eolent.kernel.persistence.UnitOfWork",
-                "java.util.UUID",
-            ),
+    private fun useCases(entity: GenEntity): GenFile {
+        val writer = writer(entity)
+        val dependencies =
+            listOf("    private val store: ${entity.name}Store,", "    private val unitOfWork: UnitOfWork,") +
+                if (writer == null) {
+                    emptyList()
+                } else {
+                    listOf(
+                        "    private val writer: ${entity.name}Writer,",
+                        "    private val audit: AuditTrail,",
+                        "    private val json: ObjectMapper,",
+                    )
+                }
+        val about = if (writer == null) "reading only, the other application writes them" else "reading, creating and changing"
+        val body =
             """
-            |/** The use cases of the ${entity.plural}: reading only, the other application writes them. */
+            |/** The use cases of the ${entity.plural}: $about. */
             |class ${entity.plural}(
-            |    private val store: ${entity.name}Store,
-            |    private val unitOfWork: UnitOfWork,
+            |${dependencies.joinToString("\n            |")}
             |) {
             |    fun get(id: String): ${entity.name} {
             |        val key = runCatching { UUID.fromString(id) }.getOrNull() ?: throw NotFoundException()
@@ -314,9 +375,27 @@ internal class ImportGenerator(
             |        unitOfWork.run {
             |            store.list(after, ids, search, limit) to (if (includeTotal) store.count(ids, search) else null)
             |        }
-            |}
-            """.trimMargin(),
+            """.trimMargin().replace("\n            |", "\n") + "\n" + (writer?.useCases() ?: "") + "}"
+        return source(
+            "application",
+            entity.plural,
+            listOf(
+                "com.eolentislabs.eolent.kernel.audit.AuditChanges",
+                "com.eolentislabs.eolent.kernel.audit.AuditKind",
+                "com.eolentislabs.eolent.kernel.audit.AuditTrail",
+                "com.eolentislabs.eolent.kernel.errors.ErrorCode",
+                "com.eolentislabs.eolent.kernel.errors.ErrorType",
+                "com.eolentislabs.eolent.kernel.errors.ModuleException",
+                "com.eolentislabs.eolent.kernel.errors.NotFoundException",
+                "com.eolentislabs.eolent.kernel.persistence.UniqueViolationException",
+                "com.eolentislabs.eolent.kernel.persistence.UnitOfWork",
+                "tools.jackson.databind.ObjectMapper",
+                "tools.jackson.databind.node.ObjectNode",
+                "java.util.UUID",
+            ),
+            body,
         )
+    }
 
     private fun controller(entity: GenEntity): GenFile {
         val path = "/api/v1/${ApiNames.apiPath(entity.plural)}"
@@ -326,6 +405,7 @@ internal class ImportGenerator(
         val search = if (entity.display == null) "null" else "request.search"
         val etag = if (entity.versioned) "\n        Versions.setETag(response, found.version)" else ""
         val response = if (entity.versioned) "\n        response: HttpServletResponse," else ""
+        val writes = writer(entity)?.handlers(path, id, operation).orEmpty()
         return source(
             "api",
             "${entity.plural}Controller",
@@ -345,9 +425,13 @@ internal class ImportGenerator(
                 "com.eolentislabs.eolent.web.security.EolentOperation",
                 "${names.pkg}.application.${entity.name}",
                 "${names.pkg}.application.${entity.plural}",
+                "jakarta.servlet.http.HttpServletRequest",
                 "jakarta.servlet.http.HttpServletResponse",
                 "org.springframework.web.bind.annotation.GetMapping",
+                "org.springframework.web.bind.annotation.PatchMapping",
                 "org.springframework.web.bind.annotation.PathVariable",
+                "org.springframework.web.bind.annotation.PostMapping",
+                "org.springframework.web.bind.annotation.RequestBody",
                 "org.springframework.web.bind.annotation.RestController",
                 "java.util.UUID",
             ),
@@ -384,7 +468,7 @@ internal class ImportGenerator(
             |
             |    private fun invalid(parameter: String) = ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter(parameter))
             |}
-            """.trimMargin(),
+            """.trimMargin().replace("    private fun invalid", "${writes.trimStart('\n')}\n    private fun invalid"),
         )
     }
 
@@ -401,11 +485,39 @@ internal class ImportGenerator(
             parameters += "        ${parameter(moduleName, name)}: ${name}Lookup,"
             arguments += parameter(moduleName, name)
         }
+        val writer = writer(entity)
+        var writerBean = ""
+        var useCases =
+            "    fun ${entity.plural.replaceFirstChar { it.lowercase() }}(\n" +
+                "        store: ${entity.name}Store,\n" +
+                "        unitOfWork: UnitOfWork,\n" +
+                "    ): ${entity.plural} = ${entity.plural}(store, unitOfWork)"
+        if (writer != null) {
+            val beans = writer.beanParameters()
+            writerBean =
+                "\n    @Bean\n    fun ${variable}Writer(\n" +
+                beans.first.joinToString("") { "        $it,\n" } +
+                "    ): ${entity.name}Writer = Jpa${entity.name}Writer(${beans.second.joinToString()})\n"
+            useCases =
+                "    fun ${entity.plural.replaceFirstChar { it.lowercase() }}(\n" +
+                "        store: ${entity.name}Store,\n" +
+                "        unitOfWork: UnitOfWork,\n" +
+                "        writer: ${entity.name}Writer,\n" +
+                "        audit: AuditTrail,\n" +
+                "        json: ObjectMapper,\n" +
+                "    ): ${entity.plural} = ${entity.plural}(store, unitOfWork, writer, audit, json)"
+        }
         return source(
             "api",
             "${entity.name}Configuration",
             external.map { (moduleName, name) -> "${others.getValue(moduleName).pkg}.contracts.${name}Lookup" } +
                 listOf(
+                    "com.eolentislabs.eolent.kernel.audit.AuditTrail",
+                    "com.eolentislabs.eolent.kernel.ids.IdGenerator",
+                    "tools.jackson.databind.ObjectMapper",
+                    "java.time.Clock",
+                    "${names.pkg}.application.${entity.name}Writer",
+                    "${names.pkg}.infrastructure.Jpa${entity.name}Writer",
                     "com.eolentislabs.eolent.kernel.persistence.UnitOfWork",
                     "${names.pkg}.application.${entity.name}Store",
                     "${names.pkg}.application.${entity.plural}",
@@ -425,13 +537,11 @@ internal class ImportGenerator(
             |${parameters.joinToString("\n")}
             |    ): Jpa${entity.name}Store = Jpa${entity.name}Store(${arguments.joinToString()})
             |
+            |WRITER_BEAN
             |    @Bean
-            |    fun ${entity.plural.replaceFirstChar { it.lowercase() }}(
-            |        store: ${entity.name}Store,
-            |        unitOfWork: UnitOfWork,
-            |    ): ${entity.plural} = ${entity.plural}(store, unitOfWork)
+            |USE_CASES
             |}
-            """.trimMargin(),
+            """.trimMargin().replace("WRITER_BEAN\n", writerBean + if (writer == null) "" else "\n").replace("USE_CASES", useCases),
         )
     }
 
@@ -534,6 +644,17 @@ internal class ImportGenerator(
             |                .setParameter("keys", $toKey)
             |                .resultList
             |                .associate { ($fromKey) to (it[1] as UUID) }
+            |        }
+            |
+            |    override fun keysOfIds(ids: Collection<UUID>): Map<UUID, $key> =
+            |        if (ids.isEmpty()) {
+            |            emptyMap()
+            |        } else {
+            |            em
+            |                .createQuery("select r.key, r.$identifier from ${root.rowClass} r where r.$identifier in :ids", Array<Any?>::class.java)
+            |                .setParameter("ids", ids)
+            |                .resultList
+            |                .associate { (it[1] as UUID) to ($fromKey) }
             |        }
             |
             |$unused    private fun filter(
@@ -666,6 +787,13 @@ internal class ImportGenerator(
         val missing = property.part.optional
         val access = property.part.alias + (if (missing) "?." else ".") + backtick(column.member)
         val accessNullable = column.nullable || missing
+        // The database gives a value where none was sent, so the column of a row that was read has one.
+        if (column.defaulted && !column.nullable && column.source.use != "reference") {
+            val checked = column.copy(defaulted = false)
+            return value(entity, property.copy(column = checked)).let { read ->
+                if (missing) read else read.replaceFirst(access, "checkNotNull($access)")
+            }
+        }
         if (column.source.use == "reference") {
             val reference = entity.references.first { it.property == property }
             if (reference.target != null) return if (property.nullable) reference.alias else "checkNotNull(${reference.alias})"

@@ -13,3 +13,5 @@ scripts again and run that commit's command on the same databases.
 
 `enforced` on references (and its remark in declared.import.md) is what commit 535b1e38 (branch
 feat/db-import-generate-read) writes for the same databases; that branch is otherwise behind the commit above.
+
+`fromDefault` on keys is what the write branch of that repository (feat/db-import-generate-write) writes.
