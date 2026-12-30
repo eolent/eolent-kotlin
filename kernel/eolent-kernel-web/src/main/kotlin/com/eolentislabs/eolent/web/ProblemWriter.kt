@@ -141,7 +141,7 @@ public class ProblemWriter(
         }
 
     // A PermissionNotHeld item's detail is the permission's name (spec/permissions.md section 2), which is never
-    // translated; a validation item's detail is the localized message of its code.
+    // translated; a validation item's detail is the localized message of its code with the item's arguments.
     private fun itemDetail(
         problem: Problem,
         item: ValidationItem,
@@ -150,7 +150,7 @@ public class ProblemWriter(
         if (problem.type == PlatformErrors.PERMISSION_NOT_HELD) {
             item.detail
         } else {
-            localizer.localize("${item.code}.Detail", localization)?.text
+            localizer.localize("${item.code}.Detail", localization, item.arguments)?.text
         }
 
     // The default cultures come from settings, which can fail; an error response must still be written, so a failed

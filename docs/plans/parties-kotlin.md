@@ -20,7 +20,7 @@ A Kotlin application cannot use Parties today: [stability.md](../stability.md) s
 
 ## Known gaps in the kernel (not fixed here)
 
-- `ValidationItem` has no named arguments, so `existingId` of the duplicate answers (`Parties.Person.EmailExists`, ...) is not in the message text and not in the response; the code, the pointer and the translated detail are. The .NET module's items carry it. A kernel change (item arguments in `ProblemWriter`) is the follow-up; the module keeps the id in its exception so the change is one line.
+- `ValidationItem` has no named arguments, so `existingId` of the duplicate answers (`Parties.Person.EmailExists`, ...) is not in the message text and not in the response; the code, the pointer and the translated detail are. The .NET module's items carry it. The kernel takes item arguments from the release after `0.2.0-alpha.19` (`ValidationItem.arguments`); the module passes the id from then on.
 - The tombstone key (`Parties:TombstoneSecret` in .NET) becomes the property `eolent.parties.tombstone-secret`, required (at least 16 characters) only when a record with a legacy identifier is erased, as in .NET.
 
 ## What the party-checks add-on needs from Parties (recorded here, not built)
