@@ -85,6 +85,7 @@ internal class LoadSeriesNumbers(
     private val request: LoadRequest,
     private val plan: LoadPlan,
     private val users: Map<String, UUID?>,
+    private val merged: Map<Pair<String, String>, String>,
 ) {
     private val highest = LinkedHashMap<String, Long>()
     private val twice = mutableListOf<UUID>()
@@ -109,11 +110,13 @@ internal class LoadSeriesNumbers(
                     if (legacyId == null || legacyId == previous) return@read
                     previous = legacyId
                     val kept = LoadValues.keeps(entry, row)
+                    // A merged row writes no record, so it holds no number.
+                    val holds = kept && (entry.entity to legacyId) !in merged
                     for (text in fields.mapNotNull { textOf(entry, it.field, row) }) {
                         // Every row raises the series; only a row the entry keeps holds a number or is listed.
                         val number = note(series, text)
                         if (kept && number == null) listed += LoadListed(entry.entity, legacyId, "outside-series")
-                        if (kept && number != null) hold(old, number, Holder(entry.entity, legacyId))
+                        if (holds && number != null) hold(old, number, Holder(entry.entity, legacyId))
                     }
                 }
             }

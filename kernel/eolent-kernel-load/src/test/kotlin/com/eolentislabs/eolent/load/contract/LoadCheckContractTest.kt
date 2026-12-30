@@ -198,7 +198,7 @@ class LoadCheckContractTest : LoadHarness() {
             "Billed per month 2024-03 3487.5 3480 -7.5 false",
         )
         val html = Files.readString(written.resolve("report.html"))
-        assertThat(html).contains("NOT PASSED", "<td>-7.5</td><td>DOES NOT AGREE</td>")
+        assertThat(html).contains("NOT PASSED", "<td>-7.5</td><td>0</td><td>DOES NOT AGREE</td>")
         assertThatThrownBy { close(host, WRONG) }.isInstanceOf(LoadRefusedException::class.java)
 
         // A person accepts it: the exact amount of each group, with a reason. Another amount accepts nothing.

@@ -28,6 +28,7 @@ internal class LoadAccepted private constructor(
         source: BigDecimal,
         target: BigDecimal,
         expected: String?,
+        merged: BigDecimal = BigDecimal.ZERO,
     ): LoadReportSum {
         val difference = target - source
         val line =
@@ -36,7 +37,17 @@ internal class LoadAccepted private constructor(
             } else {
                 lines.firstOrNull { it.check == check && it.group == group && it.difference?.compareTo(difference) == 0 }
             }
-        return LoadReportSum(check, group, text(source), text(target), text(difference), use(line), line?.reason, expected)
+        return LoadReportSum(
+            check,
+            group,
+            text(source),
+            text(target),
+            text(difference),
+            use(line),
+            line?.reason,
+            expected,
+            text(merged),
+        )
     }
 
     fun rejected(

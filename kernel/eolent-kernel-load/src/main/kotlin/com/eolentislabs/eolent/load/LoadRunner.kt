@@ -58,6 +58,11 @@ public class LoadRequest(
     public val confirm: ((LoadConfirmation) -> Boolean)? = null,
     /** A run on a closed load is refused without it (section 9.5); with it the load is open again. */
     public val reopen: Boolean = false,
+    /**
+     * The path of `load/merge.csv`, which [LoadRunner.duplicates] writes and a person completes: its confirmed groups are
+     * merged. Null, or no such file, merges nothing new.
+     */
+    public val mergeFile: Path? = null,
 ) {
     init {
         require(batchSize >= 1) { "A batch has at least one row." }
@@ -69,6 +74,8 @@ public class LoadCloseRequest(
     /** The mapping of the last check. */
     public val mapping: LoadMapping,
     public val tenantId: UUID,
+    /** Only says whether the load can be closed: nothing is asked and nothing is changed. */
+    public val dryRun: Boolean = false,
     /** Asked before anything is changed: true closes. A command line asks the person here, and never answers for them. */
     public val confirm: () -> Boolean,
 )
@@ -110,6 +117,14 @@ public class LoadRunner internal constructor(
         }
 
     /**
+     * Groups the old rows that the `merge` rules of the mapping take for one thing and writes them to the merge file
+     * (section 10). What the file already says is kept: a new row joins its group unconfirmed. It writes nothing to the
+     * database. Refused when the mapping does not fit or the file cannot be read.
+     */
+    public fun duplicates(request: LoadDuplicatesRequest): LoadDuplicatesResult =
+        inTenant(request.tenantId, { build(request.mapping) }) { LoadDuplicates(request, it).find() }
+
+    /**
      * Closes a load (section 9.5): raises each number series above the highest old number, and refuses further runs unless
      * they say that they reopen it. Refused unless the last check passed, with this mapping, and no run came after it, and
      * when it is not confirmed.
@@ -121,6 +136,7 @@ public class LoadRunner internal constructor(
             val state = context.store.state(source)
             val reason = whyNotClosed(state, request.mapping)
             if (reason != null) throw LoadRefusedException("The load of \"$source\" cannot be closed: $reason.")
+            if (request.dryRun) return@inTenant
             if (!request.confirm()) throw LoadRefusedException("The close was not confirmed, and nothing was changed.")
             // The run raised them already; a series is never lowered, so this only makes up for one made or moved since.
             val series = LoadOutcome.parse(checkNotNull(state?.outcome)).series
@@ -299,6 +315,7 @@ internal class LoadRun(
     val seen = HashMap<PlanEntry, HashSet<String>>()
     private var confirmed = LoadConfirmation(0, 0)
     private var overwritten = 0
+    val merges = LoadMerges(this)
 
     fun execute(): LoadResult =
         request.source.open().use { snapshot ->
@@ -315,8 +332,9 @@ internal class LoadRun(
                         checkNotNull(context.users),
                     )
             }
+            merges.plan()
             // Read before anything is written: a number that would exist twice refuses the whole run.
-            val numbers = LoadSeriesNumbers(context, request, plan, users)
+            val numbers = LoadSeriesNumbers(context, request, plan, users, merges.into)
             val highest = numbers.check(snapshot, listed)
             confirmed = LoadSecondRun(this).confirm(snapshot)
             // Before the first record: from here on nobody types a number that a row still to come holds, also when the
@@ -329,7 +347,11 @@ internal class LoadRun(
                 results += result
                 load(snapshot, entry, result)
                 val rest = plan.entries.drop(i + 1)
-                if (rest.none { it.entity == entry.entity }) count(entry)
+                if (rest.none { it.entity == entry.entity }) {
+                    // Before the entries of other entities: their references point to the survivors.
+                    merges.merge(entry.entity)
+                    count(entry)
+                }
                 if (rest.none { it.writer.module == entry.writer.module }) rebuild(entry.writer.module)
             }
             val second = LoadSecondRun(this)
@@ -351,6 +373,7 @@ internal class LoadRun(
                     marked,
                     changes.map { (key, sum) -> LoadChangedValue(key.first, key.second, key.third, sum.first, sum.second) },
                     deletedGone,
+                    merges.unfinished,
                 )
             finish(done, highest)
             done
@@ -374,7 +397,7 @@ internal class LoadRun(
                     it.updated,
                     it.unchanged,
                     it.kept,
-                    0,
+                    it.merged,
                     it.rejected,
                     it.leftOut,
                     it.deleted,
@@ -427,6 +450,8 @@ internal class LoadRun(
         readRows(snapshot, entry, result) { row, rows ->
             notice(entry, row)
             row.legacyKey?.let(keys::add)
+            // Written after the rows of the entity, when its survivor has its record.
+            if (merges.takes(entry, result, row, rows)) return@readRows
             // Rows with one key: a key that is not unique, or a joined table with more than one row for it. All of them
             // are one rejection.
             if (rows > 1) {
@@ -456,7 +481,7 @@ internal class LoadRun(
         legacyId: String,
     ): UUID = request.key.idOf(request.tenantId, entry.entity, legacyId)
 
-    private fun reject(
+    fun reject(
         entry: PlanEntry,
         result: LoadEntryResult,
         row: PreparedRow,
@@ -616,12 +641,18 @@ internal class LoadRun(
         val targets =
             rows
                 .flatMap { it.references }
-                .groupBy({ checkNotNull(it.first.target) }, { LegacyIds.sha256(it.second) })
+                .groupBy({ checkNotNull(it.first.target) }, { it.second })
         val ids = HashMap<Pair<String, String>, UUID>()
-        for ((target, keys) in targets) {
-            val found = context.store.map(target.entity, keys)
+        for ((target, legacyIds) in targets) {
+            // A reference to a merged row points to the record of its survivor.
+            val asked =
+                legacyIds.distinct().associate {
+                    LegacyIds.sha256(it) to LegacyIds.sha256(merges.into[target.entity to it] ?: it)
+                }
+            val found = context.store.map(target.entity, asked.values)
             val records = records(target, found.values.map { it.newId })
-            for ((key, row) in found) {
+            for ((key, lookup) in asked) {
+                val row = found[lookup] ?: continue
                 // A reference to a record that is deleted has nothing to point to (section 5.1).
                 if (records[row.newId]?.deleted == false) ids[target.entity to key] = row.newId
             }

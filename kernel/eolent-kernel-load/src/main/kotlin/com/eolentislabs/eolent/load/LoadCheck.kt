@@ -35,6 +35,8 @@ public class LoadCheckRequest(
     public val reportFolder: Path? = null,
     /** The version of the application, for the report. */
     public val applicationVersion: String? = null,
+    /** False leaves nothing behind: the database does not learn of this check, so it does not count for a close. */
+    public val record: Boolean = true,
 )
 
 /** One group of a check in code: the old value and the new one. A difference is judged like that of any check. */
@@ -102,8 +104,7 @@ internal class LoadChecker(
                     .filter { it.state != MERGED }
                     .groupBy { it.entity to it.newId }
                     .mapValues { rows -> rows.value.minOf { it.legacyId } }
-            val passed =
-                sums.all { it.accepted || it.difference == "0" } && rejected.all { it.accepted } && conflicts.all { it.accepted }
+            val passed = passed(sums, rejected, conflicts)
             val report =
                 LoadReport(
                     verdict = if (passed) "passed" else "failed",
@@ -130,10 +131,19 @@ internal class LoadChecker(
                     unloaded = unloaded.filterValues { it > 0 }.map { LoadReportUnloaded(it.key, it.value) },
                     samples = samples(snapshot, mine),
                 )
-            context.unitOfWork.run { context.store.checked(source, state.run, request.mapping.fingerprint, passed) }
+            if (request.record) {
+                context.unitOfWork.run { context.store.checked(source, state.run, request.mapping.fingerprint, passed) }
+            }
             report
         }
     }
+
+    // There is no tolerance.
+    private fun passed(
+        sums: List<LoadReportSum>,
+        rejected: List<LoadReportRow>,
+        conflicts: List<LoadReportConflict>,
+    ): Boolean = sums.all { it.accepted || it.difference == "0" } && rejected.all { it.accepted } && conflicts.all { it.accepted }
 
     private fun rowsOf(entity: String): List<MapRow> {
         val rows = mutableListOf<MapRow>()
@@ -152,7 +162,8 @@ internal class LoadChecker(
             unloaded[check.entity] = others
             sums +=
                 groups.map {
-                    accepted.sum(check.id, if (check.by == null) null else it.group, it.source, it.target, check.expected)
+                    val group = if (check.by == null) null else it.group
+                    accepted.sum(check.id, group, it.source, it.target, check.expected, it.merged.negate())
                 }
         }
         for (special in context.checks) {
@@ -167,7 +178,7 @@ internal class LoadChecker(
         snapshot: LoadSnapshot,
         check: MappingCheck,
         map: List<MapRow>,
-    ): Pair<List<LoadCheckSum>, Int> {
+    ): Pair<List<Group>, Int> {
         val entries = plan.entries.filter { it.entity == check.entity && it.mapping.from == check.table }
         val type = entries.first().writer.recordType
         val property = check.targetBy?.let { name -> type.memberProperties.first { it.name == name } }
@@ -175,15 +186,36 @@ internal class LoadChecker(
         val order: Comparator<String> = if (enumeration) String.CASE_INSENSITIVE_ORDER else naturalOrder()
         val old = TreeMap<String, BigDecimal>(order)
         val now = TreeMap<String, BigDecimal>(order)
-        old(snapshot, check, entries.first(), old)
+        // The rows that were merged into another: a sum of the new records holds none of their amounts.
+        val apart = if (check.kind == SUM) map.filter { it.state == MERGED }.map { it.legacyId }.toSet() else emptySet()
+        val merged = TreeMap<String, BigDecimal>(order)
+        old(snapshot, check, entries.first(), old) { row, group, amount ->
+            if (apart.isNotEmpty() && entries.any { legacyId(it, row) in apart }) merged.merge(group, amount, BigDecimal::add)
+        }
 
+        val others = loadedSide(check, entries, map, now)
+        val groups = TreeMap<String, Unit>(order)
+        (old.keys + now.keys).forEach { groups[it] = Unit }
+        if (groups.isEmpty() && check.by == null) groups[""] = Unit
+        return groups.keys.map {
+            Group(it, old[it] ?: BigDecimal.ZERO, now[it] ?: BigDecimal.ZERO, merged[it] ?: BigDecimal.ZERO)
+        } to others
+    }
+
+    // The new side: what the records hold that rows of these entries made. Answers how many records no load made.
+    private fun loadedSide(
+        check: MappingCheck,
+        entries: List<PlanEntry>,
+        map: List<MapRow>,
+        now: TreeMap<String, BigDecimal>,
+    ): Int {
         val prefixes = entries.map { "$source:${it.mapping.name}:" }
         // A count counts the old rows the records stand for, so merged rows count too; a sum counts each record once.
         val loaded = map.filter { row -> prefixes.any(row.legacyId::startsWith) }.groupingBy { it.newId }.eachCount()
         val made = map.map { it.newId }.toSet()
         var others = 0
         context.unitOfWork.run {
-            context.records.all(type) { id, record ->
+            context.records.all(entries.first().writer.recordType) { id, record ->
                 val rows = loaded[id]
                 if (rows != null) {
                     add(check, record, rows, now)
@@ -192,11 +224,15 @@ internal class LoadChecker(
                 }
             }
         }
-        val groups = TreeMap<String, Unit>(order)
-        (old.keys + now.keys).forEach { groups[it] = Unit }
-        if (groups.isEmpty() && check.by == null) groups[""] = Unit
-        return groups.keys.map { LoadCheckSum(it, old[it] ?: BigDecimal.ZERO, now[it] ?: BigDecimal.ZERO) } to others
+        return others
     }
+
+    private class Group(
+        val group: String,
+        val source: BigDecimal,
+        val target: BigDecimal,
+        val merged: BigDecimal,
+    )
 
     // Adds what a loaded record holds to its group; [rows] is the number of old rows it stands for.
     private fun add(
@@ -221,6 +257,7 @@ internal class LoadChecker(
         check: MappingCheck,
         entry: PlanEntry,
         old: TreeMap<String, BigDecimal>,
+        added: (List<Any?>, String, BigDecimal) -> Unit,
     ) {
         val grouped = check.by
         val column = if (grouped != null && grouped.startsWith("month(") && grouped.endsWith(")")) grouped.drop(6).dropLast(1) else grouped
@@ -248,7 +285,9 @@ internal class LoadChecker(
             if (only != null && !LoadValues.holds(listOf(only), ::value)) return@read
             var group = if (column == null) "" else groupOf(check, value(column))
             check.map?.get(group)?.let { group = groupText(it) }
-            old.merge(group, total(check, ::value, old), BigDecimal::add)
+            val amount = total(check, ::value, old)
+            old.merge(group, amount, BigDecimal::add)
+            added(row, group, amount)
         }
     }
 

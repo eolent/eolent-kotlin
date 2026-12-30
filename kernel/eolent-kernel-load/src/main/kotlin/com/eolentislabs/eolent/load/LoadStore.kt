@@ -96,7 +96,10 @@ internal class LoadStore(
         }
     }
 
-    fun insert(row: MapRow) {
+    fun insert(
+        row: MapRow,
+        counted: Boolean = false,
+    ) {
         jdbc
             .sql(
                 "insert into eolent_load_map (tenant_id, entity, legacy_key, legacy_id, full_key, new_id, hash, version, " +
@@ -112,7 +115,7 @@ internal class LoadStore(
                     row.hash,
                     row.version,
                     row.state,
-                    false,
+                    counted,
                 ),
             ).update()
     }
@@ -141,6 +144,35 @@ internal class LoadStore(
             ).params(listOf(tenant(), entity))
             .query { rs -> row(read(entity, rs)) }
     }
+
+    fun insertTombstone(
+        entity: String,
+        key: String,
+    ) {
+        jdbc
+            .sql("insert into eolent_load_tombstone (tenant_id, entity, legacy_key) values (?, ?, ?)")
+            .params(listOf(tenant(), entity, key))
+            .update()
+    }
+
+    /** The records of [ids] that other rows were merged into. */
+    fun held(
+        entity: String,
+        ids: Collection<UUID>,
+    ): Set<UUID> =
+        ids
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { wanted ->
+                jdbc
+                    .sql(
+                        "select new_id from eolent_load_map where tenant_id = ? and entity = ? and state = ? " +
+                            "and new_id in (${wanted.joinToString { "?" }})",
+                    ).params(listOf(tenant(), entity, "merged") + wanted.map { vendor.uuid(it) })
+                    .query { rs, _ -> checkNotNull(vendor.uuid(rs, "new_id")) }
+                    .list()
+            }.filterNotNull()
+            .toSet()
 
     /** The keys of [keys] whose record was erased. */
     fun tombstones(

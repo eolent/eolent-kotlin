@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
+import java.util.UUID
 
 /** The passes around the entries: the count to confirm, the fields of `later`, and the records whose old row is gone. */
 @Suppress("TooManyFunctions")
@@ -79,9 +80,17 @@ internal class LoadSecondRun(
         if (!request.deleteGone || entry.writer.delete == null) return 0
         return gone(entry, keys).chunked(request.batchSize).sumOf { chunk ->
             val records = run.records(entry, chunk.map { it.newId })
-            chunk.count { untouched(records[it.newId], it) }
+            val held = held(entry, chunk)
+            chunk.count { untouched(records[it.newId], it) && it.newId !in held }
         }
     }
+
+    // The records that other rows were merged into: they stand for those rows too, so they are not deleted when their
+    // own row is gone.
+    private fun held(
+        entry: PlanEntry,
+        rows: List<MapRow>,
+    ): Set<UUID> = context.unitOfWork.run { context.store.held(entry.entity, rows.map { it.newId }) }
 
     private fun untouched(
         record: RecordState?,
@@ -127,10 +136,12 @@ internal class LoadSecondRun(
         val records = run.records(entry, rows.map { it.newId })
         val delete = mutableListOf<MapRow>()
         val deletes = request.deleteGone && entry.writer.delete != null
+        val held = held(entry, rows)
         for (row in rows) {
             val record = records[row.newId]
             val here = record != null && !record.deleted
-            if (deletes && untouched(record, row) && delete.size < left) {
+            val free = deletes && row.newId !in held && untouched(record, row)
+            if (free && delete.size < left) {
                 delete += row
             } else {
                 run.listed += LoadListed(entry.entity, row.legacyId, if (here) "gone" else "deleted")

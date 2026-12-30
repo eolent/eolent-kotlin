@@ -94,7 +94,7 @@ internal object LoadReportHtml {
         table(
             page,
             "Totals, old against new",
-            listOf("Check", "Group", "Old", "New", "Difference", "Judged"),
+            listOf("Check", "Group", "Old", "New", "Difference", "Of it from merged rows", "Judged"),
             report.sums.map { s ->
                 val judged =
                     when {
@@ -102,7 +102,7 @@ internal object LoadReportHtml {
                         s.accepted -> "accepted: ${s.reason}"
                         else -> "DOES NOT AGREE"
                     }
-                listOf(s.check, s.group.orEmpty(), s.source, s.target, s.difference, judged)
+                listOf(s.check, s.group.orEmpty(), s.source, s.target, s.difference, s.merged, judged)
             },
         )
     }
