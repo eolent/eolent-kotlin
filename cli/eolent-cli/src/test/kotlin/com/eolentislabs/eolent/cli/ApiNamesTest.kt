@@ -55,38 +55,40 @@ class ApiNamesTest {
 
     @Test
     fun `a word begins at a capital, and an abbreviation is one word, as in eolent-dotnet`() {
-        val plurals = listOf("Products", "PartyCustomers", "VATRates", "Line2Items", "VAT")
-        assertEquals(listOf("products", "party-customers", "vat-rates", "line2-items", "vat"), plurals.map(ApiNames::apiPath))
-        val entities = listOf("Product", "PartyCustomer", "VATRate", "VAT")
-        assertEquals(listOf("productId", "partyCustomerId", "vatRateId", "vatId"), entities.map(ApiNames::idParam))
+        val plurals = listOf("Products", "PartyCustomers", "WorkItems", "VATClasses", "VATRates", "Line2Items", "VAT")
+        val paths = listOf("products", "party-customers", "work-items", "vat-classes", "vat-rates", "line2-items", "vat")
+        assertEquals(paths, plurals.map(ApiNames::apiPath))
+        val entities = listOf("Product", "PartyCustomer", "WorkItem", "VATClass", "VATRate", "VAT")
+        val ids = listOf("productId", "partyCustomerId", "workItemId", "vatClassId", "vatRateId", "vatId")
+        assertEquals(ids, entities.map(ApiNames::idParam))
     }
 
     @Test
     fun `a new entity of two words has the hyphen and a camel case id`() {
-        ok("module", "add", "Tax", "--entity", "VATRate", "--delete")
-        assertTrue("/api/v1/vat-rates" in paths())
-        assertTrue("/api/v1/vat-rates/{vatRateId}" in paths())
-        val definition = mapper.readTree(app.resolve("modules/tax/entities/VATRate.json").readText())
-        assertEquals(listOf("vat-rates", "vatRateId"), listOf("apiPath", "idParam").map { definition[it].asString() })
+        ok("module", "add", "Tax", "--entity", "VATClass", "--plural", "VATClasses", "--delete")
+        assertTrue("/api/v1/vat-classes" in paths())
+        assertTrue("/api/v1/vat-classes/{vatClassId}" in paths())
+        val definition = mapper.readTree(app.resolve("modules/tax/entities/VATClass.json").readText())
+        assertEquals(listOf("vat-classes", "vatClassId"), listOf("apiPath", "idParam").map { definition[it].asString() })
     }
 
     @Test
     fun `the commands on an entity of an earlier release take its path and its id from its own code`() {
-        ok("module", "add", "Tax", "--entity", "VATRate", "--delete", "--hard-delete")
+        ok("module", "add", "Tax", "--entity", "VATClass", "--plural", "VATClasses", "--delete", "--hard-delete")
         // As an earlier release wrote it: every letter of the abbreviation a word of its own.
         sources().forEach { file ->
             val text = file.readText()
-            val old = text.replace("vat-rates", "v-a-t-rates").replace(Regex("\\bvatRate(?![a-z])"), "vATRate")
+            val old = text.replace("vat-classes", "v-a-t-classes").replace(Regex("\\bvatClass(?![a-z])"), "vATClass")
             if (old != text) file.writeText(old)
         }
 
-        ok("action", "add", "Tax", "VATRate", "approve")
-        ok("attachments", "add", "Tax", "VATRate")
-        ok("entity", "soft-delete", "Tax", "VATRate")
+        ok("action", "add", "Tax", "VATClass", "approve")
+        ok("attachments", "add", "Tax", "VATClass")
+        ok("entity", "soft-delete", "Tax", "VATClass")
 
-        val item = "/api/v1/v-a-t-rates/{vATRateId}"
+        val item = "/api/v1/v-a-t-classes/{vATClassId}"
         val expected = listOf("$item/actions/approve", "$item/files", "$item/actions/restore", "$item/actions/purge")
         assertTrue(paths().containsAll(expected), paths().toString())
-        assertFalse(sources().any { "vat-rates" in it.readText() || "vatRateId" in it.readText() })
+        assertFalse(sources().any { "vat-classes" in it.readText() || "vatClassId" in it.readText() })
     }
 }
