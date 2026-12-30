@@ -24,13 +24,14 @@ const short = order.id.slice(-8);
 
 if (shown) {
   const numbers = orders.map((item) => item.number);
-  assert.ok(numbers.length > 1 && numbers.every(Number.isInteger), JSON.stringify(numbers));
+  // The key has 64 bits, so the number is a string of its digits; the list is still sorted as numbers.
+  assert.ok(numbers.length > 1 && numbers.every((number) => typeof number === 'string' && /^-?[0-9]+$/.test(number)), JSON.stringify(numbers));
   assert.deepEqual(await ids(`q=${order.number}`), [order.id]);
   assert.deepEqual(await ids(`q=${order.number}0`), []);
   assert.deepEqual(await ids(`q=${short}`), []);
   assert.deepEqual(await ids(`filter[number]=${order.number}`), [order.id]);
   const down = (await items('sort=-number&limit=100')).map((item) => item.number);
-  assert.deepEqual(down, [...numbers].sort((first, second) => second - first));
+  assert.deepEqual(down, [...numbers].sort((first, second) => (BigInt(second) > BigInt(first) ? 1 : -1)));
   console.log('search: an order is found by its number, and the list is sorted and filtered by it');
 } else {
   assert.ok(orders.every((item) => !('number' in item)), 'the key is not shown');

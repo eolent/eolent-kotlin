@@ -285,9 +285,35 @@ class DbGenerateTest {
         val definition = read("modules/shop/entities/Order.json")
         assertTrue("\"display\" : \"number\"" in definition, definition)
         val store = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaOrderStore.kt")
-        assertTrue("r.key = :number" in store && "it.number.toString()" in store, store)
+        // The key of this table has 64 bits: the API gives the number as a string of its digits.
+        assertTrue("r.key = :number" in store && "number = r.key.toString()" in store && "toLongOrNull()" in store, store)
+        assertTrue("it.number.toString()" !in store, store)
         val controller = read("modules/shop/shop-api/src/main/kotlin/com/example/tickets/shop/api/OrdersController.kt")
         assertTrue("ListFilter(\"number\"" in controller && "\"number\"" in controller.substringAfter("sortable = ["), controller)
+        val record = read("modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt")
+        assertTrue("val number: String," in record && "constraints.Pattern(regexp = \"^-?[0-9]+\$\")" in record, record)
+        val number = definition.substringAfter("\"name\" : \"number\"").substringBefore("}")
+        assertTrue("\"type\" : \"string\"" in number && "\"length\" : 20" in number, definition)
+        assertTrue("jakarta.validation-api" in read("modules/shop/shop-application/build.gradle.kts"))
+    }
+
+    @Test
+    fun `the number of a 32-bit key stays an integer`() {
+        answer()
+        change { report ->
+            val key = report.tables.single { it.table == "orders" }.key!!
+            key.type = "int"
+            key.databaseType = "integer"
+            key.shown = ReportShownKey("yes")
+        }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        val record = read("modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt")
+        assertTrue("val number: Int," in record && "Pattern" !in record, record)
+        val store = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaOrderStore.kt")
+        assertTrue("it.number.toString()" in store && "toIntOrNull()" in store, store)
+        assertTrue("jakarta.validation" !in read("modules/shop/shop-application/build.gradle.kts"))
     }
 
     @Test

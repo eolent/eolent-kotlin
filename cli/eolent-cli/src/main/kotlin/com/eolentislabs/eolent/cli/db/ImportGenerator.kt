@@ -253,7 +253,9 @@ internal class ImportGenerator(
         val members = mutableListOf("    val id: UUID,")
         entity.properties.forEach { property ->
             val omit = if (property.omit && property.nullable) "    @get:JsonInclude(JsonInclude.Include.NON_NULL)\n" else ""
-            members += "$omit    val ${backtick(property.name)}: ${declared(property)},"
+            val digits = if (property.column.asText) "    @field:jakarta.validation.constraints.Pattern(regexp = $DIGITS)\n" else ""
+            val type = if (property.column.asText) "String" else declared(property)
+            members += "$omit$digits    val ${backtick(property.name)}: $type,"
         }
         entity.created?.let { members += "    /** When the other application says it was created. */\n    val createdAt: ${declared(it)}," }
         entity.updated?.let { members += "    /** When the other application says it was changed. */\n    val updatedAt: ${declared(it)}," }
@@ -623,7 +625,7 @@ internal class ImportGenerator(
         texts: List<String>,
     ): String {
         val key = "${number.part.alias}.${number.column.member}"
-        val parse = "text.trim().takeIf { digits -> digits.all { it in '0'..'9' } }?.to${number.column.type}OrNull()"
+        val parse = "text.trim().takeIf { it.removePrefix(\"-\").all { c -> c in '0'..'9' } }?.to${number.column.type}OrNull()"
         val start =
             """
             |        filter.searchText?.takeIf { it.isNotBlank() }?.let { text ->
@@ -678,7 +680,7 @@ internal class ImportGenerator(
             entity.display?.let {
                 val value = "it.${backtick(it.name)}"
                 when {
-                    it.column.number -> "$value.toString()"
+                    it.column.number && !it.column.asText -> "$value.toString()"
                     it.nullable -> "$value ?: it.id.toString()"
                     else -> value
                 }
@@ -905,6 +907,7 @@ internal class ImportGenerator(
             val name = codesObject(entity, property)
             return if (accessNullable) "$text?.let { $name.name(it) }" else "$name.name($text)"
         }
+        if (column.asText) return "$access.toString()"
         if (column.type != "LocalDateTime") return access
         return if (accessNullable) "$access?.let { time.at(it) }" else "time.at($access)"
     }
@@ -921,6 +924,9 @@ internal class ImportGenerator(
     private fun declared(property: GenProperty): String = property.type + if (property.nullable) "?" else ""
 
     companion object {
+        // The number of a 64-bit key in the description: the digits, with a sign when it is negative.
+        private const val DIGITS = "\"^-?[0-9]+\$\""
+
         // The shortest part of a short id that a search takes.
         const val SHORT_ID_PART = 4
 

@@ -216,7 +216,7 @@ internal class ImportDescriptions(
     }
 
     private fun type(property: GenProperty): String =
-        when (property.type) {
+        when (if (property.column.asText) "String" else property.type) {
             "String" -> "string"
             "Int" -> "int"
             "Long" -> "long"
