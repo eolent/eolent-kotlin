@@ -1,0 +1,8 @@
+{
+  "mappingVersion": "1",
+  "source": "crm",
+  "timeZone": "Europe/Prague",
+  "entities": [
+    { "target": "Sales.Customer", "from": "customers", "key": ["id"], "fields": { "name": { "column": "name" } } }
+  ]
+}

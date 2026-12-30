@@ -79,12 +79,7 @@ class ApiNamesTest {
     @Test
     fun `the commands on an entity of an earlier release take its path and its id from its own code`() {
         ok("module", "add", "Tax", "--entity", "VATClass", "--plural", "VATClasses", "--delete", "--hard-delete")
-        // As an earlier release wrote it: every letter of the abbreviation a word of its own.
-        sources().forEach { file ->
-            val text = file.readText()
-            val old = text.replace("vat-classes", "v-a-t-classes").replace(Regex("\\bvatClass(?![a-z])"), "vATClass")
-            if (old != text) file.writeText(old)
-        }
+        madeByAnEarlierRelease()
 
         ok("action", "add", "Tax", "VATClass", "approve")
         ok("attachments", "add", "Tax", "VATClass")
@@ -133,6 +128,21 @@ class ApiNamesTest {
         val self = after["references"]["parent"]
         assertEquals(listOf("v-a-t-classes", "vATClassId"), listOf("apiPath", "idParam").map { self[it].asString() })
         assertFalse(sources().any { "vat-classes" in it.readText() || "vatClassId" in it.readText() })
+    }
+
+    @Test
+    fun `entity add with attachments does not write over a definition that says something else`() {
+        ok("module", "add", "Tax", "--entity", "Rate", "--plural", "Rates")
+        ok(*entityAdd)
+        definitionFile.writeText(definitionFile.readText().replace("vat-classes", "vat-kinds"))
+        val before = sources().associateWith { it.readText() }
+
+        val (code, report) = eolent(*entityAdd, "--attachments")
+
+        assertEquals(1, code, report.toString())
+        val refused = report["steps"].toList().filter { it["status"].asString() == "failed" }.map { it["target"].asString() }
+        assertEquals(listOf("modules/tax/entities/VATClass.json"), refused, report.toString())
+        assertEquals(before, sources().associateWith { it.readText() })
     }
 
     @Test
