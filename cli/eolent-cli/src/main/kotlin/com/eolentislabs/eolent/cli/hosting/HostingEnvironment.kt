@@ -81,6 +81,10 @@ internal class HostingEnvironment(
     /** Asks a person at a terminal for one line; null when there is no terminal, and the answer is then an option. */
     val ask: (String) -> String? = ::askAtTerminal,
 ) {
+    /** This environment with what is shown to a person going to [shown] instead: a tool call answers it. */
+    fun showingTo(shown: PrintStream): HostingEnvironment =
+        HostingEnvironment(http, homeFolder, now, delay, shown, variable, readSecret, ask)
+
     companion object {
         /** An environment that never asks anyone for anything (the MCP server's: it has no one to ask, and its input is the protocol). */
         fun withoutAsking(): HostingEnvironment = HostingEnvironment(readSecret = { null }, ask = { null })

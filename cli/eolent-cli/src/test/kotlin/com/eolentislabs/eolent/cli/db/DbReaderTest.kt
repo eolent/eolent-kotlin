@@ -84,6 +84,18 @@ class DbReaderTest {
     }
 
     @Test
+    fun `the command's own words keep the name of the database, unless it is also a password`() {
+        val url = "jdbc:mysql://db.example.com/shop?user=al&password=longer-secret"
+
+        assertEquals(
+            "import/Shop.changes.md of shop at *** with ***",
+            DbConnections.scrub("import/Shop.changes.md of shop at db.example.com with longer-secret", url, keepDatabase = true),
+        )
+        val same = "jdbc:mysql://db.example.com/longer-secret?user=al&password=longer-secret"
+        assertEquals("refused: ***", DbConnections.scrub("refused: longer-secret", same, keepDatabase = true))
+    }
+
+    @Test
     fun `a column that says who did something is not read for codes`() {
         listOf(
             "owner",

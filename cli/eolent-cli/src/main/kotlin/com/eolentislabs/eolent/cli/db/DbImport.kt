@@ -77,7 +77,7 @@ internal class DbImport(
                 }
             Report(COMMAND, ok = error == null, dryRun = args.dryRun, steps = steps, error = error, next = listOf(next))
         } catch (exception: ImportException) {
-            failed(DbConnections.scrub(exception.message.orEmpty(), url))
+            failed(DbConnections.scrub(exception.message.orEmpty(), url, keepDatabase = true))
         } catch (exception: SQLException) {
             // The message of a driver about a connection string can quote a part of it.
             failed("the database could not be read: " + DbConnections.scrub(exception.message.orEmpty(), url))

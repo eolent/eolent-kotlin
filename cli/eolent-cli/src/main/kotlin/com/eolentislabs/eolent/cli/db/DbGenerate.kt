@@ -433,8 +433,8 @@ internal class DbGenerate(
                 ?.trim()
         val line = "$setting=" + (development ?: "<the tenant's id>")
         val where = if (development != null) "src/main/resources/application-dev.properties" else "application.properties"
-        return "the host does not start without the module's bound tenant: add the line $line to $where " +
-            "(every deployment names its own)"
+        return "the host does not start without the module's bound tenant, and the application's test, which runs with the " +
+            "dev profile, fails without it too: add the line $line to $where (every deployment names its own)"
     }
 
     private companion object {

@@ -72,7 +72,7 @@ internal class DbAdopt(
         } catch (refusal: Refusal) {
             done(refusal.message)
         } catch (exception: ImportException) {
-            done(DbConnections.scrub(exception.message.orEmpty(), url))
+            done(DbConnections.scrub(exception.message.orEmpty(), url, keepDatabase = true))
         } catch (exception: SQLException) {
             done("the database could not be reached: " + DbConnections.scrub(exception.message.orEmpty(), url))
         } catch (exception: IOException) {
