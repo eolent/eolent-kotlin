@@ -1,4 +1,6 @@
 {
   "Notes.Notes.CodeTaken.Title": "Le code de la note est déjà utilisé",
-  "Notes.Notes.CodeTaken.Detail": "Une note portant ce code existe dans ce locataire, supprimée ou non."
+  "Notes.Notes.CodeTaken.Detail": "Une note portant ce code existe dans ce locataire, supprimée ou non.",
+  "Notes.Notes.ApproverIsCaller.Title": "L'approbateur est l'appelant",
+  "Notes.Notes.ApproverIsCaller.Detail": "Une note ne peut pas être approuvée par la personne qui la soumet."
 }
