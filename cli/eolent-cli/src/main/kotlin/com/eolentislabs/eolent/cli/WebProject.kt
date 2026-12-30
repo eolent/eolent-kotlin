@@ -285,6 +285,9 @@ internal class WebTool(
     private val runner: ToolRunner,
     private val environment: Map<String, String> = System.getenv(),
 ) {
+    /** The check of a new entity's path against the modules of the application at [root] ([ServedPaths]). */
+    fun servedPaths(root: Path): ServedPaths = ServedPaths(root, runner, environment)
+
     private val windows = System.getProperty("os.name").lowercase(Locale.ROOT).startsWith("windows")
 
     /** The version of the @eolent packages (eolent-react) a web project of this release uses. */
