@@ -52,7 +52,8 @@ internal class SoftDeleteAdd(
         val again = declared["softDelete"]?.asBoolean() == true
         val plan = FilePlan(workingDirectory, args.dryRun)
         val problems = mutableListOf<String>()
-        val code = Code(names, entity, plural, path, delete["permission"].asString().substringAfterLast('.'))
+        val deletePermission = delete["permission"].asString().substringAfterLast('.')
+        val code = Code(names, entity, plural, path, deletePermission, ApiRoute.of(manifest, entity, plural).variable)
         code.edits(app.root).forEach { edit ->
             val file = app.root.resolve(edit.file)
             val text = file.takeIf(Files::isRegularFile)?.let(Files::readString)
@@ -186,7 +187,7 @@ internal class SoftDeleteAdd(
             }
         }
         val prefix = EntityNames.camel(names.kebab) + plural
-        val item = "/api/v1/$path/{${entity.replaceFirstChar { it.lowercase(Locale.ROOT) }}Id}"
+        val item = ApiRoute.of(manifest, entity, plural).item
         val operations = manifest.withArray("operations")
         var spot = operations.indexOfFirst { it["operationId"]?.asString() == delete["operationId"].asString() } + 1
         for ((suffix, action) in listOf("Restore" to EntityOperations.RESTORE, "Purge" to EntityOperations.PURGE)) {
@@ -331,8 +332,9 @@ internal class Code(
     private val plural: String,
     private val path: String,
     private val deletePermission: String,
+    /** The name the entity's code has for it. */
+    private val variable: String,
 ) {
-    private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
     private val plurals = plural.replaceFirstChar { it.lowercase(Locale.ROOT) }
     private val words = EntityNames.words(entity).joinToString(" ")
     private val layer = "modules/${module.kebab}/${module.kebab}"

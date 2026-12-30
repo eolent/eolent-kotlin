@@ -401,6 +401,8 @@ internal object EntityNames {
 internal class EntityCode(
     private val entity: String,
     val fields: List<EntityField>,
+    /** Where the entity is in the API, and its name in the code. */
+    val route: ApiRoute,
     val key: EntityKey? = null,
     /** The rule of `--owned` (`person` or `department`), or null. */
     val owned: String? = null,
@@ -414,7 +416,7 @@ internal class EntityCode(
     /** The fields of fixed values that a client writes. */
     val clientValueFields: List<EntityField> = clientFields.filter { it.values.isNotEmpty() }
 
-    private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
+    private val variable = route.variable
 
     /** What names a row. */
     val name = RowName(entity, fields, key)
@@ -436,7 +438,7 @@ internal class EntityCode(
     val references: List<String> = fields.mapNotNull { it.reference }.distinct()
 
     fun values(): Map<String, String> =
-        fieldValues() + referenceValues() + KeyCode(entity, key).values() + secretValues(entity, variable, fields) +
+        fieldValues() + referenceValues() + KeyCode(entity, variable, key).values() + secretValues(entity, variable, fields) +
             name.values()
 
     private fun fieldValues(): Map<String, String> =

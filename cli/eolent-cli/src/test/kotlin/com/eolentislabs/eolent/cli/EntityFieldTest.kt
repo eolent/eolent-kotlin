@@ -49,7 +49,7 @@ class EntityFieldTest {
         fun name(vararg specs: String): String {
             val (fields, problem) = EntityField.parseAll(specs.toList())
             assertEquals(null, problem)
-            return EntityCode("Ticket", fields).name.wire
+            return EntityCode("Ticket", fields, ApiRoute("tickets", "ticket")).name.wire
         }
         val status = "status:string:required:values=Open|Closed"
         assertEquals("title", name(status, "note:string", "title:string:required"))
@@ -61,7 +61,7 @@ class EntityFieldTest {
     @Test
     fun `a create without a field of values takes its default, and any value is checked`() {
         val (fields, _) = EntityField.parseAll(listOf("title:string:required", "status:string:required:values=Open|Closed:default=Open"))
-        val values = EntityCode("Ticket", fields).values()
+        val values = EntityCode("Ticket", fields, ApiRoute("tickets", "ticket")).values()
         assertTrue(
             values
                 .getValue(
@@ -77,7 +77,7 @@ class EntityFieldTest {
     fun `a required reference is allowed, filters the list, and the test makes its row first`() {
         val (fields, problem) = EntityField.parseAll(listOf("body:string:required", "ticketId:guid:required:ref=Ticket"))
         assertNull(problem)
-        val values = EntityCode("Comment", fields).values()
+        val values = EntityCode("Comment", fields, ApiRoute("comments", "comment")).values()
         assertEquals(", ListFilter(\"ticketId\", ListFilterType.UUID)", values.getValue("ReferenceFilters"))
         assertTrue(values.getValue("ReferenceChecks").contains("if (!store.existsTicket(comment.ticketId)) Fields.invalid(\"ticketId\")"))
         val project = ReferredEntity("Project", "Projects", EntityField.parseAll(listOf("name:string:required")).first)
@@ -103,7 +103,7 @@ class EntityFieldTest {
     fun `the generated test sends texts that fit their fields`() {
         for (length in listOf(1, 3, 8, 9)) {
             val (fields, _) = EntityField.parseAll(listOf("title:string:required:$length", "code:string:required:3"))
-            val values = EntityCode("Ticket", fields).values()
+            val values = EntityCode("Ticket", fields, ApiRoute("tickets", "ticket")).values()
             val names = values.filterKeys { it.startsWith("Test") && it != "TestSearch" }.values
             assertTrue(names.all { it.length <= length }, "$length: $names")
             assertEquals(names.size, names.toSet().size, "$length: $names")
