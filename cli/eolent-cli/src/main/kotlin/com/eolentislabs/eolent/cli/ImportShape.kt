@@ -235,8 +235,11 @@ internal class ImportReader(
             val key = parts.last()
             return ImportName(ImportNameKind.KEY, key.name, key.type, within = parts.size > 1).takeIf { key.type in KEY_TYPES }
         }
-        val controller = read(source("api", "${plural}Controller")) ?: return null
-        return NAME_FILTER.find(controller)?.let { ImportName(ImportNameKind.TEXT, it.groupValues[1]) }
+        // The text the search finds, else the filter by it that a controller generated before has.
+        val named =
+            store(target)?.let { NAME_SEARCH.find(it) }
+                ?: read(source("api", "${plural}Controller"))?.let { NAME_FILTER.find(it) }
+        return named?.let { ImportName(ImportNameKind.TEXT, it.groupValues[1]) }
     }
 
     companion object {
@@ -253,6 +256,9 @@ internal class ImportReader(
         private val PARAMETER = Regex("""(\w+): (\w+)""")
         private val REQUIRED_CHECK = Regex("""\bstore\.exists([A-Z]\w*)\(\w+\.(\w+)\)""")
         private val OPTIONAL_CHECK = Regex("""\b\w+\.(\w+)\?\.let \{ if \(!store\.exists([A-Z]\w*)\(it\)\)""")
+
+        // What the store's search reads is the text that names a row.
+        private val NAME_SEARCH = Regex("""lower\(r\.(\w+)\) like :search""")
 
         // The list's one filter without a type is the text that names a row.
         private val NAME_FILTER = Regex("""ListFilter\("(\w+)"\)""")

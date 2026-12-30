@@ -16,7 +16,6 @@ create index ix_{{table}}_tenant on {{table}} (tenant_id, created_at, id);
 create index ix_{{table}}_deleted on {{table}} (tenant_id, is_deleted, deleted_at);
 {{/Soft}}{{#Owned}}-- The owner of a row (hub spec/record-access.md): null for a row from before the entity was owned, which only readAll sees.
 create index ix_{{table}}_{{ownerColumn}} on {{table}} (tenant_id, {{ownerColumn}});
-{{/Owned}}{{#DisplayIndexed}}create index ix_{{table}}_{{displayColumn}} on {{table}} (tenant_id, {{displayColumn}});
-{{/DisplayIndexed}}{{#Key}}-- The natural key: the other side names a row by it, so a tenant has at most one row of each.
+{{/Owned}}{{PostgresIndexes}}{{#Key}}-- The natural key: the other side names a row by it, so a tenant has at most one row of each.
 create unique index ux_{{table}}_{{keyColumn}} on {{table}} ({{keyColumns}});
 {{/Key}}

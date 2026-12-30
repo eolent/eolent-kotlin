@@ -452,8 +452,8 @@ internal object Inputs {
                 field[option].let { it != null && (it !is Number || it.toDouble() % 1 != 0.0) }
             }
         return when {
-            listOf("required", "server").any { option -> field[option].let { it != null && it !is Boolean } } -> {
-                "the field \"$name\": required and server are true or false"
+            listOf("required", "server", "sortable", "filterable").any { option -> field[option].let { it != null && it !is Boolean } } -> {
+                "the field \"$name\": required, server, sortable and filterable are true or false"
             }
 
             notWhole != null -> {
@@ -522,6 +522,8 @@ internal object Inputs {
                 append(field["name"]).append(':').append(field["type"])
                 if (field["required"] == true) append(":required")
                 if (field["server"] == true) append(":server")
+                if (field["sortable"] == true) append(":sortable")
+                if (field["filterable"] == true) append(":filterable")
                 (field["length"] as? Number)?.let { append(':').append(it.toInt()) }
                 val precision = field["precision"] as? Number
                 val scale = field["scale"] as? Number

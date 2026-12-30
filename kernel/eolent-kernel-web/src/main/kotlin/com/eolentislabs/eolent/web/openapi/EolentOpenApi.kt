@@ -16,6 +16,7 @@ import io.swagger.v3.oas.models.media.BooleanSchema
 import io.swagger.v3.oas.models.media.Content
 import io.swagger.v3.oas.models.media.IntegerSchema
 import io.swagger.v3.oas.models.media.MediaType
+import io.swagger.v3.oas.models.media.NumberSchema
 import io.swagger.v3.oas.models.media.ObjectSchema
 import io.swagger.v3.oas.models.media.Schema
 import io.swagger.v3.oas.models.media.StringSchema
@@ -202,6 +203,9 @@ public class EolentOperationCustomizer(
             ListFilterType.DATE_TIME -> StringSchema().format("date-time")
             ListFilterType.INTEGER -> IntegerSchema().format("int64")
             ListFilterType.UUID -> StringSchema().format("uuid")
+            ListFilterType.WHOLE_NUMBER -> IntegerSchema()
+            ListFilterType.NUMBER -> NumberSchema()
+            ListFilterType.DATE -> StringSchema().format("date")
             else -> StringSchema()
         }
 

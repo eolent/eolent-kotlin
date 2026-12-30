@@ -325,6 +325,20 @@
                   "string",
                   "null"
                 ]
+              },
+              "sortable": {
+                "description": "True: the list can be sorted by the field, with an index. Required fields only; not a text or a secret; the --sortable option.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "filterable": {
+                "description": "True: the list can be filtered by the field, with an index. Not a text or a secret; a reference is filterable without it; the --filterable option.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -730,6 +744,20 @@
                 "description": "The title of a section of the form and of the record page that holds the field, such as Billing address: letters, digits and single spaces, starting with a letter. Fields with the same title are one section, after the fields without one; the server does not change. Not for a server field; the --field form group=Title.",
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "sortable": {
+                "description": "True: the list can be sorted by the field, with an index. Required fields only; not a text or a secret; the --sortable option.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "filterable": {
+                "description": "True: the list can be filtered by the field, with an index. Not a text or a secret; a reference is filterable without it; the --filterable option.",
+                "type": [
+                  "boolean",
                   "null"
                 ]
               }

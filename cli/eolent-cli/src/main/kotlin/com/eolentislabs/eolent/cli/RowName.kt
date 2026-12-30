@@ -29,17 +29,14 @@ internal class RowName(
     // No column names the row.
     private val shortId: Boolean = text == null && numberKey == null
 
-    private val column: EntityField? = text ?: numberKey
+    /** The column that names a row, or null when none does. */
+    val column: EntityField? = text ?: numberKey
 
     /** What names a row on the wire: the text field, else the number key, else `id` (the short id). */
     val wire: String = column?.name ?: "id"
 
-    // The column the list sorts by besides createdAt: a required text field or the number key. An optional text field
-    // filters and searches but does not sort (a page cannot start after a missing value).
-    private val sorted: EntityField? = text?.takeIf { it.required } ?: numberKey
-
-    // Free text: the generated test may name its rows with any words.
-    private val free: Boolean = text != null && text.values.isEmpty()
+    /** Free text: the generated test may name its rows with any words. */
+    val free: Boolean = text != null && text.values.isEmpty()
 
     // The test searches by the value the row shows: a number key, or a field of values that a new row has.
     private val searchShown: Boolean = numberKey != null || (!free && (text?.required == true || text?.default != null))
@@ -47,76 +44,34 @@ internal class RowName(
     private val words = testNames(text?.length ?: EntityField.DEFAULT_LENGTH)
     private val entityWords = EntityNames.words(entity).joinToString(" ")
 
-    /** The size of a list cursor's position: the values of the sort keys and the id. */
-    fun positionSize(lookup: Boolean): Int = listOfNotNull("id", "createdAt", sorted?.name, "sortOrder".takeIf { lookup }).size
-
-    fun flags(
-        lookup: Boolean,
-        create: Boolean,
-    ): Set<String> =
+    fun flags(create: Boolean): Set<String> =
         setOfNotNull(
             "TextName".takeIf { text != null },
             "FreeName".takeIf { free },
             "KeyName".takeIf { numberKey != null },
             "ShortName".takeIf { shortId },
-            "SortName".takeIf { sorted != null },
-            "PlainSortName".takeIf { sorted != null && !lookup },
-            "NoSortName".takeIf { sorted == null },
             "RequiredName".takeIf { create && text?.required == true },
             "SearchShown".takeIf { searchShown },
             "AssertTrue".takeIf { !free },
         )
 
-    fun values(): Map<String, String> = words + listValues() + storeValues() + testValues()
+    fun values(): Map<String, String> = words + columnValues() + storeValues() + testValues()
 
-    // The list operation and its position.
-    private fun listValues(): Map<String, String> =
+    private fun columnValues(): Map<String, String> =
         mapOf(
             "display" to column?.name.orEmpty(),
             "displayColumn" to column?.column.orEmpty(),
-            "PositionType" to sorted?.type?.kotlin.orEmpty(),
-            "PositionArgument" to positionArgument(),
-            "PositionHead" to positionHead(),
-            "SortableName" to sorted?.let { "\"${it.name}\", " }.orEmpty(),
-            "NameFilter" to text?.let { "ListFilter(\"${it.name}\"), " }.orEmpty(),
-            "DefaultSort" to
-                when {
-                    shortId -> "-createdAt"
-                    else -> numberKey?.name ?: "createdAt"
-                },
-            "SortComment" to sortComment(),
         )
-
-    private fun positionArgument(): String =
-        when (sorted?.type) {
-            FieldType.INT -> "display.toInt()"
-            FieldType.LONG -> "display.toLong()"
-            else -> "display"
-        }
-
-    private fun positionHead(): String {
-        val field = sorted ?: return ""
-        return if (field.type == FieldType.STRING) "e.${field.name}, " else "e.${field.name}.toString(), "
-    }
-
-    private fun sortComment(): String =
-        when {
-            shortId -> "Newest first, also for a search: a short id says nothing of the order."
-            numberKey != null -> "By the $wire that names the rows, so a search lists in that order too."
-            else -> "The default order never changes under a client that pages: a renamed $entityWords does not move pages."
-        }
 
     // The comments of the store's query, and the search of the store in memory.
     private fun storeValues(): Map<String, String> =
         mapOf(
-            "QueryFilters" to text?.let { "by ${it.name}, " }.orEmpty(),
             "SearchDoc" to
                 when {
                     text != null -> "part of the $wire, any case"
                     numberKey != null -> "part of the $wire written as text"
                     else -> "at least four characters of the short id, the last eight hexadecimal digits of the id"
                 },
-            "MemoryFilterDoc" to if (text == null) "id" else "$wire and id",
             "MemorySearch" to memorySearch(),
         )
 

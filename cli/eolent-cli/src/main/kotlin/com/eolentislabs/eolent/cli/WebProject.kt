@@ -140,6 +140,8 @@ internal object EntityDefinitions {
             .put("deletePermission", operations.deletePermission)
         putSoftDelete(definition, operations)
         definition.set("references", references)
+        // The list takes `q`: its screen has a search box, and a picker reads the pages of a search.
+        definition.put("search", true)
         return definition to null
     }
 
@@ -370,6 +372,9 @@ internal class WebTool(
         }
     }
 
+    /** The next steps of the commands run that only the tool knows: the words it could not translate. */
+    val next = mutableListOf<String>()
+
     /** Runs `eolent-web <command>` with --json: a `run` step for it, then the steps it reports, and its error. */
     fun run(
         command: String,
@@ -384,6 +389,14 @@ internal class WebTool(
                 val detail = it["detail"]?.takeIf { d -> d.isString }?.asString()
                 ReportStep(it["action"].asString(), it["target"].asString(), it["status"].asString(), detail)
             }
+        // The other next steps of the tool this command says itself.
+        next +=
+            report
+                ?.get("next")
+                ?.values()
+                .orEmpty()
+                .filter { it.isString && "toTranslate" in it.asString() }
+                .map { it.asString() }
         val error =
             when {
                 report == null -> "eolent-web $command did not answer (exit code ${result.exitCode}): ${tail(result.stderr)}"

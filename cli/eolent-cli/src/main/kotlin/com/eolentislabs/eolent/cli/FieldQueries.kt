@@ -1,0 +1,70 @@
+package com.eolentislabs.eolent.cli
+
+/** Which fields a list can be sorted and filtered by (`sortable`, `filterable`). */
+internal object FieldQueries {
+    private const val MAX_SORT_LENGTH = 500
+
+    /**
+     * The fields of [fields] marked by `--sortable` and `--filterable`, or the problem of a name that is no field or
+     * of a field that cannot be one.
+     */
+    fun markQueried(
+        fields: List<EntityField>,
+        sortable: List<String>,
+        filterable: List<String>,
+    ): Pair<List<EntityField>, String?> {
+        for ((option, names) in listOf("sortable" to sortable, "filterable" to filterable)) {
+            val unknown = names.firstOrNull { name -> fields.none { it.name.equals(name, ignoreCase = true) } }
+            if (unknown != null) {
+                return emptyList<EntityField>() to
+                    "--$option $unknown names no field of the entity; give the field with --field too (or mark it with " +
+                    "the field option $option: --field $unknown:date:$option)"
+            }
+        }
+        val marked =
+            fields.map { field ->
+                field.copy(
+                    sortable = field.sortable || sortable.any { it.equals(field.name, ignoreCase = true) },
+                    filterable = field.filterable || filterable.any { it.equals(field.name, ignoreCase = true) },
+                )
+            }
+        val problem = marked.firstNotNullOfOrNull(::problem)
+        return if (problem == null) marked to null else emptyList<EntityField>() to problem
+    }
+
+    /** Whether a list can be sorted by the field: every row has a value of it, short enough for a cursor. */
+    fun canSort(field: EntityField): Boolean = sortProblem(field) == null
+
+    fun problem(field: EntityField): String? =
+        (if (field.sortable) sortProblem(field) else null) ?: (if (field.filterable) filterProblem(field) else null)
+
+    private fun sortProblem(field: EntityField): String? {
+        val why =
+            when {
+                field.type == FieldType.SECRET || field.long -> {
+                    "a list is not sorted by a secret or by long text"
+                }
+
+                field.type == FieldType.BOOL || field.type == FieldType.GUID -> {
+                    "a yes-or-no or an id gives no order a person can use"
+                }
+
+                !field.required -> {
+                    "a list pages by the value of its order, so every row needs one; add :required"
+                }
+
+                field.type == FieldType.STRING && field.length > MAX_SORT_LENGTH -> {
+                    "a text of more than $MAX_SORT_LENGTH characters does not fit into a cursor"
+                }
+
+                else -> {
+                    return null
+                }
+            }
+        return "\"${field.name}\" cannot be sortable: $why"
+    }
+
+    private fun filterProblem(field: EntityField): String? =
+        "\"${field.name}\" cannot be filterable: a list is not filtered by a secret or by long text"
+            .takeIf { field.type == FieldType.SECRET || field.long }
+}
