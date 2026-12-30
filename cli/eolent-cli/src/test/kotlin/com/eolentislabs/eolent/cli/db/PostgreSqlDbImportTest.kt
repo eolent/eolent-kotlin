@@ -207,6 +207,166 @@ class PostgreSqlDbImportTest {
         assertTrue(run.report().problems.any { it == "orders: the rows could not be counted" }, run.report().problems.toString())
     }
 
+    private fun sql(
+        connection: String,
+        vararg statements: String,
+    ) = DriverManager.getConnection(connection).use { open -> statements.forEach { execute(open, it) } }
+
+    private fun problems() = run.report().problems
+
+    @Test
+    fun `a reference to a root of an earlier module names the entity over it`() {
+        val shop = shop()
+        sql(shop, "CREATE TABLE shop.addresses (address_id int PRIMARY KEY, party_id int NOT NULL REFERENCES shop.parties (party_id))")
+        val parties = "parties,party_companies,party_customers,party_persons,party_suppliers"
+        assertEquals(0, run.run(shop, "--module", "Catalog", "--schema", "shop", "--tables", parties), run.output)
+        // An optional part has no entity of its own; it is still the earlier module's table.
+        run.change("Catalog") { report ->
+            report.entities.removeAll { it.requiredParts == listOf("party_persons") }
+            report.entities.single { it.requiredParts == listOf("party_customers") }.optionalParts =
+                mutableListOf(ReportPart("party_persons", "kind", "P"))
+        }
+
+        import(shop, "--schema", "shop")
+
+        val reference = run.report().column("addresses", "party_id").references!!
+        assertEquals("Catalog" to "Party", reference.module to reference.entity)
+        assertEquals("imported by the module Catalog", run.report().table("party_persons")!!.reason)
+    }
+
+    @Test
+    fun `a table described as a part stays with an entity`() {
+        val shop = shop()
+        listOf(listOf("party_persons"), listOf("party_companies", "party_persons")).forEach { parts ->
+            val described = parts.joinToString(", ") { """"$it": {"partOf": {"chosenBy": "kind", "value": "${it[6].uppercase()}"}}""" }
+            folder.resolve("describe.json").toFile().writeText("""{"tables": {$described}}""")
+            folder.resolve("import").toFile().deleteRecursively()
+
+            val tables = (listOf("parties") + parts).joinToString(",")
+            import(shop, "--schema", "shop", "--tables", tables, "--describe", "describe.json")
+
+            val entity = run.report().entities.single()
+            assertEquals(Triple("Party", "parties", false), Triple(entity.name, entity.root, entity.rootOnly))
+            assertEquals(emptyList(), entity.requiredParts)
+            assertEquals(parts, entity.optionalParts.map { it.table })
+            assertTrue(entity.optionalParts.all { it.value != null })
+        }
+    }
+
+    @Test
+    fun `a table that --tables leaves out keeps the owner's answers`() {
+        val shop = shop()
+        import(shop, "--schema", "shop")
+        run.change { report ->
+            report.column("products", "sku").use = "skip"
+            report.column("products", "name").property = "title"
+            report.column("products", "name").required!!.answer = "request"
+        }
+        import(shop, "--tables", "categories")
+        import(shop, "--tables", "categories")
+
+        import(shop, "--tables", "categories,products")
+
+        val report = run.report()
+        assertEquals("import", report.table("products")!!.decision)
+        assertEquals("skip", report.column("products", "sku").use)
+        assertEquals("title", report.column("products", "name").property)
+        assertEquals("request", report.column("products", "name").required!!.answer)
+    }
+
+    @Test
+    fun `tables whose keys refer to each other are reported`() {
+        val database = database()
+        sql(
+            database,
+            "CREATE TABLE a_side (id int PRIMARY KEY)",
+            "CREATE TABLE b_side (id int PRIMARY KEY REFERENCES a_side (id))",
+            "ALTER TABLE a_side ADD FOREIGN KEY (id) REFERENCES b_side (id)",
+            "CREATE TABLE c_below (id int PRIMARY KEY REFERENCES b_side (id))",
+            "CREATE TABLE d_note (id int PRIMARY KEY, a_id int NOT NULL REFERENCES a_side (id))",
+        )
+
+        import(database)
+
+        val problem = problems().single()
+        assertTrue(problem.startsWith("a_side and b_side: their primary keys refer to each other"), problem)
+        assertTrue("c_below" in problem, problem)
+        assertEquals(listOf("d_note"), run.report().entities.map { it.root })
+        assertEquals("skip", run.report().column("d_note", "a_id").use)
+
+        run.change { report -> report.tables.filter { it.table != "d_note" }.forEach { it.decision = "skip" } }
+        import(database)
+        assertEquals(emptyList(), problems())
+    }
+
+    @Test
+    fun `what the database decides cannot be answered otherwise`() {
+        val database = database()
+        sql(
+            database,
+            "CREATE TABLE things (id int PRIMARY KEY, price int NOT NULL, seq int GENERATED ALWAYS AS IDENTITY, " +
+                "total int GENERATED ALWAYS AS (price * 2) STORED)",
+        )
+        import(database)
+        val first = run.read()
+
+        listOf("total" to "field", "seq" to "field", "id" to "skip", "id" to "field").forEach { (column, use) ->
+            run.change { it.column("things", column).use = use }
+            val edited = run.read()
+
+            assertEquals(1, run.run(database, "--module", "Shop"), run.output)
+
+            assertTrue("things.$column" in run.output, run.output)
+            assertEquals(edited, run.read())
+            run.put("Shop.import.json", first)
+        }
+    }
+
+    @Test
+    fun `an index of the adoption's name on another column does not make eolent_id the adoption's`() {
+        val shop = shop()
+        sql(
+            shop,
+            "ALTER TABLE shop.categories ADD eolent_id uuid",
+            "CREATE UNIQUE INDEX categories_eolent_id_uq ON shop.categories (name)",
+        )
+
+        assertEquals(1, run.run(shop, "--module", "Shop", "--schema", "shop"), run.output)
+
+        assertTrue("no mark of this adoption" in run.output, run.output)
+    }
+
+    @Test
+    fun `rows hidden by row-level security are said to be missing`() {
+        val shop = shop()
+        // A role is of the whole server, so each run has its own.
+        val reader = "reader_${number.incrementAndGet()}"
+        sql(
+            shop,
+            "CREATE ROLE $reader LOGIN PASSWORD 'reader'",
+            "ALTER TABLE shop.categories ENABLE ROW LEVEL SECURITY",
+            "CREATE POLICY one ON shop.categories USING (category_id = 1)",
+            "GRANT USAGE ON SCHEMA shop TO $reader",
+            "GRANT SELECT ON ALL TABLES IN SCHEMA shop TO $reader",
+        )
+        val limited = shop.substringBefore('?') + "?user=$reader&password=reader"
+
+        import(limited, "--schema", "shop")
+
+        val hidden = { problems().filter { "row-level security" in it } }
+        assertTrue(hidden().single().startsWith("categories:"), problems().toString())
+        assertFalse(run.report().table("categories")!!.rowsExact)
+        assertTrue(run.report().table("products")!!.rowsExact)
+        run.change { it.table("categories")!!.decision = "skip" }
+        import(limited)
+        assertEquals(emptyList(), hidden())
+
+        // The owner of the tables sees every row.
+        folder.resolve("import").toFile().deleteRecursively()
+        import(shop, "--schema", "shop")
+        assertEquals(emptyList(), hidden())
+    }
+
     private companion object {
         const val PORT = 5432
         val number = AtomicInteger()

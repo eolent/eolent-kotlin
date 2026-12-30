@@ -109,8 +109,9 @@ internal object ImportPlanner {
         val now = propose(plain)
         input.description?.let { describe(now, it) }
         // The merge changes what it is given, and reads an untouched proposal beside it.
-        val result = input.previous?.let { merge(it, propose(plain), now, input.chosen) } ?: now
-        finish(result, input)
+        val auto = propose(plain)
+        val result = input.previous?.let { merge(it, auto, now, input) } ?: now
+        finish(result, auto, input)
         return result
     }
 
@@ -140,12 +141,13 @@ internal object ImportPlanner {
         val parents = parents(schema, imported)
         val prefix = if (django) null else Naming.commonPrefix(imported.map { it.name }, 2)
         report.entities = proposeEntities(schema, imported, parents, prefix, django)
+        val rootless = rootless(parents)
 
         imported.forEach { table ->
             val entry = report.table(table.name)!!
             val columnPrefix = Naming.commonPrefix(table.columns.filterNot { it.name.startsWith("eolent_") }.map { it.name }, 3)
             table.columns.filterNot { it.name == IDENTIFIER || it.name == VERSION }.forEach {
-                entry.columns += column(input, report, table, it, columnPrefix, table.name in parents)
+                entry.columns += column(input, report, table, it, columnPrefix, table.name in parents, rootless)
             }
             entry.adoption = adoption(schema, table, table.name in parents, report.module)
         }
@@ -338,6 +340,44 @@ internal object ImportPlanner {
         return entities
     }
 
+    // The tables whose chain of shared keys never reaches a root: they refer to each other, or share the key of tables
+    // that do.
+    private fun rootless(parents: Map<String, String>): Set<String> = parents.keys.filter { loop(parents, it) != null }.toSet()
+
+    // The cycle that the chain of shared keys from [table] ends in; null when it reaches a root.
+    private fun loop(
+        parents: Map<String, String>,
+        table: String,
+    ): List<String>? {
+        val path = mutableListOf(table)
+        while (true) {
+            val parent = parents[path.last()] ?: return null
+            val at = path.indexOf(parent)
+            if (at >= 0) return path.drop(at).sorted()
+            path += parent
+        }
+    }
+
+    // Said while one of them is still to be imported: nothing else would show that no entity holds it.
+    private fun keyCycles(
+        report: ImportReport,
+        auto: ImportReport,
+        schema: DbSchema,
+    ): List<String> {
+        val parents = parents(schema, schema.tables.filter { auto.table(it.name)!!.decision == IMPORT })
+        return rootless(parents)
+            .sorted()
+            .groupBy { loop(parents, it)!! }
+            .filterValues { tables -> tables.any { report.table(it)?.decision == IMPORT } }
+            .map { (cycle, tables) ->
+                val hanging = tables - cycle.toSet()
+                val others = if (hanging.isEmpty()) "" else " or for ${hanging.joinToString(", ")}, which share their key"
+                "${cycle.joinToString(" and ")}: their primary keys refer to each other, so none of them can be the root of a " +
+                    "record and no entity is proposed for them$others. Leave them all out (decision: skip), or drop one of these " +
+                    "foreign keys and import again"
+            }
+    }
+
     private fun evidence(
         schema: DbSchema,
         root: String,
@@ -381,6 +421,7 @@ internal object ImportPlanner {
         column: DbColumn,
         prefix: String?,
         isPart: Boolean,
+        rootless: Set<String>,
     ): ReportColumn {
         val kind = input.schema.kind
         val entry =
@@ -405,7 +446,7 @@ internal object ImportPlanner {
             }
 
             link != null -> {
-                reference(input, report, entry, link)
+                reference(input, report, entry, link, rootless)
             }
 
             type == null -> {
@@ -478,29 +519,41 @@ internal object ImportPlanner {
         report: ImportReport,
         entry: ReportColumn,
         link: DbForeignKey,
+        rootless: Set<String>,
     ) {
         val own = link.schema == input.schema.schema
         val target = if (own) report.table(link.table) else null
         val earlier = input.earlier[if (own) link.table else link.schema + "." + link.table]
         val single = link.columns.size == 1
         val onKey = single && target?.key?.column == link.referencedColumns[0]
-        if (single && target?.decision == IMPORT && onKey) {
+        // A table without an entity gives nothing to refer to.
+        val usable = target?.decision == IMPORT && link.table !in rootless
+        if (single && usable && onKey) {
             entry.use = REFERENCE
             entry.references = ReportReference(link.table)
-        } else if (single && earlier != null) {
+        } else if (single && earlier?.entity != null) {
             entry.use = REFERENCE
             entry.references = ReportReference(link.table, earlier.module, earlier.entity)
         } else {
-            val why =
-                when {
-                    !single -> "a foreign key over several columns"
-                    target?.decision == IMPORT -> "it refers to a column that is not the primary key"
-                    else -> "it refers to a table that is not imported (import that table too to get a reference)"
-                }
+            val why = whyNoReference(single, usable, earlier, target)
             entry.use = SKIP
             entry.reason = "foreign key to ${link.table}: $why; its value is the other application's key and is not shown"
         }
     }
+
+    private fun whyNoReference(
+        single: Boolean,
+        usable: Boolean,
+        earlier: EarlierTable?,
+        target: ReportTable?,
+    ): String =
+        when {
+            !single -> "a foreign key over several columns"
+            usable -> "it refers to a column that is not the primary key"
+            earlier != null -> "the module ${earlier.module} has no entity over every row of that table"
+            target?.decision == IMPORT -> "no entity is proposed for that table"
+            else -> "it refers to a table that is not imported (import that table too to get a reference)"
+        }
 
     private fun adoption(
         schema: DbSchema,
@@ -596,17 +649,47 @@ internal object ImportPlanner {
             own?.root
                 ?: report.entities.find { entity -> entity.optionalParts.any { it.table == name } }?.root
                 ?: throw ImportException("the description makes \"$name\" a part, but it does not share the key of another table")
-        if (own != null) {
-            report.entities.remove(own)
-            report.entities.filter { it.root == root && !it.rootOnly && name !in it.requiredParts }.forEach { sibling ->
-                sibling.optionalParts += ReportPart(table = name)
-                sibling.optionalParts.sortBy { it.table }
-            }
-        }
+        if (own != null) makeOptional(report, own, name)
         report.entities.flatMap { it.optionalParts }.filter { it.table == name }.forEach {
             it.chosenBy = part.chosenBy
             it.value = part.value
         }
+    }
+
+    // The table stops being required: the other entities of the record get it as an optional part, with the parts its
+    // own entity had. Without another one, the entity over the root takes it, so that the table never belongs to none.
+    private fun makeOptional(
+        report: ImportReport,
+        own: ReportEntity,
+        name: String,
+    ) {
+        report.entities.remove(own)
+        val targets = report.entities.filter { it.root == own.root && !it.rootOnly && name !in it.requiredParts }
+        targets
+            .ifEmpty { listOf(overTheRoot(report, own, name)) }
+            .forEach { target ->
+                (own.optionalParts.map { it.table } + name).filterNot { it in target.allTables() }.forEach { table ->
+                    val part = own.optionalParts.find { it.table == table }
+                    target.optionalParts += ReportPart(table, part?.chosenBy, part?.value)
+                }
+                target.optionalParts.sortBy { it.table }
+            }
+    }
+
+    private fun overTheRoot(
+        report: ImportReport,
+        own: ReportEntity,
+        name: String,
+    ): ReportEntity {
+        val whole =
+            report.entities.find { it.root == own.root && it.rootOnly }
+                ?: own.also {
+                    it.requiredParts = it.requiredParts - name
+                    report.entities.add(it)
+                }
+        whole.rootOnly = false
+        whole.note = null
+        return whole
     }
 
     // The code of a value in a column's list, added in its place when the list has none.
@@ -633,7 +716,7 @@ internal object ImportPlanner {
         previous: ImportReport,
         auto: ImportReport,
         now: ImportReport,
-        chosen: Collection<String>?,
+        input: PlanInput,
     ): ImportReport {
         if (previous.database != now.database || previous.schema != now.schema) {
             throw ImportException(
@@ -653,7 +736,15 @@ internal object ImportPlanner {
 
         now.tables.forEach { table ->
             val was = previous.table(table.table) ?: return@forEach
-            mergeTable(was, auto.table(table.table)!!, table, chosen)
+            val generated =
+                input.schema.tables
+                    .find { it.name == table.table }
+                    ?.columns
+                    ?.filter { it.computed || it.identity }
+                    ?.map { it.name }
+                    .orEmpty()
+                    .toSet()
+            mergeTable(was, auto.table(table.table)!!, table, input.chosen, generated)
         }
 
         mergeEntities(previous, auto, now)
@@ -668,6 +759,7 @@ internal object ImportPlanner {
         proposed: ReportTable,
         table: ReportTable,
         chosen: Collection<String>?,
+        generated: Set<String>,
     ) {
         // A table the owner skipped stays skipped; --tables chooses anew, and a reason of Eolent's own that no longer
         // holds goes away.
@@ -680,10 +772,44 @@ internal object ImportPlanner {
         // old report.
         if (was.adoption?.version == "absent" && table.adoption?.version == "add") table.adoption!!.version = "absent"
 
+        // A table that is left out keeps what the owner answered, for when it is imported again.
+        if (table.columns.isEmpty() && was.columns.isNotEmpty()) {
+            table.columns = was.columns
+            table.adoption = was.adoption
+            return
+        }
+
         table.columns.forEach { column ->
             val before = was.columns.find { it.column == column.column }
             val suggested = proposed.columns.find { it.column == column.column }
-            if (before != null && suggested != null) mergeColumn(before, suggested, column)
+            if (before != null && suggested != null) {
+                refuse(table.table, before, suggested, was.key, column.column in generated)
+                mergeColumn(before, suggested, column)
+            }
+        }
+    }
+
+    // What the database decides: the key cannot be left out or be a field, and what it computes cannot be written.
+    @Suppress("ComplexCondition", "ThrowsCount") // The rules as eolent-dotnet has them, so that a change of one is found in the same place.
+    private fun refuse(
+        table: String,
+        before: ReportColumn,
+        suggested: ReportColumn,
+        key: ReportKey?,
+        generated: Boolean,
+    ) {
+        val column = "$table.${before.column}"
+        val unsupported = before.use == SKIP && before.reason?.startsWith("the type ") == true
+        if (suggested.use == KEY && before.use != KEY && (key == null || key.column == before.column) && !unsupported) {
+            throw ImportException(
+                "$column is the key of the table and cannot have use \"${before.use}\": set it back to \"key\", or leave the " +
+                    "whole table out (decision: skip)",
+            )
+        }
+        if (generated && suggested.use == READ_ONLY && before.use == FIELD) {
+            throw ImportException(
+                "$column is ${suggested.reason}, so it cannot be a writable field: set its use to \"readOnly\" or \"skip\"",
+            )
         }
     }
 
@@ -787,6 +913,7 @@ internal object ImportPlanner {
     /** What follows from the answers: entities that lost a table, what stands against writing, the space, the grants and the risks. */
     private fun finish(
         report: ImportReport,
+        auto: ImportReport,
         input: PlanInput,
     ) {
         val schema = input.schema
@@ -816,6 +943,8 @@ internal object ImportPlanner {
             .forEach { root -> schema.rowsWithoutPart[root]?.let { report.table(root)!!.rowsWithoutPart = it } }
 
         problems += entityProblems(report)
+        problems += keyCycles(report, auto, schema)
+        problems += hiddenRows(report, schema)
         notes(report, schema)
         problems +=
             report.entities
@@ -915,6 +1044,18 @@ internal object ImportPlanner {
             }
         }
 
+    private fun hiddenRows(
+        report: ImportReport,
+        schema: DbSchema,
+    ): List<String> =
+        schema.tables
+            .filter { it.rowSecurity && report.table(it.name)!!.decision == IMPORT }
+            .sortedBy { it.name }
+            .map {
+                "${it.name}: row-level security shows this database user only some of the rows, so the counts and codes may be " +
+                    "incomplete. Import as a user that sees every row, or leave the table out (decision: skip)"
+            }
+
     // The note is Eolent's own question about a record over several tables, asked while it is open.
     private fun notes(
         report: ImportReport,
@@ -989,15 +1130,19 @@ internal object ImportPlanner {
         report.tables.filter { it.decision == IMPORT }.flatMap { table ->
             val found = schema.tables.first { it.name == table.table }
             listOfNotNull(
-                "${table.table}: $IDENTIFIER is there already and the adoption of this module did not add it. It is used as it is."
-                    .takeIf {
-                        table.adoption!!.identifier == "present" &&
-                            !AdoptionMarks.addedIdentifier(schema.kind, found, report.module)
-                    },
-                "${table.table}: $VERSION is there already and the adoption of this module did not add it. It is used as it is."
-                    .takeIf { table.adoption!!.version == "reuse:$VERSION" },
+                usedAsItIs(table.table, IDENTIFIER).takeIf {
+                    table.adoption!!.identifier == "present" &&
+                        !AdoptionMarks.addedIdentifier(schema.kind, found, report.module)
+                },
+                usedAsItIs(table.table, VERSION).takeIf { table.adoption!!.version == "reuse:$VERSION" },
             )
         }
+
+    private fun usedAsItIs(
+        table: String,
+        column: String,
+    ) = "$table: $column is there already and the adoption of this module did not add it. It is used as it is, and the " +
+        "rollback script does not touch it."
 
     private fun space(report: ImportReport): ReportSpace {
         val tables =

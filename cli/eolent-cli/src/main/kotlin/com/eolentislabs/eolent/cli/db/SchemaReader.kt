@@ -58,8 +58,10 @@ internal abstract class SchemaReader(
         readable.filterNot { it.rows >= EXACT_COUNT_BELOW }.forEach { table ->
             val counted =
                 attempt {
-                    table.rows = count("SELECT COUNT(*) FROM " + table(table.name))
-                    table.rowsExact = true
+                    val visible = count("SELECT COUNT(*) FROM " + table(table.name))
+                    // Under row-level security the count is of the visible rows only; the estimate is of all of them.
+                    table.rows = if (table.rowSecurity) maxOf(table.rows, visible) else visible
+                    table.rowsExact = !table.rowSecurity
                 }
             if (!counted) {
                 result.notes += "${table.name}: the rows could not be counted"

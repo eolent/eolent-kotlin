@@ -4,6 +4,7 @@ postgresql 18.7, schema `Odd Schema`. Written by `eolent db import`: do not edit
 
 ## To answer
 
+- a_cycle and b_cycle: their primary keys refer to each other, so none of them can be the root of a record and no entity is proposed for them. Leave them all out (decision: skip), or drop one of these foreign keys and import again
 - `compatibility.insertsWithoutColumnList` (safe or breaks): Does any code insert without a column list (INSERT INTO t VALUES (...)) or read by column position (SELECT * mapped by index)? A new column breaks both.
 - `compatibility.ormDropsUnknownColumns` (safe or breaks): Does the other application's ORM compare its model with the database and drop or refuse columns it does not know (schema update, push or validate at deploy)?
 - `compatibility.copiesByPosition` (safe or breaks): Does any report, ETL job or replication copy these tables by column position or with a fixed column list?
@@ -143,4 +144,4 @@ GRANT SELECT ON "Odd Schema"."tbl_Äpfel" TO eolent_app;
 - The version is PostgreSQL's xmin: every update changes it, also one that changes nothing (a needless 412), and a dump and restore gives every row a new one.
 - These tables have triggers, which the fill fires: tbl_members (trg).
 - Check constraints are not translated into validation rules; the database refuses the value and the request fails.
-- tbl_members: eolent_id is there already and the adoption of this module did not add it. It is used as it is.
+- tbl_members: eolent_id is there already and the adoption of this module did not add it. It is used as it is, and the rollback script does not touch it.

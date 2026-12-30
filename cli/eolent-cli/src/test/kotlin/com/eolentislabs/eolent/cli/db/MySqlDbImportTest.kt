@@ -252,6 +252,110 @@ class MySqlDbImportTest {
         assertTrue("no database" in run.output, run.output)
     }
 
+    private fun sql(vararg statements: String) = statements.forEach { execute("shop", it) }
+
+    @Test
+    fun `a reference to a root of an earlier module names the entity over it`() {
+        val shop = shop()
+        sql(
+            "CREATE TABLE addresses (address_id int PRIMARY KEY, party_id int NOT NULL, " +
+                "FOREIGN KEY (party_id) REFERENCES parties (party_id))",
+        )
+        val parties = "parties,party_companies,party_customers,party_persons,party_suppliers"
+        assertEquals(0, run.run(shop, "--module", "Catalog", "--driver", driver.toString(), "--tables", parties), run.output)
+        run.change("Catalog") { report ->
+            report.entities.removeAll { it.requiredParts == listOf("party_persons") }
+            report.entities.single { it.requiredParts == listOf("party_customers") }.optionalParts =
+                mutableListOf(ReportPart("party_persons", "kind", "P"))
+        }
+
+        import(shop)
+
+        val reference = run.report().column("addresses", "party_id").references!!
+        assertEquals("Catalog" to "Party", reference.module to reference.entity)
+        assertEquals("imported by the module Catalog", run.report().table("party_persons")!!.reason)
+    }
+
+    @Test
+    fun `a table described as a part stays with an entity`() {
+        val shop = shop()
+        listOf(listOf("party_persons"), listOf("party_companies", "party_persons")).forEach { parts ->
+            val described = parts.joinToString(", ") { """"$it": {"partOf": {"chosenBy": "kind", "value": "${it[6].uppercase()}"}}""" }
+            folder.resolve("describe.json").toFile().writeText("""{"tables": {$described}}""")
+            folder.resolve("import").toFile().deleteRecursively()
+
+            import(shop, "--tables", (listOf("parties") + parts).joinToString(","), "--describe", "describe.json")
+
+            val entity = run.report().entities.single()
+            assertEquals(Triple("Party", "parties", false), Triple(entity.name, entity.root, entity.rootOnly))
+            assertEquals(parts, entity.optionalParts.map { it.table })
+        }
+    }
+
+    @Test
+    fun `a table that --tables leaves out keeps the owner's answers`() {
+        val shop = shop()
+        import(shop)
+        run.change { report ->
+            report.column("products", "sku").use = "skip"
+            report.column("products", "name").property = "title"
+        }
+        import(shop, "--tables", "categories")
+
+        import(shop, "--tables", "categories,products")
+
+        assertEquals("skip", run.report().column("products", "sku").use)
+        assertEquals("title", run.report().column("products", "name").property)
+    }
+
+    @Test
+    fun `tables whose keys refer to each other are reported`() {
+        val database = database("legacy", "quirks.mysql.sql").also { execute("", "DROP DATABASE legacy; CREATE DATABASE legacy") }
+        listOf(
+            "CREATE TABLE a_side (id int PRIMARY KEY)",
+            "CREATE TABLE b_side (id int PRIMARY KEY, FOREIGN KEY (id) REFERENCES a_side (id))",
+            "ALTER TABLE a_side ADD FOREIGN KEY (id) REFERENCES b_side (id)",
+        ).forEach { execute("legacy", it) }
+
+        import(database)
+
+        val problem = run.report().problems.single()
+        assertTrue(problem.startsWith("a_side and b_side: their primary keys refer to each other"), problem)
+        assertEquals(emptyList(), run.report().entities.map { it.root })
+    }
+
+    @Test
+    fun `what the database decides cannot be answered otherwise`() {
+        val shop = shop()
+        sql(
+            "CREATE TABLE things (id int PRIMARY KEY, price int NOT NULL, seq int AUTO_INCREMENT UNIQUE, " +
+                "total int GENERATED ALWAYS AS (price * 2) STORED)",
+        )
+        import(shop)
+        val first = run.read()
+
+        listOf("total" to "field", "seq" to "field", "id" to "skip", "id" to "field").forEach { (column, use) ->
+            run.change { it.column("things", column).use = use }
+            val edited = run.read()
+
+            assertEquals(1, run.run(shop, "--module", "Shop", "--driver", driver.toString()), run.output)
+
+            assertTrue("things.$column" in run.output, run.output)
+            assertEquals(edited, run.read())
+            run.put("Shop.import.json", first)
+        }
+    }
+
+    @Test
+    fun `an index of the adoption's name on another column does not make eolent_id the adoption's`() {
+        val shop = shop()
+        sql("ALTER TABLE categories ADD eolent_id binary(16)", "CREATE UNIQUE INDEX categories_eolent_id_uq ON categories (name)")
+
+        assertEquals(1, run.run(shop, "--module", "Shop", "--driver", driver.toString()), run.output)
+
+        assertTrue("no mark of this adoption" in run.output, run.output)
+    }
+
     private companion object {
         const val PORT = 3306
         val container: MySQLContainer by lazy { MySQLContainer(TestDatabase.image).also { it.start() } }

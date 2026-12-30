@@ -167,16 +167,23 @@ internal class DbImport(
             val report = ReportJson.read(file.readText(), file.toString())
             if (report.module == module || report.database != schema.kind.provider) return@forEach
             report.tables.filter { it.decision == ImportReport.IMPORT }.forEach { table ->
-                val entity =
-                    report.entities.find { !it.rootOnly && it.ownTable() == table.table }
-                        ?: report.entities.find { it.root == table.table }
-                if (entity != null) {
-                    val name = if (report.schema == schema.schema) table.table else report.schema + "." + table.table
-                    tables.putIfAbsent(name, EarlierTable(report.module, entity.name))
-                }
+                val name = if (report.schema == schema.schema) table.table else report.schema + "." + table.table
+                tables.putIfAbsent(name, EarlierTable(report.module, entityOf(report, table.table)?.name))
             }
         }
         return tables
+    }
+
+    // The entity whose rows are exactly this table's: the one that ends there, or, for a root, the one over it alone or
+    // without a required part. A table without one is imported all the same, and cannot be referred to.
+    private fun entityOf(
+        report: ImportReport,
+        table: String,
+    ): ReportEntity? {
+        val usable = report.usable()
+        return usable.find { it.requiredParts.lastOrNull() == table }
+            ?: usable.find { it.root == table && it.rootOnly }
+            ?: usable.find { it.root == table && it.requiredParts.isEmpty() }
     }
 
     // The report is what the command is for and is made anew from the database and the answers, so it is written over.

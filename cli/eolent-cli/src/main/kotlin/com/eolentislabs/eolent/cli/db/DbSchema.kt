@@ -41,6 +41,9 @@ internal class DbTable(
     var bytes = 0L
     var comment: String? = null
 
+    /** PostgreSQL only: row-level security applies to the user that reads, so it may see only some of the rows. */
+    var rowSecurity = false
+
     /** Why the reader cannot import such a table at all (partitioned, foreign); null when it can. */
     var unsupported: String? = null
 

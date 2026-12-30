@@ -61,6 +61,7 @@ internal class PostgreSqlSchemaReader(
             val table = DbTable(name)
             table.rows = maxOf(it.getDouble(ESTIMATE), -1.0).toLong()
             table.comment = it.getString(COMMENT)
+            table.rowSecurity = it.getBoolean(ROW_SECURITY)
             table.unsupported =
                 when (kind) {
                     "p" -> "a partitioned table"
@@ -146,10 +147,11 @@ internal class PostgreSqlSchemaReader(
 
         const val TABLES =
             "SELECT c.relname, c.relkind::text, c.reltuples::float8, pg_catalog.obj_description(c.oid, 'pg_class'), " +
-                "c.relispartition FROM pg_catalog.pg_class c"
+                "c.relispartition, pg_catalog.row_security_active(c.oid) FROM pg_catalog.pg_class c"
         const val ESTIMATE = 3
         const val COMMENT = 4
         const val PARTITION = 5
+        const val ROW_SECURITY = 6
 
         const val SIZE = "SELECT pg_catalog.pg_total_relation_size(c.oid) FROM pg_catalog.pg_class c"
 
