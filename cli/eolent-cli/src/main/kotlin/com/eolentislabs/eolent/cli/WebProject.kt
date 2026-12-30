@@ -393,6 +393,13 @@ internal class WebCommand(
         val arguments =
             listOf("--web", WEB, "--name", app.name, "--eolent-version", tool.kitVersion, "--api-url", API_URL, "--auth", auth)
         val (steps, error) = tool.run("add", arguments, app.root)
+        // With the application's own tokens the login is the application's own; the identity module already answers me/access.
+        val login =
+            listOf(
+                "write the login, POST /api/v1/login, in your application: your accounts and passwords, so it is yours to write. " +
+                    "It answers {\"token\"} issued by OwnTokenIssuer for the person's principal id; list urn:eolent:own-token-issuer " +
+                    "in eolent.identity.sign-in.principal-id-issuers. $WEB/README.md says what the form sends and expects",
+            ).takeIf { auth == "own" }.orEmpty()
         val next =
             listOf(
                 "cd $WEB && npm install",
@@ -413,7 +420,7 @@ internal class WebCommand(
                         "deploy/.env: COMPOSE_PROFILES=web, WEB_CLIENT_ID and WEB_SCOPE    (Caddy serves the web project, see DEPLOYMENT.md)"
                     }
                 },
-            )
+            ) + login
         return Report("web add", ok = error == null, dryRun = false, steps = steps, error = error, next = next.takeIf { error == null })
     }
 
