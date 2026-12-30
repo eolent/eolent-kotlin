@@ -1,0 +1,199 @@
+package com.eolentislabs.eolent.load
+
+import com.networknt.schema.Schema
+import com.networknt.schema.SchemaRegistry
+import com.networknt.schema.SpecificationVersion
+import tools.jackson.core.JacksonException
+import tools.jackson.core.json.JsonReadFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+
+/** The mapping file of an application (hub `spec/load.md` section 3): JSON that may hold comments, valid against the hub's schema. */
+public class LoadMapping private constructor(
+    /** The short name of the old system, the first part of every legacy identifier. */
+    public val source: String,
+    /** The IANA zone of old moments that carry none. */
+    public val timeZone: String,
+    internal val secretColumns: List<String>,
+    internal val entries: List<MappingEntry>,
+    /** The parts of the mapping that this version of the load does not carry out; a mapping with one is refused. */
+    internal val parts: Set<String>,
+    internal val users: MappingUsers?,
+    internal val series: List<MappingSeries>,
+) {
+    public companion object {
+        private val mapper: JsonMapper =
+            JsonMapper
+                .builder()
+                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+                .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .build()
+
+        private val schema: Schema by lazy {
+            val stream =
+                LoadMapping::class.java.getResourceAsStream("load-mapping.schema.json")
+                    ?: error("The schema of the load mapping is missing from eolent-kernel-load.")
+            stream.use { SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(it) }
+        }
+
+        /** Reads a mapping and checks it against the schema. */
+        public fun parse(json: String): LoadMapping {
+            val root =
+                try {
+                    mapper.readTree(json)
+                } catch (
+                    @Suppress("SwallowedException") invalid: JacksonException,
+                ) {
+                    // Only the line: the message of the parser can repeat the text.
+                    throw LoadRefusedException(listOf("the mapping is not JSON (line ${invalid.location?.lineNr ?: 1})"))
+                }
+            val problems = schema.validate(root).map { "mapping ${it.instanceLocation}: ${it.message}" }.distinct()
+            if (problems.isNotEmpty()) throw LoadRefusedException(problems)
+            return LoadMapping(
+                source = root.get("source").asString(),
+                timeZone = root.get("timeZone").asString(),
+                secretColumns = root.strings("secretColumns"),
+                entries = root.items("entities").map(::entry),
+                parts = listOf("merge", "files", "history", "checks").filter { root.get(it) != null }.toSet(),
+                users = root.get("users")?.let(::users),
+                series =
+                    root.items("series").map { one ->
+                        MappingSeries(
+                            one.get("shape").asString(),
+                            one.items("fields").map { it.get("entity").asString() to it.get("field").asString() },
+                        )
+                    },
+            )
+        }
+
+        private fun users(node: JsonNode): MappingUsers =
+            MappingUsers(
+                from = node.get("from").asString(),
+                key = node.get("key").asString(),
+                signInName = node.text("signInName"),
+                email = node.get("email").asString(),
+                active = node.text("active"),
+            )
+
+        private fun entry(node: JsonNode): MappingEntry =
+            MappingEntry(
+                target = node.get("target").asString(),
+                from = node.get("from").asString(),
+                alias = node.text("alias"),
+                key = node.strings("key"),
+                joins =
+                    node
+                        .items(
+                            "join",
+                        ).map { LoadJoin(it.get("table").asString(), it.get("column").asString(), it.get("equals").asString()) },
+                query = node.text("query"),
+                where =
+                    node.items("where").map { condition ->
+                        MappingCondition(
+                            column = condition.get("column").asString(),
+                            equalTo = condition.get("equals")?.let(::scalar),
+                            among = condition.get("in")?.values()?.map(::scalar),
+                            empty = condition.get("empty")?.booleanValue(),
+                        )
+                    },
+                fields =
+                    node
+                        .get("fields")
+                        ?.properties()
+                        ?.associate { it.key to rule(it.value) }
+                        .orEmpty(),
+                later = node.strings("later"),
+            )
+
+        private fun rule(node: JsonNode): MappingRule =
+            MappingRule(
+                column = node.text("column"),
+                columns = node.get("columns")?.values()?.map { it.asString() },
+                value = node.get("value")?.let(::scalar),
+                sum = node.get("sum")?.values()?.map { it.asString() },
+                join = node.get("join")?.values()?.map { it.asString() },
+                separator = node.text("separator"),
+                first = node.get("first")?.values()?.map { it.asString() },
+                ref = node.text("ref"),
+                table = node.text("table"),
+                user = node.text("user"),
+                map = node.get("map")?.properties()?.associate { it.key to scalar(it.value) },
+                otherwise = node.get("else")?.let(::scalar),
+                transform = node.text("transform"),
+                default = node.get("default")?.let(::scalar),
+                round = node.get("round")?.booleanValue() ?: false,
+                keepEmpty = node.get("keepEmpty")?.booleanValue() ?: false,
+            )
+
+        private fun JsonNode.text(name: String): String? = get(name)?.asString()
+
+        private fun JsonNode.items(name: String): List<JsonNode> = get(name)?.values()?.toList().orEmpty()
+
+        private fun JsonNode.strings(name: String): List<String> = items(name).map { it.asString() }
+
+        // A value of the mapping: a text, a truth value or a number.
+        private fun scalar(node: JsonNode): Any =
+            when {
+                node.isString -> node.asString()
+                node.isBoolean -> node.booleanValue()
+                else -> node.decimalValue()
+            }
+    }
+}
+
+internal class MappingEntry(
+    val target: String,
+    val from: String,
+    val alias: String?,
+    val key: List<String>,
+    val joins: List<LoadJoin>,
+    val query: String?,
+    val where: List<MappingCondition>,
+    val fields: Map<String, MappingRule>,
+    val later: List<String>,
+) {
+    /** The name in legacy identifiers. */
+    val name: String get() = alias ?: from
+}
+
+internal class MappingCondition(
+    val column: String,
+    val equalTo: Any?,
+    val among: List<Any>?,
+    val empty: Boolean?,
+)
+
+internal class MappingRule(
+    val column: String?,
+    val columns: List<String>?,
+    val value: Any?,
+    val sum: List<String>?,
+    val join: List<String>?,
+    val separator: String?,
+    val first: List<String>?,
+    val ref: String?,
+    val table: String?,
+    val user: String?,
+    val map: Map<String, Any>?,
+    val otherwise: Any?,
+    val transform: String?,
+    val default: Any?,
+    val round: Boolean,
+    val keepEmpty: Boolean,
+)
+
+internal class MappingUsers(
+    val from: String,
+    val key: String,
+    val signInName: String?,
+    val email: String,
+    val active: String?,
+)
+
+internal class MappingSeries(
+    val shape: String,
+    /** Entity and field of each. */
+    val fields: List<Pair<String, String>>,
+)

@@ -1,0 +1,172 @@
+package com.eolentislabs.eolent.load
+
+import com.eolentislabs.eolent.data.DepartmentOwnedEntity
+import com.eolentislabs.eolent.data.PersonOwnedEntity
+import com.eolentislabs.eolent.data.SoftDeletable
+import com.eolentislabs.eolent.data.SoftDeleteViews
+import com.eolentislabs.eolent.kernel.loading.LoadRowException
+import com.eolentislabs.eolent.kernel.loading.LoadScope
+import jakarta.persistence.EntityManager
+import org.hibernate.engine.spi.SessionFactoryImplementor
+import org.hibernate.event.service.spi.EventListenerRegistry
+import org.hibernate.event.spi.EventType
+import org.hibernate.event.spi.PostUpdateEvent
+import org.hibernate.event.spi.PostUpdateEventListener
+import org.hibernate.event.spi.PreInsertEvent
+import org.hibernate.event.spi.PreInsertEventListener
+import org.hibernate.event.spi.PreUpdateEvent
+import org.hibernate.event.spi.PreUpdateEventListener
+import org.hibernate.metamodel.mapping.AttributeMapping
+import org.hibernate.metamodel.mapping.EmbeddableValuedModelPart
+import org.hibernate.metamodel.mapping.SelectableMapping
+import org.hibernate.persister.entity.EntityPersister
+import java.math.BigDecimal
+import java.util.Collections
+import java.util.UUID
+import java.util.WeakHashMap
+import kotlin.reflect.KClass
+
+/** A record as the load sees it. */
+internal class RecordState(
+    /** The value of the entity's `@Version`; null for an entity without one, which no load ever writes again. */
+    val version: String?,
+    val deleted: Boolean,
+    /** An owned record that has neither an owner nor a department. */
+    val unowned: Boolean,
+)
+
+/** What the load asks the application's data model and records. */
+internal class LoadRecords(
+    private val em: EntityManager,
+) {
+    private val factory: SessionFactoryImplementor
+        get() = em.entityManagerFactory.unwrap(SessionFactoryImplementor::class.java)
+
+    private fun persister(type: KClass<*>): EntityPersister? = factory.mappingMetamodel.findEntityDescriptor(type.java)
+
+    /** Whether the data model has the entity [type] with a UUID as its id. */
+    fun hasUuidKey(type: KClass<*>): Boolean = persister(type)?.identifierType?.returnedClass == UUID::class.java
+
+    /** The decimal places of the column of [property], when the entity fixes them. */
+    fun scale(
+        type: KClass<*>,
+        property: String,
+    ): Int? {
+        val column = persister(type)?.findAttributeMapping(property) as? SelectableMapping ?: return null
+        return column.scale.takeIf { column.precision != null }
+    }
+
+    fun has(
+        type: KClass<*>,
+        property: String,
+    ): Boolean = persister(type)?.findAttributeMapping(property) != null
+
+    /** The value of [property] of every record, the deleted ones included. Call it inside a unit of work. */
+    fun values(
+        type: KClass<*>,
+        property: String,
+        row: (UUID, Any) -> Unit,
+    ) {
+        val persister = checkNotNull(persister(type))
+        val entity = factory.jpaMetamodel.entity(type.java).name
+        SoftDeleteViews.including(em) {
+            // Both names are of the data model, never of the mapping's text.
+            em
+                .createQuery("select e.${persister.identifierPropertyName}, e.$property from $entity e", Array<Any?>::class.java)
+                .resultStream
+                .use { rows -> rows.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } } }
+        }
+    }
+
+    /** The records with these ids, the deleted ones included. Call it inside a unit of work. */
+    fun read(
+        type: KClass<*>,
+        ids: Collection<UUID>,
+    ): Map<UUID, RecordState> {
+        val persister = checkNotNull(persister(type))
+        return ids
+            .distinct()
+            .mapNotNull { id ->
+                val row = SoftDeleteViews.including(em) { em.find(type.java, id) } ?: return@mapNotNull null
+                id to
+                    RecordState(
+                        version = if (persister.isVersioned) persister.getVersion(row)?.toString() else null,
+                        deleted = (row as? SoftDeletable)?.deletion?.isDeleted == true,
+                        unowned =
+                            (row is PersonOwnedEntity && row.ownerUserId == null) ||
+                                (row is DepartmentOwnedEntity && row.departmentId == null),
+                    )
+            }.toMap()
+    }
+
+    /** Makes sessions of this application tell a load what they write: see [Listener]. */
+    fun listen() {
+        val factory = factory
+        if (!installed.add(factory)) return
+        val registry = checkNotNull(factory.serviceRegistry.getService(EventListenerRegistry::class.java))
+        registry.getEventListenerGroup(EventType.PRE_INSERT).appendListener(Listener)
+        registry.getEventListenerGroup(EventType.PRE_UPDATE).appendListener(Listener)
+        registry.getEventListenerGroup(EventType.POST_UPDATE).appendListener(Listener)
+    }
+
+    // Inside a load only: a number with more decimal places than its column keeps would be rounded by the database
+    // without a word, and the version of a record that a write changed is noted for the load map.
+    private object Listener : PreInsertEventListener, PreUpdateEventListener, PostUpdateEventListener {
+        override fun onPreInsert(event: PreInsertEvent): Boolean {
+            if (LoadScope.isActive) checkPlaces(event.persister, event.state)
+            return false
+        }
+
+        override fun onPreUpdate(event: PreUpdateEvent): Boolean {
+            if (LoadScope.isActive) checkPlaces(event.persister, event.state)
+            return false
+        }
+
+        override fun onPostUpdate(event: PostUpdateEvent) {
+            val scope = LoadScope.current ?: return
+            val version = event.persister.versionMapping ?: return
+            val id = event.id as? UUID ?: return
+            val at = version.versionAttribute.stateArrayPosition
+            val from = event.oldState?.get(at)?.toString() ?: return
+            val to = event.state[at]?.toString() ?: return
+            scope.change(id, from, to)
+        }
+
+        override fun requiresPostCommitHandling(persister: EntityPersister): Boolean = false
+
+        private fun checkPlaces(
+            persister: EntityPersister,
+            state: Array<Any?>,
+        ) {
+            val attributes = persister.attributeMappings
+            for (i in 0 until attributes.size()) {
+                check(attributes.get(i), state[i], attributes.get(i).attributeName)
+            }
+        }
+
+        private fun check(
+            attribute: AttributeMapping,
+            value: Any?,
+            path: String,
+        ) {
+            if (value == null) return
+            if (attribute is EmbeddableValuedModelPart) {
+                val embeddable = attribute.embeddableTypeDescriptor
+                val values = embeddable.getValues(value)
+                for (i in 0 until embeddable.attributeMappings.size()) {
+                    val inner = embeddable.attributeMappings.get(i)
+                    check(inner, values[i], "$path/${inner.attributeName}")
+                }
+            } else if (value is BigDecimal) {
+                val column = attribute as? SelectableMapping ?: return
+                // Only a column whose entity says its places.
+                val scale = column.scale.takeIf { column.precision != null } ?: return
+                if (value.stripTrailingZeros().scale() > scale) throw LoadRowException(Codes.INVALID, path)
+            }
+        }
+    }
+
+    private companion object {
+        val installed: MutableSet<Any> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
+    }
+}

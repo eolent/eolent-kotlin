@@ -73,6 +73,32 @@ class ImportTest {
     private fun hasImport(entity: String) = source("api", "${entity}Import").exists()
 
     @Test
+    fun `a row names the department of a record that a department owns, also with import add`() {
+        vendors()
+        add("Claim", "--field", "subject:string:required", "--owned", "department", "--import")
+        add("Ticket", "--field", "subject:string:required", "--owned", "department")
+        val added = ok("import", "add", "Buying", "--entity", "Ticket")
+        for (entity in listOf("Claim", "Ticket")) {
+            val code = source("api", "${entity}Import").readText()
+            assertTrue("ImportReferences.department(\n                        \"Buying.${entity}s.WriteAll\"," in code, code)
+            assertTrue("departments: ObjectProvider<DepartmentNames>," in code, code)
+            val test = app.resolve("src/test/kotlin/com/example/tickets/${entity}sImportTest.kt").readText()
+            assertTrue("\"department\" to namedDepartment()" in test, test)
+            assertFalse("\"departmentId\" to" in test.substringAfter("private fun row()").substringBefore("\n"), test)
+        }
+        assertTrue(added["next"].any { "by \"department\": its name" in it.asString() }, added.toString())
+    }
+
+    @Test
+    fun `an entity with a field department of its own keeps departmentId in a row, and is told so`() {
+        vendors()
+        val report = add("Claim", "--field", "department:string", "--owned", "department", "--import")
+        val code = source("api", "ClaimImport").readText()
+        assertFalse("ImportReferences" in code, code)
+        assertTrue(report["next"].any { "has a field department of its own" in it.asString() }, report.toString())
+    }
+
+    @Test
     fun `--import writes the operation, the permission, the manifest, the definition and a test`() {
         vendors()
         add(

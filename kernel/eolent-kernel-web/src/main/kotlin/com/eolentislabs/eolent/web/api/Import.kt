@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.web.api
 
+import com.eolentislabs.eolent.kernel.access.DepartmentNames
+import com.eolentislabs.eolent.kernel.access.RecordScopes
 import com.eolentislabs.eolent.web.openapi.ApiNotNull
 import com.fasterxml.jackson.annotation.JsonInclude
 
@@ -65,6 +67,32 @@ public class ImportReference(
     init {
         require(textProperty != idProperty && textProperty.isNotEmpty()) { "A reference property ends in Id: $idProperty" }
     }
+}
+
+/** References that every module names the same way. */
+public object ImportReferences {
+    /**
+     * `departmentId` of a record owned by a department, which a row may give as `department`, the name: among the
+     * departments the caller may name, as for a create (the caller's own, or all with [writeAll], the entity's
+     * permission). Any other name is `Eolent.Validation.UnknownValue`, and so is every name with [DepartmentNames.NONE].
+     */
+    public fun department(
+        writeAll: String,
+        departments: DepartmentNames,
+    ): ImportReference =
+        ImportReference(
+            "departmentId",
+            find = { names ->
+                val scope = RecordScopes.current
+                if (scope == null) {
+                    emptyList()
+                } else {
+                    departments
+                        .findActive(names, scope.departmentIds.takeUnless { scope.holds(writeAll) })
+                        .map { ImportMatch(it.name, it.id) }
+                }
+            },
+        )
 }
 
 public data class ImportMatch(

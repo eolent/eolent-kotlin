@@ -34,6 +34,12 @@ public interface DepartmentStore {
 
     public fun count(): Int
 
+    /** The active departments whose normalized name is one of [normalizedNames]; with [among] only those ids. One query. */
+    public fun findActiveByNames(
+        normalizedNames: List<String>,
+        among: Set<UUID>?,
+    ): List<Department>
+
     /** A name another department of the tenant has is a unique violation of [NAME_CONSTRAINT]. */
     public fun add(department: Department)
 

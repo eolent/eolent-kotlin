@@ -3,6 +3,8 @@ package com.eolentislabs.eolent.identity.application
 import com.eolentislabs.eolent.identity.domain.Department
 import com.eolentislabs.eolent.identity.domain.Principal
 import com.eolentislabs.eolent.kernel.access.DepartmentMembership
+import com.eolentislabs.eolent.kernel.access.DepartmentNames
+import com.eolentislabs.eolent.kernel.access.NamedDepartment
 import com.eolentislabs.eolent.kernel.audit.AuditChanges
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
@@ -278,6 +280,19 @@ public class IdentityDepartmentMembership(
         cache.put(tenant, userId, found, generation)
         return found
     }
+}
+
+/** The kernel's departments by name (hub spec/import.md section 4), compared as their stored normalised form. */
+public class IdentityDepartmentNames(
+    private val departments: DepartmentStore,
+) : DepartmentNames {
+    override fun findActive(
+        names: List<String>,
+        among: Set<UUID>?,
+    ): List<NamedDepartment> =
+        departments
+            .findActiveByNames(names.map(Department::normalize).distinct(), among)
+            .map { NamedDepartment(it.id, it.name) }
 }
 
 /** The checks of the department requests that need no data. */

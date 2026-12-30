@@ -18,6 +18,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.jobs.HolidayKind
 import com.eolentislabs.eolent.kernel.jobs.JobTrigger
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.manifest.ManifestJob
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
@@ -104,6 +105,8 @@ public class JobService(
         require(host == (tenantId == null)) {
             "The job \"$job\" is ${manifest.tenancy.wireName}; start it ${if (host) "without" else "in"} a tenant."
         }
+        // A load of old data queues no run (hub spec/load.md section 6).
+        if (LoadScope.isActive) return UUID.randomUUID()
         return insert(manifest, tenantId, JobTrigger.CODE, null) {}.id
     }
 
