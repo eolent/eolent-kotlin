@@ -77,7 +77,7 @@ internal data class EntityField(
 
         // A field's name goes into Kotlin code unescaped, and its column into SQL unquoted: names that are keywords there
         // would generate an application that does not build or a migration that does not run.
-        private val KOTLIN_KEYWORDS =
+        val KOTLIN_KEYWORDS =
             (
                 "as break class continue do else false for fun if in interface is null object package return super this " +
                     "throw true try typealias typeof val var when while"

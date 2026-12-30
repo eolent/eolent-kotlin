@@ -94,7 +94,7 @@ class McpServerTest {
         val json = JacksonMcpJsonMapper(mapper)
         val served = mapper.readTree(json.writeValueAsString(server().tools()))
         assertEquals(contract(hub), contract(served))
-        assertEquals(19, served.size())
+        assertEquals(20, served.size())
         val withDatabase = server(allowDatabase = true).tools().map { it.name() }
         assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
         val (refused, _) = call("apply_migrations")
@@ -150,6 +150,22 @@ class McpServerTest {
         )
         val (againError, _) = call("soft_delete_entity", mapOf("module" to "Tracker", "entity" to "Note"))
         assertFalse(againError)
+    }
+
+    @Test
+    fun `add_import and the import argument run the command line's import`() {
+        val (made, module) = call("add_module", mapOf("name" to "Tracker", "entity" to "Project", "import" to true))
+        assertFalse(made, module.toString())
+        assertFalse(call("add_entity", mapOf("entity" to "Note", "module" to "Tracker", "import" to false)).first)
+        val operations = { entity: String ->
+            call("list_operations", mapOf("entity" to entity)).second!!["operations"].toList().map { it["operationId"].asString() }
+        }
+        assertTrue("trackerProjectsImport" in operations("Project"))
+        assertFalse("trackerNotesImport" in operations("Note"))
+        val (error, report) = call("add_import", mapOf("module" to "Tracker", "entity" to "Note"))
+        assertFalse(error, report.toString())
+        assertTrue("trackerNotesImport" in operations("Note"))
+        assertTrue(call("add_import", mapOf("module" to "Tracker")).first)
     }
 
     @Test
@@ -517,7 +533,7 @@ class McpServerTest {
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
         stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
         assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
-        assertEquals(19, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(20, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
             process.errorStream
