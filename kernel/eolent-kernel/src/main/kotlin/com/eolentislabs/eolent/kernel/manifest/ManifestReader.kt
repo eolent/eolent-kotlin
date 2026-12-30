@@ -281,6 +281,7 @@ private fun entity(node: JsonNode) =
         softDelete = node.get("softDelete")?.booleanValue() ?: false,
         auditing = node.get("auditing")?.booleanValue() ?: true,
         import = node.get("import")?.booleanValue() ?: false,
+        linesOf = node.textOrNull("linesOf"),
         auditReads = node.get("auditReads")?.booleanValue() ?: false,
         sensitiveProperties = node.texts("sensitiveProperties"),
         recordAccess =

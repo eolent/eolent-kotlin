@@ -168,6 +168,11 @@ public data class ManifestEntity(
     val boundTenant: Boolean = false,
     /** Records can be created many at a time from rows (hub spec/import.md). */
     val import: Boolean = false,
+    /**
+     * The entity is the lines of this entity of the same module, as `Module.Entity` (hub spec/lines.md): written only
+     * through its parent, with a list and no other operation.
+     */
+    val linesOf: String? = null,
 )
 
 /** The record access of an entity: whose rows a person sees, and the two tenant permissions that lift the rule. */

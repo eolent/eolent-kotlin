@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
+import com.eolentislabs.eolent.kernel.lines.LineLimit
 import com.eolentislabs.eolent.kernel.localization.DefaultCultures
 import com.eolentislabs.eolent.kernel.localization.MessageLocalizer
 import com.eolentislabs.eolent.kernel.manifest.ManifestPermission
@@ -40,6 +41,7 @@ import java.util.Base64
 /** The API conventions: list requests and their cursors, and `Idempotency-Key`. */
 @AutoConfiguration(after = [EolentSecurityAutoConfiguration::class])
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@Suppress("TooManyFunctions") // One bean for each part of the API.
 public class EolentApiAutoConfiguration {
     private val log: System.Logger = System.getLogger(EolentApiAutoConfiguration::class.java.name)
 
@@ -103,6 +105,13 @@ public class EolentApiAutoConfiguration {
                 resolvers.add(ListRequestResolver(cursors))
             }
         }
+
+    /** How many lines one record may have (hub `spec/lines.md` section 9): 500, or what the operator sets up to 2000. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentLineLimit(
+        @Value("\${eolent.lines.max-per-record:${LineLimit.DEFAULT}}") max: Int,
+    ): LineLimit = LineLimit(max)
 
     /** The import operations (hub `spec/import.md`), with the application's unit of work, found when a request needs it. */
     @Bean

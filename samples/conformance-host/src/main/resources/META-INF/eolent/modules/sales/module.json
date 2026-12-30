@@ -1,0 +1,339 @@
+{
+  "manifestVersion": "0.2",
+  "name": "sales",
+  "version": "0.2.0-alpha.20",
+  "displayName": "Sales",
+  "description": "The conformance sample's entities of the lines category (hub spec/lines.md): an order with soft delete and a number, a quote deleted for good and a visit that belongs to a person, each with lines.",
+  "permissions": [
+    {
+      "name": "Sales.Orders",
+      "displayName": "Orders"
+    },
+    {
+      "name": "Sales.Orders.Read",
+      "displayName": "Read orders",
+      "parent": "Sales.Orders"
+    },
+    {
+      "name": "Sales.Orders.Create",
+      "displayName": "Create orders",
+      "parent": "Sales.Orders"
+    },
+    {
+      "name": "Sales.Orders.Update",
+      "displayName": "Change orders",
+      "parent": "Sales.Orders"
+    },
+    {
+      "name": "Sales.Orders.Delete",
+      "displayName": "Delete orders",
+      "parent": "Sales.Orders"
+    },
+    {
+      "name": "Sales.Orders.Restore",
+      "displayName": "Restore deleted orders",
+      "parent": "Sales.Orders"
+    },
+    {
+      "name": "Sales.Orders.Purge",
+      "displayName": "Remove deleted orders",
+      "parent": "Sales.Orders"
+    },
+    {
+      "name": "Sales.Quotes",
+      "displayName": "Quotes"
+    },
+    {
+      "name": "Sales.Quotes.Read",
+      "displayName": "Read quotes",
+      "parent": "Sales.Quotes"
+    },
+    {
+      "name": "Sales.Quotes.Create",
+      "displayName": "Create quotes",
+      "parent": "Sales.Quotes"
+    },
+    {
+      "name": "Sales.Quotes.Update",
+      "displayName": "Change quotes",
+      "parent": "Sales.Quotes"
+    },
+    {
+      "name": "Sales.Quotes.Delete",
+      "displayName": "Delete quotes",
+      "parent": "Sales.Quotes"
+    },
+    {
+      "name": "Sales.Visits",
+      "displayName": "Visits"
+    },
+    {
+      "name": "Sales.Visits.Read",
+      "displayName": "Read visits",
+      "parent": "Sales.Visits"
+    },
+    {
+      "name": "Sales.Visits.Create",
+      "displayName": "Create visits",
+      "parent": "Sales.Visits"
+    },
+    {
+      "name": "Sales.Visits.Update",
+      "displayName": "Change visits",
+      "parent": "Sales.Visits"
+    },
+    {
+      "name": "Sales.Visits.Delete",
+      "displayName": "Delete visits",
+      "parent": "Sales.Visits"
+    },
+    {
+      "name": "Sales.Visits.ReadAll",
+      "displayName": "Read all visits",
+      "parent": "Sales.Visits"
+    },
+    {
+      "name": "Sales.Visits.WriteAll",
+      "displayName": "Change all visits",
+      "parent": "Sales.Visits"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Order",
+      "softDelete": true
+    },
+    {
+      "name": "OrderLine",
+      "linesOf": "Sales.Order"
+    },
+    {
+      "name": "Quote"
+    },
+    {
+      "name": "QuoteLine",
+      "linesOf": "Sales.Quote"
+    },
+    {
+      "name": "Visit",
+      "recordAccess": {
+        "rule": "person",
+        "readAll": "Sales.Visits.ReadAll",
+        "writeAll": "Sales.Visits.WriteAll"
+      }
+    },
+    {
+      "name": "VisitLine",
+      "linesOf": "Sales.Visit"
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "salesOrderLinesList",
+      "method": "GET",
+      "path": "/api/v1/order-lines",
+      "description": "The lines of the orders that the caller may read.",
+      "permission": "Sales.Orders.Read",
+      "tenancy": "tenantScoped",
+      "entity": "OrderLine"
+    },
+    {
+      "operationId": "salesOrdersList",
+      "method": "GET",
+      "path": "/api/v1/orders",
+      "description": "The orders of the current tenant, without their lines.",
+      "permission": "Sales.Orders.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Order"
+    },
+    {
+      "operationId": "salesOrdersCreate",
+      "method": "POST",
+      "path": "/api/v1/orders",
+      "description": "Create a order with its lines.",
+      "permission": "Sales.Orders.Create",
+      "tenancy": "tenantScoped",
+      "entity": "Order"
+    },
+    {
+      "operationId": "salesOrdersPreview",
+      "method": "POST",
+      "path": "/api/v1/orders/actions/preview",
+      "description": "The amounts that a save of this order would store; nothing is saved.",
+      "permission": "Sales.Orders.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Order"
+    },
+    {
+      "operationId": "salesOrdersDelete",
+      "method": "DELETE",
+      "path": "/api/v1/orders/{orderId}",
+      "description": "Delete a order with its lines.",
+      "permission": "Sales.Orders.Delete",
+      "tenancy": "tenantScoped",
+      "entity": "Order"
+    },
+    {
+      "operationId": "salesOrdersGet",
+      "method": "GET",
+      "path": "/api/v1/orders/{orderId}",
+      "description": "One order with its lines.",
+      "permission": "Sales.Orders.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Order"
+    },
+    {
+      "operationId": "salesOrdersUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/orders/{orderId}",
+      "description": "Change a order; lines, when sent, are the whole set.",
+      "permission": "Sales.Orders.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Order"
+    },
+    {
+      "operationId": "salesOrdersPurge",
+      "method": "POST",
+      "path": "/api/v1/orders/{orderId}/actions/purge",
+      "description": "Remove a deleted record for good, with its files and secrets. A record that is not deleted is 404; nothing can be restored afterwards.",
+      "permission": "Sales.Orders.Purge",
+      "tenancy": "tenantScoped",
+      "entity": "Order"
+    },
+    {
+      "operationId": "salesOrdersRestore",
+      "method": "POST",
+      "path": "/api/v1/orders/{orderId}/actions/restore",
+      "description": "Bring a deleted record back, with its files and values. A record that is not deleted is 404.",
+      "permission": "Sales.Orders.Restore",
+      "tenancy": "tenantScoped",
+      "entity": "Order"
+    },
+    {
+      "operationId": "salesQuoteLinesList",
+      "method": "GET",
+      "path": "/api/v1/quote-lines",
+      "description": "The lines of the quotes that the caller may read.",
+      "permission": "Sales.Quotes.Read",
+      "tenancy": "tenantScoped",
+      "entity": "QuoteLine"
+    },
+    {
+      "operationId": "salesQuotesList",
+      "method": "GET",
+      "path": "/api/v1/quotes",
+      "description": "The quotes of the current tenant, without their lines.",
+      "permission": "Sales.Quotes.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Quote"
+    },
+    {
+      "operationId": "salesQuotesCreate",
+      "method": "POST",
+      "path": "/api/v1/quotes",
+      "description": "Create a quote with its lines.",
+      "permission": "Sales.Quotes.Create",
+      "tenancy": "tenantScoped",
+      "entity": "Quote"
+    },
+    {
+      "operationId": "salesQuotesPreview",
+      "method": "POST",
+      "path": "/api/v1/quotes/actions/preview",
+      "description": "The amounts that a save of this quote would store; nothing is saved.",
+      "permission": "Sales.Quotes.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Quote"
+    },
+    {
+      "operationId": "salesQuotesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/quotes/{quoteId}",
+      "description": "Delete a quote with its lines.",
+      "permission": "Sales.Quotes.Delete",
+      "tenancy": "tenantScoped",
+      "entity": "Quote"
+    },
+    {
+      "operationId": "salesQuotesGet",
+      "method": "GET",
+      "path": "/api/v1/quotes/{quoteId}",
+      "description": "One quote with its lines.",
+      "permission": "Sales.Quotes.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Quote"
+    },
+    {
+      "operationId": "salesQuotesUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/quotes/{quoteId}",
+      "description": "Change a quote; lines, when sent, are the whole set.",
+      "permission": "Sales.Quotes.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Quote"
+    },
+    {
+      "operationId": "salesVisitLinesList",
+      "method": "GET",
+      "path": "/api/v1/visit-lines",
+      "description": "The lines of the visits that the caller may read.",
+      "permission": "Sales.Visits.Read",
+      "tenancy": "tenantScoped",
+      "entity": "VisitLine"
+    },
+    {
+      "operationId": "salesVisitsList",
+      "method": "GET",
+      "path": "/api/v1/visits",
+      "description": "The visits of the current tenant, without their lines.",
+      "permission": "Sales.Visits.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Visit"
+    },
+    {
+      "operationId": "salesVisitsCreate",
+      "method": "POST",
+      "path": "/api/v1/visits",
+      "description": "Create a visit with its lines.",
+      "permission": "Sales.Visits.Create",
+      "tenancy": "tenantScoped",
+      "entity": "Visit"
+    },
+    {
+      "operationId": "salesVisitsPreview",
+      "method": "POST",
+      "path": "/api/v1/visits/actions/preview",
+      "description": "The amounts that a save of this visit would store; nothing is saved.",
+      "permission": "Sales.Visits.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Visit"
+    },
+    {
+      "operationId": "salesVisitsDelete",
+      "method": "DELETE",
+      "path": "/api/v1/visits/{visitId}",
+      "description": "Delete a visit with its lines.",
+      "permission": "Sales.Visits.Delete",
+      "tenancy": "tenantScoped",
+      "entity": "Visit"
+    },
+    {
+      "operationId": "salesVisitsGet",
+      "method": "GET",
+      "path": "/api/v1/visits/{visitId}",
+      "description": "One visit with its lines.",
+      "permission": "Sales.Visits.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Visit"
+    },
+    {
+      "operationId": "salesVisitsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/visits/{visitId}",
+      "description": "Change a visit; lines, when sent, are the whole set.",
+      "permission": "Sales.Visits.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Visit"
+    }
+  ]
+}
