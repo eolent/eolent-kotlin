@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Changed:**
+- **The default plural of a new entity is English:** a name ending in `s`, `x`, `z`, `ch` or `sh` gets `es` (`VATClass`: `VATClasses`), one ending in a vowel and `z` doubles it (`Quiz`: `Quizzes`), one ending in a consonant and `y` gets `ies` (`Category`: `Categories`), any other `s`. It was always `s`. An entity that is there keeps the plural it has; `--plural` still names another.
 **Fixed:**
 - The one-shot migration (`eolent.data.migrate-only`, `./gradlew eolentMigrate`, `eolent migrations apply`) no longer starts the job scheduler. It could still hold a connection while the application closed, and MySQL's driver then logged a "Communications link failure" although the migration had succeeded. The export of the API description, which must not reach a database, does not start it either.
 
