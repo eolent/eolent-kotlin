@@ -12,6 +12,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 - **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
 
 **Fixed:**
+- `eolent web add --auth own` says that the login, `POST /api/v1/login`, is the application's to write, and what it needs.
 - `eolent entity add --attachments` on an entity that exists without files adds them; it stopped with "exists with other content" on the web definition.
 
 **Added:**
