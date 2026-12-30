@@ -30,12 +30,30 @@ public sealed interface ProblemLocation {
     public data object Request : ProblemLocation
 }
 
-/** One item of a validation error (hub `spec/error-format.md` section 4). [detail] is a message key's text, localized later. */
+/**
+ * One item of a validation error (hub `spec/error-format.md` section 4). The response's `detail` of an item of a
+ * validation error is the localized message `<code>.Detail`, formatted with [arguments]; a message whose argument is
+ * missing or null is left out. Unlike the arguments of an [EolentException], they do not become properties of the
+ * response. A module lists the names in the `arguments` of the code in its manifest. [detail] is used only for
+ * `Eolent.PermissionNotHeld`, where it is the permission's name.
+ */
 public data class ValidationItem(
     val code: ErrorCode,
     val location: ProblemLocation = ProblemLocation.Request,
     val detail: String? = null,
-)
+    val arguments: Map<String, Any?> = emptyMap(),
+) {
+    /** For modules compiled before items had [arguments]: they call this constructor of the compiled class. */
+    @Deprecated("Kept for compiled code only.", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        code: ErrorCode,
+        location: ProblemLocation = ProblemLocation.Request,
+        detail: String? = null,
+    ) : this(code, location, detail, emptyMap())
+
+    /** Names the arguments without their values, so an item that is logged does not put them in the log. */
+    override fun toString(): String = "ValidationItem(code=$code, location=$location, detail=$detail, arguments=${arguments.keys})"
+}
 
 /**
  * A failure that becomes a problem details response. The web layer renders it; code in modules throws one of the

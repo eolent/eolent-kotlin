@@ -208,14 +208,18 @@ public class MessageLocalizer(
         // A null value counts as missing: ICU would show it as the placeholder {name}, which the specification forbids.
         val missing = message.arguments.filter { arguments[it] == null }
         if (missing.isNotEmpty()) {
-            report(culture, key, "needs the arguments $missing, which were not supplied", null)
+            report(culture, key, "needs the arguments $missing, which were not supplied")
             return null
         }
+        // Whatever an argument does when it is formatted (a wrong type, a toString that fails), the answer is still written
+        // without this text. The exception is not logged: its message can quote the argument's value.
         return try {
             // An ICU MessageFormat is not thread-safe.
             synchronized(message.format) { message.format.format(arguments) }
-        } catch (exception: IllegalArgumentException) {
-            report(culture, key, "could not be formatted", exception)
+        } catch (
+            @Suppress("TooGenericExceptionCaught", "SwallowedException") exception: RuntimeException,
+        ) {
+            report(culture, key, "could not be formatted (${exception.javaClass.simpleName})")
             null
         }
     }
@@ -224,10 +228,9 @@ public class MessageLocalizer(
         culture: String,
         key: String,
         problem: String,
-        exception: Exception?,
     ) {
         if (reported.add(culture.lowercase() to key)) {
-            logger.log(System.Logger.Level.WARNING, "The message $key ($culture) $problem", exception)
+            logger.log(System.Logger.Level.WARNING, "The message $key ($culture) $problem")
         }
     }
 

@@ -13,6 +13,9 @@ import com.eolentislabs.eolent.kernel.settings.SettingLevel
 import com.eolentislabs.eolent.kernel.settings.Settings
 import java.time.Clock
 import java.util.UUID
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -84,6 +87,33 @@ class LocalizationTest {
         assertNull(localizer.localize("Identity.Users.EmailTaken.Detail"))
         assertNull(localizer.localize("Identity.Users.EmailTaken.Detail", arguments = mapOf("email" to null)), "null counts as missing")
         assertEquals(LocalizedText("Identity.Unknown", MessageLocalizer.UNTRANSLATED), localizer.localizeOrKey("Identity.Unknown"))
+    }
+
+    @Test
+    fun `a message that cannot be formatted is logged without the value of the argument`() {
+        val source = """{ "Shop.Orders.Count.Detail": "{count, number} orders" }"""
+        val broken = MessageLocalizer(listOf(ModuleMessages("Shop", "en", listOf(ResourceFile.read(source, "en", "en.json")))))
+        val records = mutableListOf<LogRecord>()
+        val handler =
+            object : Handler() {
+                override fun publish(record: LogRecord) {
+                    records += record
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            }
+        val logger = Logger.getLogger(MessageLocalizer::class.java.name)
+        logger.addHandler(handler)
+        try {
+            assertNull(broken.localize("Shop.Orders.Count.Detail", arguments = mapOf("count" to "jana@example.com")))
+        } finally {
+            logger.removeHandler(handler)
+        }
+        val logged = records.single()
+        assertNull(logged.thrown)
+        assertTrue("jana" !in logged.message, logged.message)
     }
 
     @Test
