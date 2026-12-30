@@ -40,6 +40,70 @@ private fun addOnce(
 }
 
 /**
+ * The jobs module in the host (`eolent-jobs`, which runs, schedules and records the jobs): `eolent new` installs it, so
+ * this only puts back a line an application lost; a build it cannot read is a failed step that names the line.
+ */
+internal fun wireJobs(
+    plan: FilePlan,
+    workingDirectory: Path,
+) {
+    // A build this cannot read is left alone: the step says which line the host needs.
+    fun byHand(
+        path: String,
+        line: String,
+    ) {
+        plan.steps += ReportStep("edit", path, "skipped", "the jobs module needs this line, which is not there: ${line.trim()}")
+    }
+    val catalog = "gradle/libs.versions.toml"
+    val catalogText =
+        workingDirectory
+            .resolve(catalog)
+            .takeIf { Files.isRegularFile(it) }
+            ?.let(Files::readString)
+            .orEmpty()
+    val line = "eolent-jobs = { module = \"com.eolentislabs.eolent:eolent-jobs\", version.ref = \"eolent\" }"
+    if (catalogText.lines().none { it.startsWith("eolent-jobs = ") }) {
+        val anchor = catalogText.lines().indexOfFirst { it.startsWith("eolent-kernel-web = ") }
+        if (anchor < 0) {
+            byHand(catalog, line)
+        } else {
+            plan.change(
+                catalog,
+                catalogText
+                    .lines()
+                    .toMutableList()
+                    .apply { add(anchor + 1, line) }
+                    .joinToString("\n")
+                    .toByteArray(),
+                "eolent-jobs",
+            )
+        }
+    }
+    val build = "build.gradle.kts"
+    val buildText =
+        workingDirectory
+            .resolve(build)
+            .takeIf { Files.isRegularFile(it) }
+            ?.let(Files::readString)
+            .orEmpty()
+    val dependency = "    implementation(libs.eolent.jobs)"
+    if (dependency in buildText.lines()) return
+    val anchor = buildText.lines().indexOfFirst { it.trim() == "implementation(libs.eolent.kernel.web)" }
+    if (anchor < 0) return byHand(build, dependency)
+    plan.change(
+        build,
+        buildText
+            .lines()
+            .toMutableList()
+            .apply {
+                add(anchor + 1, dependency)
+            }.joinToString("\n")
+            .toByteArray(),
+        "the jobs module",
+    )
+}
+
+/**
  * `eolent job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<five fields>"]
  * [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission] [--queue]`: a background job (hub `spec/jobs.md`): its class
  * in the application layer, its registration in the api layer, its manifest entry with a run permission, and a test.
@@ -77,7 +141,7 @@ internal class JobAdd(
                 )
         val flags = setOfNotNull("Host".takeIf { host }, "Tenant".takeIf { !host }, "Scheduled".takeIf { cron != null })
         plan.template(if (queue) "queued-job" else "job", TemplateEngine(values, flags))
-        wireJobs(plan)
+        wireJobs(plan, workingDirectory)
         if (queue) wireEntries(plan, module)
         addJob(manifest, module, name, tenancy, cron?.trim(), zone, calendar, runPermission, queue)
         plan.change(
@@ -216,67 +280,6 @@ internal class JobAdd(
                 .joinToString("\n")
                 .toByteArray(),
             what,
-        )
-    }
-
-    /**
-     * The jobs module in the host (`eolent-jobs`, which runs, schedules and records the jobs): `eolent new` installs it, so
-     * this only puts back a line an application lost; a build it cannot read is a failed step that names the line.
-     */
-    private fun wireJobs(plan: FilePlan) {
-        // A build this cannot read is left alone: the step says which line the host needs.
-        fun byHand(
-            path: String,
-            line: String,
-        ) {
-            plan.steps += ReportStep("edit", path, "skipped", "the jobs module needs this line, which is not there: ${line.trim()}")
-        }
-        val catalog = "gradle/libs.versions.toml"
-        val catalogText =
-            workingDirectory
-                .resolve(catalog)
-                .takeIf { Files.isRegularFile(it) }
-                ?.let(Files::readString)
-                .orEmpty()
-        val line = "eolent-jobs = { module = \"com.eolentislabs.eolent:eolent-jobs\", version.ref = \"eolent\" }"
-        if (catalogText.lines().none { it.startsWith("eolent-jobs = ") }) {
-            val anchor = catalogText.lines().indexOfFirst { it.startsWith("eolent-kernel-web = ") }
-            if (anchor < 0) {
-                byHand(catalog, line)
-            } else {
-                plan.change(
-                    catalog,
-                    catalogText
-                        .lines()
-                        .toMutableList()
-                        .apply { add(anchor + 1, line) }
-                        .joinToString("\n")
-                        .toByteArray(),
-                    "eolent-jobs",
-                )
-            }
-        }
-        val build = "build.gradle.kts"
-        val buildText =
-            workingDirectory
-                .resolve(build)
-                .takeIf { Files.isRegularFile(it) }
-                ?.let(Files::readString)
-                .orEmpty()
-        val dependency = "    implementation(libs.eolent.jobs)"
-        if (dependency in buildText.lines()) return
-        val anchor = buildText.lines().indexOfFirst { it.trim() == "implementation(libs.eolent.kernel.web)" }
-        if (anchor < 0) return byHand(build, dependency)
-        plan.change(
-            build,
-            buildText
-                .lines()
-                .toMutableList()
-                .apply {
-                    add(anchor + 1, dependency)
-                }.joinToString("\n")
-                .toByteArray(),
-            "the jobs module",
         )
     }
 

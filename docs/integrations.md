@@ -523,6 +523,30 @@ fun ratesLoad(rates: RatesService) = JobRegistration("Rates.Cnb.Load", EolentJob
 - A long job calls `context.checkNotCancelled()` between steps; the attempt is cancelled at its timeout or when another instance took it over.
 - Calendars: `workingDays`, `workingDays:CZ`, `workingDays:US`, an application's own (`CalendarRegistration`), and the tenants' holiday overrides.
 
+## Kafka
+
+Where the other system already works with Apache Kafka, and you (the operator) trust it: the optional module `eolent-kafka` (hub `spec/kafka.md`), added with `eolent add kafka`. Modules publish and subscribe as before. The command adds the dependency, a development broker in `compose.yaml` and `eolent.kafka.*` to `application-dev.properties`; reading a topic is configured by hand.
+
+```properties
+eolent.kafka.brokers=broker.example.com:9093
+# Out: the events of these types (exact names, or a prefix ending .*; there is no "everything").
+eolent.kafka.topic-out=shop.events
+eolent.kafka.event-types=rates.*
+# In: a topic is trusted (the message names its tenant) or speaks for one tenant.
+eolent.kafka.consumer-group=shop
+eolent.kafka.topics-in[0].name=billing.events
+eolent.kafka.topics-in[0].tenant=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10
+# SASL, when the broker asks for it; the password is the global secret setting Kafka.Sasl.Password.
+eolent.kafka.security-protocol=SASL_SSL
+eolent.kafka.sasl-username=shop
+```
+
+- **Out:** an event goes to the topic out at least once, with the key `<tenantid>/<subject>`.
+- **In:** a message is read into an event for the subscribers that name its type; each `source` and `id` has one effect within 7 days (`eolent.kafka.deduplication-window`). A message is refused when, among other things, its `source` is the application's own (`urn:eolent:`, however written) or it carries `data_base64`. A refused message is logged by topic, partition and offset, never with its content, and counted (`eolent.kafka.refused`); it is not kept.
+- **Trust and erasure:** whoever reads the topic out reads the events of all tenants, so it is never a tenant's own system (that gets webhooks). What was written cannot be taken back: set a retention on each topic and do not compact the topic out.
+- **Failures:** sending and handling are the queued jobs `Kafka.Messages.Send` and `Kafka.Messages.Handle`; a failed one is run again with `Kafka.Messages.Retry`.
+- **Deployment:** TLS is required in a production profile. The licences of the client and of what its jars hold: `META-INF/THIRD-PARTY-NOTICES.md` in the `eolent-kafka` jar.
+
 ## Webhooks in
 
 An outside service that calls the application (a payment gateway, a bank) gets an endpoint of its own in the module that owns the effect, made with the incoming-webhook helper of `eolent-kernel-web`. Before the handler runs, the helper limits the body, takes the tenant from the endpoint's configuration (never from the body alone), verifies the signature on the raw bytes with the secret from a secret setting, and claims the sender's event id, so a repeated notification has one effect.

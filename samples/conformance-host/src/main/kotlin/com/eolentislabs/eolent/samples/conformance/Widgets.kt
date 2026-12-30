@@ -185,6 +185,13 @@ class WidgetsController(
     // The change set of a widget: what the API shows, less the version and the time of the change, which every change
     // changes.
 
+    /** Whether a widget of the current tenant has this name; inside a unit of work. */
+    fun exists(name: String): Boolean =
+        em
+            .createQuery("select count(w) from WidgetRow w where w.name = :name", Long::class.javaObjectType)
+            .setParameter("name", name)
+            .singleResult > 0
+
     /**
      * Adds a widget in the current tenant within the caller's unit of work: its row, its audit entry and the event
      * widgets.widget.created (subject: the widget's id), which the webhooks category delivers. The conformance jobs and
