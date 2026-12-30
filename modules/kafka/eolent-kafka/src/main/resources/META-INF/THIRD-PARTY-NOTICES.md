@@ -198,3 +198,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## GCC runtime libraries, parts of libstdc++ and libgcc (in `org.xerial.snappy:snappy-java`)
+
+The native libraries of `snappy-java` 1.1.10.7 that are built with GCC (those for Linux among them) hold parts of the GCC runtime libraries, linked in statically. Those parts are under the GNU General Public License version 3 (<https://www.gnu.org/licenses/gpl-3.0.html>) with the GCC Runtime Library Exception version 3.1 (<https://www.gnu.org/licenses/gcc-exception-3.1.html>). The exception permits distributing a program that is compiled with GCC and holds them under terms of the program's choice. The source of GCC is at <https://gcc.gnu.org/>.
+
+This is the only part of this module's dependencies under the GNU General Public License. It is accepted for `eolent-kafka` only (hub ADR 0049). An application that does not want it excludes `org.xerial.snappy:snappy-java`; a topic compressed with snappy then cannot be read.

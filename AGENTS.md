@@ -16,7 +16,7 @@ gradle.properties           the version of every published artifact (lockstep); 
 gradle/libs.versions.toml   every version that the Spring Boot BOM does not manage; only here
 build-logic/                convention plugins: eolent.kotlin-base (toolchain, warnings as errors, ktlint), eolent.kotlin-library (explicit API)
 allowed-licenses.json       licences ADR 0005 allows; read by ./gradlew checkLicense
-license-ignored-packages.json  the Jakarta EE API jars accepted one by one in hub ADR 0014, by name and version; checkLicense also checks the version
+license-ignored-packages.json  the packages accepted one by one (hub ADRs 0014 and 0049), by name and version; checkLicense also checks the version
 dotnet-ref.txt              the eolent-dotnet commit whose deploy/reference-idp (ZITADEL and its claim target) the reference identity provider job runs
 hub-ref.txt                 the hub commit this code is checked against; copies of hub files (the manifest schema, the example manifests) match it, and CI compares them
 kernel/eolent-kernel        the kernel: no web and no persistence framework
