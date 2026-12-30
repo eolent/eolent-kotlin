@@ -9,6 +9,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 - **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
 
 **Fixed:**
+- **`eolent entity add` and `module add` refuse a path that another module of the application serves**, the installed add-ons included (an entity `User` beside the identity module, which owns `/api/v1/users`), before anything is written, and say which module serves it and to choose another name or plural. The command reads the modules' manifests from the sources and from the libraries of the host, which it lists with `./gradlew`; when that fails it says so and checks your own modules. `EOLENT_PATH_CHECK=sources` skips `./gradlew`.
 - `eolent entity add --attachments` on an entity that exists without files adds them; it stopped with "exists with other content" on the web definition.
 
 **Added:**
