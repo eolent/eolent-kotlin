@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.Naming
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ArrayNode
@@ -282,10 +283,20 @@ internal class EntityAdd(
     private var attachmentsNext: List<String> = emptyList()
     private var imported = AddedImport()
 
+    /** The plural an entity that is there already was written with: the default is for a new entity only. */
+    private fun recordedPlural(entity: String): String? {
+        val app = knownModule?.app ?: Application.at(workingDirectory) ?: return null
+        val module = knownModule ?: args.option("module")?.let { ModuleNames(it, app) } ?: return null
+        val definition = workingDirectory.resolve(EntityDefinitions.path(module, entity))
+        return definition
+            .takeIf { entity.all(Char::isLetterOrDigit) && Files.isRegularFile(it) }
+            ?.let { Manifests.read(it)?.get("plural")?.asString() }
+    }
+
     @Suppress("CyclomaticComplexMethod")
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
-        val plural = args.option("plural") ?: entity?.let { "${it}s" }
+        val plural = args.option("plural") ?: entity?.let { recordedPlural(it) ?: Naming.plural(it) }
         val parsed = fields()
         val ownedProblem = if (parsed.second == null) ownedProblem(parsed.first) else null
         val (fields, key, fieldProblem) =
