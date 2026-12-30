@@ -234,7 +234,12 @@ class NotesController(
     fun approve(
         @RequestBody body: Map<String, Any?>,
     ): Map<String, Any?> {
-        if (body["approver"] == "self") throw ModuleException(APPROVER_IS_CALLER, "The approver is the caller.")
+        // "self" or the caller's own id names the caller; the platform checks have already passed.
+        val approver = body["approver"]
+        val caller = TenantContext.currentCaller
+        if (approver == "self" || (caller != null && approver == caller.id.toString())) {
+            throw ModuleException(APPROVER_IS_CALLER, "The approver is the caller.")
+        }
         return mapOf("approved" to true)
     }
 
