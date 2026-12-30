@@ -17,7 +17,7 @@ internal class RowName(
      * other (`@eolent/web`'s displayOf).
      */
     val text: EntityField? =
-        fields.filter { it.type == FieldType.STRING && !it.server }.let { strings ->
+        fields.filter { it.type == FieldType.STRING && !it.server && !it.long }.let { strings ->
             val free = strings.filter { it.values.isEmpty() }.ifEmpty { strings }
             free.firstOrNull { it.required } ?: free.firstOrNull()
         }

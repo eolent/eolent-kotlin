@@ -12,6 +12,8 @@
   "Eolent.MethodNotAllowed.Title": "Methode niet toegestaan",
   "Eolent.NotAcceptable.Title": "Niet aanvaardbaar",
   "Eolent.ExternallyManaged.Title": "Rollen en toekenningen worden buiten deze applicatie beheerd",
+  "Eolent.Duplicate.Title": "Deze waarde is al in gebruik",
+  "Eolent.Duplicate.Detail": "Een andere record heeft dezelfde waarde voor {properties}.",
   "Eolent.RefusedByDatabase.Title": "De bestaande database heeft het record geweigerd; er is niets geschreven",
   "Eolent.PreconditionFailed.Title": "De voorwaarde is niet vervuld",
   "Eolent.PayloadTooLarge.Title": "De body van het verzoek is te groot",

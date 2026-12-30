@@ -12,6 +12,8 @@
   "Eolent.MethodNotAllowed.Title": "Método não permitido",
   "Eolent.NotAcceptable.Title": "Não aceitável",
   "Eolent.ExternallyManaged.Title": "As funções e concessões são gerenciadas fora deste aplicativo",
+  "Eolent.Duplicate.Title": "Este valor já está em uso",
+  "Eolent.Duplicate.Detail": "Outro registro tem o mesmo valor de {properties}.",
   "Eolent.RefusedByDatabase.Title": "O banco de dados existente recusou o registro; nada foi gravado",
   "Eolent.PreconditionFailed.Title": "A pré-condição falhou",
   "Eolent.PayloadTooLarge.Title": "O corpo da requisição é grande demais",
