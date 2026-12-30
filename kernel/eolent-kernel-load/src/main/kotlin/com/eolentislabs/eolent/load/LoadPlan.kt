@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.load
 import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import java.time.ZoneId
+import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
 import kotlin.reflect.full.primaryConstructor
@@ -20,10 +21,11 @@ public class LoadTransform(
 internal class LoadPlan(
     val entries: List<PlanEntry>,
     val timeZone: ZoneId,
+    val series: List<PlanSeries> = emptyList(),
 ) {
     companion object {
         private val SECRET_ENDINGS = listOf("password", "secret", "token", "apikey", "privatekey")
-        private val NOT_BUILT = listOf("users", "series", "merge", "files", "history", "checks")
+        private val NOT_BUILT = listOf("merge", "files", "history", "checks")
 
         fun isSecretName(name: String): Boolean {
             val plain = name.replace("_", "").replace("-", "")
@@ -35,6 +37,9 @@ internal class LoadPlan(
             writers: List<LoadWriter<*>>,
             transforms: List<LoadTransform>,
             modules: ModuleSet,
+            seriesKeys: List<LoadSeries> = emptyList(),
+            // The decimal places of the column that holds a property of a class of records; null when it has no fixed number.
+            scaleOf: (KClass<*>, String) -> Int? = { _, _ -> null },
         ): LoadPlan {
             val problems = mutableListOf<String>()
             NOT_BUILT.filter { it in mapping.parts }.forEach { problems += "\"$it\" is not built yet" }
@@ -47,10 +52,11 @@ internal class LoadPlan(
                 .filterValues { it.size > 1 }
                 .keys
                 .forEach { (entity, name) -> problems += "$entity: two entries have the name \"$name\" in legacy identifiers" }
-            entries.forEach { it.resolve(mapping, entries, transforms, problems) }
+            entries.forEach { it.resolve(mapping, entries, transforms, scaleOf, problems) }
+            val series = PlanSeries.read(mapping, entries, seriesKeys, problems)
             val ordered = if (problems.isEmpty()) ordered(entries, problems) else emptyList()
             if (problems.isNotEmpty()) throw LoadRefusedException(problems)
-            return LoadPlan(ordered, checkNotNull(zone))
+            return LoadPlan(ordered, checkNotNull(zone), series)
         }
 
         private fun planned(
@@ -113,6 +119,8 @@ internal class PlanField(
     val columns: List<String>,
     val transform: LoadTransform?,
     val target: PlanEntry?,
+    /** The decimal places the value is rounded to; null when it is not. */
+    val scale: Int? = null,
 )
 
 internal class PlanEntry(
@@ -138,6 +146,7 @@ internal class PlanEntry(
         source: LoadMapping,
         entries: List<PlanEntry>,
         transforms: List<LoadTransform>,
+        scaleOf: (KClass<*>, String) -> Int?,
         problems: MutableList<String>,
     ) {
         mapping.key.forEach { column(source, it, problems) }
@@ -158,7 +167,7 @@ internal class PlanEntry(
             if (parameter == null) {
                 problems += "$where: field \"$name\" is not a field of the create request"
             } else {
-                field(source, parameter, rule, entries, transforms, problems)
+                field(source, parameter, rule, entries, transforms, scaleOf, problems)
             }
         }
         for (parameter in parameters.filter { !it.isOptional && it.name !in mapping.fields }) {
@@ -209,6 +218,7 @@ internal class PlanEntry(
         rule: MappingRule,
         entries: List<PlanEntry>,
         transforms: List<LoadTransform>,
+        scaleOf: (KClass<*>, String) -> Int?,
         problems: MutableList<String>,
     ) {
         val name = checkNotNull(parameter.name)
@@ -216,9 +226,23 @@ internal class PlanEntry(
         if (LoadPlan.isSecretName(name)) problems += "$field holds a secret and is not loaded"
         val type = parameter.type.classifier as? KClass<*>
         if (type == null || !LoadValues.isSupported(type)) problems += "$field has a type that a column cannot fill"
-        if (rule.user != null) problems += "$field: \"user\" is not built yet"
-        if (rule.default != null) problems += "$field: \"default\" is not built yet"
-        if (rule.round) problems += "$field: \"round\" is not built yet"
+        if (rule.user != null) {
+            if (source.users == null) {
+                problems += "$field: \"user\" needs the \"users\" part of the mapping"
+            } else if (type != UUID::class) {
+                problems += "$field: \"user\" fills a field that holds an id"
+            }
+        }
+        if (rule.default != null && (rule.ref != null || rule.user != null)) {
+            problems += "$field: a reference or a user has no \"default\""
+        }
+        if (rule.round && (type == null || !LoadValues.isDecimal(type))) problems += "$field: \"round\" is for a decimal field"
+        val scale = if (rule.round) scaleOf(writer.recordType, name) else null
+        if (rule.round && scale == null) {
+            problems +=
+                "$field: \"round\" needs a column of ${writer.recordType.simpleName} with that name and a fixed number " +
+                "of decimal places"
+        }
         val transform = rule.transform?.let { wanted -> transforms.firstOrNull { it.name == wanted } }
         if (rule.transform != null && transform == null) problems += "$field: the load program has no transform \"${rule.transform}\""
         val of =
@@ -226,7 +250,7 @@ internal class PlanEntry(
                 ?: listOfNotNull(rule.column ?: rule.user)
         of.forEach { column(source, it, problems) }
         val target = rule.ref?.let { target(name, it, rule.table, of.size, entries, problems) }
-        fields += PlanField(name, type ?: Any::class, rule, of, transform, target)
+        fields += PlanField(name, type ?: Any::class, rule, of, transform, target, scale)
     }
 
     private fun target(
