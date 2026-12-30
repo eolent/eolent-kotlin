@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.DbGenerate
+import com.eolentislabs.eolent.cli.db.DbImport
 import com.eolentislabs.eolent.cli.hosting.DeployCommand
 import com.eolentislabs.eolent.cli.hosting.DeployOptions
 import com.eolentislabs.eolent.cli.hosting.HostingEnvironment
@@ -91,12 +93,16 @@ class CliApp internal constructor(
                 NewApplication(args, workingDirectory).run()
             }
 
+            words == "db import" -> {
+                if (args.flag("generate")) DbGenerate(args, workingDirectory).run() else DbImport(args, workingDirectory, hosting).run()
+            }
+
             words == "module add" -> {
                 ModuleAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
             words == "entity soft-delete" -> {
-                SoftDeleteAdd(args, workingDirectory).run()
+                SoftDeleteAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
             words == "entity add" -> {
@@ -283,11 +289,13 @@ class CliApp internal constructor(
               entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
-                         A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A],
-                         type one of string, int, long, decimal, bool, date, datetime, guid, secret (a value that is
+                         A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
+                         :group=Title], type one of string, text (long text: 20000 characters, or a length up to 40000, a
+                         textarea, not in the items of a list, never the name of a row), int, long, decimal, bool, date, datetime, guid, secret (a value that is
                          written and never read back; its name ends in Password, Secret, Token, ApiKey or PrivateKey,
                          required is its only option and --ui is refused) (default:
-                         name:string:required:200). A row is named by the first required string field a client
+                         name:string:required:200). group=Title puts a field into a section of that title on the form and
+                         the record page. A row is named by the first required string field a client
                          writes, else by the first optional one (a field of values only when there is no other), else
                          by the --key when it is a number, else by a short id (the last 8 hex digits of its id); ref= names an entity of the same module (a list filter, required
                          only with :required, no foreign key); values= are the PascalCase
@@ -336,14 +344,15 @@ class CliApp internal constructor(
                          keeps the row, hidden; Restore and Purge bring it back or remove it for good. Changes the row, store,
                          use cases, controller, bean, permissions, manifest and tests, and writes a migration for both
                          databases. It never adds a delete (an entity without one is refused), checks every line it changes
-                         before it writes anything, and a repeat changes nothing.
+                         before it writes anything, and a repeat changes nothing. In an application with a web project
+                         the entity's screens are changed too (eolent-web soft-delete): the question, Undo, the Deleted view.
 
               action add <Module> <Entity> <verb> [--collection [--ui]] [--request <field>,...] [--response entity|<Record>]
                          An action on one row: POST /api/v1/<plural>/{id}/actions/<verb> (verb one word or words joined
                          by hyphens; its PascalCase form is not Read, Create, Update or Delete), the permission
                          <Module>.<Plural>.<Verb> after the entity's own, the manifest operation, the use case
                          <Entity><Verb>Action to fill in, and a test with and without the permission. --request fields
-                         are as for entity add without secret, ref=, values=, default= and server; the answer is the entity
+                         are as for entity add without secret, ref=, values=, default=, group= and server; the answer is the entity
                          (with its ETag) or a record of its own (--response RefreshResult).
 
               job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<5 fields>"]
@@ -375,6 +384,18 @@ class CliApp internal constructor(
               migrations apply
                          Applies the migrations to the development database (or DB_URL, DB_USER, DB_PASSWORD) through the
                          application's ./gradlew eolentMigrate, and stops before the host serves anything.
+
+              db import --module <Name> [--provider postgresql|mysql] [--schema <schema>] [--connection <ENV_VARIABLE>]
+                        [--tables a,b,c] [--describe <names.json>] [--driver <jar>]
+                         Reads one schema of an existing database (on MySQL a schema is a database) and writes
+                         import/<Module>.import.json, the report a person answers, and import/<Module>.import.md. It never
+                         changes the database. The connection string is a JDBC URL in the
+                         environment variable EOLENT_DB_CONNECTION (or the one --connection names), never an argument.
+                         MySQL needs the driver of a built application (found below the current folder, or --driver).
+
+              db import --module <Name> --generate
+                         Writes a read-only module over the tables from the answered report (connects to nothing). It
+                         writes nothing while a question is open, and never rewrites a module.
 
               web add [--auth oidc|own|proxy]
                          The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
@@ -452,6 +473,7 @@ internal data class Args(
                 "--collection",
                 "--import",
                 "--no-import",
+                "--generate",
             )
         private val knownOptions =
             setOf(
@@ -477,6 +499,12 @@ internal data class Args(
                 "--request",
                 "--response",
                 "--owned",
+                "--connection",
+                "--provider",
+                "--schema",
+                "--tables",
+                "--describe",
+                "--driver",
                 "--app",
                 "--set",
                 "--secret",

@@ -39,7 +39,8 @@ class ErrorsTest {
         val codes = PlatformErrors.ALL.map { it.code.value }
         assertEquals(codes.size, codes.toSet().size)
         assertTrue(codes.all { it.split('.').size == 2 && it.startsWith("Eolent.") })
-        assertEquals(22, codes.size)
+        assertEquals(23, codes.size)
+        assertEquals(409, PlatformErrors.DUPLICATE.status)
         assertEquals(409, PlatformErrors.EXTERNALLY_MANAGED.status)
         assertEquals(422, PlatformErrors.IDEMPOTENCY_KEY_REUSE.status)
         assertEquals(428, PlatformErrors.PRECONDITION_REQUIRED.status)
