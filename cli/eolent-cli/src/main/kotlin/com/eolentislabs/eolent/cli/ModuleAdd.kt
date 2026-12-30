@@ -506,6 +506,7 @@ internal class EntityAdd(
             definition.put("import", true)
             there.get("importKey")?.let { definition.put("importKey", it.asString()) }
         }
+        if (there?.get("attachments")?.asBoolean() == true) definition.put("attachments", true)
         plan.add(path, if (there == definition) Files.readAllBytes(file) else EntityDefinitions.text(definition))
     }
 

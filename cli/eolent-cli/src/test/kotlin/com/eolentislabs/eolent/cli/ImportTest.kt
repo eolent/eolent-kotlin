@@ -231,6 +231,8 @@ class ImportTest {
         assertTrue(after["import"].asBoolean() && after["attachments"].asBoolean())
         ok("entity", "add", "Vendor", "--module", "Buying", "--attachments")
         assertEquals(after, definition("Vendor"))
+        ok("entity", "add", "Vendor", "--module", "Buying")
+        assertEquals(after, definition("Vendor"))
     }
 
     @Test
