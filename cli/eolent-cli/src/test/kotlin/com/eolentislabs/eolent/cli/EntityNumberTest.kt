@@ -102,6 +102,18 @@ class EntityNumberTest {
     }
 
     @Test
+    fun `a number whose unique index name the databases cannot hold is refused with nothing written`() {
+        // ux_sales_<entity>_number: 63 bytes with 47 letters of the entity's name, 64 with 48.
+        val (code, report) = eolent("entity", "add", "A" + "b".repeat(47), "--module", "Sales", "--number", "Number")
+
+        assertTrue(code != 0)
+        assertContains(report["error"].asString(), "the unique index of the number (ux_sales_a")
+        assertContains(report["error"].asString(), "would be 64 bytes long")
+        assertFalse(Files.exists(app.resolve("modules/sales/entities/A" + "b".repeat(47) + ".json")))
+        assertEquals(0, eolent("entity", "add", "A" + "b".repeat(46), "--module", "Sales", "--number", "Number").first)
+    }
+
+    @Test
     fun `a number that cannot be given is refused with nothing written`() {
         val cases =
             listOf(
