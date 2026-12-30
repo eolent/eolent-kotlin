@@ -1,0 +1,41 @@
+package com.eolentislabs.eolent.cli.db
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ImportPlannerTest {
+    // Orders that refer to customers, and a previous report that may have skipped or renamed things.
+    private fun plan(previous: ImportReport? = null): ImportReport {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        val customers = DbTable("customers")
+        customers.columns += DbColumn("id", "integer", "int4")
+        customers.primaryKey += "id"
+        val orders = DbTable("orders")
+        orders.columns += DbColumn("id", "integer", "int4")
+        orders.columns += DbColumn("customer_id", "integer", "int4")
+        orders.primaryKey += "id"
+        orders.foreignKeys += DbForeignKey("fk", listOf("customer_id"), "shop", "customers", listOf("id"), true)
+        schema.tables += customers
+        schema.tables += orders
+        return ImportPlanner.plan(PlanInput("Sales", schema, null, previous, null, emptyMap()))
+    }
+
+    private fun ImportReport.order() = entities.single { it.root == "orders" }
+
+    @Test
+    fun `a filter by a reference to a table without an entity is a problem of the report, until it is taken out`() {
+        val report = plan()
+        assertEquals(listOf("customerId"), report.order().filterBy)
+
+        // The owner takes the customers' entity away and leaves the list as it was.
+        report.entities.removeAll { it.root == "customers" }
+        val problem = "filterBy names customerId, which refers to a table without an entity"
+        val again = plan(report)
+        assertTrue(again.problems.any { problem in it }, again.problems.toString())
+
+        again.order().filterBy = emptyList()
+        val fixed = plan(again)
+        assertTrue(fixed.problems.none { problem in it }, fixed.problems.toString())
+    }
+}

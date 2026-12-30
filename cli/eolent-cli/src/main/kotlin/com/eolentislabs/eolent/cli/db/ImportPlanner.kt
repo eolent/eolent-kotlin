@@ -673,8 +673,34 @@ internal object ImportPlanner {
         if (required.any { !it.nullable && it.timestamp?.role == "createdAt" }) sort += "createdAt"
         entity.sortBy = sort
         entity.filterBy =
-            all.filter { it.use == "reference" || (it.codes != null && it.use in SHOWN) }.mapNotNull { it.property }
+            all
+                .filter { (it.use == "reference" && !unreachable(it, report.entities)) || (it.codes != null && it.use in SHOWN) }
+                .mapNotNull { it.property }
     }
+
+    // Whether [column] refers to a table of this module that no entity covers: the module has no property for it.
+    private fun unreachable(
+        column: ReportColumn,
+        entities: List<ReportEntity>,
+    ): Boolean = column.references?.let { to -> to.module == null && entities.none { to.table in it.allTables() } } == true
+
+    // Said by the import, so that --generate does not stop on it: a reference to a table without an entity is either no
+    // property of the module, or the report has already left its column out as one to a table that is not imported.
+    private fun unreachableFilters(report: ImportReport): List<String> {
+        val entities = report.usable()
+        return entities.flatMap { entity ->
+            val columns = entity.allTables().flatMap { report.table(it)?.columns.orEmpty() }
+            entity.filterBy
+                .orEmpty()
+                .filter { name ->
+                    columns.any { it.property == name && unreachable(it, entities) } ||
+                        columns.any { it.use == "skip" && it.reason?.startsWith("foreign key to ") == true && named(it) == name }
+                }.map { "${entity.name}: filterBy names $it, which refers to a table without an entity: take it out" }
+        }
+    }
+
+    // The property a reference column that was left out would have had.
+    private fun named(column: ReportColumn): String = Naming.camel(Naming.words(column.column))
 
     private fun pickList(
         previous: List<String>?,
@@ -1047,6 +1073,7 @@ internal object ImportPlanner {
         problems += entityProblems(report)
         problems += keyCycles(report, auto, schema)
         problems += hiddenRows(report, schema)
+        problems += unreachableFilters(report)
         notes(report, schema)
         problems +=
             report.entities
