@@ -230,7 +230,11 @@ class DbGenerateTest {
         assertEquals(0, generate("--module", "Shop"), output)
 
         val definition = read("modules/shop/entities/Order.json")
-        assertTrue("\"externalChanges\" : true" in definition && "\"listFilters\" : false" in definition, definition)
+        assertTrue("\"externalChanges\" : true" in definition && "\"search\" : true" in definition, definition)
+        // Its list filters by each of its references, so the screens put its section under the records it refers to.
+        assertTrue("listFilters" !in definition, definition)
+        val controller = read("modules/shop/shop-api/src/main/kotlin/com/example/tickets/shop/api/OrdersController.kt")
+        assertTrue("ListFilter(\"status\", ListFilterType.TEXT)" in controller, controller)
         val queries = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaOrderStore.kt")
         assertTrue("right(cast(" in queries, queries)
     }

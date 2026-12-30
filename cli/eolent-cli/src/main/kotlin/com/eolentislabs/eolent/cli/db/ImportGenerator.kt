@@ -308,11 +308,9 @@ internal class ImportGenerator(
 
     private fun coded(property: GenProperty): Boolean = property.column.source.use != "reference" && property.column.source.codes != null
 
-    private fun store(entity: GenEntity): GenFile =
-        source(
-            "application",
-            "${entity.name}Store",
-            listOf("java.util.UUID"),
+    private fun store(entity: GenEntity): GenFile {
+        val lists = ImportListCode(entity)
+        val body =
             """
             |/** Reads the records; the infrastructure layer implements it, inside the unit of work's transaction. */
             |interface ${entity.name}Store {
@@ -320,24 +318,26 @@ internal class ImportGenerator(
             |    fun find(id: UUID): ${entity.name}?
             |
             |    /**
-            |     * At most [limit] records in the order of the table's key, after the record [after]; null when there is no such
-            |     * record to start after.
+            |     * At most [limit] records that pass [filter], in its order, after the position [after]; null when there is no
+            |     * such record to start after.
             |     */
             |    fun list(
-            |        after: UUID?,
-            |        ids: List<UUID>?,
-            |        search: String?,
+            |        after: ${entity.name}Position?,
+            |        filter: ${entity.name}Filter,
             |        limit: Int,
-            |    ): List<${entity.name}>?
+            |    ): ${entity.name}Page?
             |
             |    /** How many records the list has. */
-            |    fun count(
-            |        ids: List<UUID>?,
-            |        search: String?,
-            |    ): Long
+            |    fun count(filter: ${entity.name}Filter): Long
             |}
-            """.trimMargin(),
+            """.trimMargin()
+        return source(
+            "application",
+            "${entity.name}Store",
+            listOf("java.util.UUID", "java.math.BigDecimal", "java.time.LocalDate", "java.time.Instant") + lists.typeImports(),
+            lists.types() + "\n" + body,
         )
+    }
 
     private fun useCases(entity: GenEntity): GenFile {
         val writer = writer(entity)
@@ -366,14 +366,13 @@ internal class ImportGenerator(
             |
             |    /** The records as [${entity.name}Store.list] gives them, with their number when [includeTotal]. */
             |    fun list(
-            |        after: UUID?,
-            |        ids: List<UUID>?,
-            |        search: String?,
+            |        after: ${entity.name}Position?,
+            |        filter: ${entity.name}Filter,
             |        limit: Int,
             |        includeTotal: Boolean,
-            |    ): Pair<List<${entity.name}>?, Long?> =
+            |    ): Pair<${entity.name}Page?, Long?> =
             |        unitOfWork.run {
-            |            store.list(after, ids, search, limit) to (if (includeTotal) store.count(ids, search) else null)
+            |            store.list(after, filter, limit) to (if (includeTotal) store.count(filter) else null)
             |        }
             """.trimMargin().replace("\n            |", "\n") + "\n" + (writer?.useCases() ?: "") + "}"
         return source(
@@ -398,6 +397,7 @@ internal class ImportGenerator(
     }
 
     private fun controller(entity: GenEntity): GenFile {
+        val lists = ImportListCode(entity)
         val path = "/api/v1/${ApiNames.apiPath(entity.plural)}"
         val id = ApiNames.variable(entity.name) + "Id"
         val operation = EntityNames.camel(kebab) + entity.plural
@@ -423,6 +423,8 @@ internal class ImportGenerator(
                 "com.eolentislabs.eolent.web.security.EolentOperation",
                 "${names.pkg}.application.${entity.name}",
                 "${names.pkg}.application.${entity.plural}",
+                "${names.pkg}.application.${entity.name}Filter",
+                "${names.pkg}.application.${entity.name}Position",
                 "jakarta.servlet.http.HttpServletRequest",
                 "jakarta.servlet.http.HttpServletResponse",
                 "org.springframework.web.bind.annotation.GetMapping",
@@ -443,15 +445,10 @@ internal class ImportGenerator(
             |    @GetMapping("$path")
             |    @EolentOperation("${operation}List")
             |    @EolentImported
-            |    // The order of the key of the table: stable and indexed; the key itself is never shown.
-            |    @EolentList(sortable = ["id"], defaultSort = "id", filters = [ListFilter("id", ListFilterType.UUID)], searchable = true)
+            |    // The order of the key of the table is stable and indexed; the key itself is never shown.
+            |    @EolentList(sortable = [${lists.sortable()}], defaultSort = "id", filters = [${lists.declaredFilters()}], searchable = true)
             |    fun list(request: ListRequest): ListPage<${entity.name}> {
-            |        if (request.sort.size > 1 || request.sort.any { it.descending }) throw invalid("sort")
-            |        val after = request.after.takeIf { it.size == 1 }?.let { UUID.fromString(it[0]) }
-            |        val ids = request.equal["id"]?.map { it as UUID }
-            |        val (found, total) = records.list(after, ids, request.search, request.limit + 1, request.includeTotal)
-            |        if (found == null) throw invalid("cursor")
-            |        return cursors.page(found.take(request.limit), request, found.size > request.limit, { listOf(it.id.toString()) }, total)
+            |${lists.handler().replace("\n", "\n            |")}
             |    }
             |
             |    @GetMapping("$path/{$id}")
@@ -565,7 +562,7 @@ internal class ImportGenerator(
                 "right(cast($identifier as string), 8)"
             }
         return """
-            |        search?.takeIf { it.isNotBlank() }?.let { asked ->
+            |        filter.searchText?.takeIf { it.isNotBlank() }?.let { asked ->
             |            val part = asked.trim().lowercase()
             |            if (part.length < $SHORT_ID_PART) {
             |                conditions += "1 = 0"
@@ -581,6 +578,7 @@ internal class ImportGenerator(
 
     private fun jpaStore(entity: GenEntity): GenFile {
         val query = EntityQuery(entity)
+        val stored = ImportListStore(entity)
         val external = lookups(entity)
         val constructor = mutableListOf("    private val em: EntityManager,")
         if (entity.zoned) constructor += "    private val time: ${module.name}Time,"
@@ -595,7 +593,7 @@ internal class ImportGenerator(
         val search =
             entity.display?.let { property ->
                 """
-                |        search?.takeIf { it.isNotBlank() }?.let { text ->
+                |        filter.searchText?.takeIf { it.isNotBlank() }?.let { text ->
                 |            // The escape character keeps % and _ of the text literal.
                 |            conditions += "lower(${property.part.alias}.${property.column.member}) like :search escape '!'"
                 |            val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
@@ -616,32 +614,10 @@ internal class ImportGenerator(
             |    ${entity.name}Lookup {
             |    override fun find(id: UUID): ${entity.name}? = show(rows(listOf("r.$identifier = :id"), mapOf("id" to id))).singleOrNull()
             |
-            |    override fun list(
-            |        after: UUID?,
-            |        ids: List<UUID>?,
-            |        search: String?,
-            |        limit: Int,
-            |    ): List<${entity.name}>? {
-            |        val (conditions, parameters) = filter(ids, search)
-            |        if (after != null) {
-            |            // The cursor holds the identifier; the key it stands for is looked up here and never leaves the server.
-            |            val start =
-            |                em
-            |                    .createQuery("select r.key from ${root.rowClass} r where r.$identifier = :id", ${root.keyType}::class.javaObjectType)
-            |                    .setParameter("id", after)
-            |                    .resultList
-            |                    .singleOrNull() ?: return null
-            |            conditions += "r.key > :after"
-            |            parameters["after"] = start
-            |        }
-            |        return show(rows(conditions, parameters, limit))
-            |    }
+            |${stored.list(query.items.map { it.first }).replace("\n", "\n            |")}
             |
-            |    override fun count(
-            |        ids: List<UUID>?,
-            |        search: String?,
-            |    ): Long {
-            |        val (conditions, parameters) = filter(ids, search)
+            |    override fun count(filter: ${entity.name}Filter): Long {
+            |        val (conditions, parameters) = conditions(filter)
             |        val query = em.createQuery("select count(r) from ${escaped(
                 query.from,
             )}${'$'}{where(conditions)}", Long::class.javaObjectType)
@@ -679,18 +655,17 @@ internal class ImportGenerator(
             |                .associate { (it[1] as UUID) to ($fromKey) }
             |        }
             |
-            |    private fun filter(
-            |        ids: List<UUID>?,
-            |        search: String?,
-            |    ): Pair<MutableList<String>, MutableMap<String, Any>> {
+            |    private fun conditions(filter: ${entity.name}Filter): Pair<MutableList<String>, MutableMap<String, Any>> {
             |        val conditions = mutableListOf<String>()
             |        val parameters = mutableMapOf<String, Any>()
-            |        if (ids != null) {
+            |        filter.ids?.let {
             |            conditions += "r.$identifier in :ids"
-            |            parameters["ids"] = ids
+            |            parameters["ids"] = it
             |        }
+            |${stored.conditions().trimEnd().replace("\n", "\n            |")}
             |$search        return conditions to parameters
             |    }
+            |${stored.helpers().replace("\n", "\n            |")}
             |
             |    private fun where(conditions: List<String>): String = if (conditions.isEmpty()) "" else " where " + conditions.joinToString(" and ")
             |
@@ -698,12 +673,13 @@ internal class ImportGenerator(
             |        conditions: List<String>,
             |        parameters: Map<String, Any>,
             |        limit: Int? = null,
+            |        order: String = "r.key",
             |    ): List<Array<Any?>> {
             |        val query =
             |            em.createQuery(
             |                "select ${query.select} from ${escaped(
                 query.from,
-            )}${escaped(query.joins)}${'$'}{where(conditions)} order by r.key",
+            )}${escaped(query.joins)}${'$'}{where(conditions)} order by ${'$'}order",
             |                Array<Any?>::class.java,
             |            )
             |        parameters.forEach { (name, value) -> query.setParameter(name, value) }
@@ -722,6 +698,10 @@ internal class ImportGenerator(
                     "com.eolentislabs.eolent.kernel.persistence.RowVersions",
                     "${names.pkg}.application.${entity.name}",
                     "${names.pkg}.application.${entity.name}Store",
+                    "${names.pkg}.application.${entity.name}Filter",
+                    "${names.pkg}.application.${entity.name}Page",
+                    "${names.pkg}.application.${entity.name}Position",
+                    "com.eolentislabs.eolent.kernel.persistence.ValueFilter",
                     "${names.pkg}.contracts.${entity.name}Info",
                     "${names.pkg}.contracts.${entity.name}Lookup",
                     "jakarta.persistence.EntityManager",

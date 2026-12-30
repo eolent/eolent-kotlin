@@ -66,6 +66,16 @@ internal data class GenReference(
     val entity: String,
 )
 
+/**
+ * A property a list is sorted or filtered by, `createdAt` and `updatedAt` among them; [reference] is set when its values are
+ * identifiers of other records.
+ */
+internal data class GenListed(
+    val wire: String,
+    val property: GenProperty,
+    val reference: GenReference?,
+)
+
 internal data class GenEntity(
     val source: ReportEntity,
     /** The schema of the entity's tables. */
@@ -76,6 +86,10 @@ internal data class GenEntity(
     val created: GenProperty?,
     val updated: GenProperty?,
     val display: GenProperty?,
+    /** What the list is sorted by besides `id`. */
+    val sorts: List<GenListed> = emptyList(),
+    /** What the list is filtered by besides `id`. */
+    val filters: List<GenListed> = emptyList(),
 ) {
     /** Whether the API creates and changes the records. */
     val writable: Boolean get() = source.writing.enabled
@@ -124,6 +138,9 @@ internal data class UnreachableReference(
  */
 @Suppress("TooManyFunctions", "ThrowsCount", "CyclomaticComplexMethod", "LoopWithTooManyJumpStatements")
 internal object ImportModel {
+    private val SORTABLE_TYPES = setOf("String", "Int", "Long", "BigDecimal", "LocalDate", "Instant")
+    private val CODE_TYPES = setOf("String", "Int", "Long")
+    private val FILTER_RESERVED = setOf("id", "searchText", "sortBy", "ascending")
     private val WRITTEN_BY_CODE = setOf("fixed", "timeOfCreate", "timeOfChange")
 
     // Names of a property of eolent-dotnet's generated class that a column may not have; kept the same here.
@@ -344,7 +361,64 @@ internal object ImportModel {
                 it.column.source.property == entity.displayField && it.type == "String" && !it.part.optional &&
                     it.column.source.codes == null
             }
-        return GenEntity(entity, schema, parts, properties, references, created, updated, display)
+        val built = GenEntity(entity, schema, parts, properties, references, created, updated, display)
+        return built.copy(sorts = sorts(built), filters = filters(built))
+    }
+
+    private fun listed(
+        entity: GenEntity,
+        name: String,
+        list: String,
+    ): GenListed {
+        val property =
+            when (name) {
+                "createdAt" -> entity.created
+                "updatedAt" -> entity.updated
+                else -> entity.properties.firstOrNull { it.column.source.property == name }
+            }
+                ?: throw ImportException("${entity.name}: $list names $name, which is not a property of it: correct the report")
+        val stamp = name == "createdAt" || name == "updatedAt"
+        return GenListed(if (stamp) name else property.name, property, entity.references.firstOrNull { it.property == property })
+    }
+
+    private fun sorts(entity: GenEntity): List<GenListed> {
+        val sorts =
+            entity.source.sortBy
+                .orEmpty()
+                .distinct()
+                .map { listed(entity, it, "sortBy") }
+        sorts.firstOrNull { !sortable(it) }?.let {
+            throw ImportException(
+                "${entity.name}: sortBy names ${it.wire}, which cannot be sorted by: a list is sorted by a text, a number, a date " +
+                    "or a time that every record has, not by a code or a reference",
+            )
+        }
+        return sorts
+    }
+
+    private fun sortable(listed: GenListed): Boolean {
+        val property = listed.property
+        return listed.reference == null && !property.nullable && !property.part.optional && property.column.source.codes == null &&
+            property.type in SORTABLE_TYPES
+    }
+
+    private fun filters(entity: GenEntity): List<GenListed> {
+        val filters =
+            entity.source.filterBy
+                .orEmpty()
+                .distinct()
+                .map { listed(entity, it, "filterBy") }
+        filters
+            .firstOrNull {
+                it.wire in FILTER_RESERVED ||
+                    (it.reference == null && it.property.column.source.codes != null && it.property.column.type !in CODE_TYPES)
+            }?.let {
+                throw ImportException(
+                    "${entity.name}: filterBy names ${it.wire}, which cannot be filtered by: take it out, or give the column another " +
+                        "property name",
+                )
+            }
+        return filters
     }
 
     private fun property(

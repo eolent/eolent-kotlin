@@ -74,6 +74,7 @@ internal class ImportTestGenerator(
                 "kotlin.test.assertEquals",
                 "kotlin.test.assertNotNull",
                 "kotlin.test.assertNull".takeIf { "assertNull(" in text },
+                "kotlin.test.assertTrue".takeIf { "assertTrue(" in text },
             ).plus(more.filter { !it.startsWith("kotlin.test.assert") || "${it.substringAfterLast('.')}(" in text })
                 .distinct()
                 .sorted()
@@ -252,6 +253,8 @@ internal class ImportTestGenerator(
             |
             """.trimMargin(),
         )
+        entity.sorts.forEach { tests.append(sortTest(words, path, it)) }
+        entity.filters.forEach { tests.append(filterTest(words, path, it)) }
         if (entity.versioned) tests.append(versionTest(entity, path))
         entity.properties
             .filter {
@@ -289,6 +292,51 @@ internal class ImportTestGenerator(
         }
         return tests.toString()
     }
+
+    // Every order is paged one record at a time, both ways, on the database.
+    private fun sortTest(
+        entity: String,
+        path: String,
+        sort: GenListed,
+    ): String =
+        """
+        |
+        |        @Test
+        |        fun `$entity list is paged in the order of ${sort.wire}`() {
+        |            for (sort in listOf("${sort.wire}", "-${sort.wire}")) {
+        |                val seen = mutableListOf<Any?>()
+        |                var cursor: Any? = null
+        |                do {
+        |                    val next = cursor?.let { "&cursor=${'$'}it" }.orEmpty()
+        |                    val (status, body) = read("$path?sort=${'$'}sort&limit=1${'$'}next")
+        |                    assertEquals(200, status)
+        |                    (body["items"] as List<*>).forEach { seen += (it as Map<*, *>)["id"] }
+        |                    cursor = body["nextCursor"]
+        |                } while (cursor != null && seen.size <= $ROWS)
+        |                assertEquals($ROWS, seen.size)
+        |                assertEquals($ROWS, seen.distinct().size)
+        |            }
+        |        }
+        |
+        """.trimMargin()
+
+    // Every filter is asked for what a record holds, on the database.
+    private fun filterTest(
+        entity: String,
+        path: String,
+        filter: GenListed,
+    ): String =
+        """
+        |
+        |        @Test
+        |        fun `$entity list is filtered by ${filter.wire}`() {
+        |            val record = page("$path").firstOrNull { it["${filter.wire}"] != null } ?: return
+        |            val found = page("$path?filter[${filter.wire}]=${'$'}{record["${filter.wire}"]}")
+        |            assertTrue(found.any { it["id"] == record["id"] })
+        |            assertTrue(found.all { it["${filter.wire}"] == record["${filter.wire}"] })
+        |        }
+        |
+        """.trimMargin()
 
     private fun versionTest(
         entity: GenEntity,

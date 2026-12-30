@@ -43,6 +43,42 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Party (Parties) | parties | never | off | name | every row of the root, read-only, for references to the record itself |
 | Product (Products) | products | off | off | name |  |
 
+## Lists
+
+What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.
+
+| Entity | Sorted by | Filtered by |
+|---|---|---|
+| Category | name | parentId |
+| Customer | fullName, createdAt |  |
+| Order |  | customerId, status |
+| PartyCompany | name | kind |
+| PartyCustomer | name | kind |
+| PartyPerson | name | kind |
+| PartySupplier | name | kind |
+| Party | name | kind |
+| Product | name | categoryId |
+
+No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
+
+- categories.parent_id (Category)
+- customers.full_name (Customer)
+- customers.created_at (Customer)
+- orders.customer_id (Order)
+- orders.status (Order)
+- parties.name (PartyCompany)
+- parties.kind (PartyCompany)
+- parties.name (PartyCustomer)
+- parties.kind (PartyCustomer)
+- parties.name (PartyPerson)
+- parties.kind (PartyPerson)
+- parties.name (PartySupplier)
+- parties.kind (PartySupplier)
+- parties.name (Party)
+- parties.kind (Party)
+- products.name (Product)
+- products.category_id (Product)
+
 ## Tables
 
 ### categories

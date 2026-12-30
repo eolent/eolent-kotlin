@@ -44,7 +44,13 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "name"
+      "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "parentId"
+      ]
     },
     {
       "name": "Customer",
@@ -58,7 +64,12 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "fullName"
+      "displayField": "fullName",
+      "sortBy": [
+        "fullName",
+        "createdAt"
+      ],
+      "filterBy": []
     },
     {
       "name": "Order",
@@ -72,7 +83,12 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "status"
+      "displayField": "status",
+      "sortBy": [],
+      "filterBy": [
+        "customerId",
+        "status"
+      ]
     },
     {
       "name": "Buyer",
@@ -99,7 +115,13 @@
         "otherApplicationStoppedWriting": "yes"
       },
       "delete": false,
-      "displayField": "name"
+      "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "kind"
+      ]
     },
     {
       "name": "PartySupplier",
@@ -126,7 +148,13 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "name"
+      "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "kind"
+      ]
     },
     {
       "name": "Party",
@@ -142,6 +170,12 @@
       },
       "delete": false,
       "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "kind"
+      ],
       "note": "every row of the root, read-only, for references to the record itself"
     },
     {
@@ -156,7 +190,13 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "name"
+      "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "categoryId"
+      ]
     }
   ],
   "tables": [
@@ -181,6 +221,10 @@
         [
           "name"
         ]
+      ],
+      "indexed": [
+        "category_id",
+        "name"
       ],
       "columns": [
         {
@@ -239,6 +283,10 @@
         [
           "email"
         ]
+      ],
+      "indexed": [
+        "customer_id",
+        "email"
       ],
       "columns": [
         {
@@ -301,6 +349,9 @@
       "checks": [
         "CHECK ((quantity > 0))"
       ],
+      "indexed": [
+        "order_id"
+      ],
       "columns": []
     },
     {
@@ -322,6 +373,9 @@
       },
       "checks": [
         "CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'paid'::character varying, 'shipped'::character varying])::text[])))"
+      ],
+      "indexed": [
+        "order_id"
       ],
       "columns": [
         {
@@ -402,6 +456,9 @@
         "version": "xmin"
       },
       "rowsWithoutPart": 1,
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -483,6 +540,9 @@
       "checks": [
         "CHECK (((registration_no)::text !~~ 'VOID-%'::text))"
       ],
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -524,6 +584,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -579,6 +642,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -614,6 +680,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -670,6 +739,10 @@
         [
           "sku"
         ]
+      ],
+      "indexed": [
+        "product_id",
+        "sku"
       ],
       "columns": [
         {

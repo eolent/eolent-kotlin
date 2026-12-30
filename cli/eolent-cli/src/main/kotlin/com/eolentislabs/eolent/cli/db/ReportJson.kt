@@ -245,6 +245,8 @@ internal object ReportJson {
             )
             put("delete", entity.delete)
             put("displayField", entity.displayField)
+            putIfThere("sortBy", entity.sortBy)
+            putIfThere("filterBy", entity.filterBy)
             putIfThere("note", entity.note)
         }
 
@@ -283,6 +285,7 @@ internal object ReportJson {
             putIfThere("triggers", table.triggers)
             putIfThere("checks", table.checks)
             putIfThere("unique", table.unique)
+            putIfThere("indexed", table.indexed)
             put("columns", table.columns.map(::tree))
         }
 
@@ -486,6 +489,8 @@ internal object ReportJson {
                 } ?: ReportWriting(),
             delete = node.boolean("delete"),
             displayField = node.textOrNull("displayField"),
+            sortBy = node.textsOrNull("sortBy"),
+            filterBy = node.textsOrNull("filterBy"),
             note = node.textOrNull("note"),
         )
 
@@ -514,6 +519,7 @@ internal object ReportJson {
             rowsWithoutPart = node.longOrNull("rowsWithoutPart"),
             triggers = node.textsOrNull("triggers"),
             checks = node.textsOrNull("checks"),
+            indexed = node.textsOrNull("indexed"),
             unique = node.textListsOrNull("unique"),
             columns = node.list("columns", ::column),
         )
