@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Documentation:**
+- **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
+
 **Added:**
 - **Import: the kernel part (hub `spec/import.md`, ADR 0041).** A module makes an `ImportAction` bean and answers `POST /api/v1/<things>/actions/import` with `ImportEndpoints.run`: it supplies the reading and validation of a row and the ordinary create use case, how the key is looked up and how linked records are found by name; the kernel checks both permissions, the limit of rows (`eolent.import.max-rows`, default 5,000), reports every wrong row, creates all rows or none and records one `import` entry with `count`. A manifest entity may say `"import": true`; it then needs the tenant permission `Module.Plural.Import`. No migration and nothing to do on upgrade.
 - **Import: the command line writes it.** `eolent import add <Module> --entity <Entity>` (MCP tool `add_import`) gives an entity that exists `POST /api/v1/<plural>/actions/import`, its permission `<Module>.<Plural>.Import` and a test; `entity add` and `module add` give a new entity the same by default when it has `--ui` and a create (`--import`, `--no-import`; the `import` argument of `add_entity` and `add_module`). A row names a linked record by its id, its key or its name and a row whose key exists is skipped ([docs/import.md](docs/import.md)). The web definition says `import`; the screens for it need the `@eolent/web` release after `0.2.0-alpha.20`.
