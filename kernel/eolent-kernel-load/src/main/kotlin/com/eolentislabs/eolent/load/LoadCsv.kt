@@ -7,6 +7,10 @@ internal object LoadCsv {
     // A value that a spreadsheet would run as a formula is held back by an apostrophe.
     fun guard(value: String): String = if (value.isNotEmpty() && value[0] in FORMULA_STARTS) "'$value" else value
 
+    // The value that guard held back.
+    fun unguard(value: String): String =
+        if (value.length > 1 && value[0] == '\'' && value[1] in FORMULA_STARTS) value.substring(1) else value
+
     fun line(values: List<String>): String =
         values.joinToString(",", postfix = "\n") { value ->
             if (value.none { it in ",\"\r\n" }) value else "\"" + value.replace("\"", "\"\"") + "\""
