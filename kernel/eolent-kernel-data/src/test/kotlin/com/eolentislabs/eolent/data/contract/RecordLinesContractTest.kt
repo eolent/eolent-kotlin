@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.data.SoftDeletable
 import com.eolentislabs.eolent.data.SoftDeleteFilters
 import com.eolentislabs.eolent.data.SoftDeleteOperations
 import com.eolentislabs.eolent.data.SoftDeleteTarget
+import com.eolentislabs.eolent.data.SoftDeleteViews
 import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.kernel.access.RecordScope
@@ -237,12 +238,51 @@ class RecordLinesContractTest
         }
 
         @Test
+        fun `a plain query and a find of a line show only what the record shows`() {
+            val id = create(2)
+            val gone = create(1)
+            work { em.remove(order(gone)) }
+            val first = work { lines(id).first().id }
+
+            fun plain(
+                scope: RecordScope,
+                inTenant: UUID = tenant,
+            ) = within(scope, inTenant) {
+                unitOfWork.run {
+                    val all = em.createQuery("select l from ContractOrderLine l", ContractOrderLine::class.java).resultList.size
+                    val count = em.createQuery("select count(l) from ContractOrderLine l", Long::class.javaObjectType).singleResult
+                    assertEquals(all.toLong(), count)
+                    all to (em.find(ContractOrderLine::class.java, first) != null)
+                }
+            }
+
+            assertEquals(2 to true, plain(ann), "the lines of the deleted record are not among them")
+            assertEquals(2 to true, plain(reader))
+            assertEquals(0 to false, plain(bob), "the lines of a record that the caller may not see")
+            assertEquals(0 to false, plain(ann, ids.next()))
+            val including =
+                work {
+                    SoftDeleteViews.including(em) {
+                        em.createQuery("select l from ContractOrderLine l", ContractOrderLine::class.java).resultList.size
+                    }
+                }
+            assertEquals(3, including, "the view that includes deleted records includes their lines")
+        }
+
+        @Test
         fun `a soft delete keeps the lines, hidden until the restore, and a purge takes them`() {
             val id = create(2)
             work { em.remove(order(id)) }
             assertEquals(2, rows())
             assertEquals(0, work { RecordLineQueries.visible(em, ContractOrderLine::class.java).size })
-            within { unitOfWork.run { operations.restore(orders, id, it) } }
+            val atOnce =
+                within {
+                    unitOfWork.run {
+                        operations.restore(orders, id, it)
+                        em.createQuery("select l from ContractOrderLine l", ContractOrderLine::class.java).resultList.size
+                    }
+                }
+            assertEquals(2, atOnce, "the lines are back in the unit of work that restores")
             assertEquals(2, work { RecordLineQueries.visible(em, ContractOrderLine::class.java).size })
             work { em.remove(order(id)) }
             within { unitOfWork.run { operations.purge(orders, id, it) } }

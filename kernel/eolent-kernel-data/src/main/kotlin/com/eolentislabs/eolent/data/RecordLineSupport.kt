@@ -17,12 +17,13 @@ import org.hibernate.event.spi.EventSource
 import org.hibernate.event.spi.EventType
 import org.hibernate.event.spi.FlushEvent
 import org.hibernate.event.spi.FlushEventListener
+import org.hibernate.persister.entity.AbstractEntityPersister
 import org.hibernate.persister.entity.EntityPersister
 import java.util.UUID
 
 /**
- * Reading lines (hub `spec/lines.md`). A lines entity has no filter of its own on its record: a query of lines asks
- * through the record, so that the tenant, soft delete and record access filters of the record hold for its lines.
+ * Reading lines (hub `spec/lines.md`). Any query of a lines entity shows only the lines of records that are shown (see
+ * [RecordLineFilters]); these are the two a use case needs, with the order of the lines.
  */
 public object RecordLineQueries {
     /** The lines of the record [recordId] in their order. */
@@ -116,13 +117,17 @@ internal class RecordLineModel private constructor(
         if (entry == null || entry.status != Status.MANAGED) return
         // The record first, then its lines: the same order as a change of lines, so the two cannot deadlock.
         if (entry.isExistsInDatabase) lock(session, record, entry)
-        // No flush from these queries: the listener runs inside the delete, and what is pending waits for its flush.
+        // All lines of the record go, so the filters of the record (a purge takes a deleted one) do not apply to this
+        // read: it is native SQL by the id of a record that was found under them. No flush from it: the listener runs
+        // inside the delete, and what is pending waits for its flush.
         val mode = session.hibernateFlushMode
         session.hibernateFlushMode = FlushMode.MANUAL
         try {
             for (type in types) {
+                val table = type as AbstractEntityPersister
+                val column = table.getPropertyColumnNames(RECORD_ID).single()
                 session
-                    .createSelectionQuery("select l from ${type.entityName} l where l.recordId = :id", Any::class.java)
+                    .createNativeQuery("select * from ${table.tableName} where $column = :id", type.mappedClass)
                     .setParameter("id", entry.id)
                     .resultList
                     .forEach(session::remove)
