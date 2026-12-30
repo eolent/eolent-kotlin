@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.web.api
 
 import com.eolentislabs.eolent.kernel.access.PermissionName
+import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
@@ -12,6 +13,8 @@ import com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.localization.DefaultCultures
 import com.eolentislabs.eolent.kernel.localization.MessageLocalizer
+import com.eolentislabs.eolent.kernel.localization.ModuleMessages
+import com.eolentislabs.eolent.kernel.localization.ResourceFile
 import com.eolentislabs.eolent.kernel.outbox.DeferredEvent
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
@@ -70,11 +73,18 @@ class ImportEndpointsTest {
             }
         }
 
+    private val folderMessages =
+        ModuleMessages(
+            "Files",
+            "en",
+            listOf(ResourceFile.read("""{ "Files.Folders.NameTaken.Detail": "Taken by {existingId}." }""", "en", "en.json")),
+        )
+
     private val endpoints =
         ImportEndpoints(
             { unitOfWork },
             { null },
-            MessageLocalizer(listOf(MessageLocalizer.platform())),
+            MessageLocalizer(listOf(MessageLocalizer.platform(), folderMessages)),
             cultures,
             JsonMapper.builder().build(),
             maxRows = 2000,
@@ -95,6 +105,10 @@ class ImportEndpointsTest {
                 row
             },
             validate = { row ->
+                if (row["name"] == "taken") {
+                    val arguments = mapOf("existingId" to "f-1")
+                    throw ValidationException(listOf(ValidationItem(ErrorCode("Files.Folders.NameTaken"), arguments = arguments)))
+                }
                 if (row["parentId"] == "gone") {
                     throw ValidationException(listOf(item(PlatformErrors.Items.UNKNOWN_VALUE, "parentId")))
                 }
@@ -169,6 +183,12 @@ class ImportEndpointsTest {
     }
 
     @Test
+    fun `the detail of a row's error is formatted with the arguments of its item`() {
+        val answer = import("""{ "dryRun": true, "rows": [ { "name": "taken" } ] }""")
+        assertEquals("Taken by f-1.", answer.errors.single().detail)
+    }
+
+    @Test
     fun `an error about a linked property is reported on the text the row used`() {
         folders["gone"] = UUID.randomUUID()
         val answer = import("""{ "dryRun": true, "rows": [ { "name": "x", "parentId": "gone" } ] }""")
@@ -176,21 +196,40 @@ class ImportEndpointsTest {
     }
 
     @Test
-    fun `one property in two spellings is an error, and a blank text names nothing`() {
+    fun `a property given twice is one error on the last spelling, and a blank text names nothing`() {
         val answer =
             import(
                 """
                 { "dryRun": true, "rows": [
-                    { "Name": "a", "name": "b" },
-                    { "name": "c", "Parent": "a", "parent": "b" },
-                    { "name": "d", "parent": "  " }
+                    { "name": "a", "Name": "b" },
+                    { "name": "c", "parent": "a", "parent": "b", "parent": "a" },
+                    { "name": "d", "parent": "a", "Parent": "a" },
+                    { "name": "e", "nothing": 1, "Nothing": 2 },
+                    { "name": "f", "parent": "  " },
+                    { "name": 1, "name": "g" },
+                    { "other": 1, "name": "h", "Name": "h", "other": { "x": [1] } }
                 ] }
                 """,
             )
         assertEquals(
-            listOf("1 name Eolent.Validation.Invalid", "2 parent Eolent.Validation.Invalid"),
+            listOf(
+                "1 Name Eolent.Validation.Invalid",
+                "2 parent Eolent.Validation.Invalid",
+                "3 Parent Eolent.Validation.Invalid",
+                "4 Nothing Eolent.Validation.Invalid",
+                "6 name Eolent.Validation.Invalid",
+                "7 other Eolent.Validation.Invalid",
+                "7 Name Eolent.Validation.Invalid",
+            ),
             answer.errors.map { "${it.row} ${it.field} ${it.code}" },
         )
+        assertEquals(1, answer.wouldCreate)
+    }
+
+    @Test
+    fun `the rows that count are those of the last rows property`() {
+        val answer = import("""{ "dryRun": true, "rows": [ { "name": "a", "name": "a" } ], "rows": [ { "name": "b" } ] }""")
+        assertEquals(emptyList(), answer.errors)
         assertEquals(1, answer.wouldCreate)
     }
 

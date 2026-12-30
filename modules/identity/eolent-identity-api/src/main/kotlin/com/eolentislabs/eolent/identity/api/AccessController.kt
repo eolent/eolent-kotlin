@@ -53,7 +53,7 @@ public class AccessController(
             "tenantName" to tenants.ifAvailable?.findById(tenantId)?.name,
             "userId" to userId?.toString(),
             // What the request checks apply in this tenant: a switched host principal's too, and the tenant's overrides.
-            "permissions" to access.effectivePermissions(caller, tenantId).map { it.toString() }.sorted(),
+            "permissions" to access.usablePermissions(caller, tenantId).map { it.toString() }.sorted(),
             "features" to
                 modules.features
                     .effective(tenantFeatures.getIfAvailable { TenantFeatures.NONE }.overrides(tenantId))
