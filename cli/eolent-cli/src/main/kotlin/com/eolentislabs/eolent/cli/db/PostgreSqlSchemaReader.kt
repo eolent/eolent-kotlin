@@ -19,14 +19,27 @@ internal class PostgreSqlSchemaReader(
         return exception == null
     }
 
+    override fun readOnly(work: () -> Unit) {
+        try {
+            begin()
+            work()
+        } finally {
+            connection.rollback()
+        }
+    }
+
+    private fun begin() {
+        execute("SET TRANSACTION READ ONLY")
+        execute("SET LOCAL statement_timeout = '30s'")
+        execute("SET LOCAL lock_timeout = '2s'")
+    }
+
     override fun read(): DbSchema {
         connection.autoCommit = false
         connection.transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ
         connection.isReadOnly = true
         try {
-            execute("SET TRANSACTION READ ONLY")
-            execute("SET LOCAL statement_timeout = '30s'")
-            execute("SET LOCAL lock_timeout = '2s'")
+            begin()
             // The driver gives the session this computer's time zone, and a default with a time in it would then read
             // differently from one computer to the next.
             execute("SET LOCAL TimeZone = 'UTC'")
@@ -62,6 +75,7 @@ internal class PostgreSqlSchemaReader(
             val table = DbTable(name)
             table.rows = maxOf(it.getDouble(ESTIMATE), -1.0).toLong()
             table.comment = it.getString(COMMENT)
+            table.rowSecurity = it.getBoolean(ROW_SECURITY)
             table.unsupported =
                 when (kind) {
                     "p" -> "a partitioned table"
@@ -73,7 +87,7 @@ internal class PostgreSqlSchemaReader(
         }
         result.tables.filter { it.unsupported == null }.forEach { table ->
             val sized = attempt { table.bytes = query("$SIZE $IN_SCHEMA AND c.relname = ?", schema, table.name) { it.getLong(1) }.single() }
-            if (!sized) result.notes += "${table.name}: its size could not be read"
+            if (!sized) result.notes += DbNote(table.name, "${table.name}: its size could not be read")
         }
         return tables
     }
@@ -147,10 +161,11 @@ internal class PostgreSqlSchemaReader(
 
         const val TABLES =
             "SELECT c.relname, c.relkind::text, c.reltuples::float8, pg_catalog.obj_description(c.oid, 'pg_class'), " +
-                "c.relispartition FROM pg_catalog.pg_class c"
+                "c.relispartition, pg_catalog.row_security_active(c.oid) FROM pg_catalog.pg_class c"
         const val ESTIMATE = 3
         const val COMMENT = 4
         const val PARTITION = 5
+        const val ROW_SECURITY = 6
 
         const val SIZE = "SELECT pg_catalog.pg_total_relation_size(c.oid) FROM pg_catalog.pg_class c"
 

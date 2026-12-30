@@ -122,7 +122,8 @@ internal class MySqlSchemaReader(
         column.unsigned = "unsigned" in lower
         column.collation = collation
         column.maintained = (dataType == "timestamp" || dataType == "datetime") && MAINTAINED in extra
-        if (dataType == "enum") column.codes = enumValues(type)
+        // The values of an enum are of its type and not of the rows; those of a column that names a person are not listed either.
+        if (dataType == "enum" && !Sensitive.looksPersonalOrSecret(name)) column.codes = enumValues(type)
         return column
     }
 
@@ -185,8 +186,11 @@ internal class MySqlSchemaReader(
             }
         if (!mayRead) {
             result.notes +=
-                "triggers may be missing from this report: MySQL shows them only to a user with the TRIGGER privilege. " +
-                "Check them with SHOW TRIGGERS as the owner of the database."
+                DbNote(
+                    null,
+                    "triggers may be missing from this report: MySQL shows them only to a user with the TRIGGER privilege. " +
+                        "Check them with SHOW TRIGGERS as the owner of the database.",
+                )
         }
     }
 
@@ -200,14 +204,16 @@ internal class MySqlSchemaReader(
             val open = table.columns.filter { question(it) != null && !it.zeroDates }
             if (tooLarge(table)) {
                 if (open.isNotEmpty()) {
+                    val asked = open.joinToString(", ") { "${question(it)} in ${it.name}" }
                     result.unchecked +=
-                        "${table.name}: too many rows to read through, so it was not checked for " +
-                        open.joinToString(", ") { "${question(it)} in ${it.name}" }
+                        DbNote(table.name, "${table.name}: too many rows to read through, so it was not checked for $asked")
                 }
                 return@forEach
             }
             open.forEach { column ->
-                if (!attempt { check(table.name, column) }) result.notes += "${table.name}.${column.name}: its values could not be checked"
+                if (!attempt { check(table.name, column) }) {
+                    result.notes += DbNote(table.name, "${table.name}.${column.name}: its values could not be checked")
+                }
             }
         }
     }
