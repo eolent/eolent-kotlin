@@ -66,6 +66,19 @@ class Host(
         SharedEntityManagerCreator.createSharedEntityManager(context.getBean(EntityManagerFactory::class.java))
     private val jdbc = JdbcClient.create(context.getBean(DataSource::class.java))
 
+    /** The application's entity manager; call it inside a unit of work. */
+    val entities: EntityManager get() = em
+
+    fun <T : Any> sql(
+        query: String,
+        row: (java.sql.ResultSet) -> T,
+    ): List<T> =
+        jdbc
+            .sql(query)
+            .query { rs, _ -> row(rs) }
+            .list()
+            .filterNotNull()
+
     fun <T> read(
         tenant: UUID = TENANT_A,
         block: (EntityManager) -> T,
@@ -165,6 +178,7 @@ abstract class LoadHarness {
     fun host(
         url: String? = null,
         properties: Map<String, String> = emptyMap(),
+        extra: List<Class<*>> = emptyList(),
     ): Host {
         val database = url ?: LoadDatabase.create()
         val settings =
@@ -180,7 +194,7 @@ abstract class LoadHarness {
             ) + properties
         val context =
             LoadProgram
-                .application(SalesApp::class.java)
+                .application(SalesApp::class.java, *extra.toTypedArray())
                 .run(*settings.map { "--${it.key}=${it.value}" }.toTypedArray())
         return Host(context, database).also(hosts::add)
     }
@@ -204,11 +218,12 @@ abstract class LoadHarness {
         mapping: String = MAPPING,
         batchSize: Int = 10,
         source: LoadSource = FolderLoadSource(folder),
+        usersFile: Path? = null,
     ): LoadResult =
         host.context
             .getBean(LoadRunnerFactory::class.java)
             .runner()
-            .run(LoadRequest(LoadMapping.parse(mapping), source, tenant, key, batchSize))
+            .run(LoadRequest(LoadMapping.parse(mapping), source, tenant, key, batchSize, usersFile))
 
     fun clients(count: Int = CUSTOMERS): MutableList<MutableMap<String, Any?>> =
         (1..count)

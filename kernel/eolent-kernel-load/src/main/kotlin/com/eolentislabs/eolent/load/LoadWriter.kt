@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.load
 
+import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -10,6 +11,30 @@ public class LoadRecord(
     /** The legacy identifier of the old row, for a create that stores it (ADR 0009). */
     public val legacyId: String,
 ) {
+    internal var mayMark: Set<String> = emptySet()
+    internal var entities: Set<String> = emptySet()
+    internal val marks = mutableListOf<Pair<String, String>>()
+
+    /**
+     * Says that the record breaks [rule], the code a create would report, and is written all the same (hub `spec/load.md`
+     * section 5.2). Only a rule that the writer names in [LoadWriter.mayMark] can be passed: for any other one the row is
+     * rejected with that code.
+     */
+    public fun mark(
+        rule: String,
+        field: String? = null,
+    ) {
+        require(rule.isNotEmpty()) { "A mark names a rule." }
+        if (rule !in mayMark) throw LoadRowException(rule, field)
+        marks += rule to field.orEmpty()
+    }
+
+    /**
+     * Whether the mapping of this load fills [entity], as a mapping names it (`Module.Entity`). A writer asks it where
+     * what is true of its record depends on what else the old system gives.
+     */
+    public fun loads(entity: String): Boolean = entity in entities
+
     /** Names the record by its new id only: the legacy identifier can hold personal data. */
     override fun toString(): String = id.toString()
 }
@@ -36,6 +61,11 @@ public class LoadWriter<T : Any>(
     public val validate: ((T) -> Unit)? = null,
     /** For a module that fills a read model from its events: builds it, after the module's entities are loaded (section 6). */
     public val rebuild: (() -> Unit)? = null,
+    /**
+     * The codes of the business rules that this writer lets a load pass, marking the record ([LoadRecord.mark]). Empty
+     * for an ordinary create, which refuses every row that breaks a rule.
+     */
+    public val mayMark: List<String> = emptyList(),
 ) {
     internal fun createFrom(
         body: Any,
