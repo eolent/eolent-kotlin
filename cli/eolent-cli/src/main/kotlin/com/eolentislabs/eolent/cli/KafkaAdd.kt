@@ -154,6 +154,8 @@ internal class KafkaAdd(
             },
             "docker compose up -d   (with the development broker), then run the host: the events of your modules are " +
                 "written to the topic of eolent.kafka.topic-out",
+            "a new module publishes no event of its own: a use case publishes one (outbox.publish in its unit of work) and " +
+                "the module's manifest declares it under events",
             "to read a topic, set eolent.kafka.topics-in[0].name with topics-in[0].trusted=true or topics-in[0].tenant=<id>, " +
                 "and eolent.kafka.consumer-group; in production set eolent.kafka.brokers (TLS is required) and the secret " +
                 "setting Kafka.Sasl.Password",
