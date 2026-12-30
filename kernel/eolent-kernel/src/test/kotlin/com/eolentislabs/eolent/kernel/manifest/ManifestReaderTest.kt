@@ -205,6 +205,31 @@ class ManifestReaderTest {
     }
 
     @Test
+    fun `an entity with import needs the tenant permission to import it`() {
+        val entity = """"entities": [{ "name": "Invoice", "import": true }]"""
+        val create =
+            """"operations": [{ "operationId": "billingInvoicesCreate", "method": "POST", "path": "/api/v1/invoices",
+                "entity": "Invoice", "permission": "Billing.Invoices.Create", "tenancy": "tenantScoped" }]"""
+
+        fun permissions(vararg names: String) =
+            names.joinToString(prefix = "\"permissions\": [", postfix = "]") { """{ "name": "$it", "scope": "tenant" }""" }
+
+        val declared = permissions("Billing.Invoices.Create", "Billing.Invoices.Import")
+        assertTrue(
+            ManifestReader
+                .read(manifest("$entity, $create, $declared"), "test")
+                .entities
+                .single()
+                .import,
+        )
+        assertProblem(
+            "entity \"Invoice\" declares import but the module declares no tenant permission \"Billing.Invoices.Import\"",
+            manifest("$entity, $create, ${permissions("Billing.Invoices.Create", "Billing.Partners.Import")}"),
+        )
+        assertProblem("no tenant permission \"Billing.Invoices.<Plural>.Import\"", manifest(entity))
+    }
+
+    @Test
     fun `a module error code is 403, 409 or 422`() {
         ManifestReader.read(manifest(""""errors": [{ "code": "Billing.Invoices.Locked", "status": 422 }]"""), "test")
         ManifestReader.read(manifest(""""errors": [{ "code": "Billing.Invoices.OwnRecord", "status": 403 }]"""), "test")

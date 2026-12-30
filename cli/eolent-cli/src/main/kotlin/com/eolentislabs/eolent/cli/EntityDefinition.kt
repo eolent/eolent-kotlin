@@ -112,11 +112,6 @@ internal data class EntityField(
                 return emptyList<EntityField>() to
                     "the secret \"${it.name}\" shows as ${it.name}IsSet, which is also a field; choose another name"
             }
-            if (fields.none { it.type == FieldType.STRING && it.required && it.values.isEmpty() }) {
-                return emptyList<EntityField>() to
-                    "an entity needs a required text field without values to name, sort and filter its rows " +
-                    "(for example --field name:string:required)"
-            }
             return fields to null
         }
 
@@ -344,11 +339,8 @@ internal class EntityCode(
 
     private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
 
-    /**
-     * The field that names, sorts and filters the rows: the first required text field without values (`@eolent/web`'s
-     * displayOf prefers free text over a field of values too).
-     */
-    val display: EntityField = fields.first { it.type == FieldType.STRING && it.required && it.values.isEmpty() }
+    /** What names a row. */
+    val name = RowName(entity, fields, key)
 
     /** The fields of fixed values. */
     val valueFields: List<EntityField> = fields.filter { it.values.isNotEmpty() }
@@ -357,7 +349,8 @@ internal class EntityCode(
      * Whether the naming field gets an index: a btree entry has a size limit (MySQL 3072 bytes, PostgreSQL about 2700) and
      * utf8mb4 takes up to 4 bytes a character, so a longer naming field is left without one (`--field name:string:required:<n>`).
      */
-    val displayIndexed: Boolean = display.length <= DISPLAY_INDEX_MAX && !(key?.field == display && key.within == null)
+    val displayIndexed: Boolean =
+        name.text?.let { it.length <= DISPLAY_INDEX_MAX && !(key?.field == it && key.within == null) } == true
 
     /** The secrets of the record: protected, written and never read back. */
     val secrets: List<EntityField> = fields.filter { it.type == FieldType.SECRET }
@@ -367,17 +360,14 @@ internal class EntityCode(
 
     fun values(): Map<String, String> =
         fieldValues() + referenceValues() + KeyCode(entity, key).values() + secretValues(entity, variable, fields) +
-            testNames(display.length)
+            name.values()
 
     private fun fieldValues(): Map<String, String> =
         mapOf(
-            "display" to display.name,
-            "displayColumn" to display.column,
             "firstReference" to (fields.firstOrNull { it.reference != null }?.name ?: ""),
             "valuesField" to (clientValueFields.firstOrNull()?.name ?: ""),
             "defaultField" to (clientFields.firstOrNull { it.default != null }?.name ?: ""),
             "defaultValue" to (clientFields.firstOrNull { it.default != null }?.default ?: ""),
-            "DISPLAY" to EntityNames.upperSnake(display.name),
             // What the API shows: a secret only as whether it is set.
             "ResponseFields" to
                 fields.joinToString { "\"${it.name}${if (it.type == FieldType.SECRET) "IsSet" else ""}\"" },
@@ -609,7 +599,7 @@ private val TEST_NAMES =
 
 // The texts the generated test gives the naming field. They are words, and one letter each where the field is too
 // short for the longest of them: distinct either way, and the search finds the first row only.
-private fun testNames(length: Int): Map<String, String> {
+internal fun testNames(length: Int): Map<String, String> {
     val short = length < TEST_NAMES.keys.maxOf { it.length }
     val names =
         TEST_NAMES.entries.associate { (word, letter) ->

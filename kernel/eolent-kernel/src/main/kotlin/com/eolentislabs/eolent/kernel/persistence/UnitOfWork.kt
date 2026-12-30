@@ -25,4 +25,30 @@ public interface UnitOfWork {
      * [ConcurrencyConflictException]; `503 Eolent.Unavailable` when the contention does not end.
      */
     public fun <T> runRetryingConflicts(work: (Outbox) -> T): T
+
+    /**
+     * Runs many ordinary units of work in one transaction that keeps all of them or none (hub `spec/import.md`). Inside
+     * [work] every [run], [runSerializable] and [runRetryingConflicts] on this thread behaves as it does alone, except
+     * that nothing is committed and nothing is dispatched until the batch ends. When [keep] answers true for what [work]
+     * returned, everything is committed; otherwise, and when [work] fails, everything is rolled back: no record, outbox
+     * message, audit entry or queued message is left and no number of a gap-free series is used up.
+     *
+     * [work] runs again from the start when the database ends the transaction (a deadlock, a lock wait, a lost
+     * serializable race) or when a unit of work in it asks for a serializable transaction, so it must be repeatable.
+     * A unit of work that cannot roll back refuses.
+     */
+    public fun <T> runBatch(
+        keep: (T) -> Boolean,
+        work: (UnitOfWorkBatch) -> T,
+    ): T = throw UnsupportedOperationException("This unit of work cannot run a batch: it has no transaction to keep or to roll back.")
+}
+
+/** The items of a batch ([UnitOfWork.runBatch]). */
+public interface UnitOfWorkBatch {
+    /**
+     * Runs one item alone, in a savepoint: when it throws, what it wrote is undone, the items before it stay, and the
+     * exception reaches the caller, which may go on with the next item. Reads in [work] see the items before it.
+     * Nothing that an item loaded is carried into the next.
+     */
+    public fun <T> item(work: () -> T): T
 }

@@ -432,7 +432,11 @@ internal class EntityAdd(
             }
         val values =
             module.values() + names(module, entity, plural) + code.values() + operations.values() + tests.values() +
-                KeyErrors.values(module, plural, code.key) + Lookups.values(rows) + ("PositionSize" to if (lookup) "4" else "3") +
+                KeyErrors.values(
+                    module,
+                    plural,
+                    code.key,
+                ) + Lookups.values(rows) + ("PositionSize" to "${code.name.positionSize(lookup)}") +
                 ownedValues(module, plural, tests)
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
@@ -541,7 +545,7 @@ internal class EntityAdd(
         fields: List<EntityField>,
     ): Set<String> {
         val references = code.references.isNotEmpty()
-        return keyFlags(code) + ownedFlags() +
+        return keyFlags(code) + ownedFlags() + code.name.flags(lookup, operations.create) +
             setOfNotNull(
                 "Lookup".takeIf { lookup },
                 "Secrets".takeIf { code.secrets.isNotEmpty() },
@@ -553,6 +557,7 @@ internal class EntityAdd(
                 "UpdateValues".takeIf { code.clientValueFields.isNotEmpty() && operations.update },
                 "ValuesTest".takeIf { code.clientValueFields.isNotEmpty() && (operations.create || operations.update) },
                 "CreateDefault".takeIf { code.clientFields.any { it.default != null } && operations.create },
+                // Also set by RowName, for an entity whose test searches.
                 "AssertTrue".takeIf {
                     (code.clientValueFields.isNotEmpty() || code.key != null) && (operations.create || operations.update)
                 },

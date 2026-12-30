@@ -1,0 +1,6 @@
+{
+  "Contracts.Contracts.NumberTaken.Title": "The contract number is already used",
+  "Contracts.Contracts.NumberTaken.Detail": "A contract with the number {number} already exists in this tenant.",
+  "Contracts.Contracts.CodeTaken.Title": "The contract code is already used",
+  "Contracts.Contracts.CodeTaken.Detail": "A contract with the code {code} already exists in this tenant."
+}

@@ -18,6 +18,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.persistence.BatchRollback
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.settings.Settings
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -94,6 +95,8 @@ public class RecordFiles(
             if (!FileTypes.matches(extension, it.header)) throw refused(CONTENT_MISMATCH)
             val key = StorageKeys.new(tenantId)
             store(key, name, it)
+            // Inside a batch that keeps nothing (the check of an import) the content goes with the rows.
+            BatchRollback.register { discard(key) }
             // A host operator in a tenant is a person too; an agent is not, and the audit entry names it.
             val person = TenantContext.currentCaller?.takeIf { caller -> caller.kind != PrincipalKind.AGENT }?.id
             return PreparedFile(

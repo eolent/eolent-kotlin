@@ -44,12 +44,17 @@ class EntityFieldTest {
     }
 
     @Test
-    fun `a field of values does not name the rows`() {
-        val (alone, problem) = EntityField.parseAll(listOf("status:string:required:values=Open|Closed"))
-        assertEquals(emptyList(), alone)
-        assertTrue(problem!!.contains("without values"))
-        val (fields, _) = EntityField.parseAll(listOf("status:string:required:values=Open|Closed", "title:string:required"))
-        assertEquals("title", EntityCode("Ticket", fields).display.name)
+    fun `a required text field names the rows before an optional one, and a field of values only when there is no other`() {
+        fun name(vararg specs: String): String {
+            val (fields, problem) = EntityField.parseAll(specs.toList())
+            assertEquals(null, problem)
+            return EntityCode("Ticket", fields).name.wire
+        }
+        val status = "status:string:required:values=Open|Closed"
+        assertEquals("title", name(status, "note:string", "title:string:required"))
+        assertEquals("note", name(status, "note:string", "count:int:required"))
+        assertEquals("status", name(status, "count:int:required"))
+        assertEquals("id", name("count:int:required", "code:string:server", "apiToken:secret"))
     }
 
     @Test

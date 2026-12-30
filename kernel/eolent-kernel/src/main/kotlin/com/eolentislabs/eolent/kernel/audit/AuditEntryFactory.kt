@@ -52,6 +52,16 @@ public class AuditEntryFactory(
     }
 
     /**
+     * The audit event of an import (hub `spec/import.md` section 6): `kind` `action`, `action` `import`, the entity with
+     * no id, and [count] records created.
+     */
+    public fun createImport(
+        resourceType: String,
+        tenantId: UUID?,
+        count: Int,
+    ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), "import", emptyMap(), count)
+
+    /**
      * The audit event of an opening of a resource (hub `spec/audit.md` section 1, kind `read`): a file's content, for
      * example. The caller writes it with an [OutboxWriter], in a transaction of its own, before the content leaves, so an
      * opening that happened is in the log whether or not any unit of work commits.
@@ -71,6 +81,7 @@ public class AuditEntryFactory(
         changes: List<AuditChange>,
         action: String?,
         actorExtensions: Map<String, String>,
+        count: Int? = null,
     ): EventEnvelope {
         // Only an action entry names its action, but for the purge of a deleted record (hub spec/soft-delete.md): a delete named `purge`.
         require((kind == AuditKind.ACTION) == (action != null) || (kind == AuditKind.DELETE && action == "purge")) {
@@ -90,6 +101,7 @@ public class AuditEntryFactory(
         val entry = entry(kind, "succeeded", tenantId, actor, context.onBehalfOf)
         entry.set("resource", resource(resourceType, resourceId))
         action?.let { entry.put("action", it) }
+        count?.let { entry.put("count", it) }
         if (changes.isNotEmpty()) {
             val items = entry.putArray("changes")
             changes.take(options.maxChanges).forEach { items.add(it.toJson()) }

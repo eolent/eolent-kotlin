@@ -20,6 +20,7 @@ import io.swagger.v3.oas.models.media.ObjectSchema
 import io.swagger.v3.oas.models.media.Schema
 import io.swagger.v3.oas.models.media.StringSchema
 import io.swagger.v3.oas.models.parameters.Parameter
+import io.swagger.v3.oas.models.parameters.RequestBody
 import io.swagger.v3.oas.models.responses.ApiResponse
 import io.swagger.v3.oas.models.responses.ApiResponses
 import io.swagger.v3.oas.models.security.SecurityRequirement
@@ -57,6 +58,8 @@ public class EolentOperationCustomizer(
         operation.addExtension("x-eolent-tenancy", if (requirements.tenancy == Tenancy.NONE) "none" else "tenantScoped")
         requirements.permission?.let { operation.addExtension("x-eolent-permission", it.toString()) }
         requirements.feature?.let { operation.addExtension("x-eolent-feature", it.toString()) }
+        // The handler of an import reads the body itself, to answer a body that is wrong as a whole in one shape.
+        if (requirements.dryRunUnkeyed) operation.requestBody = importBody()
         operation.security = if (requirements.needsCaller) listOf(SecurityRequirement().addList(BEARER, emptyList())) else emptyList()
         // Read before the headers are added: a 400 comes from the operation's own query and body, or a malformed key.
         val input = !operation.parameters.isNullOrEmpty() || operation.requestBody != null
@@ -67,6 +70,21 @@ public class EolentOperationCustomizer(
         problems(operation, requirements, input || handlerMethod.hasMethodAnnotation(EolentList::class.java), pathParameter)
         return operation
     }
+
+    private fun importBody(): RequestBody =
+        RequestBody()
+            .required(true)
+            .content(
+                Content().addMediaType(
+                    JSON,
+                    MediaType().schema(
+                        ObjectSchema()
+                            .addProperty("dryRun", BooleanSchema())
+                            .addProperty("rows", ArraySchema().items(ObjectSchema()))
+                            .required(listOf("dryRun", "rows")),
+                    ),
+                ),
+            )
 
     private fun headers(
         operation: Operation,
@@ -174,6 +192,7 @@ public class EolentOperationCustomizer(
             if (gated || tenantScoped) add("403")
             if (pathParameter) add("404")
             if (requirements.ifMatch) addAll(listOf("412", "428"))
+            if (requirements.dryRunUnkeyed) add("413")
             if (requirements.idempotent) addAll(listOf("422", "503"))
         }
     }

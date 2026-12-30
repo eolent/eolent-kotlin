@@ -1,8 +1,14 @@
 package com.eolentislabs.eolent.web.api
 
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
+import com.eolentislabs.eolent.kernel.localization.DefaultCultures
+import com.eolentislabs.eolent.kernel.localization.MessageLocalizer
+import com.eolentislabs.eolent.kernel.manifest.ManifestPermission
+import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.web.EolentProperties
 import com.eolentislabs.eolent.web.ProblemWriter
@@ -16,6 +22,7 @@ import org.springdoc.core.utils.SpringDocUtils
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
@@ -26,6 +33,7 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
 import tools.jackson.databind.JacksonModule
+import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.util.Base64
 
@@ -93,6 +101,45 @@ public class EolentApiAutoConfiguration {
         object : WebMvcConfigurer {
             override fun addArgumentResolvers(resolvers: MutableList<HandlerMethodArgumentResolver>) {
                 resolvers.add(ListRequestResolver(cursors))
+            }
+        }
+
+    /** The import operations (hub `spec/import.md`), with the application's unit of work, found when a request needs it. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentImportEndpoints(
+        unitOfWork: ObjectProvider<UnitOfWork>,
+        audit: ObjectProvider<AuditTrail>,
+        localizer: MessageLocalizer,
+        cultures: DefaultCultures,
+        mapper: ObjectProvider<JsonMapper>,
+        @Value("\${eolent.import.max-rows:${ImportEndpoints.DEFAULT_MAX_ROWS}}") maxRows: Int,
+    ): ImportEndpoints =
+        ImportEndpoints(
+            { unitOfWork.getObject() },
+            { audit.ifAvailable },
+            localizer,
+            cultures,
+            mapper.getIfAvailable { JsonMapper.builder().build() },
+            maxRows,
+        )
+
+    /** An [ImportAction] needs an entity that declares `import` and its permission, else the application does not start. */
+    @Bean
+    public fun eolentImportCheck(
+        actions: ObjectProvider<ImportAction<*>>,
+        modules: ModuleSet,
+    ): SmartInitializingSingleton =
+        SmartInitializingSingleton {
+            for (action in actions) {
+                val manifest =
+                    checkNotNull(modules.find(action.module)) { "The module \"${action.module}\" of the import is not installed." }
+                check(manifest.entities.any { it.name == action.entity && it.import }) {
+                    "The entity \"${action.entity}\" of the module \"${action.module}\" does not declare import in the manifest."
+                }
+                check(
+                    manifest.permissions.any { it.name == action.importPermission && it.scope == ManifestPermission.Scope.TENANT },
+                ) { "The module \"${action.module}\" declares no tenant permission \"${action.importPermission}\"." }
             }
         }
 

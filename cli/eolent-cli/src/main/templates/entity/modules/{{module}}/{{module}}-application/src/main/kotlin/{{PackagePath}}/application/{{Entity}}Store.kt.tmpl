@@ -43,10 +43,10 @@ interface {{Entity}}Store {
 {{/References}}
 }
 
-/** A page of {{pluralWords}}: optional filters by {{display}}, by id (the names of many rows are read at once this way){{#Filters}} and by each reference or owner{{/Filters}}, the search (`q`: part of the {{display}}, any case), the sort ([{{Entity}}Sort]) and the position the page starts after. */
+/** A page of {{pluralWords}}: optional filters {{QueryFilters}}by id (the names of many rows are read at once this way){{#Filters}} and by each reference or owner{{/Filters}}, the search (`q`: {{SearchDoc}}), the sort ([{{Entity}}Sort]) and the position the page starts after. */
 data class {{Entity}}Query(
-    val {{display}}s: List<String> = emptyList(),
-    val ids: List<UUID> = emptyList(),
+{{#TextName}}    val {{display}}s: List<String> = emptyList(),
+{{/TextName}}    val ids: List<UUID> = emptyList(),
 {{#Soft}}    /** The deleted rows instead of the live ones (the API allows it only for who holds Restore or Purge). */
     val deleted: Boolean = false,
 {{/Soft}}{{#Filters}}
@@ -58,7 +58,7 @@ data class {{Entity}}Query(
     val limit: Int = 50,
 )
 
-/** One sort key: `{{display}}`{{#Lookup}}, `sortOrder`{{/Lookup}} or `createdAt`; the id always orders last. */
+/** One sort key: {{#SortName}}`{{display}}`{{/SortName}}{{#Lookup}}, `sortOrder`{{/Lookup}}{{#SortName}} or {{/SortName}}`createdAt`; the id always orders last. */
 data class {{Entity}}Sort(
     val property: String,
     val descending: Boolean,
@@ -66,8 +66,8 @@ data class {{Entity}}Sort(
 
 /** Where a page ends: the sort values of its last {{entityWords}} and its id. */
 data class {{Entity}}Position(
-    val {{display}}: String,
-    val createdAt: Instant,
+{{#SortName}}    val {{display}}: {{PositionType}},
+{{/SortName}}    val createdAt: Instant,
     val id: UUID,
 {{#Lookup}}
     val sortOrder: Int = 0,

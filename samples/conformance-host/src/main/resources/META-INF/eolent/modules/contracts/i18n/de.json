@@ -1,0 +1,6 @@
+{
+  "Contracts.Contracts.NumberTaken.Title": "Die Vertragsnummer ist bereits vergeben",
+  "Contracts.Contracts.NumberTaken.Detail": "Ein Vertrag mit der Nummer {number} ist in diesem Mandanten bereits vorhanden.",
+  "Contracts.Contracts.CodeTaken.Title": "Der Vertragscode ist bereits vergeben",
+  "Contracts.Contracts.CodeTaken.Detail": "Ein Vertrag mit dem Code {code} ist in diesem Mandanten bereits vorhanden."
+}
