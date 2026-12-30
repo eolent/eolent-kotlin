@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.kernel.outbox
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import java.util.UUID
 
 /**
@@ -85,7 +86,7 @@ public class OutboxCollector(
     ): UUID {
         // The type is checked now, where the mistake is made, not when the save runs.
         factory.requirePublished(type)
-        val id = ids.next()
+        val id = LoadScope.ordinaryIds(ids::next)
         val context = factory.currentContext()
         val trace = factory.currentTrace()
         later += DeferredEvent(id, type) { factory.create(type, data(), subject, id, context, trace) }
