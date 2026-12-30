@@ -399,7 +399,7 @@ internal class ImportGenerator(
 
     private fun controller(entity: GenEntity): GenFile {
         val path = "/api/v1/${ApiNames.apiPath(entity.plural)}"
-        val id = ApiNames.idParam(entity.name)
+        val id = ApiNames.variable(entity.name) + "Id"
         val operation = EntityNames.camel(kebab) + entity.plural
         val etag = if (entity.versioned) "\n        Versions.setETag(response, found.version)" else ""
         val response = if (entity.versioned) "\n        response: HttpServletResponse," else ""

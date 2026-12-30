@@ -62,7 +62,7 @@ internal class ImportDescriptions(
             .put("auditing", true)
         val prefix = EntityNames.camel(names.kebab) + entity.plural
         val path = "/api/v1/${ApiNames.apiPath(entity.plural)}"
-        val one = "$path/{${ApiNames.idParam(entity.name)}}"
+        val one = "$path/{${ApiNames.variable(entity.name)}Id}"
         val served =
             mutableListOf(
                 Served("List", "GET", path, "The ${entity.plural}.", "Read"),
@@ -125,7 +125,7 @@ internal class ImportDescriptions(
             .put("entity", entity.name)
             .put("plural", entity.plural)
             .put("apiPath", ApiNames.apiPath(entity.plural))
-            .put("idParam", ApiNames.idParam(entity.name))
+            .put("idParam", ApiNames.variable(entity.name) + "Id")
             .put("operationPrefix", EntityNames.camel(names.kebab) + entity.plural)
         // Without a text field that names a row, the screens show its identifier.
         if (entity.properties.none { it.type == "String" && it.column.source.codes == null }) node.put("display", "id")
@@ -224,7 +224,7 @@ internal class ImportDescriptions(
         return node
             .put("entity", reference.entity)
             .put("apiPath", path ?: ApiNames.apiPath(plural))
-            .put("idParam", ApiNames.idParam(reference.entity))
+            .put("idParam", ApiNames.variable(reference.entity) + "Id")
             .put("display", display ?: "name")
             .put("plural", plural)
     }
