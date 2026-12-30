@@ -5,10 +5,16 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Changed:**
+- **The default plural of a new entity is English:** a name ending in `s`, `x`, `z`, `ch` or `sh` gets `es` (`VATClass`: `VATClasses`), one ending in a vowel and `z` doubles it (`Quiz`: `Quizzes`), one ending in a consonant and `y` gets `ies` (`Category`: `Categories`), any other `s`. It was always `s`. An entity that is there keeps the plural it has; `--plural` still names another.
+**Fixed:**
+- The one-shot migration (`eolent.data.migrate-only`, `./gradlew eolentMigrate`, `eolent migrations apply`) no longer starts the job scheduler. It could still hold a connection while the application closed, and MySQL's driver then logged a "Communications link failure" although the migration had succeeded. The export of the API description, which must not reach a database, does not start it either.
+
 **Documentation:**
 - **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
 
 **Fixed:**
+- `eolent web add --auth own` says that the login, `POST /api/v1/login`, is the application's to write, and what it needs.
 - `eolent entity add --attachments` on an entity that exists without files adds them; it stopped with "exists with other content" on the web definition.
 
 **Lists of generated entities:**
@@ -20,6 +26,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 Upgrade: a cursor made before is refused once (`400`, `cursor`), so a client starts from the first page again. Entities you have already generated keep their code: their list keeps its `filter` by the name of a row and its order. A list generated from now on has no such filter (use `q`). To give an older entity the new list, generate it again in a scratch application and copy what you want of the list; an index is a migration of your own.
 
 **Added:**
+- **An application that signs its people in itself can use the identity module in production.** `OwnTokenIssuer` writes `aud` when `eolent.jwt.audience` is set, and a new `issue` writes `email` and `email_verified`, so an invitation is bound to the account by its verified address, as with an identity provider: [docs/own-sign-in.md](docs/own-sign-in.md). Such a login takes the place of an identity provider and does not stand next to one.
 - **`eolent db import`: a reference without a foreign key (hub ADR 0018, decision 19).** The report asks where a column's name and type suggest one, and the owner can declare it (`declaredReference`). A column that refers to a skipped table is left out with the reason, what could not be read of a skipped table does not block, the report says that row-level security limits the application's database user too, and a MySQL enum of a column that names a person does not list its values.
 - **`eolent db import` (command line), reading only.** It reads one schema of an existing PostgreSQL or MySQL 8.4/9.7 database and writes `import/<Module>.import.json` and `.md`: which tables can be entities, their fields, references, codes and records over several tables, what the owner has to answer, the grants and the risks (hub ADR 0018). The format is the one of the .NET command line, and on PostgreSQL the files are the same but for the server's version and sizes. The database is not changed. The command line's jar now bundles the PostgreSQL JDBC driver; the MySQL driver is taken from the built application or `--driver`. It generates no module and no adoption script yet, and is not an MCP tool.
 - **Loading the data of an old application: the kernel part (hub `spec/load.md`, ADR 0045).** A new artifact, `eolent-kernel-load`, for a load program (never a web application that serves requests): it reads an old PostgreSQL or MySQL database or a folder of JSON files, follows the mapping file and creates the records through the application's own creates. New tables (`eolent_load_*`) come with the kernel's migrations.
