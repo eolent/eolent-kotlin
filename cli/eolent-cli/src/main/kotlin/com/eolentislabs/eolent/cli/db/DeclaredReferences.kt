@@ -11,10 +11,13 @@ internal object DeclaredReferences {
     private val NOT_DECLARED = setOf("key", "secret", "version")
     private val INTEGERS = setOf("int", "long")
 
-    /** A column that holds, or may hold, the key of [target]: the rows that name no row of it are worth counting. */
+    /**
+     * The columns that hold, or may hold, the key of another table: their rows that name no row of it are worth counting.
+     * A column that is left out has none: its target may have no key to compare with.
+     */
     fun toCount(report: ImportReport): List<MissingTarget> =
         report.tables.filter { it.decision == ImportReport.IMPORT }.flatMap { table ->
-            table.columns.mapNotNull { column ->
+            table.columns.filter { it.use != ImportReport.SKIP }.mapNotNull { column ->
                 column.declaredReference?.takeIf { it.answer != NO }?.let { MissingTarget(table.table, column.column, it.table) }
             }
         }

@@ -500,6 +500,25 @@ class PostgreSqlDbImportTest {
     }
 
     @Test
+    fun `a declared reference to a table without a key of one column leaves the column out`() {
+        val shop = labels()
+        sql(shop, "CREATE TABLE shop.nokey (code int)", "CREATE TABLE shop.pairs (a int, b int, PRIMARY KEY (a, b))")
+        import(shop, "--schema", "shop")
+
+        listOf("nokey", "pairs").forEach { target ->
+            run.change { it.column("labels", "main").declaredReference = ReportDeclaredReference(target, "yes") }
+            import(shop, "--schema", "shop")
+
+            val column = run.report().column("labels", "main")
+            assertEquals(
+                Triple("skip", "yes", null),
+                Triple(column.use, column.declaredReference!!.answer, column.declaredReference!!.rowsWithoutTarget),
+            )
+            assertTrue(column.reason!!.startsWith("the reference to $target is declared, but"), column.reason)
+        }
+    }
+
+    @Test
     fun `a declaration that cannot hold is refused`() {
         val shop = labels()
         import(shop, "--schema", "shop")
