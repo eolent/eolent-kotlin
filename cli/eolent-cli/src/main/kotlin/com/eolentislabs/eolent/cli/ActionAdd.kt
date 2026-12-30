@@ -34,7 +34,11 @@ internal class ActionAdd(
         if (foundProblem != null) return failed(foundProblem)
         val (manifest, plural, path) = found!!
         val collection = args.flag("collection")
-        val action = Action(module, entity, plural, path, verb, request, args.option("response")?.takeIf { it != ENTITY }, collection)
+        val record = args.option("response")?.takeIf { it != ENTITY }
+        val variable = ApiNames.variable(manifest, entity)
+        val operationId = EntityNames.camel(module.kebab) + plural + verb
+        val existing = manifest["operations"]?.firstOrNull { it["operationId"]?.asString() == operationId }?.get("path")?.asString()
+        val action = Action(module, entity, plural, path, verb, request, record, collection, variable, existing)
         kindProblem(manifest, action)?.let { return failed(it) }
         button.problem(app, module, action.entity, action.collection, action.request)?.let { return failed(it) }
         val plan = FilePlan(workingDirectory, args.dryRun)
@@ -266,13 +270,17 @@ internal class ActionAdd(
         val verb: String,
         val request: List<EntityField>,
         val record: String?,
-        val collection: Boolean = false,
+        val collection: Boolean,
+        /** The name the entity's code has for it. */
+        val variable: String,
+        /** The action the module has already, in the manifest; a repeat keeps its route. */
+        existing: String?,
     ) {
         val className = "$entity${verb}Action"
-        val route = EntityNames.words(verb).joinToString("-")
+        val route = existing?.substringAfterLast('/') ?: ApiNames.apiPath(verb)
         val permission = "${module.pascal}.$plural.$verb"
         val operationId = EntityNames.camel(module.kebab) + plural + verb
-        val idParam = entity.replaceFirstChar { it.lowercase(Locale.ROOT) } + "Id"
+        val idParam = "${variable}Id"
 
         fun route(): String = if (collection) "/api/v1/$path/actions/$route" else "/api/v1/$path/{$idParam}/actions/$route"
 
@@ -285,7 +293,6 @@ internal class ActionAdd(
             )
 
         fun values(secrets: Boolean): Map<String, String> {
-            val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
             val types = request.map { it.type }.toSet()
             return module.values() +
                 mapOf(

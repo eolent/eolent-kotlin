@@ -228,7 +228,7 @@ internal class KeyCode(
     private val entity: String,
     private val key: EntityKey?,
 ) {
-    private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
+    private val variable = ApiNames.variable(entity)
 
     fun values(): Map<String, String> {
         val key = key ?: return PARTS.associateWith { "" }
