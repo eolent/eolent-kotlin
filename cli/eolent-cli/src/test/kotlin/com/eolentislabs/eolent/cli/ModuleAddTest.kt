@@ -72,6 +72,45 @@ class ModuleAddTest {
     private fun statuses(report: JsonNode) = (0 until report["steps"].size()).map { report["steps"][it]["status"].asString() }.toSet()
 
     @Test
+    fun `a new entity gets an English plural, and one that is there keeps its own`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Category").first)
+        assertEquals(0, eolent(app, "entity", "add", "VATClass", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Day", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Quiz", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Box", "--module", "Tracker", "--plural", "Boxs").first)
+        assertEquals(0, eolent(app, "entity", "add", "Person", "--module", "Tracker", "--plural", "People").first)
+        val (code, repeat) = eolent(app, "entity", "add", "Box", "--module", "Tracker")
+        assertEquals(0, code, repeat.toString())
+        assertEquals(setOf("skipped"), statuses(repeat))
+        val plurals =
+            listOf("Category", "VATClass", "Day", "Quiz", "Box").map {
+                mapper.readTree(app.resolve("modules/tracker/entities/$it.json").readText())["plural"].asString()
+            }
+        assertEquals(listOf("Categories", "VATClasses", "Days", "Quizzes", "Boxs"), plurals)
+
+        // It is read from the controller where the definition is gone.
+        for (entity in listOf("Box", "Person")) {
+            val definition = app.resolve("modules/tracker/entities/$entity.json")
+            val written = definition.readText()
+            Files.delete(definition)
+            assertEquals(0, eolent(app, "entity", "add", entity, "--module", "Tracker").first)
+            assertEquals(written, definition.readText())
+        }
+    }
+
+    @Test
+    fun `an entity with long text keeps its plural where the definition is gone`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Ticket").first)
+        val words = arrayOf("entity", "add", "Person", "--field", "note:text", "--module", "Tracker")
+        assertEquals(0, eolent(app, *words, "--plural", "People").first)
+        val definition = app.resolve("modules/tracker/entities/Person.json")
+        val written = definition.readText()
+        Files.delete(definition)
+        assertEquals(0, eolent(app, *words).first)
+        assertEquals(written, definition.readText())
+    }
+
+    @Test
     fun `writes the five layers, the migration for both databases and the test, and wires the module in`() {
         val (code, report) = eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
         assertEquals(0, code, report.toString())
