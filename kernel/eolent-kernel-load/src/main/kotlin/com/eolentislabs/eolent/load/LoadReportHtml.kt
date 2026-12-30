@@ -55,6 +55,7 @@ internal object LoadReportHtml {
                 "NOT PASSED: the old and the new data do not agree yet"
             }
         page.append("<h1 class=\"${report.verdict}\">$headline</h1>\n")
+        page.append("<p><strong>${report.holdsIf}</strong></p>\n")
         page.append("<p><strong>This report holds personal data.</strong> Keep it where only those who need it can read it.</p>\n")
         compared(page, report)
         outcome(page, report)

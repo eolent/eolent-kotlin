@@ -69,30 +69,51 @@ internal class LoadRecords(
         property: String,
         row: (UUID, Any) -> Unit,
     ) {
-        val persister = checkNotNull(persister(type))
+        val id = checkNotNull(persister(type)).identifierPropertyName
         val entity = factory.jpaMetamodel.entity(type.java).name
-        SoftDeleteViews.including(em) {
-            // Both names are of the data model, never of the mapping's text.
-            em
-                .createQuery(
-                    "select e.${persister.identifierPropertyName}, e.$property from $entity e where e.$property is not null",
-                    Array<Any?>::class.java,
-                ).resultStream
-                .use { rows -> rows.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } } }
+        var after: UUID? = null
+        while (true) {
+            val page =
+                SoftDeleteViews.including(em) {
+                    // The names are of the data model, never of the mapping's text.
+                    val next = if (after == null) "" else " and e.$id > :after"
+                    val query =
+                        em.createQuery(
+                            "select e.$id, e.$property from $entity e where e.$property is not null$next order by e.$id",
+                            Array<Any?>::class.java,
+                        )
+                    after?.let { query.setParameter("after", it) }
+                    query.setMaxResults(PAGE).resultList
+                }
+            page.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } }
+            if (page.size < PAGE) return
+            after = page.last()[0] as UUID
         }
     }
 
-    /** Every record of the tenant that is not deleted, one at a time. Call it inside a unit of work. */
-    fun all(
+    /**
+     * Every record of the tenant that is not deleted, a page at a time: the answer of one query is held in memory, and a
+     * load has as many records as the old system had rows. A record is let go after its page. Call it inside a unit of
+     * work.
+     */
+    fun pages(
         type: KClass<*>,
-        row: (UUID, Any) -> Unit,
+        page: (List<Pair<UUID, Any>>) -> Unit,
     ) {
+        val id = checkNotNull(persister(type)).identifierPropertyName
         val entity = factory.jpaMetamodel.entity(type.java).name
-        em.createQuery("select e from $entity e", Any::class.java).resultStream.use { records ->
-            records.forEach { record ->
-                row(factory.persistenceUnitUtil.getIdentifier(record) as UUID, record)
-                em.detach(record)
-            }
+        var after: UUID? = null
+        while (true) {
+            val next = if (after == null) "" else " where e.$id > :after"
+            val query = em.createQuery("select e from $entity e$next order by e.$id", Any::class.java)
+            after?.let { query.setParameter("after", it) }
+            val records = query.setMaxResults(PAGE).resultList
+            if (records.isEmpty()) return
+            val found = records.map { (factory.persistenceUnitUtil.getIdentifier(it) as UUID) to it }
+            page(found)
+            records.forEach(em::detach)
+            if (records.size < PAGE) return
+            after = found.last().first
         }
     }
 
@@ -199,6 +220,7 @@ internal class LoadRecords(
     }
 
     private companion object {
+        const val PAGE = 10_000
         val installed: MutableSet<Any> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
     }
 }

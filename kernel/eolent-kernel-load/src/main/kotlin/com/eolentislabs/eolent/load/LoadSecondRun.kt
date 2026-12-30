@@ -20,13 +20,13 @@ internal class LoadSecondRun(
         var overwritten = 0
         var deleted = 0
         for (entry in plan.entries) {
-            val keys = HashSet<String>()
+            val keys = HashSet<UUID>()
             val batch = mutableListOf<PreparedRow>()
             val overwrites = entry.writer.update != null && entry.entity in request.overwrite
             // An entry of which nothing is counted is not read for it.
             if (!overwrites && !(request.deleteGone && entry.writer.delete != null)) continue
             run.readRows(snapshot, entry, null) { row, rows ->
-                row.legacyKey?.let(keys::add)
+                row.legacyKey?.let { keys.add(LegacyIds.shortOfKey(it)) }
                 if (overwrites && whole(row, rows)) {
                     batch += row
                     if (batch.size == request.batchSize) {
@@ -75,7 +75,7 @@ internal class LoadSecondRun(
     // The records that are gone in the old system and that nobody changed here.
     private fun deletable(
         entry: PlanEntry,
-        keys: Set<String>,
+        keys: Set<UUID>,
     ): Int {
         if (!request.deleteGone || entry.writer.delete == null) return 0
         return gone(entry, keys).chunked(request.batchSize).sumOf { chunk ->
@@ -100,14 +100,14 @@ internal class LoadSecondRun(
     // The map rows of the entry that no row of it has the key of any more.
     private fun gone(
         entry: PlanEntry,
-        keys: Set<String>,
+        keys: Set<UUID>,
     ): List<MapRow> {
         val prefix = "${request.mapping.source}:${entry.mapping.name}:"
         val gone = mutableListOf<MapRow>()
         context.unitOfWork.run {
             context.store.rows(entry.entity) { row ->
                 // Compared here: a database may compare text without case.
-                if (row.legacyId.startsWith(prefix) && row.legacyKey !in keys) gone += row
+                if (row.legacyId.startsWith(prefix) && LegacyIds.shortOfKey(row.legacyKey) !in keys) gone += row
             }
         }
         return gone.sortedBy { it.legacyId }
@@ -159,7 +159,7 @@ internal class LoadSecondRun(
                         } catch (
                             @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
                         ) {
-                            if (!run.isConflict(failure) && run.rejection(failure) == null) throw failure
+                            if (!isConflict(failure) && rejection(failure) == null) throw failure
                             refused += row
                         }
                     }
@@ -279,7 +279,7 @@ internal class LoadSecondRun(
                         } catch (
                             @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
                         ) {
-                            refused[one.row] = if (run.isConflict(failure)) null else run.rejection(failure) ?: throw failure
+                            refused[one.row] = if (isConflict(failure)) null else rejection(failure) ?: throw failure
                         }
                     }
                     refused

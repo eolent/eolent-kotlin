@@ -1,0 +1,428 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.SerializationFeature
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
+import java.util.Locale
+
+/** An entity the load can write: what its definition says a create takes, and what its use case can do. */
+internal data class LoadEntity(
+    val module: ModuleNames,
+    /** The name of the module in module.json, which is what a writer gives. */
+    val manifest: String,
+    val name: String,
+    val plural: String,
+    val fields: List<LoadField>,
+    val validates: Boolean,
+    val updates: Boolean,
+    val deletes: Boolean,
+) {
+    val full: String get() = "${module.pascal}.$name"
+}
+
+/** One field of a create: [type] is the definition's, [required] is false for a field with a default. */
+internal data class LoadField(
+    val name: String,
+    val type: String,
+    val required: Boolean,
+    val defaulted: Boolean,
+    val reference: String?,
+)
+
+/** An entity that has a definition the load cannot use. */
+internal data class Unreadable(
+    val module: String,
+    val entity: String,
+    val reason: String,
+)
+
+internal data class LoadDraft(
+    val mapping: String,
+    val writers: List<LoadEntity>,
+    val gaps: List<String>,
+)
+
+/** A table of the description of the old database, as `eolent db import` writes it in its report. */
+internal data class OldTable(
+    val name: String,
+    val imported: Boolean,
+    val reason: String?,
+    val key: String?,
+    val columns: List<OldColumn>,
+)
+
+internal data class OldColumn(
+    val name: String,
+    val use: String?,
+    val property: String?,
+    val references: String?,
+    /** Value to name; a code without a name has null. */
+    val codes: List<Pair<String, String?>>,
+)
+
+internal data class OldEntity(
+    val name: String,
+    val root: String,
+    val hasParts: Boolean,
+)
+
+internal data class OldDatabase(
+    val module: String,
+    val schema: String,
+    val entities: List<OldEntity>,
+    val tables: List<OldTable>,
+) {
+    companion object {
+        /** A report of `eolent db import` (import/<Module>.import.json), the same format on both stacks. */
+        fun ofReport(json: JsonNode): OldDatabase =
+            OldDatabase(
+                text(json, "module") ?: "",
+                text(json, "schema") ?: "",
+                all(json["entities"]).map { entity ->
+                    OldEntity(
+                        requireNotNull(text(entity, "name")) { "an entity without a name" },
+                        requireNotNull(text(entity, "root")) { "an entity without a root table" },
+                        all(entity["requiredParts"]).isNotEmpty() || all(entity["optionalParts"]).isNotEmpty(),
+                    )
+                },
+                all(json["tables"]).map(::table),
+            )
+
+        /** A description file alone (`--describe`) says names, not types or keys. */
+        fun ofDescription(json: JsonNode): OldDatabase {
+            val tables = requireNotNull(json["tables"]) { "it has no \"tables\"" }
+            val own = tables.properties().filter { text(it.value, "partOf") == null }.sortedBy { it.key }
+            return OldDatabase(
+                "",
+                "",
+                own.map { (name, described) -> OldEntity(text(described, "entity") ?: pascal(name), name, hasParts = false) },
+                own.map { (name, described) ->
+                    OldTable(
+                        name,
+                        imported = true,
+                        reason = null,
+                        key = "id",
+                        columns =
+                            described["columns"]?.properties().orEmpty().map { (column, about) ->
+                                OldColumn(
+                                    column,
+                                    use = null,
+                                    property = text(about, "property"),
+                                    references = null,
+                                    codes = about["codes"]?.properties().orEmpty().map { it.key to it.value.asString() },
+                                )
+                            },
+                    )
+                },
+            )
+        }
+
+        private fun table(json: JsonNode): OldTable =
+            OldTable(
+                requireNotNull(text(json, "table")) { "a table without a name" },
+                text(json, "decision") == "import",
+                text(json, "reason"),
+                json["key"]?.takeUnless(JsonNode::isNull)?.let { text(it, "column") },
+                all(json["columns"]).map { column ->
+                    OldColumn(
+                        requireNotNull(text(column, "column")) { "a column without a name" },
+                        text(column, "use"),
+                        text(column, "property"),
+                        column["references"]?.takeUnless(JsonNode::isNull)?.let { text(it, "table") },
+                        all(column["codes"]).map { requireNotNull(text(it, "value")) { "a code without a value" } to text(it, "name") },
+                    )
+                },
+            )
+
+        private fun text(
+            json: JsonNode,
+            name: String,
+        ): String? = json[name]?.takeUnless(JsonNode::isNull)?.asString()
+
+        private fun all(json: JsonNode?): List<JsonNode> = json?.let { node -> (0 until node.size()).map(node::get) }.orEmpty()
+
+        private fun pascal(name: String): String =
+            name.split('_', ' ', '-', '.').filter(String::isNotEmpty).joinToString("") { part ->
+                part.replaceFirstChar { it.uppercase(Locale.ROOT) }
+            }
+    }
+}
+
+/** The mapping of a load (hub spec/load.md), filled in from the description and the application's entities. */
+internal class LoadDrafting(
+    private val source: String,
+    private val app: List<LoadEntity>,
+    private val unreadable: List<Unreadable>,
+    private val namesOnly: Boolean,
+) {
+    private class Field(
+        val field: LoadField,
+        val rule: ObjectNode,
+        val referred: String?,
+        val column: String,
+    )
+
+    private class Entry(
+        val target: LoadEntity,
+        val table: String,
+        val key: String,
+        val fields: List<Field>,
+    )
+
+    private class Chosen(
+        val database: OldDatabase,
+        val table: OldTable,
+        val target: LoadEntity,
+    )
+
+    private val nodes = JsonNodeFactory.instance
+    private val secrets = sortedSetOf<String>()
+
+    // Named whether or not a table of the description is theirs: such an entity must not be silently missing.
+    private val gaps = unreadable.map { "${it.module}.${it.entity} is not loaded: ${it.reason}." }.toMutableList()
+
+    // Table of the old database and the entity it becomes.
+    private val targets = HashMap<String, LoadEntity>()
+    private val chosen = ArrayList<Chosen>()
+
+    fun draft(databases: List<OldDatabase>): LoadDraft {
+        databases.forEach(::choose)
+        val entries = chosen.mapNotNull(::entry)
+        val later = HashMap<Entry, MutableList<String>>()
+        val ordered = order(entries, later)
+        return LoadDraft(mapping(ordered, later), ordered.map { it.target }, gaps)
+    }
+
+    private fun choose(database: OldDatabase) {
+        for (entity in database.entities) {
+            val table = database.tables.firstOrNull { it.name == entity.root && it.imported } ?: continue
+            val matches = app.filter { plain(it.name) == plain(entity.name) }
+            val target = matches.firstOrNull { it.module.pascal == database.module } ?: matches.singleOrNull()
+            if (target == null) {
+                gaps += notMatched(table, entity, matches.isEmpty())
+            } else {
+                targets[table.name] = target
+                chosen += Chosen(database, table, target)
+                if (entity.hasParts) {
+                    gaps +=
+                        "${target.full}: the record lies over several tables; only ${table.name} is mapped. Add a \"join\" for the others."
+                }
+            }
+        }
+        gaps +=
+            database.tables.filterNot { it.imported }.map { table ->
+                "table ${table.name} is not loaded: the report skips it${table.reason?.let { " ($it)" }.orEmpty()}."
+            }
+    }
+
+    private fun notMatched(
+        table: OldTable,
+        entity: OldEntity,
+        none: Boolean,
+    ): String {
+        val known = unreadable.firstOrNull { plain(it.entity) == plain(entity.name) }
+        return when {
+            known != null -> "table ${table.name}: ${known.module}.${known.entity} cannot be loaded: ${known.reason}."
+            none -> "table ${table.name}: the application has no entity ${entity.name} with a create; it is not loaded."
+            else -> "table ${table.name}: more than one module has an entity ${entity.name}; it is not loaded."
+        }
+    }
+
+    private fun entry(one: Chosen): Entry? {
+        val table = one.table
+        val target = one.target
+        val from = if (one.database.schema in DEFAULT_SCHEMAS) table.name else "${one.database.schema}.${table.name}"
+        val key = table.key
+        if (key == null) {
+            gaps += "table ${table.name}: it has no key, so ${target.full} is not loaded."
+            return null
+        }
+        if (namesOnly) gaps += "table $from: the description names no key; \"$key\" is assumed."
+        val taken = HashSet<String>()
+        val fields = table.columns.mapNotNull { field(from, key, target, it, taken) }
+        target.fields.filterNot { it.name in taken }.forEach {
+            val why = if (it.required) " and the create requires it: give it a rule, or every row is rejected" else ""
+            gaps += "${target.full}.${it.name} has no column$why."
+        }
+        if (fields.isEmpty()) {
+            gaps += "table $from: no column matches a field, so ${target.full} is not loaded."
+            return null
+        }
+        return Entry(target, from, key, fields)
+    }
+
+    private fun field(
+        from: String,
+        key: String,
+        target: LoadEntity,
+        column: OldColumn,
+        taken: MutableSet<String>,
+    ): Field? {
+        if (column.use == "secret") {
+            secrets += "$from.${column.name}"
+            gaps += "column $from.${column.name} is a secret: it is never read."
+            return null
+        }
+        if (column.use in NOT_LOADED || column.name == key) return null
+        val field = matching(target, column, taken)
+        if (field == null) {
+            gaps += "column $from.${column.name} is not loaded: ${target.full} has no field for it."
+            return null
+        }
+        val rule = nodes.objectNode()
+        val referred = column.references ?: guessed(field)
+        var full: String? = null
+        if (referred != null) {
+            val other = targets[referred]
+            if (other == null || chosen.all { it.target != other || it.table.key == null }) {
+                gaps += "column $from.${column.name} refers to $referred, which is not loaded: ${target.full}.${field.name} is left out."
+                return null
+            }
+            full = other.full
+            rule.put("ref", full)
+            rule.put("column", column.name)
+        } else {
+            rule.put("column", column.name)
+            codes(from, column, rule)
+        }
+        taken += field.name
+        return Field(field, rule, full, column.name)
+    }
+
+    private fun matching(
+        target: LoadEntity,
+        column: OldColumn,
+        taken: Set<String>,
+    ): LoadField? {
+        val names =
+            listOfNotNull(
+                column.property,
+                column.name,
+                column.name + "Id",
+                column.name.takeIf { it.endsWith("_id", ignoreCase = true) }?.dropLast(ID_SUFFIX),
+                column.property?.let { it + "Id" },
+            ).filter(String::isNotEmpty).map(::plain)
+        return names.firstNotNullOfOrNull { name -> target.fields.firstOrNull { plain(it.name) == name && it.name !in taken } }
+    }
+
+    // A column without a foreign key whose field refers to an entity that is loaded.
+    private fun guessed(field: LoadField): String? =
+        field.reference?.let { reference -> chosen.firstOrNull { plain(it.target.name) == plain(reference) }?.table?.name }
+
+    private fun codes(
+        from: String,
+        column: OldColumn,
+        rule: ObjectNode,
+    ) {
+        if (column.codes.isEmpty()) return
+        if (column.codes.all { it.second != null }) {
+            val map = rule.putObject("map")
+            column.codes.forEach { (value, name) -> map.put(value, name) }
+        } else {
+            gaps += "column $from.${column.name} holds codes without names: they are loaded as they are. Add a \"map\"."
+        }
+    }
+
+    // Referred entities first. A reference that would close a circle, or to the entity itself, is set later.
+    private fun order(
+        entries: List<Entry>,
+        later: MutableMap<Entry, MutableList<String>>,
+    ): List<Entry> {
+        val done = LinkedHashSet<Entry>()
+        val open = HashSet<Entry>()
+
+        fun visit(entry: Entry) {
+            if (entry in done || !open.add(entry)) return
+            for (field in entry.fields) {
+                val other = entries.firstOrNull { it.target.full == field.referred } ?: continue
+                if (other in open && other !in done) {
+                    later.getOrPut(entry) { ArrayList() } += field.field.name
+                } else {
+                    visit(other)
+                }
+            }
+            open -= entry
+            done += entry
+        }
+        entries.forEach(::visit)
+        return done.toList()
+    }
+
+    private fun mapping(
+        ordered: List<Entry>,
+        later: Map<Entry, List<String>>,
+    ): String {
+        val json =
+            nodes
+                .objectNode()
+                .put("mappingVersion", "1")
+                .put("source", source)
+                .put("timeZone", "UTC")
+        gaps += "timeZone: \"UTC\" is assumed; set the zone that the old system's times without a zone are in."
+        if (secrets.isNotEmpty()) json.putArray("secretColumns").also { array -> secrets.forEach(array::add) }
+        val entities = json.putArray("entities")
+        for (entry in ordered) {
+            val node = entities.addObject().put("target", entry.target.full).put("from", entry.table)
+            node.putArray("key").add(entry.key)
+            val fields = node.putObject("fields")
+            entry.fields.forEach { fields.set(it.field.name, it.rule) }
+            later[entry]?.let { names -> node.putArray("later").also { array -> names.forEach(array::add) } }
+        }
+        val checks = ordered.flatMap(::checks)
+        if (checks.isNotEmpty()) json.putArray("checks").also { array -> checks.forEach(array::add) }
+        return MAPPER.writeValueAsString(json).replace("\r\n", "\n") + "\n"
+    }
+
+    private fun checks(entry: Entry): List<ObjectNode> {
+        val count =
+            nodes
+                .objectNode()
+                .put("id", "${entry.target.full} count")
+                .put("kind", "count")
+                .put("table", entry.table)
+        count.putObject("target").put("entity", entry.target.full)
+        val date = entry.fields.firstOrNull { it.field.type in DATES }
+        return listOf(count) +
+            entry.fields.filter { it.field.type == "decimal" }.flatMap { amount ->
+                val id = "${entry.target.full} ${amount.field.name}"
+                val byMonth =
+                    date?.let {
+                        sum("$id per month", entry, amount).also { node ->
+                            node.put("by", "month(${it.column})")
+                            (node["target"] as ObjectNode).put("by", it.field.name)
+                        }
+                    }
+                listOfNotNull(sum(id, entry, amount), byMonth)
+            }
+    }
+
+    private companion object {
+        /** `_id`. */
+        const val ID_SUFFIX = 3
+        val DEFAULT_SCHEMAS = setOf("", "public", "dbo")
+        val NOT_LOADED = setOf("skip", "key", "version")
+        val DATES = setOf("date", "datetime")
+        val MAPPER: JsonMapper = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build()
+
+        fun plain(name: String): String = name.filter(Char::isLetterOrDigit).uppercase(Locale.ROOT)
+
+        fun sum(
+            id: String,
+            entry: Entry,
+            amount: Field,
+        ): ObjectNode {
+            val node =
+                JsonNodeFactory
+                    .instance
+                    .objectNode()
+                    .put("id", id)
+                    .put("kind", "sum")
+                    .put("table", entry.table)
+            node.putArray("columns").add(amount.column)
+            node.putObject("target").put("entity", entry.target.full).put("field", amount.field.name)
+            return node
+        }
+    }
+}

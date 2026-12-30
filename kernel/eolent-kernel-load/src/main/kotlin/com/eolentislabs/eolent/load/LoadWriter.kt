@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -77,13 +78,19 @@ public class LoadWriter<T : Any>(
      */
     public val delete: ((UUID) -> Unit)? = null,
 ) {
+    // What the request and the writer's own validation say, for a plan, which creates nothing.
+    internal fun look(body: Any) {
+        @Suppress("UNCHECKED_CAST")
+        validate?.invoke(body as T)
+    }
+
     internal fun updateFrom(
         body: Any,
         record: LoadRecord,
     ) {
         @Suppress("UNCHECKED_CAST")
         val typed = body as T
-        validate?.invoke(typed)
+        validate?.let { LoadScope.ordinaryIds { it(typed) } }
         checkNotNull(update).invoke(typed, record)
     }
 
@@ -93,7 +100,7 @@ public class LoadWriter<T : Any>(
     ): UUID {
         @Suppress("UNCHECKED_CAST")
         val typed = body as T
-        validate?.invoke(typed)
+        validate?.let { LoadScope.ordinaryIds { it(typed) } }
         return create(typed, record)
     }
 }

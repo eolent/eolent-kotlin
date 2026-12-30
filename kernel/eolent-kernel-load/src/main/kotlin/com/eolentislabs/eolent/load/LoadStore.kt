@@ -74,14 +74,37 @@ internal class LoadStore(
             rs.getString("state"),
         )
 
-    /** The legacy identifier of each record of [entity] that a load made. */
-    fun loadedFrom(entity: String): Map<UUID, String> =
+    /** The legacy identifier of each of [ids] that a load made, merged rows apart. */
+    fun loadedFrom(
+        entity: String,
+        ids: Collection<UUID>,
+    ): Map<UUID, String> = byRecords(entity, ids).filter { it.state != "merged" }.associate { it.newId to it.legacyId }
+
+    /** The rows of the records [ids]. */
+    fun byRecords(
+        entity: String,
+        ids: Collection<UUID>,
+    ): List<MapRow> =
+        ids
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { wanted ->
+                jdbc
+                    .sql(
+                        "$SELECT where tenant_id = ? and entity = ? and new_id in (${wanted.joinToString { "?" }})",
+                    ).params(listOf(tenant(), entity) + wanted.map { vendor.uuid(it) })
+                    .query { rs, _ -> read(entity, rs) }
+                    .list()
+            }.filterNotNull()
+
+    /** The rows that were merged into another. */
+    fun mergedRows(entity: String): List<MapRow> =
         jdbc
-            .sql("select new_id, legacy_id from eolent_load_map where tenant_id = ? and entity = ? and state <> ?")
+            .sql("$SELECT where tenant_id = ? and entity = ? and state = ?")
             .params(listOf(tenant(), entity, "merged"))
-            .query { rs, _ -> checkNotNull(vendor.uuid(rs, "new_id")) to rs.getString("legacy_id") }
+            .query { rs, _ -> read(entity, rs) }
             .list()
-            .toMap()
+            .filterNotNull()
 
     fun insertMarks(
         entity: String,
@@ -132,17 +155,24 @@ internal class LoadStore(
             .update()
     }
 
-    /** Every row of [entity], in no particular order. */
+    /** Every row of [entity], read page by page: the map is as large as the load. */
     fun rows(
         entity: String,
         row: (MapRow) -> Unit,
     ) {
-        jdbc
-            .sql(
-                "select legacy_key, legacy_id, full_key, new_id, hash, version, state from eolent_load_map " +
-                    "where tenant_id = ? and entity = ?",
-            ).params(listOf(tenant(), entity))
-            .query { rs -> row(read(entity, rs)) }
+        var after = ""
+        while (true) {
+            val page =
+                jdbc
+                    .sql("$SELECT where tenant_id = ? and entity = ? and legacy_key > ? order by legacy_key limit $PAGE")
+                    .params(listOf(tenant(), entity, after))
+                    .query { rs, _ -> read(entity, rs) }
+                    .list()
+                    .filterNotNull()
+            page.forEach(row)
+            if (page.size < PAGE) return
+            after = page.last().legacyKey
+        }
     }
 
     fun insertTombstone(
@@ -380,6 +410,8 @@ internal class LoadStore(
 
     private companion object {
         const val CHUNK = 1000
+        const val PAGE = 5000
+        const val SELECT = "select legacy_key, legacy_id, full_key, new_id, hash, version, state from eolent_load_map"
     }
 }
 

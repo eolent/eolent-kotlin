@@ -1,0 +1,255 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.file.FileSystems
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.Base64
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+private const val REPORT = """
+{ "formatVersion": 1, "module": "Sales", "database": "postgresql", "schema": "public",
+  "entities": [
+    { "name": "OrderLine", "plural": "OrderLines", "root": "order_line" },
+    { "name": "Order", "plural": "Orders", "root": "orders" },
+    { "name": "AuditNote", "plural": "AuditNotes", "root": "audit_note" }
+  ],
+  "tables": [
+    { "table": "order_line", "decision": "import", "key": { "column": "id" }, "columns": [
+        { "column": "id", "use": "key" },
+        { "column": "order_id", "use": "reference", "property": "OrderId", "references": { "table": "orders" } },
+        { "column": "amount", "property": "Amount" } ] },
+    { "table": "orders", "decision": "import", "key": { "column": "id" }, "columns": [
+        { "column": "id", "use": "key" },
+        { "column": "number", "property": "Number" },
+        { "column": "placed_on", "property": "PlacedOn" },
+        { "column": "state", "property": "State", "codes": [ { "value": "1", "name": "Open" } ] },
+        { "column": "fax", "property": "Fax" },
+        { "column": "portal_password", "use": "secret" } ] },
+    { "table": "audit_note", "decision": "import", "key": { "column": "id" }, "columns": [] },
+    { "table": "sessions", "decision": "skip", "reason": "technical", "columns": [] }
+  ] }
+"""
+
+/** `eolent load add` and the load commands, on a small application with invented data. */
+class LoadAddTest {
+    private val root = Files.createTempDirectory("eolent-load-test")
+    private val out = ByteArrayOutputStream()
+    private val commands = mutableListOf<List<String>>()
+    private var exit = 0
+    private val mapper = JsonMapper.builder().build()
+
+    init {
+        write("eolent.json", """{ "stack": "kotlin", "name": "Acme", "package": "com.example.acme" }""")
+        write("settings.gradle.kts", "rootProject.name = \"acme\"\n")
+        write(
+            "gradle/libs.versions.toml",
+            """
+            |[libraries]
+            |eolent-kernel = { module = "com.eolentislabs.eolent:eolent-kernel", version.ref = "eolent" }
+            |
+            |[plugins]
+            |
+            """.trimMargin(),
+        )
+        write(".gitignore", "build/\n")
+        write("modules/sales/sales-api/src/main/resources/META-INF/eolent/modules/sales/module.json", """{ "name": "sales" }""")
+        entity(
+            "Order",
+            "Orders",
+            """{"name":"number","type":"string","required":true}, {"name":"placedOn","type":"date","required":true},
+               {"name":"state","type":"string","required":true}, {"name":"note","type":"string","required":false}""",
+        )
+        entity(
+            "OrderLine",
+            "OrderLines",
+            """{"name":"orderId","type":"guid","required":true,"reference":"Order"},
+               {"name":"amount","type":"decimal","required":true}""",
+        )
+    }
+
+    @AfterTest
+    fun clean() {
+        root.toFile().deleteRecursively()
+    }
+
+    private fun entity(
+        name: String,
+        plural: String,
+        fields: String,
+        create: String = "fun create(body: Map<String, Any?>) = TODO()\nfun update(id: String) = TODO()",
+    ) {
+        write(
+            "modules/sales/entities/$name.json",
+            """{ "definitionVersion": 2, "module": "Sales", "entity": "$name", "plural": "$plural", "fields": [ $fields ] }""",
+        )
+        val code = "src/main/kotlin/com/example/acme/sales"
+        write("modules/sales/sales-application/$code/application/$plural.kt", "class $plural {\n$create\n}\n")
+        write("modules/sales/sales-infrastructure/$code/infrastructure/Jpa${name}Store.kt", "open class ${name}Row()\n")
+    }
+
+    private fun write(
+        path: String,
+        text: String,
+    ) {
+        val file = root.resolve(path)
+        file.parent.createDirectories()
+        file.writeText(text)
+    }
+
+    private fun read(path: String): String = root.resolve(path).readText()
+
+    private fun run(vararg words: String): Int {
+        val runner =
+            ToolRunner { command, _ ->
+                commands += command
+                ToolResult(if (command.first().contains("/bin/")) exit else 0, "answer\n", "")
+            }
+        val stream = PrintStream(out, true)
+        return CliApp(stream, stream, runner, webEnvironment = emptyMap()).run(words.toList(), root)
+    }
+
+    private fun texts(node: JsonNode): List<String> = (0 until node.size()).map { node[it].asString() }
+
+    private fun ids(
+        node: JsonNode,
+        name: String,
+    ): List<String> = (0 until node.size()).map { node[it][name].asString() }
+
+    @Test
+    fun `the load project and its mapping come from the report and every gap is listed`() {
+        write("import/Sales.import.json", REPORT)
+
+        assertEquals(0, run("load", "add", "--source", "oldshop"), out.toString())
+
+        val mapping = mapper.readTree(read("load/mapping.json"))
+        val entities = mapping["entities"]
+        assertEquals("oldshop", mapping["source"].asString())
+        // The order before its lines, whatever the report's order is.
+        assertEquals(listOf("Sales.Order", "Sales.OrderLine"), ids(entities, "target"))
+        assertEquals("Open", entities[0]["fields"]["state"]["map"]["1"].asString())
+        assertEquals("Sales.Order", entities[1]["fields"]["orderId"]["ref"].asString())
+        assertEquals(listOf("orders.portal_password"), texts(mapping["secretColumns"]))
+        assertEquals(listOf("Sales.Order count", "Sales.OrderLine count", "Sales.OrderLine amount"), ids(mapping["checks"], "id"))
+
+        val gaps = read("load/gaps.md")
+        assertTrue("table audit_note: the application has no entity AuditNote" in gaps, gaps)
+        assertTrue("table sessions is not loaded: the report skips it (technical)." in gaps, gaps)
+        assertTrue("column orders.fax is not loaded" in gaps, gaps)
+        assertTrue("Sales.Order.note has no column." in gaps, gaps)
+        assertTrue("orders.portal_password is a secret" in gaps, gaps)
+        assertTrue("timeZone" in gaps, gaps)
+
+        val writers = read("loader/src/main/kotlin/com/example/acme/load/LoadWriters.kt")
+        assertTrue("fun orderLineLoadWriter(useCase: com.example.acme.sales.application.OrderLines)" in writers, writers)
+        assertTrue("module = \"sales\"," in writers, writers)
+        assertTrue("recordType = com.example.acme.sales.infrastructure.OrderRow::class," in writers, writers)
+        assertTrue("update = { request, record ->" in writers, writers)
+        assertFalse("delete = {" in writers || "validate = {" in writers, writers)
+        assertTrue("val amount: BigDecimal,\n" in writers && "val note: String?,\n" in writers, writers)
+        assertTrue("put(\"placedOn\", placedOn.toString())" in writers, writers)
+        val main = read("loader/src/main/kotlin/com/example/acme/load/LoadMain.kt")
+        assertTrue("LoadProgram.run(args, AcmeApplication::class.java, LoadWriters::class.java)" in main, main)
+        assertTrue("implementation(project(\":modules:sales:sales\"))" in read("loader/build.gradle.kts"))
+        assertTrue("include(\":loader\")" in read("settings.gradle.kts"))
+        assertTrue("eolent-kernel-load = " in read("gradle/libs.versions.toml"))
+        assertTrue("load/load-key.env" in read(".gitignore"))
+
+        // The key is in its file only.
+        val line = read("load/load-key.env").trim()
+        assertTrue(line.startsWith("EOLENT_LOAD_KEY="), "the key file names the variable")
+        val key = line.removePrefix("EOLENT_LOAD_KEY=")
+        assertEquals(32, Base64.getDecoder().decode(key).size)
+        assertFalse(key in out.toString(), "the key is printed")
+        if ("posix" in FileSystems.getDefault().supportedFileAttributeViews()) {
+            val permissions = Files.getPosixFilePermissions(root.resolve("load/load-key.env"))
+            assertEquals("rw-------", PosixFilePermissions.toString(permissions))
+        }
+    }
+
+    @Test
+    fun `a repeat keeps what a person changed and a dry run writes nothing`() {
+        write("import/Sales.import.json", REPORT)
+        val settings = read("settings.gradle.kts")
+
+        assertEquals(0, run("load", "add", "--dry-run"), out.toString())
+        assertFalse(root.resolve("load").exists())
+        assertFalse(root.resolve("loader").exists())
+        assertEquals(settings, read("settings.gradle.kts"))
+
+        assertEquals(0, run("load", "add"))
+        val key = read("load/load-key.env")
+        val changed = read("settings.gradle.kts")
+        write("load/mapping.json", "mine")
+        assertEquals(0, run("load", "add"))
+
+        assertEquals("mine", read("load/mapping.json"))
+        assertEquals(key, read("load/load-key.env"))
+        assertEquals(changed, read("settings.gradle.kts"))
+        assertTrue(commands.isEmpty(), commands.toString())
+    }
+
+    @Test
+    fun `a description file alone names the tables and what it cannot say is a gap`() {
+        write(
+            "names.json",
+            """{ "tables": { "bestellung": { "entity": "Order", "columns": { "nummer": { "property": "Number" } } } } }""",
+        )
+
+        assertEquals(0, run("load", "add", "--describe", "names.json"), out.toString())
+
+        assertTrue("\"nummer\"" in read("load/mapping.json"))
+        val gaps = read("load/gaps.md")
+        assertTrue("\"id\" is assumed" in gaps, gaps)
+        assertTrue("Sales.Order.placedOn has no column and the create requires it" in gaps, gaps)
+    }
+
+    @Test
+    fun `an entity the load cannot use is named with the reason`() {
+        write("import/Sales.import.json", REPORT)
+        entity("OrderLine", "OrderLines", """{"name":"amount","type":"decimal","required":true}""", create = "")
+        write("modules/sales/entities/AuditNote.json", "not JSON")
+
+        assertEquals(0, run("load", "add"), out.toString())
+
+        val gaps = read("load/gaps.md")
+        assertTrue("table order_line: sales.OrderLine cannot be loaded: there is no create in OrderLines.kt" in gaps, gaps)
+        assertTrue("table audit_note: sales.AuditNote cannot be loaded: the definition of AuditNote is not JSON" in gaps, gaps)
+        assertFalse("has no entity" in gaps, gaps)
+    }
+
+    @Test
+    fun `without a description it says how to make one`() {
+        assertEquals(1, run("load", "add"))
+
+        assertTrue("eolent db import" in out.toString(), out.toString())
+    }
+
+    @Test
+    fun `the load commands are those of the load project`() {
+        assertEquals(1, run("load", "plan"))
+        assertTrue("eolent load add" in out.toString(), out.toString())
+        write("loader/build.gradle.kts", "")
+
+        assertEquals(0, run("load", "run", "--overwrite", "Sales.Order", "--dry-run", "--json"), out.toString())
+
+        assertEquals(listOf(":loader:installDist", "-q"), commands[0].drop(1))
+        assertTrue(commands[1].first().replace('\\', '/').contains("loader/build/install/loader/bin/loader"), commands[1].toString())
+        assertEquals(listOf("run", "--overwrite", "Sales.Order", "--dry-run", "--json"), commands[1].drop(1))
+        exit = 1
+        assertEquals(1, run("load", "check"))
+        assertEquals(2, run("load", "unknown"))
+    }
+}

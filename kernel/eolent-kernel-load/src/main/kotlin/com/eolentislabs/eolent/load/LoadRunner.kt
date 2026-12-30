@@ -104,6 +104,13 @@ public class LoadRunner internal constructor(
         }
 
     /**
+     * Reads and transforms the old data and says what a run would reject, mark, merge and leave out (section 1). It writes
+     * nothing, to no database and no file. Refused when the mapping does not fit the application.
+     */
+    public fun plan(request: LoadPlanRequest): LoadPlanReport =
+        inTenant(request.tenantId, { model(build(request.mapping)) }) { LoadLook(context, request, it).look() }
+
+    /**
      * Compares the old data with the new (section 12) and gives the report. There is no tolerance: the check passes only
      * when every difference of every check, every rejected row and every conflict of the last run is zero or has its line
      * among the accepted ones. It writes no record. Refused when the mapping does not fit, no run has finished, or the
@@ -145,20 +152,6 @@ public class LoadRunner internal constructor(
         }
     }
 
-    private fun whyNotClosed(
-        state: StateRow?,
-        mapping: LoadMapping,
-    ): String? =
-        when {
-            state == null -> "nothing was loaded"
-            state.closed -> "it is closed already"
-            !state.finished -> "the last run did not finish"
-            state.checkedRun != state.run -> "there is no check after the last run"
-            !state.passed -> "the last check did not pass"
-            state.checkedMapping != mapping.fingerprint -> "the mapping is not the one of the last check"
-            else -> null
-        }
-
     // What every command does around its work: the tenant, the system as the actor, one command at a time, and no
     // exception that can repeat a value.
     @Suppress("ThrowsCount")
@@ -195,14 +188,6 @@ public class LoadRunner internal constructor(
         }
     }
 
-    // Neither the message nor the exception goes on: either can repeat a value. Its type and where it was thrown say
-    // what happened.
-    private fun stopped(failure: Exception): LoadFailedException {
-        val state = causes(failure).filterIsInstance<SQLException>().firstNotNullOfOrNull { it.sqlState }
-        val trace = failure.stackTrace.joinToString("\n") { "\tat $it" }
-        return LoadFailedException("The run stopped: ${failure.javaClass.simpleName}${state?.let { " $it" }.orEmpty()}.\n$trace")
-    }
-
     private fun build(mapping: LoadMapping): LoadPlan =
         LoadPlan.build(
             mapping,
@@ -219,7 +204,17 @@ public class LoadRunner internal constructor(
         if (request.mapping.users != null && (request.usersFile == null || context.users == null)) {
             throw LoadRefusedException("The mapping has \"users\": the run needs a users file, and the load program a LoadUserDirectory.")
         }
-        val plan = build(request.mapping)
+        val plan = model(build(request.mapping))
+        val unknown = request.overwrite.filter { wanted -> plan.entries.none { it.entity == wanted } }
+        if (unknown.isNotEmpty()) {
+            throw LoadRefusedException("The mapping has no entry of ${unknown.joinToString()}, which the run is to overwrite.")
+        }
+        context.records.listen()
+        return plan
+    }
+
+    // What the data model of the application must have for the plan.
+    private fun model(plan: LoadPlan): LoadPlan {
         val notHeld =
             plan.series
                 .flatMap { it.fields }
@@ -233,11 +228,6 @@ public class LoadRunner internal constructor(
                     "${it.entity} from ${it.mapping.name}: the data model has no entity ${it.writer.recordType.simpleName} with a Guid key"
                 }
         if (missing.isNotEmpty()) throw LoadRefusedException(missing)
-        val unknown = request.overwrite.filter { wanted -> plan.entries.none { it.entity == wanted } }
-        if (unknown.isNotEmpty()) {
-            throw LoadRefusedException("The mapping has no entry of ${unknown.joinToString()}, which the run is to overwrite.")
-        }
-        context.records.listen()
         return plan
     }
 
@@ -259,6 +249,28 @@ public class LoadRunner internal constructor(
             throw LoadRefusedException("This database holds records that were loaded with another load key.")
         }
     }
+}
+
+private fun whyNotClosed(
+    state: StateRow?,
+    mapping: LoadMapping,
+): String? =
+    when {
+        state == null -> "nothing was loaded"
+        state.closed -> "it is closed already"
+        !state.finished -> "the last run did not finish"
+        state.checkedRun != state.run -> "there is no check after the last run"
+        !state.passed -> "the last check did not pass"
+        state.checkedMapping != mapping.fingerprint -> "the mapping is not the one of the last check"
+        else -> null
+    }
+
+// Neither the message nor the exception goes on: either can repeat a value. Its type and where it was thrown say
+// what happened.
+private fun stopped(failure: Exception): LoadFailedException {
+    val state = causes(failure).filterIsInstance<SQLException>().firstNotNullOfOrNull { it.sqlState }
+    val trace = failure.stackTrace.joinToString("\n") { "\tat $it" }
+    return LoadFailedException("The run stopped: ${failure.javaClass.simpleName}${state?.let { " $it" }.orEmpty()}.\n$trace")
 }
 
 /** What a run works with, taken from the application. */
@@ -312,7 +324,7 @@ internal class LoadRun(
     private val entities = plan.entries.map { it.entity }.toSet()
 
     // The keys of the rows each entry read and keeps: what is in the map and not here is gone.
-    val seen = HashMap<PlanEntry, HashSet<String>>()
+    val seen = HashMap<PlanEntry, HashSet<UUID>>()
     private var confirmed = LoadConfirmation(0, 0)
     private var overwritten = 0
     val merges = LoadMerges(this)
@@ -334,7 +346,7 @@ internal class LoadRun(
             }
             merges.plan()
             // Read before anything is written: a number that would exist twice refuses the whole run.
-            val numbers = LoadSeriesNumbers(context, request, plan, users, merges.into)
+            val numbers = LoadSeriesNumbers(context, request.mapping.source, request.tenantId, request.key, plan, users, merges.into)
             val highest = numbers.check(snapshot, listed)
             confirmed = LoadSecondRun(this).confirm(snapshot)
             // Before the first record: from here on nobody types a number that a row still to come holds, also when the
@@ -419,25 +431,10 @@ internal class LoadRun(
         counted: LoadEntryResult?,
         block: (PreparedRow, Int) -> Unit,
     ) {
-        var previous: PreparedRow? = null
-        var rows = 0
-        snapshot.read(entry.read) { values ->
+        rowsOf(snapshot, plan, request.mapping.source, entry, users, counted) { row, rows ->
             stopIfInterrupted()
-            counted?.let { it.read++ }
-            if (!LoadValues.keeps(entry, values)) {
-                counted?.let { it.leftOut++ }
-                return@read
-            }
-            val prepared = LoadValues.prepare(plan, request.mapping.source, entry, values, users)
-            if (prepared.legacyId != null && previous?.legacyId == prepared.legacyId) {
-                rows++
-            } else {
-                previous?.let { block(it, rows) }
-                previous = prepared
-                rows = 1
-            }
+            block(row, rows)
         }
-        previous?.let { block(it, rows) }
     }
 
     private fun load(
@@ -449,7 +446,7 @@ internal class LoadRun(
         val keys = seen.getOrPut(entry) { HashSet() }
         readRows(snapshot, entry, result) { row, rows ->
             notice(entry, row)
-            row.legacyKey?.let(keys::add)
+            row.legacyKey?.let { keys.add(LegacyIds.shortOfKey(it)) }
             // Written after the rows of the entity, when its survivor has its record.
             if (merges.takes(entry, result, row, rows)) return@readRows
             // Rows with one key: a key that is not unique, or a joined table with more than one row for it. All of them
@@ -833,73 +830,6 @@ internal class LoadRun(
         scope.changed.forEach { (changed, versions) -> context.store.follow(changed, versions.from, versions.to) }
     }
 
-    fun bind(
-        entry: PlanEntry,
-        row: PreparedRow,
-    ): Any {
-        val constructor = checkNotNull(entry.writer.request.primaryConstructor)
-        val arguments =
-            constructor.parameters
-                .filter { it.name in row.values }
-                .associateWith { parameter ->
-                    row.values[parameter.name].also {
-                        // Nothing is filled in silently: no value for a field that cannot be empty fails the row.
-                        if (it == null && !parameter.type.isMarkedNullable) throw LoadRowException(Codes.REQUIRED, parameter.name)
-                    }
-                }
-        return try {
-            constructor.callBy(arguments)
-        } catch (refused: InvocationTargetException) {
-            // What the request itself checks.
-            throw refused.targetException
-        }
-    }
-
-    // Why a row is rejected, or null for what stops the run: a database that is gone, a fault of the program.
-    fun rejection(failure: RuntimeException): LoadRowException? {
-        // A lost race stops the run: the same request goes on.
-        if (SqlVendor.isSerializationFailure(failure) || isConflict(failure)) return null
-        causes(failure).filterIsInstance<LoadRowException>().firstOrNull()?.let { return it }
-        return when {
-            failure is ValidationException -> {
-                val item = failure.items.first()
-                LoadRowException(item.code.value, (item.location as? ProblemLocation.Pointer)?.pointer?.removePrefix("/"))
-            }
-
-            failure is UniqueViolationException -> {
-                LoadRowException(Codes.DUPLICATE)
-            }
-
-            failure is EolentException && failure.type.status < SERVER_ERRORS -> {
-                LoadRowException(failure.type.code.value)
-            }
-
-            failure is IllegalArgumentException || causes(failure).any(::refusedByTheDatabase) -> {
-                LoadRowException(Codes.INVALID)
-            }
-
-            else -> {
-                null
-            }
-        }
-    }
-
-    /** Whether somebody else changed the record between the look of the run and its write. */
-    fun isConflict(failure: RuntimeException): Boolean =
-        causes(failure).any {
-            it is LoadChangedSince || it is ConcurrencyConflictException || it is OptimisticLockException ||
-                it is StaleStateException
-        }
-
-    // A value the database does not take (class 22), an integrity rule (class 23) or a trigger or check that raises.
-    private fun refusedByTheDatabase(cause: Throwable): Boolean {
-        if (cause is org.hibernate.PropertyValueException) return true
-        val failure = cause as? SQLException ?: return false
-        val state = failure.sqlState.orEmpty()
-        return state.startsWith("22") || state.startsWith("23") || state == "P0001" || state == "45000" ||
-            failure.errorCode in MYSQL_VALUE_ERRORS
-    }
-
     // One entry of the audit log for what loads wrote and no entry has counted, in the transaction that marks it
     // counted (section 7.1).
     private fun count(entry: PlanEntry) {
@@ -924,11 +854,109 @@ internal class LoadRun(
                 context.unitOfWork.run { changed.forEach { (id, versions) -> context.store.follow(id, versions.from, versions.to) } }
             }
     }
+}
 
-    private companion object {
-        const val SERVER_ERRORS = 500
-
-        // MySQL: a value that is no value of its column, a check constraint.
-        val MYSQL_VALUE_ERRORS = setOf(1366, 3819)
+/**
+ * The rows of an entry that it keeps, prepared, each with how many rows have its key; rows with one key follow each
+ * other. With [counted] the rows read and left out are counted there.
+ */
+internal fun rowsOf(
+    snapshot: LoadSnapshot,
+    plan: LoadPlan,
+    source: String,
+    entry: PlanEntry,
+    users: Map<String, UUID?>,
+    counted: LoadEntryResult?,
+    block: (PreparedRow, Int) -> Unit,
+) {
+    var previous: PreparedRow? = null
+    var rows = 0
+    snapshot.read(entry.read) { values ->
+        counted?.let { it.read++ }
+        if (!LoadValues.keeps(entry, values)) {
+            counted?.let { it.leftOut++ }
+            return@read
+        }
+        val prepared = LoadValues.prepare(plan, source, entry, values, users)
+        if (prepared.legacyId != null && previous?.legacyId == prepared.legacyId) {
+            rows++
+        } else {
+            previous?.let { block(it, rows) }
+            previous = prepared
+            rows = 1
+        }
     }
+    previous?.let { block(it, rows) }
+}
+
+internal fun bind(
+    entry: PlanEntry,
+    row: PreparedRow,
+): Any {
+    val constructor = checkNotNull(entry.writer.request.primaryConstructor)
+    val arguments =
+        constructor.parameters
+            .filter { it.name in row.values }
+            .associateWith { parameter ->
+                row.values[parameter.name].also {
+                    // Nothing is filled in silently: no value for a field that cannot be empty fails the row.
+                    if (it == null && !parameter.type.isMarkedNullable) throw LoadRowException(Codes.REQUIRED, parameter.name)
+                }
+            }
+    return try {
+        constructor.callBy(arguments)
+    } catch (refused: InvocationTargetException) {
+        // What the request itself checks.
+        throw refused.targetException
+    }
+}
+
+private const val SERVER_ERRORS = 500
+
+// MySQL: a value that is no value of its column, a check constraint.
+private val MYSQL_VALUE_ERRORS = setOf(1366, 3819)
+
+// Why a row is rejected, or null for what stops the run: a database that is gone, a fault of the program.
+internal fun rejection(failure: RuntimeException): LoadRowException? {
+    // A lost race stops the run: the same request goes on.
+    if (SqlVendor.isSerializationFailure(failure) || isConflict(failure)) return null
+    causes(failure).filterIsInstance<LoadRowException>().firstOrNull()?.let { return it }
+    return when {
+        failure is ValidationException -> {
+            val item = failure.items.first()
+            LoadRowException(item.code.value, (item.location as? ProblemLocation.Pointer)?.pointer?.removePrefix("/"))
+        }
+
+        failure is UniqueViolationException -> {
+            LoadRowException(Codes.DUPLICATE)
+        }
+
+        failure is EolentException && failure.type.status < SERVER_ERRORS -> {
+            LoadRowException(failure.type.code.value)
+        }
+
+        failure is IllegalArgumentException || causes(failure).any(::refusedByTheDatabase) -> {
+            LoadRowException(Codes.INVALID)
+        }
+
+        else -> {
+            null
+        }
+    }
+}
+
+/** Whether somebody else changed the record between the look of the run and its write. */
+internal fun isConflict(failure: RuntimeException): Boolean =
+    causes(failure).any {
+        it is LoadChangedSince || it is ConcurrencyConflictException || it is OptimisticLockException ||
+            it is StaleStateException
+    }
+
+// A value the database does not take (class 22), an integrity rule (class 23) or a trigger or check that raises.
+private fun refusedByTheDatabase(cause: Throwable): Boolean {
+    if (cause is org.hibernate.PropertyValueException) return true
+    val failure = cause as? SQLException ?: return false
+    val state = failure.sqlState.orEmpty()
+    return state.startsWith("22") || state.startsWith("23") || state == "P0001" || state == "45000" ||
+        failure.errorCode in MYSQL_VALUE_ERRORS
 }
