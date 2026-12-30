@@ -1038,7 +1038,11 @@ internal object ImportPlanner {
                 if (column.use != "reference" || reference == null || reference.module != null) return@mapNotNull null
                 val before = previous.table(table)?.columns?.find { it.column == column.column }
                 val held = before?.use == "reference" && previous.table(reference.table)?.decision == IMPORT
-                column.property.takeIf { !held }
+                // A table that the owner keeps without an entity has none still: the list could not name it.
+                val nameable =
+                    previous.table(reference.table)?.decision != IMPORT ||
+                        previous.entities.any { reference.table in it.allTables() }
+                column.property.takeIf { !held && nameable }
             }
         }
 
