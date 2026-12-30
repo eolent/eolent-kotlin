@@ -107,6 +107,22 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `the total counts the same rows as the list, over every part of a record`() {
+        answer()
+        assertEquals(0, generate("--module", "Shop"), output)
+        val store =
+            read(
+                "modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/" +
+                    "JpaPartyCustomerStore.kt",
+            )
+        val joined = Regex("""from (ShopPartiesRow r join .*?)\$\{where""")
+        val queries = joined.findAll(store).map { it.groupValues[1] }.toList()
+        // The list and the count.
+        assertEquals(2, queries.size, store)
+        assertEquals(queries[0], queries[1])
+    }
+
+    @Test
     fun `a dry run writes nothing`() {
         answer()
         assertEquals(0, generate("--module", "Shop", "--dry-run"), output)
