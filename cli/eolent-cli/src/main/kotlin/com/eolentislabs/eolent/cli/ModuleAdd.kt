@@ -298,7 +298,12 @@ internal class EntityAdd(
         val api = app.root.resolve("modules/${module.kebab}/${module.kebab}-api/src/main/kotlin/${module.pkg.replace('.', '/')}/api")
         if (!Files.isDirectory(api)) return null
         val controllers = Files.list(api).use { files -> files.filter { it.name.endsWith("Controller.kt") }.sorted().toList() }
-        return controllers.firstOrNull { "): ListPage<$entity> " in it.readText() }?.name?.removeSuffix("Controller.kt")
+        // A list of an entity with long text answers items of its own.
+        val listed = listOf("): ListPage<$entity> ", "): ListPage<${entity}ListItem> ")
+        return controllers
+            .firstOrNull { controller -> controller.readText().let { text -> listed.any { it in text } } }
+            ?.name
+            ?.removeSuffix("Controller.kt")
     }
 
     @Suppress("CyclomaticComplexMethod")

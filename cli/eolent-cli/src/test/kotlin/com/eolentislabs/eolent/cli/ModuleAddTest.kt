@@ -96,6 +96,18 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `an entity with long text keeps its plural where the definition is gone`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Ticket").first)
+        val words = arrayOf("entity", "add", "Person", "--field", "note:text", "--module", "Tracker")
+        assertEquals(0, eolent(app, *words, "--plural", "People").first)
+        val definition = app.resolve("modules/tracker/entities/Person.json")
+        val written = definition.readText()
+        Files.delete(definition)
+        assertEquals(0, eolent(app, *words).first)
+        assertEquals(written, definition.readText())
+    }
+
+    @Test
     fun `writes the five layers, the migration for both databases and the test, and wires the module in`() {
         val (code, report) = eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
         assertEquals(0, code, report.toString())
