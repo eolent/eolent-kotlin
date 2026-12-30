@@ -97,8 +97,13 @@ internal class Imports(
         val code = ImportCode(module, shape)
         val api = reader.source("api", "${entity}Import")
         val declared = manifest["entities"]?.firstOrNull { it["name"]?.asString() == entity } as? ObjectNode
+        // The manifest declares an import that is not in the generated file: it is written by hand elsewhere, or that file was
+        // removed. Writing a second one could map the path twice, so the person decides.
         if (declared?.get("import")?.asBoolean() == true && read(api) == null) {
-            return AddedImport(steps = listOf(ReportStep("check", "the import of $entity", "skipped", "$entity has an import already")))
+            val why =
+                "the manifest says that $entity has an import, but not in $api: it is left as it is; to have it generated, " +
+                    "remove \"import\": true from the entity in module.json and repeat"
+            return AddedImport(steps = listOf(ReportStep("check", "the import of $entity", "skipped", why)))
         }
         if (!shape.validates) addValidate(reader.source("application", shape.plural))
         plan.add(api, code.api().toByteArray())

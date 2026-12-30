@@ -37,7 +37,12 @@ internal object EntityNameCheck {
         val used =
             when {
                 entity in TAKEN -> entity
+
+                // The use cases are a class of the plural's name.
+                plural in TAKEN -> plural
+
                 plural == FIELDS || entity == FIELDS -> FIELDS
+
                 else -> null
             }
         return when {
