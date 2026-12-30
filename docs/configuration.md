@@ -22,6 +22,7 @@ The host verifies bearer tokens with one key source. With none set, every token 
 | `eolent.tenancy.base-domain` | none | `<slug>.<base-domain>` selects a tenant by the request's host name; unset turns this off |
 | `eolent.tenancy.reserved-labels` | empty | labels of the host name that never select a tenant, for example `api,www` |
 | `eolent.tenancy.mode` | `multi` | `single` (one built-in tenant, no tenant resolution, no host principals) or `multi` ([hub ADR 0017](https://github.com/eolent/eolent/blob/main/docs/adr/0017-single-and-multi-tenant-deployments.md)) |
+| `eolent.bound-tenants.<module>` | built-in tenant in `single` | The id of the tenant that owns the rows of the module's `boundTenant` entities ([bound-tenant entities](#bound-tenant-entities)); required in `multi` for a module that has them |
 | `eolent.tenancy.built-in-tenant-id` | none | `single` only, required: the built-in tenant's id, not the nil UUID |
 | `eolent.tenancy.built-in-tenant-name` | none | `single` only: the built-in tenant's display name |
 
@@ -194,3 +195,30 @@ What the log cannot tell apart: whether the token had no address or an unverifie
 ## Localization
 
 The localization module declares the setting `Localization.DefaultCulture` (default `en`, a tenant may override it). Its values are stored in the application's database (table `eolent_setting`); there is no API to change them yet.
+
+## Bound-tenant entities
+
+A manifest entity with `"tenancy": "boundTenant"` ([hub tenancy contract](https://github.com/eolent/eolent/blob/main/spec/tenancy.md), section 4) has no tenant column: all its rows belong to one tenant, which the deployment names with `eolent.bound-tenants.<module>`. Its operations are `tenantScoped`. An application that has such an entity and no bound tenant for its module does not start; a `BoundTenantProvider` bean of the application's own replaces the setting.
+
+```kotlin
+@Entity
+@Table(name = "products")
+@BoundTenant("shop")
+@Filter(name = BoundFilters.TENANT, condition = "'shop' in (:modules)")
+open class Product(
+    @field:Id open var id: UUID = UUID(0, 0),
+) : BoundTenantEntity()
+```
+
+The further tables of such a record are `BoundTenantEntity` classes too. In any other tenant the rows do not exist (empty lists, `404`), a write is `403`, and the permission of a `POST` on the entity's collection passes no check, the tenant administrator's included; `GET /api/v1/me/access` leaves it out there. That permission cannot be used by an operation of another kind of entity. Native SQL and plain JDBC are outside these checks.
+
+## Tables of another application
+
+An imported entity ([hub ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)) is a `BoundTenantEntity` over a table that the other application keeps writing. No migration covers it.
+
+- The table's own key is the `@Id`. The API identifier is a second attribute, `@ImportedIdentifier` on a column with `insertable = false, updatable = false` and `@Generated(event = [EventType.INSERT])`: the database gives it and nothing writes it.
+- The version is one the database keeps: `xmin` on PostgreSQL, a column that changes with every update on MySQL, mapped the same way with `event = [EventType.INSERT, EventType.UPDATE]`. `RowVersions.combine` makes one version of the record from the versions of all its rows.
+- A change locks the rows first (`ImportedRows.lock`, the root before the parts), compares the version of the rows the lock returns, then writes, all in one transaction.
+- `/health/ready` answers `503` while the bound tenant does not exist and, until it has passed once, while a table or column is missing, an index is invalid (PostgreSQL) or a row has no identifier.
+
+On MySQL, a plain read in a transaction can give the state from before another application's commit (`REPEATABLE READ`), so compare and change what `lock` returns, never an entity read before; and a lock on a key that has no row locks the gap around it, where PostgreSQL locks nothing.
