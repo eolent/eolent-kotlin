@@ -104,6 +104,21 @@ object Seed {
             "EOLENT_TOKEN_LN_AUDITOR" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000205"), ALPHA.id),
         )
 
+    /** The principals of the history category (multi profile only), by the environment variable of their token. */
+    val HISTORY =
+        linkedMapOf(
+            "EOLENT_TOKEN_HS_READER" to history("301"),
+            "EOLENT_TOKEN_HS_NOHISTORY" to history("302"),
+            "EOLENT_TOKEN_HS_NOREAD" to history("303"),
+            // An agent that acts for tenant A's user: it holds no Everyone role, so it sees no names.
+            "EOLENT_TOKEN_HS_NONAMES" to history("304").copy(kind = PrincipalKind.AGENT, onBehalfOf = TENANT_A.id),
+            "EOLENT_TOKEN_HS_NOREFERENCE" to history("305"),
+            "EOLENT_TOKEN_HS_OWNER" to history("306"),
+            "EOLENT_TOKEN_HS_OTHER" to history("307"),
+        )
+
+    private fun history(suffix: String) = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000$suffix"), ALPHA.id)
+
     val HOST = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f0"))
     val HOST_SWITCH = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f1"))
 
@@ -129,7 +144,7 @@ object Seed {
             "EOLENT_TOKEN_DISABLED_MEMBER" to DISABLED_MEMBER,
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
-        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT + LINES
+        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT + LINES + HISTORY
 }
 
 /**

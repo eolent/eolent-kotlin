@@ -436,6 +436,11 @@
           "type": "boolean",
           "default": false
         },
+        "history": {
+          "description": "Give every record a history, who changed it and when, as add_history does for an entity that exists.",
+          "type": "boolean",
+          "default": false
+        },
         "import": {
           "description": "The import of add_import. Omit: on for a new entity with ui and a create, left out with a note where it cannot be. true: also without ui, or refuse. false: none.",
           "type": [
@@ -469,6 +474,46 @@
       "required": [
         "entity",
         "module"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "add_history",
+    "description": "Gives the records of an existing entity a history (spec/history.md): GET /api/v1/\u003Cplural\u003E/{id}/history says who changed the record and when, newest first, with the old and new values and the names of linked records and people, read from the audit log. Who holds \u003CModule\u003E.\u003CPlural\u003E.ReadHistory and .Read reads it; no permission of the audit log is needed. Writes the operation and its tests, the permission and \u0022history\u0022: true in the manifest and in the definition for the web project; the host needs the audit module (a new application has it). A repeat changes nothing. A new entity gets the same with history of add_entity.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module of the entity.",
+          "type": "string"
+        },
+        "entity": {
+          "description": "The entity whose records get a history; it must exist (add_entity).",
+          "type": "string"
+        },
+        "prefix": {
+          "description": "The prefix of the module\u0027s projects, when two modules share a name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "module",
+        "entity"
       ]
     },
     "annotations": {

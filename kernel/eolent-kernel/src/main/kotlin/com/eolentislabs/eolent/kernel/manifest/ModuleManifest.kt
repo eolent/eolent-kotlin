@@ -173,6 +173,8 @@ public data class ManifestEntity(
      * through its parent, with a list and no other operation.
      */
     val linesOf: String? = null,
+    /** A person who may read a record sees its history, who changed it and when (hub spec/history.md). */
+    val history: Boolean = false,
 )
 
 /** The record access of an entity: whose rows a person sees, and the two tenant permissions that lift the rule. */

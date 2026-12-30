@@ -2,6 +2,8 @@ package com.eolentislabs.eolent.web.api
 
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.audit.PersonNames
+import com.eolentislabs.eolent.kernel.audit.RecordHistoryReader
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
 import com.eolentislabs.eolent.kernel.lines.LineLimit
@@ -49,7 +51,7 @@ public class EolentApiAutoConfiguration {
         // A ListRequest is read from the query string by Eolent; the description lists its parameters, not the object.
         // springdoc keeps this rule in a process-wide singleton, which is the only way it offers. Adding it again (each
         // application context does) changes nothing, and it means the same in every context.
-        SpringDocUtils.getConfig().addRequestWrapperToIgnore(ListRequest::class.java)
+        SpringDocUtils.getConfig().addRequestWrapperToIgnore(ListRequest::class.java, HistoryQuery::class.java)
         // The description is made with springdoc's own mapper, which must name properties as the application's does.
         // Its registry is process-wide too, and keeps one module per name.
         ObjectMapperProvider.registerModules(KotlinIsPropertyNames.module())
@@ -97,6 +99,38 @@ public class EolentApiAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public fun eolentSoftDeleteEndpoints(access: AccessEvaluator): SoftDeleteEndpoints = SoftDeleteEndpoints(access)
+
+    /** The history of a record (hub `spec/history.md`), with the audit module's reader, found when a request needs it. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRecordHistoryEndpoints(
+        reader: ObjectProvider<RecordHistoryReader>,
+        names: ObjectProvider<PersonNames>,
+        access: AccessEvaluator,
+        cursors: ListCursors,
+        modules: ModuleSet,
+    ): RecordHistoryEndpoints = RecordHistoryEndpoints({ reader.ifAvailable }, { names.ifAvailable }, access, cursors, modules)
+
+    /** A manifest with `history` needs the audit module, else the application does not start (hub `spec/history.md`). */
+    @Bean
+    public fun eolentRecordHistoryCheck(
+        reader: ObjectProvider<RecordHistoryReader>,
+        modules: ModuleSet,
+    ): SmartInitializingSingleton =
+        SmartInitializingSingleton {
+            val entities = modules.manifests.flatMap { m -> m.entities.filter { it.history }.map { "${m.pascalName}.${it.name}" } }
+            check(entities.isEmpty() || reader.ifAvailable != null) {
+                "$entities declare history, which is read from the audit log: add the audit module."
+            }
+        }
+
+    @Bean
+    public fun eolentHistoryQueryResolver(): WebMvcConfigurer =
+        object : WebMvcConfigurer {
+            override fun addArgumentResolvers(resolvers: MutableList<HandlerMethodArgumentResolver>) {
+                resolvers.add(HistoryQueryResolver())
+            }
+        }
 
     @Bean
     public fun eolentListRequestResolver(cursors: ListCursors): WebMvcConfigurer =

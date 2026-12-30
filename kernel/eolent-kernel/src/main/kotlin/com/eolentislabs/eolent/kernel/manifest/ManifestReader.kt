@@ -282,6 +282,7 @@ private fun entity(node: JsonNode) =
         auditing = node.get("auditing")?.booleanValue() ?: true,
         import = node.get("import")?.booleanValue() ?: false,
         linesOf = node.textOrNull("linesOf"),
+        history = node.get("history")?.booleanValue() ?: false,
         auditReads = node.get("auditReads")?.booleanValue() ?: false,
         sensitiveProperties = node.texts("sensitiveProperties"),
         recordAccess =

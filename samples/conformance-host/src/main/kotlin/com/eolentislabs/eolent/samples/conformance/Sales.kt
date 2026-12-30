@@ -32,11 +32,16 @@ import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.web.api.EolentList
+import com.eolentislabs.eolent.web.api.HistoryQuery
+import com.eolentislabs.eolent.web.api.HistoryReference
 import com.eolentislabs.eolent.web.api.ListCursors
 import com.eolentislabs.eolent.web.api.ListFilter
 import com.eolentislabs.eolent.web.api.ListFilterType
 import com.eolentislabs.eolent.web.api.ListPage
 import com.eolentislabs.eolent.web.api.ListRequest
+import com.eolentislabs.eolent.web.api.RecordHistory
+import com.eolentislabs.eolent.web.api.RecordHistoryEndpoints
+import com.eolentislabs.eolent.web.api.RecordHistoryPage
 import com.eolentislabs.eolent.web.api.RecordLineRequests
 import com.eolentislabs.eolent.web.api.SoftDeleteEndpoints
 import com.eolentislabs.eolent.web.api.Versions
@@ -85,6 +90,10 @@ data class SalesItem(
     val id: UUID,
     val title: String,
     val note: String?,
+    /** Sensitive in the manifest: the audit log and a history record it as redacted. */
+    val accountNumber: String?,
+    /** A linked record, so that a history can give its name. */
+    val widgetId: UUID?,
     val total: BigDecimal,
     val number: Long?,
     val ownerUserId: UUID?,
@@ -110,6 +119,10 @@ data class SalesRecordView(
     val id: UUID,
     val title: String,
     val note: String?,
+    /** Sensitive in the manifest: the audit log and a history record it as redacted. */
+    val accountNumber: String?,
+    /** A linked record, so that a history can give its name. */
+    val widgetId: UUID?,
     val total: BigDecimal,
     val number: Long?,
     val ownerUserId: UUID?,
@@ -176,6 +189,8 @@ open class SalesValues(
     @field:Column(nullable = false, length = 64) open var etag: String = "",
     @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
+    @field:Column(name = "account_number", length = MAX_ACCOUNT) open var accountNumber: String? = null,
+    @field:Column(name = "widget_id") open var widgetId: UUID? = null,
 )
 
 /** A record with lines, as it is stored. */
@@ -329,6 +344,7 @@ private val VISITS =
 
 private const val MAX_TITLE = 200
 private const val MAX_NOTE = 2000
+private const val MAX_ACCOUNT = 40
 private const val MAX_DESCRIPTION = 200
 private const val MAX_LINE_CODE = 40
 private const val SCALE = 4
@@ -343,6 +359,8 @@ private const val VISIT_ID = "visitId"
 private const val RESTORE = "Sales.Orders.Restore"
 private const val PURGE = "Sales.Orders.Purge"
 private val MOST = BigDecimal("1000000")
+private val SENSITIVE = listOf("accountNumber")
+private const val WIDGET_ID = "widgetId"
 
 /** A line of a request. */
 private class LineInput(
@@ -439,24 +457,48 @@ private fun validate(
     }
 }
 
-// The title and the note after the request: what a change does not name stays.
+/** What a request says of a record itself. */
+private class RecordInput(
+    val title: String?,
+    val note: String?,
+    val accountNumber: String?,
+    val widgetId: UUID?,
+)
+
+// The record's values after the request: what a change does not name stays.
 private fun readRecord(
     body: Map<String, Any?>,
     current: SalesValues?,
     errors: MutableList<ValidationItem>,
-): Pair<String?, String?> {
+): RecordInput {
     val reader = Reader(body, "", errors)
     val wrong = errors.size
     val title = if (current != null && "title" !in body) current.title else reader.text("title")
     val note = if (current != null && "note" !in body) current.note else reader.text("note")
+    val account = if (current != null && "accountNumber" !in body) current.accountNumber else reader.text("accountNumber")
+    val widget =
+        if (current != null && WIDGET_ID !in body) {
+            current.widgetId
+        } else {
+            reader.text(WIDGET_ID)?.let { text ->
+                runCatching { UUID.fromString(text) }.getOrNull().also {
+                    if (it ==
+                        null
+                    ) {
+                        reader.add(PlatformErrors.Items.INVALID, WIDGET_ID)
+                    }
+                }
+            }
+        }
     if (errors.size == wrong) {
         when {
             title.isNullOrBlank() -> reader.add(PlatformErrors.Items.REQUIRED, "title")
             title.length > MAX_TITLE -> reader.add(PlatformErrors.Items.TOO_LONG, "title")
         }
         if ((note?.length ?: 0) > MAX_NOTE) reader.add(PlatformErrors.Items.TOO_LONG, "note")
+        if ((account?.length ?: 0) > MAX_ACCOUNT) reader.add(PlatformErrors.Items.TOO_LONG, "accountNumber")
     }
-    return title to note
+    return RecordInput(title, note, account, widget)
 }
 
 private fun id(raw: String): UUID = runCatching { UUID.fromString(raw) }.getOrNull() ?: throw NotFoundException()
@@ -470,6 +512,8 @@ private fun item(record: SalesRecord): SalesItem {
         record.id,
         values.title,
         values.note,
+        values.accountNumber,
+        values.widgetId,
         values.total,
         order?.number,
         (record as? VisitRow)?.ownerUserId,
@@ -490,6 +534,8 @@ private fun view(
             id,
             title,
             note,
+            accountNumber,
+            widgetId,
             total,
             number,
             ownerUserId,
@@ -508,7 +554,10 @@ private fun shown(record: SalesRecord): ObjectNode =
         .objectNode()
         .put("title", record.values.title)
         .put("note", record.values.note)
+        .put("accountNumber", record.values.accountNumber)
+        .put("widgetId", record.values.widgetId?.toString())
         .put("total", record.values.total)
+        .apply { (record as? VisitRow)?.let { put("ownerUserId", it.ownerUserId?.toString()) } }
 
 private fun shown(lines: List<SalesLineRow>): Map<UUID, ObjectNode> =
     lines.associate {
@@ -542,14 +591,17 @@ class SalesRecords(
         response: HttpServletResponse,
     ): SalesRecordView {
         val errors = mutableListOf<ValidationItem>()
-        val (title, note) = readRecord(body, null, errors)
+        val input = readRecord(body, null, errors)
+        unitOfWork.run { requireWidget(input.widgetId, errors) }
         val sent = readLines(body, limit, nullIsNone = true, errors).orEmpty()
         val set = check<L>(emptyList(), sent, errors)
         val saved =
             unitOfWork.run { outbox ->
                 if (kind.record == OrderRow::class.java) sequences.ensure(ORDER_SERIES, 1)
                 val now = now()
-                val values = SalesValues(title!!, note, BigDecimal.ZERO, UUID.randomUUID().toString(), now, now)
+                val values = SalesValues(input.title!!, input.note, BigDecimal.ZERO, UUID.randomUUID().toString(), now, now)
+                values.accountNumber = input.accountNumber
+                values.widgetId = input.widgetId
                 val record = kind.newRecord(ids.next(), values)
                 em.persist(record)
                 val lines = apply(kind, record, set)
@@ -559,7 +611,7 @@ class SalesRecords(
                     kind.entity,
                     AuditKind.CREATE,
                     record.id.toString(),
-                    AuditChanges.between(null, shown(record)),
+                    AuditChanges.between(null, shown(record), SENSITIVE),
                 )
                 record(outbox, kind, record.id, emptyMap(), shown(lines))
                 record to lines
@@ -598,14 +650,17 @@ class SalesRecords(
                 val record = find(kind, recordId)
                 Versions.requireIfMatch(request, record.values.etag)
                 val errors = mutableListOf<ValidationItem>()
-                val (title, note) = readRecord(patch, record.values, errors)
+                val input = readRecord(patch, record.values, errors)
+                if (input.widgetId != record.values.widgetId) requireWidget(input.widgetId, errors)
                 val sent = readLines(patch, limit, nullIsNone = false, errors)
                 val existing = lines(kind, record.id)
                 val set = check(if (sent == null) emptyList() else existing, sent.orEmpty(), errors)
                 val before = shown(record)
                 val linesBefore = shown(existing)
-                record.values.title = title!!
-                record.values.note = note
+                record.values.title = input.title!!
+                record.values.note = input.note
+                record.values.accountNumber = input.accountNumber
+                record.values.widgetId = input.widgetId
                 record.values.etag = UUID.randomUUID().toString()
                 record.values.updatedAt = now()
                 val lines = if (sent == null) existing else apply(kind, record, set)
@@ -615,7 +670,7 @@ class SalesRecords(
                     kind.entity,
                     AuditKind.UPDATE,
                     record.id.toString(),
-                    AuditChanges.between(before, shown(record)),
+                    AuditChanges.between(before, shown(record), SENSITIVE),
                 )
                 record(outbox, kind, record.id, linesBefore, shown(lines))
                 record to lines
@@ -644,6 +699,40 @@ class SalesRecords(
         }
         response.status = NO_CONTENT
     }
+
+    // A widget of the current tenant, or none.
+    private fun requireWidget(
+        id: UUID?,
+        errors: MutableList<ValidationItem>,
+    ) {
+        if (id != null && em.find(WidgetRow::class.java, id) == null) {
+            errors += ValidationItem(PlatformErrors.Items.INVALID, ProblemLocation.Pointer("/$WIDGET_ID"))
+        }
+    }
+
+    /** What a history of [kind] shows beside the entries: the names of the linked widgets and of a visit's owner. */
+    fun history(kind: SalesKind<*, *>): RecordHistory =
+        RecordHistory(
+            MODULE,
+            kind.entity,
+            references = listOf(HistoryReference(WIDGET_ID, "Widgets.Widgets.Read", { ids, _ -> widgetNames(ids) })),
+            people = if (kind.record == VisitRow::class.java) listOf("ownerUserId") else emptyList(),
+        )
+
+    /** The id of a record the caller can read, else `404`: what a history is asked of. */
+    fun <R : SalesRecord> idOf(
+        kind: SalesKind<R, *>,
+        recordId: String,
+    ): UUID = unitOfWork.run { find(kind, recordId).id }
+
+    private fun widgetNames(ids: Set<UUID>): Map<UUID, String> =
+        unitOfWork.run {
+            em
+                .createQuery("select w from WidgetRow w where w.id in :ids", WidgetRow::class.java)
+                .setParameter("ids", ids)
+                .resultList
+                .associate { it.id to it.name }
+        }
 
     /** The amounts a save would store: the record that is named is looked up, and nothing is written. */
     fun <R : SalesRecord> preview(
@@ -801,6 +890,7 @@ class SalesRecords(
 @Suppress("LongParameterList", "TooManyFunctions")
 class OrdersController(
     private val records: SalesRecords,
+    private val histories: RecordHistoryEndpoints,
     private val unitOfWork: UnitOfWork,
     private val clock: Clock,
     private val deletedList: SoftDeleteEndpoints,
@@ -816,6 +906,14 @@ class OrdersController(
     )
     fun list(request: ListRequest): ListPage<SalesItem> =
         records.list(ORDERS, request, deletedList.requestsDeleted(request, RESTORE, PURGE))
+
+    @GetMapping("/api/v1/orders/{orderId}/history")
+    @EolentOperation("salesOrdersHistory", alsoRequires = ["Sales.Orders.Read"])
+    fun history(
+        @PathVariable orderId: String,
+        query: HistoryQuery,
+        response: HttpServletResponse,
+    ): RecordHistoryPage = histories.page(records.history(ORDERS), query, response) { records.idOf(ORDERS, orderId) }
 
     @PostMapping("/api/v1/orders")
     @EolentOperation("salesOrdersCreate")
@@ -891,11 +989,20 @@ class OrdersController(
 @RestController
 class QuotesController(
     private val records: SalesRecords,
+    private val histories: RecordHistoryEndpoints,
 ) {
     @GetMapping("/api/v1/quotes")
     @EolentOperation("salesQuotesList")
     @EolentList(sortable = ["createdAt"], defaultSort = "createdAt")
     fun list(request: ListRequest): ListPage<SalesItem> = records.list(QUOTES, request)
+
+    @GetMapping("/api/v1/quotes/{quoteId}/history")
+    @EolentOperation("salesQuotesHistory", alsoRequires = ["Sales.Quotes.Read"])
+    fun history(
+        @PathVariable quoteId: String,
+        query: HistoryQuery,
+        response: HttpServletResponse,
+    ): RecordHistoryPage = histories.page(records.history(QUOTES), query, response) { records.idOf(QUOTES, quoteId) }
 
     @PostMapping("/api/v1/quotes")
     @EolentOperation("salesQuotesCreate")
@@ -944,11 +1051,20 @@ class QuotesController(
 @RestController
 class VisitsController(
     private val records: SalesRecords,
+    private val histories: RecordHistoryEndpoints,
 ) {
     @GetMapping("/api/v1/visits")
     @EolentOperation("salesVisitsList")
     @EolentList(sortable = ["createdAt"], defaultSort = "createdAt")
     fun list(request: ListRequest): ListPage<SalesItem> = records.list(VISITS, request)
+
+    @GetMapping("/api/v1/visits/{visitId}/history")
+    @EolentOperation("salesVisitsHistory", alsoRequires = ["Sales.Visits.Read"])
+    fun history(
+        @PathVariable visitId: String,
+        query: HistoryQuery,
+        response: HttpServletResponse,
+    ): RecordHistoryPage = histories.page(records.history(VISITS), query, response) { records.idOf(VISITS, visitId) }
 
     @PostMapping("/api/v1/visits")
     @EolentOperation("salesVisitsCreate")

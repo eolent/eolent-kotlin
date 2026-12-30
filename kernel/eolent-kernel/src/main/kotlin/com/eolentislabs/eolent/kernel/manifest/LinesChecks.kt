@@ -40,8 +40,8 @@ internal object LinesChecks {
         if (entity.tenancy != parent.tenancy || entity.boundTenant != parent.boundTenant) {
             problems += "entity \"${entity.name}\" must have the tenancy of its parent \"${parent.name}\""
         }
-        if (entity.softDelete || entity.import || entity.recordAccess != null) {
-            problems += "entity \"${entity.name}\" is lines and cannot declare softDelete, import or recordAccess: " +
+        if (entity.softDelete || entity.import || entity.history || entity.recordAccess != null) {
+            problems += "entity \"${entity.name}\" is lines and cannot declare softDelete, import, history or recordAccess: " +
                 "it takes them from its parent"
         }
     }
