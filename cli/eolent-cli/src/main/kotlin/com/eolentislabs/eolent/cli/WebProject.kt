@@ -46,7 +46,7 @@ internal object EntityDefinitions {
             val target = field.reference!!
             val (apiPath, display, targetPlural) =
                 if (target == entity) {
-                    Triple(ApiNames.apiPath(plural), code.name.wire, plural)
+                    Triple(code.route.path, code.name.wire, plural)
                 } else {
                     other(module, manifest, target, strict, guessed) ?: return null to missing(module, target)
                 }
@@ -55,7 +55,7 @@ internal object EntityDefinitions {
                     .objectNode()
                     .put("entity", target)
                     .put("apiPath", apiPath)
-                    .put("idParam", ApiNames.variable(manifest, target) + "Id")
+                    .put("idParam", ApiRoute.of(manifest, target, targetPlural).idParam)
                     .put("display", display)
                     .put("plural", targetPlural)
             // A reference to a lookup is a select of all its rows, ordered by sortOrder.
@@ -69,8 +69,8 @@ internal object EntityDefinitions {
                 .put("module", module.pascal)
                 .put("entity", entity)
                 .put("plural", plural)
-                .put("apiPath", ApiNames.apiPath(plural))
-                .put("idParam", ApiNames.idParam(entity))
+                .put("apiPath", code.route.path)
+                .put("idParam", code.route.idParam)
                 .put("operationPrefix", EntityNames.camel(module.kebab) + plural)
         code.name.declareIn(definition)
         val array = definition.putArray("fields")
@@ -126,9 +126,19 @@ internal object EntityDefinitions {
         val file = module.app.root.resolve(path(module, target))
         val other = runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
         return when {
-            other != null -> Triple(other["apiPath"].asString(), displayOf(other), other["plural"].asString())
-            strict -> null
-            else -> Triple(listPath(manifest, target).also { guessed += target }, "name", pluralOf(manifest, target))
+            other != null -> {
+                Triple(other["apiPath"].asString(), displayOf(other), other["plural"].asString())
+            }
+
+            strict -> {
+                null
+            }
+
+            else -> {
+                val targetPlural = pluralOf(manifest, target)
+                guessed += target
+                Triple(ApiRoute.of(manifest, target, targetPlural).path, "name", targetPlural)
+            }
         }
     }
 
@@ -150,18 +160,6 @@ internal object EntityDefinitions {
     ): String =
         "${path(module, target)} is missing: the entity $target has no definition for the web project's picker " +
             "(entity add of this version writes it; write it by hand from definition.schema.json of @eolent/web)"
-
-    // The path of an entity's list, from its List operation in the manifest; the stack's convention when there is none.
-    private fun listPath(
-        manifest: JsonNode,
-        target: String,
-    ): String {
-        val list =
-            manifest["operations"]?.firstOrNull {
-                it["entity"]?.asString() == target && it["operationId"]?.asString().orEmpty().endsWith("List")
-            }
-        return list?.get("path")?.asString()?.removePrefix("/api/v1/") ?: ApiNames.apiPath("${target}s")
-    }
 
     fun text(definition: JsonNode): ByteArray =
         (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(definition) + "\n").toByteArray()

@@ -7,10 +7,11 @@ import java.util.Locale
 internal class ImportCode(
     private val module: ModuleNames,
     private val shape: ImportShape,
+    /** The name the entity's code has for it. */
+    private val variable: String,
 ) {
     private val entity = shape.entity
     private val plural = shape.plural
-    private val variable = ApiNames.variable(entity)
     private val words = EntityNames.words(entity).joinToString(" ")
 
     private fun named(link: ImportLink): String = "named" + link.text.replaceFirstChar { it.uppercase(Locale.ROOT) }

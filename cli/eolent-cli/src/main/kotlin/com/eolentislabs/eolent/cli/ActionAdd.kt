@@ -35,7 +35,7 @@ internal class ActionAdd(
         val (manifest, plural, path) = found!!
         val collection = args.flag("collection")
         val record = args.option("response")?.takeIf { it != ENTITY }
-        val variable = ApiNames.variable(manifest, entity)
+        val variable = ApiRoute.of(manifest, entity, plural).variable
         val operationId = EntityNames.camel(module.kebab) + plural + verb
         val existing = manifest["operations"]?.firstOrNull { it["operationId"]?.asString() == operationId }?.get("path")?.asString()
         val action = Action(module, entity, plural, path, verb, request, record, collection, variable, existing)
