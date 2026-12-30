@@ -79,3 +79,63 @@ internal fun secretValues(
             },
     )
 }
+
+/**
+ * What an entity with long text answers its lists with: a list never carries long text (hub spec/api-conventions.md
+ * section 4), so its items are a class of their own without it. [soft] adds the two values of a deleted record.
+ */
+internal fun listItemValues(
+    entity: String,
+    fields: List<EntityField>,
+    soft: Boolean,
+): Map<String, String> {
+    val long = fields.any { it.long }
+    val secrets = fields.any { it.type == FieldType.SECRET }
+    val item = if (long) "${entity}ListItem" else entity
+    val respond =
+        when {
+            long -> ".map { it.listItem() }"
+            secrets -> ".map { it.response() }"
+            else -> ""
+        }
+    val declaration = if (long) listItem(entity, fields.filter { !it.long }, soft, if (secrets) "${entity}Record" else entity) else ""
+    return mapOf("ListType" to item, "ListRespond" to respond, "ListItem" to declaration)
+}
+
+private fun listItem(
+    entity: String,
+    listed: List<EntityField>,
+    soft: Boolean,
+    record: String,
+): String {
+    val words = EntityNames.words(entity).joinToString(" ")
+    val properties =
+        listOf("val id: UUID") +
+            listed.map { if (it.type == FieldType.SECRET) "val ${it.name}IsSet: Boolean" else "val ${it.name}: ${it.kotlinType}" } +
+            listOf("val version: String", "val createdAt: Instant", "val updatedAt: Instant") +
+            if (soft) listOf("val deletedAt: Instant?", "val deletedBy: UUID?") else emptyList()
+    val arguments =
+        listOf("id = id") +
+            listed.map {
+                when {
+                    it.type != FieldType.SECRET -> "${it.name} = ${it.name}"
+                    it.required -> "${it.name}IsSet = true"
+                    else -> "${it.name}IsSet = ${it.name} != null"
+                }
+            } +
+            listOf("version = version", "createdAt = createdAt", "updatedAt = updatedAt") +
+            if (soft) listOf("deletedAt = deletedAt", "deletedBy = deletedBy") else emptyList()
+    val declared = properties.joinToString("") { "    $it,\n" }
+    val mapped = arguments.joinToString("") { "        $it,\n" }
+    // The template puts it after the last line of the controller: a blank line first, no line end last.
+    return listOf(
+        "",
+        "/** A $words as an item of a list: without the long text, which the read of one $words carries. */",
+        "data class ${entity}ListItem(",
+        "$declared)",
+        "",
+        "private fun $record.listItem() =",
+        "    ${entity}ListItem(",
+        "$mapped    )",
+    ).joinToString("\n")
+}
