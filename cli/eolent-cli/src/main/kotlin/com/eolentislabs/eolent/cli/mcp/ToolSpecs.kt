@@ -99,9 +99,10 @@ internal object ToolSpecs {
                                     "One of string, text, json, int, long, decimal, bool, date, datetime, guid, secret. " +
                                         "A json is a JSON field (spec/api-conventions.md section 4): an object of any shape, " +
                                         "a text area of JSON on the screens, left out of the items of a list, never sorted " +
-                                        "or filtered, never the name of a row and no key; it takes no values. text is long " +
-                                        "text: a textarea on the form, left out of the items of a list by the API, never the " +
-                                        "name of a row and never a key. A secret is a value of the record that is written " +
+                                        "or filtered, never the name of a row and no key; it takes no values. A text is a long " +
+                                        "text: a textarea on the screens, no column of a list, left out of the items of a list " +
+                                        "by the API, never the name of a row and no key; it takes no values. A secret is a " +
+                                        "value of the record that is written " +
                                         "and never read (hub spec/settings.md section 2a): its name ends in Password, " +
                                         "Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes " +
                                         "no other field option but required, it is not for a lookup entity, and with ui the " +
