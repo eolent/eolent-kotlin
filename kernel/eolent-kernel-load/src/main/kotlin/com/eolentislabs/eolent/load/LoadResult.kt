@@ -21,7 +21,7 @@ public data class LoadResult(
     /** How many values of the records this run wrote were changed by the rules of values (section 12.1). */
     val changedValues: List<LoadChangedValue>,
     /** The records deleted because their old row is gone ([LoadRequest.deleteGone]). */
-    val deletedGone: Int,
+    val deletedGone: Int = 0,
 )
 
 /** What `--overwrite` and `--delete-gone` would do (hub `spec/load.md` section 9.2). */

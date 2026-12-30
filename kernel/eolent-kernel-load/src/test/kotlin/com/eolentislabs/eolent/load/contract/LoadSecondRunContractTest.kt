@@ -385,6 +385,25 @@ class LoadSecondRunContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a record deleted as gone is listed as deleted by later runs and never loaded again`() {
+        val host = host()
+        write("projects", listOf(old(1, "one")))
+        run(host, mapping = PROJECTS)
+        write("projects", emptyList())
+        assertThat(deleteGone(host).deletedGone).isOne()
+
+        val still = deleteGone(host)
+        assertThat(still.deletedGone).isZero()
+        assertThat(listed(still)).containsExactly("projects:1 deleted")
+
+        write("projects", listOf(old(1, "one again")))
+        val back = deleteGone(host)
+        assertThat(back.deletedGone).isZero()
+        assertThat(listed(back)).containsExactly("projects:1 deleted")
+        assertThat(projects(host)).isEmpty()
+    }
+
+    @Test
     fun `a change made while a record is being deleted keeps the record`() {
         val host = host()
         write("projects", listOf(old(1, "one"), old(2, "two")))

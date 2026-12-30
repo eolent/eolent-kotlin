@@ -159,6 +159,10 @@ internal class LoadSecondRun(
         return delete.size - kept.size
     }
 
+    // The map row stays after the delete. A record that the application deleted is left so and listed (the load
+    // specification, section 9.2): a later run lists it as `deleted`, whether its old row is still gone or has come
+    // back, and never loads or deletes it again. Without the row, an old row that came back would make the record anew.
+    // Only an erasure removes the row, and leaves a tombstone instead (section 9.3).
     private fun delete(
         scope: LoadScope,
         entry: PlanEntry,
