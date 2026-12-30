@@ -12,6 +12,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 **Upgrade:**
 - **Breaking, only for an application whose requests or responses have a Kotlin yes/no property that starts with `is`:** `val isOpen: Boolean?` is now `isOpen` in JSON and in the OpenAPI description; it was `open`, against the entity's own definition. A client that reads `open` reads `isOpen` instead; a web project generates its client again. A property named with `@JsonProperty` keeps that name, and an application that added `@JsonProperty("isOpen")` as a workaround may remove it.
+- **Breaking, only for an application that publishes an event whose data class has such a property without `@JsonProperty`:** subscribers and webhook receivers read `isOpen`; it was `open`. Events already waiting in the outbox keep the old name, so a subscriber accepts both until they are delivered.
+- **An event with a sensitive property that starts with `is`** (listed in the entity's `sensitiveProperties`) is refused now with an `InvalidEventException` when it is published, as any other sensitive property. It went out under its short name before: take it out of the event's data.
+- An application that constructs `EventEnvelopeFactory` with a mapper of its own passes a `JsonMapper` (it was `ObjectMapper`).
 
 **Added:**
 - An entity no longer needs a text field (`eolent entity add`, `module add`, `add_entity`). A row is named by the first required text field a client writes, else by the first optional one (a field of fixed values only when there is no other); without a text field by the `--key` when it is a number, else by a short id, the last eight hexadecimal digits of its id. The list searches what names the row: a number key as text (and lists by it), a short id from four characters on (and lists newest first). An optional text field filters and searches but does not sort. The entity's definition says `display` (the key, or `id`) when there is no text field, which `@eolent/web` needs from the version this repository pins in `react-ref.txt`; its screens for such an entity come with the release after `0.2.0-alpha.20`.
@@ -23,7 +26,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 **Fixed:**
 - A generated entity with a secret field and the soft delete now answers `deletedAt` and `deletedBy`, also after `entity soft-delete`; its generated test failed. An entity generated before: add the two properties to the answer class in `<Plural>Controller.kt`.
+- The data of a published event kept the same fault: a Kotlin property `isOpen` was written as `open`, and a sensitive property that starts with `is` was not recognised and got out under the short name. The check now refuses it.
 - A generated entity with a field such as `isOpen:bool` answered it as `open`, so clients and screens did not find it.
+- A webhook delivery resent while its attempt was still being recorded (status `delivering`) was answered as accepted and never sent again. It is now sent once more after that attempt ends, whatever its outcome.
 
 **Tests:** the generated API test checks that every field of the entity is in the answer under its own name.
 
