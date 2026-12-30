@@ -26,6 +26,8 @@ On MySQL: `CREATE USER 'reader'@'%' IDENTIFIED BY '<a password>'; GRANT SELECT, 
 
 ## 2. The application and the import
 
+**The screens need an `@eolent/web` release after `0.2.0-alpha.20`**, and `eolent web add` writes the version that your Eolent release pins. With `0.2.0-alpha.20` the screens of imported entities pass neither `npm run typecheck` nor `npm run build`: with that version leave out `eolent web add` and `--ui`, use the API, and skip section 9. `EOLENT_WEB_PACKAGE` with a newer web package is not enough, as the screens need the newer `@eolent/shell` too. Keep the folder `import/`: in a new application of a later release, `db import --module Sales --generate --ui` makes the module and its screens from the same answers.
+
 ```bash
 java /tmp/Eolent.java new Shop && cd Shop      # --database mysql for MySQL; the launcher as getting started pins it
 eolent() { java eolent/Eolent.java "$@"; }
@@ -50,7 +52,7 @@ eolent db import --module Sales --generate --ui
 ./gradlew build      # needs Docker for the database tests
 ```
 
-This writes the module, its tests and its screens and registers it in the build. The screens treat the records as changed by another application only with an `@eolent/web` release after `0.2.0-alpha.20`. `GET /api/v1/me/access` is served by the identity module that every application has: nothing to add.
+This writes the module, its tests and its screens and registers it in the build. For the screens see the note on the web kit in section 2. `GET /api/v1/me/access` is served by the identity module that every application has: nothing to add.
 
 ## 5. The adoption script
 
@@ -101,6 +103,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
+import java.security.MessageDigest
 import java.util.UUID
 
 @RestController
@@ -113,7 +116,9 @@ class TrialLogin(
         @RequestBody request: Map<String, String>,
     ): Map<String, String> {
         val password = System.getenv("TRIAL_PASSWORD")
-        if (password.isNullOrEmpty() || request["email"] != "admin@shop.example" || request["password"] != password) {
+        // Compared in constant time: a plain == stops at the first character that differs.
+        val given = request["password"].orEmpty().toByteArray()
+        if (password.isNullOrEmpty() || !MessageDigest.isEqual(given, password.toByteArray()) || request["email"] != "admin@shop.example") {
             throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unknown e-mail or password")
         }
         val admin = Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT))
@@ -122,7 +127,7 @@ class TrialLogin(
 }
 ```
 
-Before anybody else uses the application, replace it with your own accounts, hashed passwords and a limit on attempts, or sign people in at an identity provider. (In a `multi` application leave out `tenantClaim = false`.)
+**Do not copy this class into a profile that you deploy:** one shared password gives an administrator's token. Before anybody else uses the application, replace it with your own accounts, hashed passwords and a limit on attempts, or sign people in at an identity provider. (In a `multi` application leave out `tenantClaim = false`.)
 
 ## 9. The screens
 
