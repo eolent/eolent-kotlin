@@ -293,7 +293,8 @@ class DbGenerateTest {
         val record = read("modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt")
         assertTrue("val number: String," in record && "constraints.Pattern(regexp = \"^-?[0-9]+\$\")" in record, record)
         val number = definition.substringAfter("\"name\" : \"number\"").substringBefore("}")
-        assertTrue("\"type\" : \"string\"" in number && "\"length\" : 20" in number, definition)
+        // The screens show and export it as the 64-bit number it is; only the API's answer holds it as a string.
+        assertTrue("\"type\" : \"long\"" in number, definition)
         assertTrue("jakarta.validation-api" in read("modules/shop/shop-application/build.gradle.kts"))
     }
 

@@ -2,9 +2,6 @@ package com.eolentislabs.eolent.cli.db
 
 import java.util.Locale
 
-/** The longest number of a 64-bit key as a string: nineteen digits and a sign. */
-private const val NUMBER_LENGTH = 20
-
 /** A column of a row class of the generated module. [type] is the Kotlin type of the row's property, without `?`. */
 internal data class GenColumn(
     val source: ReportColumn,
@@ -414,7 +411,6 @@ internal object ImportModel {
                 use = "readOnly",
                 property = shown.property,
                 type = key.type,
-                length = if (root.table.keyType == "Long") NUMBER_LENGTH else null,
             )
         val column = GenColumn(source, "key", root.table.keyType, nullable = false, number = true)
         return GenProperty(shown.property, kotlinType(key.type, zone = null), nullable = false, omit = false, part = root, column = column)
