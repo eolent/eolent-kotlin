@@ -5,13 +5,10 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
-<<<<<<< HEAD
 **Changed:**
 - **The default plural of a new entity is English:** a name ending in `s`, `x`, `z`, `ch` or `sh` gets `es` (`VATClass`: `VATClasses`), one ending in a vowel and `z` doubles it (`Quiz`: `Quizzes`), one ending in a consonant and `y` gets `ies` (`Category`: `Categories`), any other `s`. It was always `s`. An entity that is there keeps the plural it has; `--plural` still names another.
-=======
 **Fixed:**
 - The one-shot migration (`eolent.data.migrate-only`, `./gradlew eolentMigrate`, `eolent migrations apply`) no longer starts the job scheduler. It could still hold a connection while the application closed, and MySQL's driver then logged a "Communications link failure" although the migration had succeeded. The export of the API description, which must not reach a database, does not start it either.
->>>>>>> origin/main
 
 **Documentation:**
 - **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
