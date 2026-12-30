@@ -31,7 +31,7 @@ The load program starts as the application does, with its settings and profile (
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | The database of the application that is loaded. |
 | `EOLENT_LOAD_SOURCE` | The old database, a JDBC URL of PostgreSQL or MySQL. Give the load a user that only reads. `--folder <folder>` reads `<table>.json` files instead. |
 | `EOLENT_LOAD_KEY` | The load key, for a run: `set -a; . load/load-key.env; set +a`. The ids of the loaded records come from it: keep a copy outside the repository, never commit it. |
-| `EOLENT_LOAD_TENANT` | The tenant, or `--tenant <id>`. |
+| `EOLENT_LOAD_TENANT` | The tenant, or `--tenant <id>`; a single-tenant application needs neither. |
 
 A MySQL source needs the MySQL driver, which no Eolent artifact brings: add `runtimeOnly("com.mysql:mysql-connector-j")` to `loader/build.gradle.kts`.
 
