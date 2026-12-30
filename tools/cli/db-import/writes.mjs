@@ -1,14 +1,15 @@
 // What the hub's categories do not ask, against the application of check-db-import.sh:
 //   - two writers of one record at once: one is told 412 and nothing of the other's change is lost,
 //   - a trigger of the other application that refuses answers 409 and writes nothing, and its message stays out of sight,
-//   - a trigger that gives the key of a new row itself (identity or AUTO_INCREMENT): the key is read back.
-// Usage: node writes.mjs <postgresql|mysql>, with EOLENT_BASE_URL, EOLENT_TOKEN_TENANT_A and EOLENT_SQL_COMMAND.
+//   - a trigger that gives the key of a new row itself (identity or AUTO_INCREMENT): the key is read back,
+//   - an entity without a text field is searched by its short id, as its picker asks.
+// Usage: node writes.mjs <postgresql|mysql> <the schema of the shop's tables on PostgreSQL>, with EOLENT_BASE_URL, EOLENT_TOKEN_TENANT_A and EOLENT_SQL_COMMAND.
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 
-const [database] = process.argv.slice(2);
+const [database, owned] = process.argv.slice(2);
 const mysql = database === 'mysql';
-const shop = mysql ? '' : 'shop.';
+const shop = mysql ? '' : `${owned}.`;
 const base = process.env.EOLENT_BASE_URL;
 
 function sql(statements) {
@@ -75,12 +76,12 @@ const trigger = mysql
       'DROP TRIGGER products_rules;',
     ]
   : [
-      `CREATE FUNCTION shop.products_rules() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ` +
+      `CREATE FUNCTION ${shop}products_rules() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ` +
         `IF NEW.name LIKE 'refuse%' THEN RAISE EXCEPTION 'no such name: %', NEW.name; END IF; ` +
         `IF NEW.name LIKE 'ownkey%' THEN NEW.product_id := 100000; END IF; ` +
         `IF NEW.name LIKE 'lowkey%' THEN NEW.product_id := 5000; END IF; RETURN NEW; END $$; ` +
-        `CREATE TRIGGER products_rules BEFORE INSERT ON shop.products FOR EACH ROW EXECUTE FUNCTION shop.products_rules();`,
-      'DROP TRIGGER products_rules ON shop.products;',
+        `CREATE TRIGGER products_rules BEFORE INSERT ON ${shop}products FOR EACH ROW EXECUTE FUNCTION ${shop}products_rules();`,
+      `DROP TRIGGER products_rules ON ${shop}products;`,
     ];
 await sql(mysql ? `DELIMITER //\n${trigger[0]} //\n` : trigger[0]);
 try {
@@ -101,3 +102,12 @@ try {
 } finally {
   await sql(trigger[1]);
 }
+
+// An order has no text field: a record is named by the last eight digits of its id.
+const order = (await call('GET', '/api/v1/orders?limit=1')).body.items[0].id;
+for (const [asked, found] of [[order.slice(-8), [order]], [order.slice(-6).toUpperCase(), [order]], ['zzzz', []], [order.slice(-3), []]]) {
+  const answer = await call('GET', `/api/v1/orders?q=${asked}`);
+  assert.equal(answer.status, 200, answer.text);
+  assert.deepEqual(answer.body.items.map((item) => item.id), found, asked);
+}
+console.log('search: an entity without a text field is found by its short id');

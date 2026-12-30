@@ -132,7 +132,7 @@ internal object ImportModel {
 
     /** What keeps a module from being generated, in the order of the report; empty when the report is answered. */
     fun open(report: ImportReport): List<String> {
-        val open = report.problems.toMutableList()
+        val open = report.problems.filterNot(ImportPlanner::isLeftOut).toMutableList()
         report.compatibility.filter { it.answer == null }.forEach {
             open += "compatibility.${it.id} (safe or breaks): ${it.question}"
         }

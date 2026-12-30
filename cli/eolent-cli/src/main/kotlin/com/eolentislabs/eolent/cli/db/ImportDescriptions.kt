@@ -148,6 +148,12 @@ internal class ImportDescriptions(
         node
             .put("create", entity.writable)
             .put("update", entity.writable)
+            // Another application writes the tables too (hub spec/api-conventions.md section 8), and the list filters by
+            // id alone, so no section of these records goes under a record they refer to.
+            .put("externalChanges", true)
+            .put("listFilters", false)
+        if (entity.created == null) node.put("createdAt", false)
+        node
             .put("delete", false)
             .put("deletePermission", "Delete")
         val references = node.putObject("references")
@@ -213,8 +219,9 @@ internal class ImportDescriptions(
             path = described?.get("apiPath")?.asString()
             display = described?.let(::displayOf)
         }
-        return mapper
-            .createObjectNode()
+        val node = mapper.createObjectNode()
+        other?.let { node.put("module", it) }
+        return node
             .put("entity", reference.entity)
             .put("apiPath", path ?: ApiNames.apiPath(plural))
             .put("idParam", ApiNames.idParam(reference.entity))

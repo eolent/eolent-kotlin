@@ -68,13 +68,8 @@ internal class DbImport(
         return try {
             if (url.isNullOrEmpty()) url = environment.readSecret("$variable (the connection string)")
             if (url.isNullOrEmpty()) throw ImportException("set the environment variable $variable to the connection string")
-            import(module!!, variable, url, provider)
-            val next =
-                if (args.dryRun) {
-                    "run the command without --dry-run to write these files"
-                } else {
-                    "answer what is open in import/$module.import.md (edit import/$module.import.json), then run the command again"
-                }
+            val report = import(module!!, variable, url, provider)
+            val next = nextStep(args.dryRun, module, report)
             Report(COMMAND, ok = true, dryRun = args.dryRun, steps = steps, error = null, next = listOf(next))
         } catch (exception: ImportException) {
             failed(DbConnections.scrub(exception.message.orEmpty(), url))
@@ -107,7 +102,7 @@ internal class DbImport(
         variable: String,
         url: String,
         provider: String?,
-    ) {
+    ): ImportReport {
         val kind = DbConnections.kindOf(url) ?: throw ImportException(notUnderstood(variable, provider))
         if (provider != null && provider != kind.provider) {
             throw ImportException("--provider is $provider, but the connection string in $variable is for ${kind.provider}")
@@ -152,6 +147,7 @@ internal class DbImport(
         write(file, ReportJson.write(report))
         write(folder.resolve("$module.import.md"), ImportMarkdown.render(report))
         writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
+        return report
     }
 
     private fun writeScripts(
@@ -271,3 +267,24 @@ internal class DbImport(
             setOf("--module", "--provider", "--schema", "--connection", "--tables", "--describe", "--driver", "--json", "--dry-run")
     }
 }
+
+// What the report says to do next.
+private fun nextStep(
+    dryRun: Boolean,
+    module: String,
+    report: ImportReport,
+): String =
+    when {
+        dryRun -> {
+            "run the command without --dry-run to write these files"
+        }
+
+        ImportModel.open(report).isNotEmpty() -> {
+            "answer what is open in import/$module.import.md (edit import/$module.import.json), then run the command again"
+        }
+
+        else -> {
+            "`eolent db import --module $module --generate` writes the module; what is left to answer in " +
+                "import/$module.import.md is needed only to switch writing on or to name codes"
+        }
+    }

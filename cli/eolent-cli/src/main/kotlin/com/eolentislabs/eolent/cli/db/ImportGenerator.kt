@@ -401,8 +401,6 @@ internal class ImportGenerator(
         val path = "/api/v1/${ApiNames.apiPath(entity.plural)}"
         val id = ApiNames.idParam(entity.name)
         val operation = EntityNames.camel(kebab) + entity.plural
-        val searchable = if (entity.display == null) "" else ", searchable = true"
-        val search = if (entity.display == null) "null" else "request.search"
         val etag = if (entity.versioned) "\n        Versions.setETag(response, found.version)" else ""
         val response = if (entity.versioned) "\n        response: HttpServletResponse," else ""
         val writes = writer(entity)?.handlers(path, id, operation).orEmpty()
@@ -446,12 +444,12 @@ internal class ImportGenerator(
             |    @EolentOperation("${operation}List")
             |    @EolentImported
             |    // The order of the key of the table: stable and indexed; the key itself is never shown.
-            |    @EolentList(sortable = ["id"], defaultSort = "id", filters = [ListFilter("id", ListFilterType.UUID)]$searchable)
+            |    @EolentList(sortable = ["id"], defaultSort = "id", filters = [ListFilter("id", ListFilterType.UUID)], searchable = true)
             |    fun list(request: ListRequest): ListPage<${entity.name}> {
             |        if (request.sort.size > 1 || request.sort.any { it.descending }) throw invalid("sort")
             |        val after = request.after.takeIf { it.size == 1 }?.let { UUID.fromString(it[0]) }
             |        val ids = request.equal["id"]?.map { it as UUID }
-            |        val (found, total) = records.list(after, ids, $search, request.limit + 1, request.includeTotal)
+            |        val (found, total) = records.list(after, ids, request.search, request.limit + 1, request.includeTotal)
             |        if (found == null) throw invalid("cursor")
             |        return cursors.page(found.take(request.limit), request, found.size > request.limit, { listOf(it.id.toString()) }, total)
             |    }
@@ -556,6 +554,31 @@ internal class ImportGenerator(
         entity: String,
     ): String = moduleName.replaceFirstChar { it.lowercase() } + entity
 
+    // Without a text field, a record is named by the end of its id (as one of `entity add` is) and searched by it: a picker
+    // asks with q. No index holds it: the rows are scanned.
+    private fun shortIdSearch(identifier: String): String {
+        // MySQL keeps a UUID as 16 bytes, PostgreSQL has a type of its own.
+        val text =
+            if (module.report.database == DbKind.MYSQL.provider) {
+                "lower(right(cast(function('hex', $identifier) as string), 8))"
+            } else {
+                "right(cast($identifier as string), 8)"
+            }
+        return """
+            |        search?.takeIf { it.isNotBlank() }?.let { asked ->
+            |            val part = asked.trim().lowercase()
+            |            if (part.length < $SHORT_ID_PART) {
+            |                conditions += "1 = 0"
+            |            } else {
+            |                conditions += "$text like :search escape '!'"
+            |                val literal = part.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            |                parameters["search"] = "%${'$'}literal%"
+            |            }
+            |        }
+            |
+            """.trimMargin()
+    }
+
     private fun jpaStore(entity: GenEntity): GenFile {
         val query = EntityQuery(entity)
         val external = lookups(entity)
@@ -580,8 +603,7 @@ internal class ImportGenerator(
                 |        }
                 |
                 """.trimMargin()
-            }
-        val unused = if (entity.display == null) "    @Suppress(\"UNUSED_PARAMETER\")\n" else ""
+            } ?: shortIdSearch("r.$identifier")
         val body =
             """
             |/**
@@ -657,7 +679,7 @@ internal class ImportGenerator(
             |                .associate { (it[1] as UUID) to ($fromKey) }
             |        }
             |
-            |$unused    private fun filter(
+            |    private fun filter(
             |        ids: List<UUID>?,
             |        search: String?,
             |    ): Pair<MutableList<String>, MutableMap<String, Any>> {
@@ -667,7 +689,7 @@ internal class ImportGenerator(
             |            conditions += "r.$identifier in :ids"
             |            parameters["ids"] = ids
             |        }
-            |${search.orEmpty()}        return conditions to parameters
+            |$search        return conditions to parameters
             |    }
             |
             |    private fun where(conditions: List<String>): String = if (conditions.isEmpty()) "" else " where " + conditions.joinToString(" and ")
@@ -837,6 +859,9 @@ internal class ImportGenerator(
     private fun declared(property: GenProperty): String = property.type + if (property.nullable) "?" else ""
 
     companion object {
+        // The shortest part of a short id that a search takes.
+        const val SHORT_ID_PART = 4
+
         const val NOTICE = "Changes that the other application makes are not shown in the history of the record."
 
         private val TYPE_IMPORTS =

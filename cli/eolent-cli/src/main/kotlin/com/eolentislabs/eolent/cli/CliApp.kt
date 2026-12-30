@@ -72,6 +72,14 @@ class CliApp internal constructor(
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
 
+    private fun dbImport(
+        args: Args,
+        workingDirectory: Path,
+    ): Report {
+        if (!args.flag("generate")) return DbImport(args, workingDirectory, hosting).run()
+        return DbGenerate(args, workingDirectory, WebTool(runner, webEnvironment)).run()
+    }
+
     @Suppress("CyclomaticComplexMethod")
     private fun command(
         args: Args,
@@ -92,7 +100,7 @@ class CliApp internal constructor(
             }
 
             words == "db import" -> {
-                if (args.flag("generate")) DbGenerate(args, workingDirectory).run() else DbImport(args, workingDirectory, hosting).run()
+                dbImport(args, workingDirectory)
             }
 
             words == "module add" -> {

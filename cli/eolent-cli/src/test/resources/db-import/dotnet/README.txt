@@ -15,3 +15,10 @@ scripts again and run that commit's command on the same databases.
 feat/db-import-generate-read) writes for the same databases; that branch is otherwise behind the commit above.
 
 `fromDefault` on keys is what the write branch of that repository (feat/db-import-generate-write) writes.
+
+The grants (`CREATE SCHEMA IF NOT EXISTS`, `ALTER ROLE ... SET search_path`) are what commit 56a8f9a0 of that repository
+writes. The sentence under "Grants" is the Kotlin command's own: the two stacks take the application's database user in
+different settings.
+
+The display fields (a code column does not name a record) and the questions about time columns under "To answer" are what
+commit 19a6ac83 of that repository writes.

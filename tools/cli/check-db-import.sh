@@ -8,11 +8,18 @@
 #     several tables.
 # Needs: Docker, a JDK, python3, jq, curl, Node.js 20 or later, and HUB, a folder with the hub at a commit that has
 # conformance/fixtures/sample-shop.
-# Usage: HUB=<folder> tools/cli/check-db-import.sh postgresql|mysql <staging repository>
+# The application connects as its own database user, with what the report's "Grants" give it and no more, and has a
+# table of its own made by its own migration. postgresql-public has the shop's tables in the schema public, as most old
+# applications do.
+# Usage: HUB=<folder> tools/cli/check-db-import.sh postgresql|postgresql-public|mysql <staging repository>
 set -euo pipefail
 
+usage="Usage: check-db-import.sh postgresql|postgresql-public|mysql <staging repository>"
 database=${1:-}
-[[ "$database" == postgresql || "$database" == mysql ]] || { echo "Usage: check-db-import.sh postgresql|mysql <staging repository>" >&2; exit 2; }
+# The schema of the shop's tables on PostgreSQL.
+owned=shop
+[[ "$database" != postgresql-public ]] || { database=postgresql; owned=public; }
+[[ "$database" == postgresql || "$database" == mysql ]] || { echo "$usage" >&2; exit 2; }
 [[ -f "${HUB:-}/conformance/fixtures/sample-shop/$database.sql" ]] || { echo "HUB must be a folder of the hub with conformance/fixtures/sample-shop." >&2; exit 2; }
 staging=$(cd "$2" && pwd)
 cli=$(echo "$staging"/com/eolentislabs/eolent/eolent-cli/*/eolent-cli-*[0-9].jar)
@@ -35,6 +42,7 @@ b=c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f
 user_a=0192f000-0000-7000-8000-00000000000a
 user_b=0192f000-0000-7000-8000-00000000000b
 password="throwaway-$RANDOM$RANDOM"
+app_password="throwaway-$RANDOM$RANDOM"
 
 step "The sample shop on $database"
 . "$here/retry.sh"
@@ -46,10 +54,13 @@ if [[ "$database" == postgresql ]]; then
   url="jdbc:postgresql://127.0.0.1:$db_port/shopdb"
   connection="$url?user=$user&password=$password"
   app_url=$url
+  app_user="CREATE ROLE eolent_app LOGIN PASSWORD '$app_password';"
   # Over TCP: the server that initialises the database listens on its socket only.
   sql() { docker exec -i -e PGPASSWORD="$password" "$container" psql -h 127.0.0.1 -U postgres -d shopdb -X -q -t -A -v ON_ERROR_STOP=1; }
-  schema=(--schema shop)
-  shop="shop."
+  # public is the schema that db import reads when none is named.
+  schema=()
+  [[ "$owned" == public ]] || schema=(--schema "$owned")
+  shop="$owned."
 else
   pull_image mysql:9.7
   docker run -d --name "$container" -e MYSQL_DATABASE=shopdb -e MYSQL_ROOT_PASSWORD="$password" -p 127.0.0.1::3306 mysql:9.7 > /dev/null
@@ -57,16 +68,20 @@ else
   user=root
   url="jdbc:mysql://127.0.0.1:$db_port/shopdb?allowPublicKeyRetrieval=true&useSSL=false"
   connection="$url&user=$user&password=$password"
-  # The application's own tables are in a database of their own on the same server (README).
-  app_url="jdbc:mysql://127.0.0.1:$db_port/acme?allowPublicKeyRetrieval=true&useSSL=false"
+  # The application's own tables are in a database of their own on the same server, which the report's grants make.
+  app_url="jdbc:mysql://127.0.0.1:$db_port/eolent?allowPublicKeyRetrieval=true&useSSL=false"
+  app_user="CREATE USER 'eolent_app'@'%' IDENTIFIED BY '$app_password';"
   # The check makes triggers as the other application's owner.
   sql() { docker exec -i -e MYSQL_PWD="$password" "$container" mysql -h 127.0.0.1 --protocol=tcp -uroot -N -B shopdb; }
   schema=()
   shop=""
 fi
 for _ in $(seq 1 90); do echo "SELECT 1;" | sql > /dev/null 2>&1 && break; sleep 2; done
-[[ "$database" == postgresql ]] || echo "CREATE DATABASE acme;" | sql
-sql < "$hub/conformance/fixtures/sample-shop/$database.sql" > /dev/null
+if [[ "$owned" == public ]]; then
+  sed -e '/^CREATE SCHEMA shop;/d' -e 's/shop\./public./g' "$hub/conformance/fixtures/sample-shop/$database.sql" | sql > /dev/null
+else
+  sql < "$hub/conformance/fixtures/sample-shop/$database.sql" > /dev/null
+fi
 
 step "A new application, with the launcher pinned to the command line of this build"
 cd "$work"
@@ -98,12 +113,23 @@ for module in Catalog Shop; do
   [[ ! -f "import/$module.adopt-window.$database.sql" ]] || sql < "import/$module.adopt-window.$database.sql" > /dev/null
 done
 
+step "The application's own database user, with the report's grants"
+echo "$app_user" | sql > /dev/null
+# Each module's report lists them: the second run of what both list has to pass.
+for module in Catalog Shop; do
+  jq -r '.grants[]' "import/$module.import.json" | sql > /dev/null
+done
+
 step "The shop goes on writing"
 sed "s/shop\./$shop/g" "$here/db-import/shop-writes.sql" | sql > /dev/null
 missing=$(echo "SELECT (SELECT COUNT(*) FROM ${shop}categories WHERE eolent_id IS NULL) + (SELECT COUNT(*) FROM ${shop}products WHERE eolent_id IS NULL) + (SELECT COUNT(*) FROM ${shop}parties WHERE eolent_id IS NULL) + (SELECT COUNT(*) FROM ${shop}orders WHERE eolent_id IS NULL);" | sql | tr -d '[:space:]')
 [[ "$missing" == 0 ]] || { echo "Rows that the shop wrote have no identifier: $missing"; exit 1; }
 
 step "The application with the generated modules: build and tests"
+eolent migrations add OwnTable > /dev/null
+for migration in src/main/resources/db/migration/*/V*__*.sql; do
+  echo "CREATE TABLE acme_note (id int PRIMARY KEY);" >> "$migration"
+done
 {
   echo "eolent.bound-tenants.catalog=$a"
   echo "eolent.bound-tenants.shop=$a"
@@ -120,7 +146,7 @@ mode=(--eolent.access.host-principals-may-hold-tenant-permissions=true
   --eolent.identity.seed[1].tenant-id=$b --eolent.identity.seed[1].principal-id=$user_b
   --eolent.identity.seed[1].email=admin@beta.example --eolent.identity.seed[1].permissions=$permissions)
 java -jar build/libs/app.jar --spring.profiles.active=dev --server.port="$port" --spring.datasource.url="$app_url" \
-  --spring.datasource.username="$user" --spring.datasource.password="$password" "${mode[@]}" > "$work/host.log" 2>&1 &
+  --spring.datasource.username=eolent_app --spring.datasource.password="$app_password" "${mode[@]}" > "$work/host.log" 2>&1 &
 host_pid=$!
 for _ in $(seq 1 90); do
   curl -sf "http://localhost:$port/health/ready" > /dev/null 2>&1 && break
@@ -128,6 +154,9 @@ for _ in $(seq 1 90); do
   sleep 2
 done
 curl -sf "http://localhost:$port/health/ready" > /dev/null || { echo "The application did not become ready:"; tail -n 60 "$work/host.log"; exit 1; }
+
+made=$(echo "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'eolent' AND table_name IN ('acme_note', 'eolent_outbox', 'flyway_schema_history');" | sql | tr -d '[:space:]')
+[[ "$made" == 3 ]] || { echo "The application's own tables are not in eolent: $made of 3."; exit 1; }
 
 secret=$(sed -n 's/^eolent.jwt.secret=//p' src/main/resources/application-dev.properties)
 SECRET="$secret" A="$a" B="$b" USER_A="$user_a" USER_B="$user_b" node > "$work/tokens.env" <<'NODE'
@@ -141,7 +170,7 @@ const token = (sub, tenant) => {
 console.log(`EOLENT_TOKEN_TENANT_A=${token(process.env.USER_A, process.env.A)}`);
 console.log(`EOLENT_TOKEN_TENANT_B=${token(process.env.USER_B, process.env.B)}`);
 NODE
-python3 "$here/db-import/fixtures.py" "$hub/conformance/fixtures/example-shop.json" "$a" "$b" "$database" "$work/fixtures.json"
+python3 "$here/db-import/fixtures.py" "$hub/conformance/fixtures/example-shop.json" "$a" "$b" "$database" "$work/fixtures.json" "$owned"
 # The statements the suite runs as the other application: the database's own client reads one from the standard input.
 { declare -p container password; declare -f sql; echo sql; } > "$work/shop-sql"
 set -a; . "$work/tokens.env"; set +a
@@ -154,8 +183,8 @@ set -a; . "$work/tokens.env"; set +a
 grep -q 'skipped 1$' "$work/conformance.log" || { echo "Another number of conformance tests was skipped than the one of the referrer."; exit 1; }
 
 step "Two writers at once, and triggers of the other application"
-EOLENT_BASE_URL="http://localhost:$port" EOLENT_SQL_COMMAND="bash $work/shop-sql" node "$here/db-import/writes.mjs" "$database"   || { echo "--- the application's log"; grep -E "ERROR|WARN|Exception" "$work/host.log" | tail -n 40; exit 1; }
+EOLENT_BASE_URL="http://localhost:$port" EOLENT_SQL_COMMAND="bash $work/shop-sql" node "$here/db-import/writes.mjs" "$database" "$owned"   || { echo "--- the application's log"; grep -E "ERROR|WARN|Exception" "$work/host.log" | tail -n 40; exit 1; }
 ! grep -q "refuse-me-42" "$work/host.log" || { echo "The database's message, with a value of the request, is in the log."; exit 1; }
 
 echo
-echo "The import of the sample shop on $database passes."
+echo "The import of the sample shop on ${1} passes."

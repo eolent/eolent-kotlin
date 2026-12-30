@@ -91,6 +91,36 @@ internal object ImportPlanner {
 
     // The reasons the reader itself gives for leaving a table or column out: they go when they no longer hold.
     private const val COLUMNS_FOR_A_PREFIX = 3
+    private const val CODE_LENGTH = 3
+
+    private const val NOT_CHOSEN = "not chosen (--tables)"
+
+    private const val LEFT_OUT = " is left out: "
+
+    /** An entity that lost a table is said, not asked: nothing is generated for it, and the rest is. */
+    fun isLeftOut(problem: String): Boolean = problem.startsWith("the entity ") && LEFT_OUT in problem
+
+    // Without --tables a repeat proposes nothing for the tables that an earlier choice left out.
+    private fun stillChosen(input: PlanInput): PlanInput {
+        if (input.chosen != null) return input
+        val outside =
+            input.previous
+                ?.tables
+                .orEmpty()
+                .filter { it.decision == SKIP && it.reason == NOT_CHOSEN }
+                .map { it.table }
+                .toSet()
+        return if (outside.isEmpty()) {
+            input
+        } else {
+            input.copy(
+                chosen =
+                    input.schema.tables
+                        .map { it.name }
+                        .filterNot { it in outside },
+            )
+        }
+    }
 
     private val AUTOMATIC_REASONS =
         listOf(
@@ -109,7 +139,7 @@ internal object ImportPlanner {
         )
 
     fun plan(input: PlanInput): ImportReport {
-        val plain = input.copy(description = null, previous = null)
+        val plain = stillChosen(input).copy(description = null, previous = null)
         val now = propose(plain)
         input.description?.let { describe(now, it) }
         // The merge changes what it is given, and reads an untouched proposal beside it.
@@ -182,7 +212,7 @@ internal object ImportPlanner {
             )
         val reason =
             whyNot(input.schema.kind, table, django)
-                ?: "not chosen (--tables)".takeIf { input.chosen != null && table.name !in input.chosen }
+                ?: NOT_CHOSEN.takeIf { input.chosen != null && table.name !in input.chosen }
                 ?: input.earlier[table.name]?.let { "imported by the module ${it.module}" }
         if (reason != null) {
             entry.decision = SKIP
@@ -628,7 +658,8 @@ internal object ImportPlanner {
         val columns =
             (listOf(entity.root) + entity.requiredParts)
                 .flatMap { report.table(it)?.columns.orEmpty() }
-                .filter { it.use == FIELD && it.type == "string" }
+                // A code (a few values to choose from, or three letters) tells one record from another badly.
+                .filter { it.use == FIELD && it.type == "string" && it.codes == null && (it.length ?: Int.MAX_VALUE) > CODE_LENGTH }
         val named =
             columns.find { it.property == "name" }
                 ?: columns.find { it.property == "title" }
@@ -955,7 +986,7 @@ internal object ImportPlanner {
         report.entities.forEach { entity ->
             val gone = entity.allTables().filter { report.table(it)?.decision != IMPORT }
             if (gone.isNotEmpty()) {
-                problems += "the entity ${entity.name} is left out: ${gone.joinToString(", ")} is not imported"
+                problems += "the entity ${entity.name}$LEFT_OUT${gone.joinToString(", ")} is not imported"
             }
         }
 
@@ -1257,10 +1288,13 @@ internal object ImportPlanner {
         val grants =
             if (mySql) {
                 // A MySQL schema is a database.
-                mutableListOf("CREATE DATABASE eolent;", "GRANT ALL PRIVILEGES ON eolent.* TO $user;")
+                mutableListOf("CREATE DATABASE IF NOT EXISTS eolent;", "GRANT ALL PRIVILEGES ON eolent.* TO $user;")
             } else {
                 mutableListOf(
-                    "CREATE SCHEMA eolent AUTHORIZATION $user;",
+                    "CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION $user;",
+                    // The application's own tables are named without a schema: without this its first migration goes into
+                    // the default one, where its user may create nothing.
+                    "ALTER ROLE $user SET search_path = eolent;",
                     "GRANT USAGE ON SCHEMA ${quote(report.schema)} TO $user;",
                 )
             }

@@ -2,13 +2,13 @@
 """Writes the fixtures of the hub's bound-tenant, imported-entities and imported-records categories for the application of
 check-db-import.sh, from the hub's example-shop.json.
 
-Usage: fixtures.py <hub>/conformance/fixtures/example-shop.json <tenant A id> <tenant B id> <postgresql|mysql> <out file>
+Usage: fixtures.py <hub>/conformance/fixtures/example-shop.json <tenant A id> <tenant B id> <postgresql|mysql> <out file> <schema>
 """
 import json
 import re
 import sys
 
-source, tenant_a, tenant_b, database, target = sys.argv[1:]
+source, tenant_a, tenant_b, database, target, schema = sys.argv[1:]
 with open(source, encoding="utf-8") as file:
     example = json.load(file)
 
@@ -26,20 +26,22 @@ fixtures["importedModule"].pop("referrer", None)
 fixtures["importedModule"]["createPermission"] = "Shop.Products.Create"
 
 
-def mysql(value):
-    """The statements of the hub are PostgreSQL's: MySQL's sample has no schema, and keeps a UUID as 16 bytes."""
+def own(value):
+    """The statements of the hub are PostgreSQL's with the shop in the schema shop. MySQL's sample has no schema, and keeps a
+    UUID as 16 bytes; on PostgreSQL the check may have the shop in another schema."""
     if isinstance(value, dict):
-        return {key: mysql(item) for key, item in value.items()}
+        return {key: own(item) for key, item in value.items()}
     if isinstance(value, list):
-        return [mysql(item) for item in value]
+        return [own(item) for item in value]
     if isinstance(value, str) and re.match(r"(SELECT|INSERT|UPDATE|DELETE) ", value):
-        return value.replace("shop.", "").replace("eolent_id = '{id}'", "eolent_id = UUID_TO_BIN('{id}')")
+        if database == "mysql":
+            return value.replace("shop.", "").replace("eolent_id = '{id}'", "eolent_id = UUID_TO_BIN('{id}')")
+        return value.replace("shop.", schema + ".")
     return value
 
 
-if database == "mysql":
-    fixtures["importedModule"] = mysql(fixtures["importedModule"])
-    fixtures["importedRecords"] = mysql(fixtures["importedRecords"])
+fixtures["importedModule"] = own(fixtures["importedModule"])
+fixtures["importedRecords"] = own(fixtures["importedRecords"])
 
 with open(target, "w", encoding="utf-8") as file:
     json.dump(fixtures, file, indent=2)
