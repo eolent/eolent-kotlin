@@ -21,7 +21,8 @@ class ServedPathsTest {
     private val runner = ToolRunner { command, _ -> answer.also { runs += command } }
 
     init {
-        app.resolve("gradlew").writeText("")
+        // Both wrappers: on Windows the check looks for gradlew.bat.
+        WRAPPERS.forEach { app.resolve(it).writeText("") }
         manifest("billing", "/api/v1/invoices")
     }
 
@@ -109,8 +110,12 @@ class ServedPathsTest {
     fun `a dry run, the sources-only setting and an application without a wrapper run nothing`() {
         assertEquals(ServedPaths.Result(null, null), check("orders", dryRun = true))
         assertEquals(ServedPaths.Result(null, null), check("orders", environment = mapOf(ServedPaths.CHECK to ServedPaths.SOURCES_ONLY)))
-        Files.delete(app.resolve("gradlew"))
+        WRAPPERS.forEach { Files.delete(app.resolve(it)) }
         assertEquals(ServedPaths.Result(null, null), check("orders"))
         assertTrue(runs.isEmpty())
+    }
+
+    private companion object {
+        val WRAPPERS = listOf("gradlew", "gradlew.bat")
     }
 }
