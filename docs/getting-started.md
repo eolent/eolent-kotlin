@@ -75,6 +75,8 @@ In PowerShell, set it with `$jdk = java eolent/Eolent.java java-home; if ($LASTE
 
 The host listens on port 8081 and prints a development token for the seeded administrator (`DEV TOKEN admin@tickets.example: ...`); `cd web && npm install && npm run dev` installs the web project's dependencies (the first time) and serves the screens on http://localhost:5173. Every command takes `--dry-run` (shows what it would write) and `--json`, and never overwrites a file; `java eolent/Eolent.java help` lists them, `eolent mcp` is the MCP server for coding agents, and `eolent login <Console address>` then `eolent deploy` puts the application online at a hosting Console (`eolent deploy --dry-run` shows the plan; a secret's value is read from an environment variable, never from an argument). The application's `AGENTS.md` says how to run it, sign in at an identity provider and add more.
 
+For a database that another application keeps using, [database first](database-first.md) goes from that database to screens with sign-in.
+
 ## 2b. A new application by hand
 
 The rest of this page writes an application without the command line, file by file. An Eolent application is a Spring Boot 4.2 application on Spring MVC with the Eolent artifacts on its classpath; they configure themselves. In an empty folder `tickets`:

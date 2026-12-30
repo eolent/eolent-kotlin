@@ -18,7 +18,7 @@ Start with [getting started](docs/getting-started.md); every setting is in the [
 
 ## Reading an existing database
 
-`eolent db import` is the first step of putting screens over the tables of a database that another application keeps using (hub [ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)). It reads one schema of PostgreSQL or MySQL 8.4 and 9.7 and **never changes the database**: it writes the report and the [adoption script](#the-adoption-script), which you run. With every question answered, [`--generate`](#the-generated-module) writes a module over the tables.
+`eolent db import` is the first step of putting screens over the tables of a database that another application keeps using (hub [ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)). It reads one schema of PostgreSQL or MySQL 8.4 and 9.7 and **never changes the database**: it writes the report and the [adoption script](#the-adoption-script), which you run. With every question answered, [`--generate`](#the-generated-module) writes a module over the tables. [Screens over an existing database](docs/database-first.md) takes you through all the steps, sign-in included.
 
 ```bash
 export EOLENT_DB_CONNECTION='jdbc:postgresql://localhost:5432/shop?user=reader&password=...'
