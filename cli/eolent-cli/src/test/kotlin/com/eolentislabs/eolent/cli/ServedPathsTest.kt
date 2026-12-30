@@ -107,12 +107,27 @@ class ServedPathsTest {
     }
 
     @Test
-    fun `a dry run, the sources-only setting and an application without a wrapper run nothing`() {
-        assertEquals(ServedPaths.Result(null, null), check("orders", dryRun = true))
-        assertEquals(ServedPaths.Result(null, null), check("orders", environment = mapOf(ServedPaths.CHECK to ServedPaths.SOURCES_ONLY)))
-        WRAPPERS.forEach { Files.delete(app.resolve(it)) }
-        assertEquals(ServedPaths.Result(null, null), check("orders"))
+    fun `the sources-only setting runs nothing and says nothing`() {
+        val sourcesOnly = mapOf(ServedPaths.CHECK to ServedPaths.SOURCES_ONLY)
+
+        assertEquals(ServedPaths.Result(null, null), check("orders", environment = sourcesOnly))
+        assertEquals(ServedPaths.Result(null, null), check("orders", dryRun = true, environment = sourcesOnly))
         assertTrue(runs.isEmpty())
+    }
+
+    @Test
+    fun `a dry run and an application without a wrapper say that the libraries were not read`() {
+        assertContains(check("orders", dryRun = true).unchecked.orEmpty(), "a dry run does not list the libraries")
+        WRAPPERS.forEach { Files.delete(app.resolve(it)) }
+        assertContains(check("orders").unchecked.orEmpty(), "to list the libraries")
+        assertTrue(runs.isEmpty())
+    }
+
+    @Test
+    fun `a wrapper that cannot be started is said, and does not stop the command`() {
+        val unchecked = ServedPaths(app, { _, _ -> throw java.io.IOException("Permission denied") }, emptyMap())
+
+        assertContains(unchecked.check("orders", false).unchecked.orEmpty(), "Permission denied")
     }
 
     private companion object {

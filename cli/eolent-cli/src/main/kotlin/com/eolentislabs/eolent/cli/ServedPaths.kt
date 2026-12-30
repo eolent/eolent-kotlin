@@ -31,12 +31,17 @@ internal class ServedPaths(
         val name: String,
     )
 
-    /** Whether another module serves `/api/v1/{segment}` or `/api/v1/{segment}/{id}`; a [dryRun] resolves nothing. */
+    /** Whether another module serves `/api/v1/{segment}` or `/api/v1/{segment}/{id}`; a [dryRun] runs no Gradle, and says so. */
     fun check(
         segment: String,
         dryRun: Boolean,
     ): Result {
-        val (libraries, unchecked) = if (dryRun) emptyList<Source>() to null else libraryManifests()
+        val (libraries, unchecked) =
+            when {
+                environment[CHECK] == SOURCES_ONLY -> emptyList<Source>() to null
+                dryRun -> onlyOwnModules("a dry run does not list the libraries")
+                else -> libraryManifests()
+            }
         val problem = (sourceManifests() + libraries).firstNotNullOfOrNull { taken(it, segment) }
         return Result(problem, unchecked)
     }
@@ -82,10 +87,17 @@ internal class ServedPaths(
         return files.map { Source(Files.readString(it), root.relativize(it).toString().replace('\\', '/')) }
     }
 
+    private fun onlyOwnModules(why: String): Pair<List<Source>, String> =
+        emptyList<Source>() to "only the paths of your own modules were checked, not those of the installed ones: $why"
+
+    private fun failedToList(reason: String) =
+        onlyOwnModules("./gradlew did not list the libraries ($reason). Build the application and see that it starts")
+
     // The manifests inside the libraries; a failure to list them does not stop the command, it is said instead.
     private fun libraryManifests(): Pair<List<Source>, String?> {
         val wrapper = root.resolve(if (windows) "gradlew.bat" else "gradlew")
-        if (runner == null || !Files.isRegularFile(wrapper) || environment[CHECK] == SOURCES_ONLY) return emptyList<Source>() to null
+        val tool = runner ?: return emptyList<Source>() to null
+        if (!Files.isRegularFile(wrapper)) return onlyOwnModules("there is no ${wrapper.fileName} to list the libraries")
         val script = Files.createTempFile("eolent-classpath", ".gradle")
         try {
             Files.writeString(script, INIT_SCRIPT)
@@ -96,14 +108,14 @@ internal class ServedPaths(
                     .orEmpty()
             val command =
                 listOf(wrapper.toString(), "-q", "--no-configuration-cache", "--init-script", script.toString(), TASK) + repository
-            val result = runner.run(command, root)
+            // A wrapper that cannot be started (not executable, say) is a failure to list them like any other.
+            val result =
+                runCatching { tool.run(command, root) }.getOrElse { return failedToList(it.message ?: it.javaClass.simpleName) }
             if (result.exitCode != 0) {
-                val reason =
+                return failedToList(
                     (result.stderr + "\n" + result.stdout).lines().firstOrNull { it.trimStart().startsWith(">") }?.trim()
-                        ?: "exit code ${result.exitCode}"
-                return emptyList<Source>() to
-                    "only the paths of your own modules were checked, not those of the installed ones: ./gradlew did not " +
-                    "list the libraries ($reason). Build the application and see that it starts"
+                        ?: "exit code ${result.exitCode}",
+                )
             }
             val jars =
                 result.stdout
