@@ -1,7 +1,9 @@
 package com.eolentislabs.eolent.data
 
+import com.eolentislabs.eolent.kernel.audit.AuditEntryFactory
 import com.eolentislabs.eolent.kernel.audit.OutboxWriter
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
 import com.eolentislabs.eolent.kernel.outbox.OutboxStore
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -25,7 +27,11 @@ public class OutboxTable(
 ) {
     /** Inserts [messages], due at once, in the active transaction (or on their own when there is none). */
     public fun insert(messages: List<OutboxMessage>) {
-        for (message in messages) {
+        // A load sends nothing (hub spec/load.md section 6). Only the ordinary audit entry of an overwrite or a delete
+        // is kept, which is the one kind of event such an item asks for.
+        val load = LoadScope.current
+        val kept = if (load == null) messages else messages.filter { load.audited && it.type in AUDIT_EVENTS }
+        for (message in kept) {
             jdbc
                 .sql(
                     "insert into eolent_outbox (id, type, tenant_id, json, created_at, due_at, attempts, dead) " +
@@ -42,6 +48,8 @@ public class OutboxTable(
         }
     }
 }
+
+private val AUDIT_EVENTS = setOf(AuditEntryFactory.ENTRY_EVENT, AuditEntryFactory.HOST_ENTRY_EVENT)
 
 /** The dispatcher's [OutboxStore] over `eolent_outbox`. Each call is a statement of its own. */
 public class JdbcOutboxStore(

@@ -13,6 +13,7 @@ internal class ImportCode(
     private val entity = shape.entity
     private val plural = shape.plural
     private val words = EntityNames.words(entity).joinToString(" ")
+    private val department = shape.departmentWriteAll
 
     private fun named(link: ImportLink): String = "named" + link.text.replaceFirstChar { it.uppercase(Locale.ROOT) }
 
@@ -23,11 +24,13 @@ internal class ImportCode(
 
     private fun imports(): List<String> =
         listOfNotNull(
+            "com.eolentislabs.eolent.kernel.access.DepartmentNames".takeIf { department != null },
             "com.eolentislabs.eolent.web.api.ImportAction",
             "com.eolentislabs.eolent.web.api.ImportEndpoints",
             "com.eolentislabs.eolent.web.api.ImportKey".takeIf { shape.key != null },
             "com.eolentislabs.eolent.web.api.ImportMatch".takeIf { shape.named.isNotEmpty() },
             "com.eolentislabs.eolent.web.api.ImportReference".takeIf { shape.named.isNotEmpty() },
+            "com.eolentislabs.eolent.web.api.ImportReferences".takeIf { department != null },
             "com.eolentislabs.eolent.web.api.ImportResponse",
             "com.eolentislabs.eolent.web.security.EolentOperation",
             "${module.pkg}.application.Fields".takeIf { shape.key != null },
@@ -35,6 +38,7 @@ internal class ImportCode(
             "${module.pkg}.infrastructure.${entity}ImportQueries".takeIf { shape.hasQueries },
             "jakarta.persistence.EntityManager".takeIf { shape.hasQueries },
             "jakarta.servlet.http.HttpServletRequest",
+            "org.springframework.beans.factory.ObjectProvider".takeIf { department != null },
             "org.springframework.context.annotation.Bean",
             "org.springframework.context.annotation.Configuration",
             "org.springframework.web.bind.annotation.PostMapping",
@@ -55,7 +59,7 @@ internal class ImportCode(
             line("validate = { row -> rows.validateCreate(row.values) },")
             line("create = { row -> rows.create(row.values).id },")
             shape.key?.let { append(key(it)) }
-            if (shape.named.isNotEmpty()) append(references())
+            if (shape.named.isNotEmpty() || department != null) append(references())
             if (shape.secrets.isNotEmpty()) {
                 line("// A secret never comes in by an import: a row that has one is refused.")
                 line("secretProperties = setOf(${shape.secrets.joinToString { "\"$it\"" }}),")
@@ -63,7 +67,15 @@ internal class ImportCode(
         }
 
     private fun declarations(): String {
-        val parameters = "rows: $plural" + if (shape.hasQueries) ", em: EntityManager" else ""
+        val given =
+            listOfNotNull(
+                "rows: $plural",
+                "em: EntityManager".takeIf { shape.hasQueries },
+                "departments: ObjectProvider<DepartmentNames>".takeIf { department != null },
+            )
+        // One parameter a line once they do not fit on one.
+        val parameters =
+            if (department == null) given.joinToString() else given.joinToString("") { "\n        $it," } + "\n    "
         val queries = if (shape.hasQueries) "        val queries = ${entity}ImportQueries(em)\n" else ""
         return """
             |
@@ -160,6 +172,13 @@ internal class ImportCode(
                 line("            \"${link.property}\",")
                 line("            { names -> queries.${named(link)}(names).map { ImportMatch(it.first, it.second) } },")
                 if (link.self) line("            selfReference = true,")
+                line("        ),")
+            }
+            department?.let {
+                line("        // Or the department of the row by its name, among those the caller may name.")
+                line("        ImportReferences.department(")
+                line("            \"$it\",")
+                line("            departments.getIfAvailable { DepartmentNames.NONE },")
                 line("        ),")
             }
             line("    ),")

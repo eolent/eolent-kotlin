@@ -14,7 +14,9 @@ import kotlin.system.exitProcess
  * before it serves a request. A deployment runs it once before the host (the `migrate` service of a generated
  * application's deployment kit); a failed migration fails the start, so the exit code is not 0.
  *
- * While it runs, the web server takes a free port (it does not take the host's) and the outbox loop is off.
+ * While it runs, the web server takes a free port (it does not take the host's) and the outbox loop and the job
+ * scheduler are off: they would still hold a connection when the application closes, and the driver logs that as a
+ * broken one.
  */
 public class EolentMigrateOnly :
     EnvironmentPostProcessor,
@@ -28,6 +30,7 @@ public class EolentMigrateOnly :
             mapOf(
                 "server.port" to "0",
                 "eolent.data.outbox.dispatch" to "false",
+                "eolent.jobs.enabled" to "false",
                 "spring.main.banner-mode" to "off",
             )
         environment.propertySources.addFirst(MapPropertySource("eolentMigrateOnly", settings))
