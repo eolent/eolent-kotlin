@@ -1,0 +1,814 @@
+{
+  "formatVersion": 1,
+  "module": "Shop",
+  "database": "postgresql",
+  "serverVersion": "18.7",
+  "schema": "shop",
+  "django": false,
+  "compatibility": [
+    {
+      "id": "insertsWithoutColumnList",
+      "question": "Does any code insert without a column list (INSERT INTO t VALUES (...)) or read by column position (SELECT * mapped by index)? A new column breaks both.",
+      "answer": "safe",
+      "why": null
+    },
+    {
+      "id": "ormDropsUnknownColumns",
+      "question": "Does the other application's ORM compare its model with the database and drop or refuse columns it does not know (schema update, push or validate at deploy)?",
+      "answer": null,
+      "why": null
+    },
+    {
+      "id": "copiesByPosition",
+      "question": "Does any report, ETL job or replication copy these tables by column position or with a fixed column list?",
+      "answer": null,
+      "why": null
+    },
+    {
+      "id": "triggers",
+      "question": "Are there triggers on these tables that filling the new column would fire with an effect that matters?",
+      "answer": null,
+      "why": null
+    }
+  ],
+  "entities": [
+    {
+      "name": "Category",
+      "plural": "Categories",
+      "root": "categories",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "name"
+    },
+    {
+      "name": "Customer",
+      "plural": "Customers",
+      "root": "customers",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "fullName"
+    },
+    {
+      "name": "Order",
+      "plural": "Orders",
+      "root": "orders",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "status"
+    },
+    {
+      "name": "Buyer",
+      "plural": "Buyers",
+      "root": "parties",
+      "requiredParts": [
+        "party_customers"
+      ],
+      "optionalParts": [
+        {
+          "table": "party_companies",
+          "chosenBy": "kind",
+          "value": "C"
+        },
+        {
+          "table": "party_persons",
+          "chosenBy": "kind",
+          "value": "P"
+        }
+      ],
+      "writing": {
+        "enabled": true,
+        "otherApplicationKeepsOtherDataUpToDate": "no",
+        "otherApplicationStoppedWriting": "yes"
+      },
+      "delete": false,
+      "displayField": "name"
+    },
+    {
+      "name": "PartySupplier",
+      "plural": "PartySuppliers",
+      "root": "parties",
+      "requiredParts": [
+        "party_suppliers"
+      ],
+      "optionalParts": [
+        {
+          "table": "party_companies",
+          "chosenBy": "kind",
+          "value": "C"
+        },
+        {
+          "table": "party_persons",
+          "chosenBy": "kind",
+          "value": "P"
+        }
+      ],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "name"
+    },
+    {
+      "name": "Party",
+      "plural": "Parties",
+      "root": "parties",
+      "requiredParts": [],
+      "optionalParts": [],
+      "rootOnly": true,
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "name",
+      "note": "every row of the root, read-only, for references to the record itself"
+    },
+    {
+      "name": "Product",
+      "plural": "Products",
+      "root": "products",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "name"
+    }
+  ],
+  "tables": [
+    {
+      "table": "categories",
+      "decision": "import",
+      "reason": null,
+      "rows": 3,
+      "rowsExact": true,
+      "bytes": 40960,
+      "key": {
+        "column": "category_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "columns": [
+        {
+          "column": "category_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "name",
+          "databaseType": "character varying(100)",
+          "nullable": false,
+          "use": "field",
+          "property": "name",
+          "type": "string",
+          "length": 100,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "parent_id",
+          "databaseType": "integer",
+          "nullable": true,
+          "use": "reference",
+          "property": "parentId",
+          "type": "guid",
+          "references": {
+            "table": "categories",
+            "enforced": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "customers",
+      "decision": "import",
+      "reason": null,
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 40960,
+      "key": {
+        "column": "customer_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "unique": [
+        [
+          "email"
+        ]
+      ],
+      "columns": [
+        {
+          "column": "customer_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "email",
+          "databaseType": "character varying(254)",
+          "nullable": false,
+          "use": "field",
+          "property": "email",
+          "type": "string",
+          "length": 254,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "full_name",
+          "databaseType": "character varying(200)",
+          "nullable": false,
+          "use": "field",
+          "property": "fullName",
+          "type": "string",
+          "length": 200,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "created_at",
+          "databaseType": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "use": "field",
+          "property": "sourceCreatedAt",
+          "type": "datetime",
+          "timestamp": {
+            "as": "createdAt",
+            "confirmed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "order_lines",
+      "decision": "skip",
+      "reason": "a composite primary key",
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 24576,
+      "checks": [
+        "CHECK ((quantity > 0))"
+      ],
+      "columns": []
+    },
+    {
+      "table": "orders",
+      "decision": "import",
+      "reason": null,
+      "rows": 1,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "order_id",
+        "type": "long",
+        "databaseType": "bigint",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "checks": [
+        "CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'paid'::character varying, 'shipped'::character varying])::text[])))"
+      ],
+      "columns": [
+        {
+          "column": "order_id",
+          "databaseType": "bigint",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "customer_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "reference",
+          "property": "customerId",
+          "type": "guid",
+          "references": {
+            "table": "customers",
+            "enforced": true
+          },
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "ordered_at",
+          "databaseType": "timestamp without time zone",
+          "nullable": false,
+          "default": "LOCALTIMESTAMP",
+          "use": "field",
+          "property": "orderedAt",
+          "type": "datetime",
+          "zone": "configured (UTC by default)"
+        },
+        {
+          "column": "status",
+          "databaseType": "character varying(10)",
+          "nullable": false,
+          "default": "'new'::character varying",
+          "use": "field",
+          "property": "status",
+          "type": "string",
+          "length": 10,
+          "codes": [
+            {
+              "value": "new",
+              "name": null
+            },
+            {
+              "value": "paid",
+              "name": null
+            },
+            {
+              "value": "shipped",
+              "name": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "table": "parties",
+      "decision": "import",
+      "reason": null,
+      "rows": 4,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "rowsWithoutPart": 1,
+      "columns": [
+        {
+          "column": "party_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "name",
+          "databaseType": "character varying(200)",
+          "nullable": false,
+          "use": "field",
+          "property": "displayName",
+          "type": "string",
+          "length": 200,
+          "required": {
+            "answer": "request",
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "kind",
+          "databaseType": "character varying(1)",
+          "nullable": false,
+          "use": "field",
+          "property": "kind",
+          "type": "string",
+          "length": 1,
+          "codes": [
+            {
+              "value": "C",
+              "name": "Company"
+            },
+            {
+              "value": "P",
+              "name": "Person"
+            }
+          ],
+          "required": {
+            "answer": "request",
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "registered_on",
+          "databaseType": "date",
+          "nullable": false,
+          "use": "field",
+          "property": "registeredOn",
+          "type": "date",
+          "required": {
+            "answer": "timeOfCreate",
+            "value": null,
+            "needed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "party_companies",
+      "decision": "import",
+      "reason": null,
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "checks": [
+        "CHECK (((registration_no)::text !~~ 'VOID-%'::text))"
+      ],
+      "columns": [
+        {
+          "column": "party_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        },
+        {
+          "column": "registration_no",
+          "databaseType": "character varying(30)",
+          "nullable": false,
+          "use": "field",
+          "property": "registrationNo",
+          "type": "string",
+          "length": 30,
+          "required": {
+            "answer": "request",
+            "value": null,
+            "needed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "party_customers",
+      "decision": "import",
+      "reason": null,
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "party_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        },
+        {
+          "column": "credit_limit",
+          "databaseType": "numeric(10,2)",
+          "nullable": false,
+          "use": "field",
+          "property": "creditLimit",
+          "type": "decimal",
+          "precision": 10,
+          "scale": 2,
+          "required": {
+            "answer": "request",
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "price_level",
+          "databaseType": "smallint",
+          "nullable": false,
+          "use": "field",
+          "property": "priceLevel",
+          "type": "int",
+          "required": {
+            "answer": "fixed",
+            "value": "1 | <b>é \uD83D\uDE00 \u00A0",
+            "needed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "party_persons",
+      "decision": "import",
+      "reason": null,
+      "rows": 1,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "party_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        },
+        {
+          "column": "birth_date",
+          "databaseType": "date",
+          "nullable": true,
+          "use": "field",
+          "property": "birthDate",
+          "type": "date"
+        }
+      ]
+    },
+    {
+      "table": "party_suppliers",
+      "decision": "import",
+      "reason": null,
+      "rows": 2,
+      "rowsExact": true,
+      "bytes": 24576,
+      "key": {
+        "column": "party_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "party_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        },
+        {
+          "column": "payment_days",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "field",
+          "property": "paymentDays",
+          "type": "int",
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "product_list",
+      "decision": "skip",
+      "reason": "a view",
+      "rows": 0,
+      "rowsExact": false,
+      "bytes": 0,
+      "columns": []
+    },
+    {
+      "table": "products",
+      "decision": "import",
+      "reason": null,
+      "rows": 3,
+      "rowsExact": true,
+      "bytes": 40960,
+      "key": {
+        "column": "product_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "checks": [
+        "CHECK ((price >= (0)::numeric))"
+      ],
+      "unique": [
+        [
+          "sku"
+        ]
+      ],
+      "columns": [
+        {
+          "column": "product_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "sku",
+          "databaseType": "character varying(40)",
+          "nullable": false,
+          "use": "skip",
+          "property": "sku",
+          "type": "string",
+          "length": 40,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "name",
+          "databaseType": "character varying(200)",
+          "nullable": false,
+          "use": "field",
+          "property": "name",
+          "type": "string",
+          "length": 200,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "price",
+          "databaseType": "numeric(10,2)",
+          "nullable": false,
+          "use": "field",
+          "property": "price",
+          "type": "decimal",
+          "precision": 10,
+          "scale": 2,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "category_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "reference",
+          "property": "categoryId",
+          "type": "guid",
+          "references": {
+            "table": "categories",
+            "enforced": true
+          },
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        },
+        {
+          "column": "added_on",
+          "databaseType": "timestamp without time zone",
+          "nullable": false,
+          "default": "LOCALTIMESTAMP",
+          "use": "field",
+          "property": "addedOn",
+          "type": "datetime",
+          "zone": "configured (UTC by default)"
+        }
+      ]
+    }
+  ],
+  "space": {
+    "note": "An estimate of the disk space the fill needs beyond what the tables use now (the transaction log, and on SQL Server the rewrite of a rowversion step, come on top).",
+    "extraBytes": 172617,
+    "tables": [
+      {
+        "table": "categories",
+        "rows": 3,
+        "bytes": 40960,
+        "extraBytes": 41095
+      },
+      {
+        "table": "customers",
+        "rows": 2,
+        "bytes": 40960,
+        "extraBytes": 41050
+      },
+      {
+        "table": "orders",
+        "rows": 1,
+        "bytes": 24576,
+        "extraBytes": 24621
+      },
+      {
+        "table": "parties",
+        "rows": 4,
+        "bytes": 24576,
+        "extraBytes": 24756
+      },
+      {
+        "table": "products",
+        "rows": 3,
+        "bytes": 40960,
+        "extraBytes": 41095
+      }
+    ]
+  },
+  "grants": [
+    "CREATE SCHEMA eolent AUTHORIZATION eolent_app;",
+    "GRANT USAGE ON SCHEMA \"shop\" TO eolent_app;",
+    "GRANT SELECT ON \"shop\".\"categories\" TO eolent_app;",
+    "GRANT SELECT ON \"shop\".\"customers\" TO eolent_app;",
+    "GRANT SELECT ON \"shop\".\"orders\" TO eolent_app;",
+    "GRANT SELECT, INSERT, UPDATE ON \"shop\".\"parties\" TO eolent_app;",
+    "GRANT SELECT, INSERT, UPDATE ON \"shop\".\"party_companies\" TO eolent_app;",
+    "GRANT SELECT, INSERT, UPDATE ON \"shop\".\"party_customers\" TO eolent_app;",
+    "GRANT SELECT, INSERT, UPDATE ON \"shop\".\"party_persons\" TO eolent_app;",
+    "GRANT SELECT ON \"shop\".\"party_suppliers\" TO eolent_app;",
+    "GRANT SELECT ON \"shop\".\"products\" TO eolent_app;"
+  ],
+  "risks": [
+    "Adding a column changes someone else's table: back up first and run the script against a copy, with the other application's own tests, before the real database.",
+    "The other application does not check the version: a form it opened before a change made here and saved after it overwrites that change without a word. One program should write a table at a time.",
+    "Changes the other application makes are not in the audit log and are not published as events. Rules that only its code enforces are not in the schema and are not enforced here.",
+    "The database lets anyone who may update a table change eolent_id, which breaks links to the record. Eolent adds no trigger against it; generated code never writes the column.",
+    "A foreign key never appears as a key of the database in the API; a column that holds one to a table that is not imported is left out.",
+    "The version is PostgreSQL's xmin: every update changes it, also one that changes nothing (a needless 412), and a dump and restore gives every row a new one.",
+    "Check constraints are not translated into validation rules; the database refuses the value and the request fails."
+  ],
+  "problems": []
+}
