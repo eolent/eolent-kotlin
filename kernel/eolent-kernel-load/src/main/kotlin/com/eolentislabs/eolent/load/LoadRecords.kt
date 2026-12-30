@@ -47,6 +47,37 @@ internal class LoadRecords(
     /** Whether the data model has the entity [type] with a UUID as its id. */
     fun hasUuidKey(type: KClass<*>): Boolean = persister(type)?.identifierType?.returnedClass == UUID::class.java
 
+    /** The decimal places of the column of [property], when the entity fixes them. */
+    fun scale(
+        type: KClass<*>,
+        property: String,
+    ): Int? {
+        val column = persister(type)?.findAttributeMapping(property) as? SelectableMapping ?: return null
+        return column.scale.takeIf { column.precision != null }
+    }
+
+    fun has(
+        type: KClass<*>,
+        property: String,
+    ): Boolean = persister(type)?.findAttributeMapping(property) != null
+
+    /** The value of [property] of every record, the deleted ones included. Call it inside a unit of work. */
+    fun values(
+        type: KClass<*>,
+        property: String,
+        row: (UUID, Any) -> Unit,
+    ) {
+        val persister = checkNotNull(persister(type))
+        val entity = factory.jpaMetamodel.entity(type.java).name
+        SoftDeleteViews.including(em) {
+            // Both names are of the data model, never of the mapping's text.
+            em
+                .createQuery("select e.${persister.identifierPropertyName}, e.$property from $entity e", Array<Any?>::class.java)
+                .resultStream
+                .use { rows -> rows.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } } }
+        }
+    }
+
     /** The records with these ids, the deleted ones included. Call it inside a unit of work. */
     fun read(
         type: KClass<*>,
