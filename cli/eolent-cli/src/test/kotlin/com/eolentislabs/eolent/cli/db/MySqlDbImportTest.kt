@@ -82,7 +82,7 @@ class MySqlDbImportTest {
         assertEquals("mysql" to "shop", report.database to report.schema)
         assertEquals(decisions(ReportJson.read(resource("dotnet/shop.import.json"), "shop")), decisions(report))
         assertEquals("add", report.table("orders")!!.adoption!!.version)
-        assertTrue("CREATE DATABASE eolent;" in report.grants)
+        assertTrue("CREATE DATABASE IF NOT EXISTS eolent;" in report.grants)
         assertTrue("GRANT SELECT ON `shop`.`parties` TO 'eolent_app'@'%';" in report.grants)
         assertFalse("Jana" in run.everything())
         assertFalse("example.com" in run.everything())
