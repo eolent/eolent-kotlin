@@ -36,7 +36,7 @@ overwrites a file.
 
 ```bash
 java eolent/Eolent.java module add <Module> --entity <Entity> --field title:string:required:200 ...   # a module and its first entity (add_module)
-java eolent/Eolent.java entity add <Entity> --module <Module> --field ... [--delete] [--no-create] [--no-update] [--ui]   # (add_entity)
+java eolent/Eolent.java entity add <Entity> --module <Module> --field ... [--delete] [--no-create] [--no-update] [--number <Field>] [--ui]   # (add_entity; --number on the command line only)
 java eolent/Eolent.java attachments add <Module> <Entity>   # files on its records, or entity add --attachments (add_attachments)
 java eolent/Eolent.java import add <Module> --entity <Entity>   # POST .../actions/import, or entity add --import (add_import)
 java eolent/Eolent.java migrations add <Name>   # a migration for a change written by hand (add_migration)

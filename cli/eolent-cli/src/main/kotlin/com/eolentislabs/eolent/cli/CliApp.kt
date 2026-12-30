@@ -270,7 +270,7 @@ class CliApp internal constructor(
               module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--number <Field>] [--ui] [--owned person|department] [--import|--no-import] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
@@ -286,6 +286,8 @@ class CliApp internal constructor(
                          codes a string field takes (checked by the server, labels in the module's i18n/en.json and
                          cs.json) and default= the one a create without the field starts at. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
+                         --number <Field> (entity add only) numbers every new record from a gap-free series of its tenant: a
+                         read-only text field that no request holds, six digits, which names the record.
                          --lookup makes a list a tenant manages (a priority, a category): its fields are name, code
                          and sortOrder (no --field), its list sorts by sortOrder, a reference to it is a select of all
                          its rows, and --row Code[=Name] (repeatable, in order) are the starting rows every new tenant
@@ -444,6 +446,7 @@ internal data class Args(
                 "--package",
                 "--entity",
                 "--plural",
+                "--number",
                 "--module",
                 "--field",
                 "--auth",

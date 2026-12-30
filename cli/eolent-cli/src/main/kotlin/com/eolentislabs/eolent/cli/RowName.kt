@@ -17,7 +17,7 @@ internal class RowName(
      * other (`@eolent/web`'s displayOf).
      */
     val text: EntityField? =
-        fields.filter { it.type == FieldType.STRING && !it.server && !it.long }.let { strings ->
+        fields.firstOrNull { it.numbered } ?: fields.filter { it.type == FieldType.STRING && !it.server && !it.long }.let { strings ->
             val free = strings.filter { it.values.isEmpty() }.ifEmpty { strings }
             free.firstOrNull { it.required } ?: free.firstOrNull()
         }
@@ -39,7 +39,7 @@ internal class RowName(
     private val sorted: EntityField? = text?.takeIf { it.required } ?: numberKey
 
     // Free text: the generated test may name its rows with any words.
-    private val free: Boolean = text != null && text.values.isEmpty()
+    private val free: Boolean = text != null && !text.numbered && text.values.isEmpty()
 
     // The test searches by the value the row shows: a number key, or a field of values that a new row has.
     private val searchShown: Boolean = numberKey != null || (!free && (text?.required == true || text?.default != null))
@@ -62,7 +62,7 @@ internal class RowName(
             "SortName".takeIf { sorted != null },
             "PlainSortName".takeIf { sorted != null && !lookup },
             "NoSortName".takeIf { sorted == null },
-            "RequiredName".takeIf { create && text?.required == true },
+            "RequiredName".takeIf { create && text?.required == true && !text.numbered },
             "SearchShown".takeIf { searchShown },
             "AssertTrue".takeIf { !free },
         )
@@ -169,5 +169,5 @@ internal class RowName(
  * one, the screens choose it from the fields.
  */
 internal fun RowName.declareIn(definition: ObjectNode) {
-    if (text == null) definition.put("display", wire)
+    if (text == null || text.numbered) definition.put("display", wire)
 }
