@@ -66,7 +66,27 @@ public class LoadWriter<T : Any>(
      * for an ordinary create, which refuses every row that breaks a rule.
      */
     public val mayMark: List<String> = emptyList(),
+    /**
+     * The ordinary update use case, for a record that the load made and whose old row changed (section 9.2). It applies the
+     * rules and marks like the create. Without it a changed row is listed as `not-updatable`.
+     */
+    public val update: ((T, LoadRecord) -> Unit)? = null,
+    /**
+     * The entity's ordinary delete, used for a record whose old row is gone, only with [LoadRequest.deleteGone]. Without it,
+     * or when it refuses, the record is kept and listed.
+     */
+    public val delete: ((UUID) -> Unit)? = null,
 ) {
+    internal fun updateFrom(
+        body: Any,
+        record: LoadRecord,
+    ) {
+        @Suppress("UNCHECKED_CAST")
+        val typed = body as T
+        validate?.invoke(typed)
+        checkNotNull(update).invoke(typed, record)
+    }
+
     internal fun createFrom(
         body: Any,
         record: LoadRecord,

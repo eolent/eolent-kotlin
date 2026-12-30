@@ -11,12 +11,15 @@ import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
+import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenancyMode
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
+import jakarta.persistence.OptimisticLockException
+import org.hibernate.StaleStateException
 import java.lang.reflect.InvocationTargetException
 import java.math.BigDecimal
 import java.nio.file.Path
@@ -40,6 +43,19 @@ public class LoadRequest(
      * and the next run keeps what they wrote. It holds personal data: keep it out of version control.
      */
     public val usersFile: Path? = null,
+    /**
+     * The entities whose records that a person changed are overwritten by their changed old rows (section 9.2), each as
+     * `Module.Entity`.
+     */
+    public val overwrite: Set<String> = emptySet(),
+    /** Whether a record whose old row is gone is deleted with the entity's delete, when nobody changed it since the load. */
+    public val deleteGone: Boolean = false,
+    /**
+     * Asked before anything is written when [overwrite] or [deleteGone] would change a record: true goes on, with at most
+     * the numbers it was given. A run that would change one and has no confirmation is refused. A command line asks the
+     * person here, and never answers for them.
+     */
+    public val confirm: ((LoadConfirmation) -> Boolean)? = null,
 ) {
     init {
         require(batchSize >= 1) { "A batch has at least one row." }
@@ -125,6 +141,10 @@ public class LoadRunner internal constructor(
                     "${it.entity} from ${it.mapping.name}: the data model has no entity ${it.writer.recordType.simpleName} with a Guid key"
                 }
         if (missing.isNotEmpty()) throw LoadRefusedException(missing)
+        val unknown = request.overwrite.filter { wanted -> plan.entries.none { it.entity == wanted } }
+        if (unknown.isNotEmpty()) {
+            throw LoadRefusedException("The mapping has no entry of ${unknown.joinToString()}, which the run is to overwrite.")
+        }
         context.records.listen()
         return plan
     }
@@ -167,25 +187,41 @@ internal class LoadContext(
     val users: LoadUserDirectory?,
 )
 
-// A record that somebody else's code gave another id, or a number: the run cannot go on with such a create.
-private fun causes(failure: Throwable): Sequence<Throwable> = generateSequence(failure) { it.cause }
+// An exception and what caused it.
+internal fun causes(failure: Throwable): Sequence<Throwable> = generateSequence(failure) { it.cause }
 
-private val LOG = System.getLogger(QuietLogs.LOGGER)
+internal val LOG = System.getLogger(QuietLogs.LOGGER)
+
+/** A record that somebody changed between the moment the run looked and the moment it wrote. */
+internal class LoadChangedSince : RuntimeException()
+
+/** One row to write: a new record, or the update of the one the map names, whose version the run saw. */
+internal class Work(
+    val row: PreparedRow,
+    val known: MapRow?,
+    val version: String?,
+    val overwrite: Boolean,
+)
 
 /** One run: what it has counted and listed so far. */
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 internal class LoadRun(
-    private val context: LoadContext,
-    private val request: LoadRequest,
-    private val plan: LoadPlan,
+    val context: LoadContext,
+    val request: LoadRequest,
+    val plan: LoadPlan,
 ) {
-    private val rejected = mutableListOf<LoadRejection>()
-    private val listed = mutableListOf<LoadListed>()
-    private val marked = mutableListOf<LoadMarked>()
+    val rejected = mutableListOf<LoadRejection>()
+    val listed = mutableListOf<LoadListed>()
+    val marked = mutableListOf<LoadMarked>()
     private val changes = LinkedHashMap<Triple<String, String, String>, Pair<Int, BigDecimal>>()
     private val unmatched = HashSet<String>()
     private var users: Map<String, UUID?> = emptyMap()
     private val entities = plan.entries.map { it.entity }.toSet()
+
+    // The keys of the rows each entry read and keeps: what is in the map and not here is gone.
+    val seen = HashMap<PlanEntry, HashSet<String>>()
+    private var confirmed = LoadConfirmation(0, 0)
+    private var overwritten = 0
 
     fun execute(): LoadResult =
         request.source.open().use { snapshot ->
@@ -205,6 +241,7 @@ internal class LoadRun(
             // Read before anything is written: a number that would exist twice refuses the whole run.
             val numbers = LoadSeriesNumbers(context, request, plan, users)
             val highest = numbers.check(snapshot, listed)
+            confirmed = LoadSecondRun(this).confirm(snapshot)
             // Before the first record: from here on nobody types a number that a row still to come holds, also when the
             // run stops half way. A series raised too early only leaves a gap.
             numbers.raise(highest)
@@ -216,6 +253,15 @@ internal class LoadRun(
                 if (rest.none { it.entity == entry.entity }) count(entry)
                 if (rest.none { it.writer.module == entry.writer.module }) rebuild(entry.writer.module)
             }
+            val second = LoadSecondRun(this)
+            plan.entries.filter { it.mapping.later.isNotEmpty() }.forEach { second.later(snapshot, it) }
+            val deletedGone = second.gone(confirmed.deleted)
+            // What the last passes wrote is in the read models too.
+            plan.entries
+                .filter { it.mapping.later.isNotEmpty() || deletedGone > 0 }
+                .map { it.writer.module }
+                .distinct()
+                .forEach(::rebuild)
             LoadResult(
                 snapshot.readAt,
                 canWrite,
@@ -224,22 +270,51 @@ internal class LoadRun(
                 listed,
                 marked,
                 changes.map { (key, sum) -> LoadChangedValue(key.first, key.second, key.third, sum.first, sum.second) },
+                deletedGone,
             )
         }
 
-    // The rows of the entry that it keeps, prepared; rows with one key follow each other.
+    /**
+     * The rows of the entry that it keeps, prepared, each with how many rows have its key; rows with one key follow each
+     * other. With [counted] the rows read and left out are counted there.
+     */
+    fun readRows(
+        snapshot: LoadSnapshot,
+        entry: PlanEntry,
+        counted: LoadEntryResult?,
+        block: (PreparedRow, Int) -> Unit,
+    ) {
+        var previous: PreparedRow? = null
+        var rows = 0
+        snapshot.read(entry.read) { values ->
+            stopIfInterrupted()
+            counted?.let { it.read++ }
+            if (!LoadValues.keeps(entry, values)) {
+                counted?.let { it.leftOut++ }
+                return@read
+            }
+            val prepared = LoadValues.prepare(plan, request.mapping.source, entry, values, users)
+            if (prepared.legacyId != null && previous?.legacyId == prepared.legacyId) {
+                rows++
+            } else {
+                previous?.let { block(it, rows) }
+                previous = prepared
+                rows = 1
+            }
+        }
+        previous?.let { block(it, rows) }
+    }
+
     private fun load(
         snapshot: LoadSnapshot,
         entry: PlanEntry,
         result: LoadEntryResult,
     ) {
         val batch = mutableListOf<PreparedRow>()
-        var previous: PreparedRow? = null
-        var rows = 0
-
-        fun take() {
-            val row = previous ?: return
+        val keys = seen.getOrPut(entry) { HashSet() }
+        readRows(snapshot, entry, result) { row, rows ->
             notice(entry, row)
+            row.legacyKey?.let(keys::add)
             // Rows with one key: a key that is not unique, or a joined table with more than one row for it. All of them
             // are one rejection.
             if (rows > 1) {
@@ -257,32 +332,14 @@ internal class LoadRun(
                 }
             }
         }
-
-        snapshot.read(entry.read) { values ->
-            stopIfInterrupted()
-            result.read++
-            if (!LoadValues.keeps(entry, values)) {
-                result.leftOut++
-                return@read
-            }
-            val prepared = LoadValues.prepare(plan, request.mapping.source, entry, values, users)
-            if (prepared.legacyId != null && previous?.legacyId == prepared.legacyId) {
-                rows++
-            } else {
-                take()
-                previous = prepared
-                rows = 1
-            }
-        }
-        take()
         if (batch.isNotEmpty()) write(entry, result, batch)
     }
 
-    private fun stopIfInterrupted() {
+    fun stopIfInterrupted() {
         if (Thread.interrupted()) throw InterruptedException("The load was interrupted.")
     }
 
-    private fun idOf(
+    fun idOf(
         entry: PlanEntry,
         legacyId: String,
     ): UUID = request.key.idOf(request.tenantId, entry.entity, legacyId)
@@ -306,17 +363,25 @@ internal class LoadRun(
         result: LoadEntryResult,
         rows: List<PreparedRow>,
     ) {
-        val fresh = classify(entry, result, rows)
-        val ready = resolve(entry, result, fresh)
+        val ready = resolve(entry, result, classify(entry, result, rows))
         if (ready.isNotEmpty()) {
             val failed = writeRows(entry, ready)
-            for (row in ready) {
-                val rejection = failed[row]
-                if (rejection == null) {
-                    result.created++
-                    report(entry, row)
-                } else {
-                    reject(entry, result, row, rejection)
+            for (work in ready) {
+                val row = work.row
+                when {
+                    row !in failed -> {
+                        if (work.known == null) result.created++ else result.updated++
+                        report(entry, row)
+                    }
+
+                    // No reason: a person changed the record while the run was at work.
+                    failed[row] == null -> {
+                        keep(entry, result, row, "kept", conflict = true)
+                    }
+
+                    else -> {
+                        reject(entry, result, row, checkNotNull(failed[row]))
+                    }
                 }
             }
         }
@@ -351,42 +416,77 @@ internal class LoadRun(
         }
     }
 
-    // What a row that is in the load map already gets: nothing, or a place in the list (section 9.2). Answers the rows
-    // that are new.
+    // What a row that is in the load map already gets: nothing, a place in the list, or an update (section 9.2).
     private fun classify(
         entry: PlanEntry,
         result: LoadEntryResult,
         rows: List<PreparedRow>,
-    ): List<PreparedRow> {
+    ): List<Work> {
         val loaded = context.store.map(entry.entity, rows.map { checkNotNull(it.legacyKey) })
-        val records = context.unitOfWork.run { context.records.read(entry.writer.recordType, loaded.values.map { it.newId }) }
-        return rows.filter { row ->
-            val known = loaded[row.legacyKey] ?: return@filter true
-            val record = records[known.newId]
-            val changedRow = known.hash != row.hash
-            // Without versions nobody can tell whether a person changed the record.
-            val changedRecord = record?.version != null && known.version != null && record.version != known.version
-            when {
-                record == null || record.deleted -> {
-                    result.deleted++
-                    listed += LoadListed(entry.entity, checkNotNull(row.legacyId), "deleted")
-                }
-
-                changedRecord -> {
-                    keep(entry, result, row, "kept", conflict = changedRow)
-                }
-
-                !changedRow -> {
-                    result.unchanged++
-                }
-
-                else -> {
-                    keep(entry, result, row, "not-updatable")
-                }
+        val erased = context.store.tombstones(entry.entity, rows.mapNotNull { it.legacyKey }.filter { it !in loaded })
+        val records = records(entry, loaded.values.map { it.newId })
+        return rows.mapNotNull { row ->
+            val known = loaded[row.legacyKey]
+            if (known != null) {
+                compare(entry, result, row, known, records[known.newId])
+            } else if (row.legacyKey in erased) {
+                result.erased++
+                listed += LoadListed(entry.entity, checkNotNull(row.legacyId), "erased")
+                null
+            } else {
+                Work(row, null, null, false)
             }
-            false
         }
     }
+
+    private fun compare(
+        entry: PlanEntry,
+        result: LoadEntryResult,
+        row: PreparedRow,
+        known: MapRow,
+        record: RecordState?,
+    ): Work? {
+        if (record == null || record.deleted) {
+            result.deleted++
+            listed += LoadListed(entry.entity, checkNotNull(row.legacyId), "deleted")
+            return null
+        }
+        // Without versions nobody can tell whether a person changed the record, so it is never written again.
+        val versioned = record.version != null && known.version != null
+        val changedRow = known.hash != row.hash
+        val changedRecord = versioned && record.version != known.version
+        val canUpdate = entry.writer.update != null
+        return when {
+            changedRecord && canUpdate && entry.entity in request.overwrite && overwritten < confirmed.overwritten -> {
+                overwritten++
+                Work(row, known, record.version, true)
+            }
+
+            changedRecord -> {
+                keep(entry, result, row, "kept", conflict = changedRow)
+                null
+            }
+
+            !changedRow -> {
+                result.unchanged++
+                null
+            }
+
+            canUpdate && versioned -> {
+                Work(row, known, record.version, false)
+            }
+
+            else -> {
+                keep(entry, result, row, "not-updatable")
+                null
+            }
+        }
+    }
+
+    fun records(
+        entry: PlanEntry,
+        ids: Collection<UUID>,
+    ): Map<UUID, RecordState> = context.unitOfWork.run { context.records.read(entry.writer.recordType, ids) }
 
     private fun keep(
         entry: PlanEntry,
@@ -399,13 +499,8 @@ internal class LoadRun(
         listed += LoadListed(entry.entity, checkNotNull(row.legacyId), code, conflict)
     }
 
-    // The new ids of the references, from the map of this tenant, for the records that are there and not deleted. A row
-    // whose reference has no record is rejected.
-    private fun resolve(
-        entry: PlanEntry,
-        result: LoadEntryResult,
-        rows: List<PreparedRow>,
-    ): List<PreparedRow> {
+    /** The new ids of the references, from the map of this tenant, for the records that are there and not deleted. */
+    fun targets(rows: List<PreparedRow>): Map<Pair<String, String>, UUID> {
         val targets =
             rows
                 .flatMap { it.references }
@@ -413,48 +508,92 @@ internal class LoadRun(
         val ids = HashMap<Pair<String, String>, UUID>()
         for ((target, keys) in targets) {
             val found = context.store.map(target.entity, keys)
-            val records = context.unitOfWork.run { context.records.read(target.writer.recordType, found.values.map { it.newId }) }
+            val records = records(target, found.values.map { it.newId })
             for ((key, row) in found) {
                 // A reference to a record that is deleted has nothing to point to (section 5.1).
                 if (records[row.newId]?.deleted == false) ids[target.entity to key] = row.newId
             }
         }
-        return rows.filter { row ->
+        return ids
+    }
+
+    // A row whose reference has no record is rejected. A new record leaves the fields of "later" empty; an update fills
+    // what has a target already.
+    @Suppress("CyclomaticComplexMethod")
+    private fun resolve(
+        entry: PlanEntry,
+        result: LoadEntryResult,
+        work: List<Work>,
+    ): List<Work> {
+        val later = entry.mapping.later
+        val ids = targets(work.map { it.row })
+        return work.filter { one ->
+            val row = one.row
+            for (name in later) {
+                val references = row.references.filter { it.first.name == name }
+                if (references.isNotEmpty() || row.values[name] != null) {
+                    row.pending = row.pending || one.known == null || references.any { target(ids, it) == null }
+                }
+                if (one.known == null) row.values[name] = null
+            }
             var missing: String? = null
-            for ((field, legacyId) in row.references) {
-                val id = ids[checkNotNull(field.target).entity to LegacyIds.sha256(legacyId)]
-                if (id != null) row.values[field.name] = id else missing = field.name
+            for (reference in row.references) {
+                val name = reference.first.name
+                val waits = name in later
+                if (waits && one.known == null) continue
+                val id = target(ids, reference)
+                when {
+                    id != null -> row.values[name] = id
+                    waits -> row.values[name] = null
+                    else -> missing = name
+                }
             }
             if (missing != null) reject(entry, result, row, LoadRowException(Codes.UNKNOWN_VALUE, missing))
             missing == null
         }
     }
 
+    fun target(
+        ids: Map<Pair<String, String>, UUID>,
+        reference: Pair<PlanField, String>,
+    ): UUID? = ids[checkNotNull(reference.first.target).entity to LegacyIds.sha256(reference.second)]
+
     // One batch: one transaction with the records and their map rows, each row in a savepoint of its own, so a bad row
-    // is rejected alone. Answers the rows that were not written, and why.
+    // is rejected alone. Answers the rows that were not written: why, or null for a record that a person changed
+    // meanwhile.
     private fun writeRows(
         entry: PlanEntry,
-        rows: List<PreparedRow>,
-    ): Map<PreparedRow, LoadRowException> =
+        rows: List<Work>,
+    ): Map<PreparedRow, LoadRowException?> =
         context.unitOfWork.runBatch({ true }) { batch ->
             // Inside the work: a batch that the database makes repeat starts again from nothing.
             LoadScope.run { scope ->
-                val failed = HashMap<PreparedRow, LoadRowException>()
+                val failed = HashMap<PreparedRow, LoadRowException?>()
                 batch.item {
                     if (context.store.fingerprint() == null) context.store.storeFingerprint(request.key.fingerprint)
                 }
-                for (row in rows) {
+                for (work in rows) {
                     stopIfInterrupted()
                     try {
-                        batch.item { create(scope, entry, row) }
+                        batch.item { if (work.known == null) create(scope, entry, work.row) else update(scope, entry, work) }
                     } catch (
                         @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
                     ) {
-                        failed[row] = rejection(failure) ?: throw failure
+                        failed[work.row] = if (work.known != null && isConflict(failure)) null else rejection(failure) ?: throw failure
                     }
                 }
                 failed
             }
+        }
+
+    private fun record(
+        entry: PlanEntry,
+        id: UUID,
+        legacyId: String,
+    ): LoadRecord =
+        LoadRecord(id, legacyId).also {
+            it.mayMark = entry.writer.mayMark.toSet()
+            it.entities = entities
         }
 
     private fun create(
@@ -466,12 +605,10 @@ internal class LoadRun(
         val id = idOf(entry, legacyId)
         val body = bind(entry, row)
         scope.item(id, further = { request.key.idOf(request.tenantId, entry.entity, legacyId, it) }) {
-            val target = LoadRecord(id, legacyId)
-            target.mayMark = entry.writer.mayMark.toSet()
-            target.entities = entities
+            val target = record(entry, id, legacyId)
             val created = entry.writer.createFrom(body, target)
-            val record = context.unitOfWork.run { context.records.read(entry.writer.recordType, listOf(created))[created] }
-            if (created != id || record == null) {
+            val state = records(entry, listOf(created))[created]
+            if (created != id || state == null) {
                 throw LoadRefusedException(
                     "The create of ${entry.entity} does not take the id of its record from the load: it must take it from " +
                         "IdGenerator before any other, or set the id it is given.",
@@ -485,19 +622,75 @@ internal class LoadRun(
                     row.fullKey,
                     id,
                     row.hash,
-                    record.version,
-                    "created",
+                    state.version,
+                    if (row.pending) "pending" else "created",
                 ),
             )
             // The marks of the values, of the module's rules and of a missing owner.
-            val owner = if (record.unowned) listOf("no-owner" to "") else emptyList()
+            val owner = if (state.unowned) listOf("no-owner" to "") else emptyList()
             row.written = (row.marks + target.marks + owner).distinct()
             context.store.insertMarks(entry.entity, id, row.written)
-            scope.changed.forEach { (changed, versions) -> context.store.follow(changed, versions.from, versions.to) }
+            follow(scope)
         }
     }
 
-    private fun bind(
+    // The update of a record by its old row. The map row and the marks are replaced in the same savepoint.
+    private fun update(
+        scope: LoadScope,
+        entry: PlanEntry,
+        work: Work,
+    ) {
+        val row = work.row
+        val id = checkNotNull(work.known).newId
+        writeRecord(scope, entry, row, id, work.version, work.overwrite) { record, version ->
+            // An owner is only seen when the record itself was written; else what was said about it stays.
+            val rootWritten = id in scope.changed
+            val owner = if (rootWritten && records(entry, listOf(id))[id]?.unowned == true) listOf("no-owner" to "") else emptyList()
+            row.written = (row.marks + record.marks + owner).distinct()
+            context.store.deleteMarks(entry.entity, id, keep = if (rootWritten) null else "no-owner")
+            context.store.insertMarks(entry.entity, id, row.written)
+            follow(scope)
+            val state = if (row.pending) "pending" else "created"
+            context.store.updated(entry.entity, checkNotNull(row.legacyKey), row.hash, version, state)
+        }
+    }
+
+    /**
+     * Calls the module's update for a record the load made, inside an item of a batch. It never overwrites a change the
+     * run does not know of. Answers what the writer said of the record and its version now; the versions the item changed
+     * are in the scope until the next item.
+     */
+    fun <T> writeRecord(
+        scope: LoadScope,
+        entry: PlanEntry,
+        row: PreparedRow,
+        id: UUID,
+        expected: String?,
+        audited: Boolean,
+        then: (LoadRecord, String?) -> T,
+    ): T {
+        val legacyId = checkNotNull(row.legacyId)
+        val body = bind(entry, row)
+        // Further ids of an update are not those of the create, nor those of another update.
+        val further = { n: Int -> request.key.idOf(request.tenantId, entry.entity, "$legacyId\n${row.hash}", n) }
+        return scope.item(id, exists = true, further = further) {
+            scope.audited = audited
+            val target = record(entry, id, legacyId)
+            entry.writer.updateFrom(body, target)
+            // What the writer left unsaved is saved here, so that its version is known.
+            context.unitOfWork.run { }
+            val change = scope.changed[id]
+            if (change != null && change.from != expected) throw LoadChangedSince()
+            then(target, change?.to ?: expected)
+        }
+    }
+
+    // The version in the map follows a write that the load made to a record it had loaded before.
+    fun follow(scope: LoadScope) {
+        scope.changed.forEach { (changed, versions) -> context.store.follow(changed, versions.from, versions.to) }
+    }
+
+    fun bind(
         entry: PlanEntry,
         row: PreparedRow,
     ): Any {
@@ -520,8 +713,9 @@ internal class LoadRun(
     }
 
     // Why a row is rejected, or null for what stops the run: a database that is gone, a fault of the program.
-    private fun rejection(failure: RuntimeException): LoadRowException? {
-        if (SqlVendor.isSerializationFailure(failure)) return null
+    fun rejection(failure: RuntimeException): LoadRowException? {
+        // A lost race stops the run: the same request goes on.
+        if (SqlVendor.isSerializationFailure(failure) || isConflict(failure)) return null
         causes(failure).filterIsInstance<LoadRowException>().firstOrNull()?.let { return it }
         return when {
             failure is ValidationException -> {
@@ -546,6 +740,13 @@ internal class LoadRun(
             }
         }
     }
+
+    /** Whether somebody else changed the record between the look of the run and its write. */
+    fun isConflict(failure: RuntimeException): Boolean =
+        causes(failure).any {
+            it is LoadChangedSince || it is ConcurrencyConflictException || it is OptimisticLockException ||
+                it is StaleStateException
+        }
 
     // A value the database does not take (class 22), an integrity rule (class 23) or a trigger or check that raises.
     private fun refusedByTheDatabase(cause: Throwable): Boolean {

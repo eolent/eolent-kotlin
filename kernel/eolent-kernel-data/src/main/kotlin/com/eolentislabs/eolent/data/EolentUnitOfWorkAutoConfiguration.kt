@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.kernel.events.EventEnvelope
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.loading.LoadErasure
 import com.eolentislabs.eolent.kernel.outbox.DeferredEvent
 import com.eolentislabs.eolent.kernel.outbox.EventSubscriber
 import com.eolentislabs.eolent.kernel.outbox.Outbox
@@ -67,6 +68,7 @@ public data class EolentDataProperties(
 @AutoConfiguration(after = [HibernateJpaAutoConfiguration::class])
 @ConditionalOnBean(DataSource::class, EntityManagerFactory::class, PlatformTransactionManager::class)
 @EnableConfigurationProperties(EolentDataProperties::class)
+@Suppress("TooManyFunctions")
 public class EolentUnitOfWorkAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
@@ -119,6 +121,20 @@ public class EolentUnitOfWorkAutoConfiguration {
         dataSource: DataSource,
         schema: EolentSchema,
     ): JdbcSequences = JdbcSequences(JdbcClient.create(dataSource), schema.vendor)
+
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentLoadErasure(
+        dataSource: DataSource,
+        schema: EolentSchema,
+    ): LoadErasure = JdbcLoadErasure(JdbcClient.create(dataSource), schema.vendor)
+
+    @Bean
+    public fun eolentLoadMarkPurge(
+        dataSource: DataSource,
+        schema: EolentSchema,
+        factory: ObjectProvider<EntityManagerFactory>,
+    ): DeletionHandler = LoadMarkPurge(JdbcClient.create(dataSource), schema.vendor) { factory.getObject() }
 
     @Bean
     @ConditionalOnMissingBean

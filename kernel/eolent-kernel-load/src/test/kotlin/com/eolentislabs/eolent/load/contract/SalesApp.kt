@@ -8,7 +8,11 @@ import com.eolentislabs.eolent.data.SoftDeleteTarget
 import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.jobs.contracts.JobStarter
+import com.eolentislabs.eolent.kernel.audit.AuditKind
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.audit.OutboxWriter
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.jobs.JobRegistration
@@ -37,6 +41,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.context.annotation.Bean
+import org.springframework.core.env.Environment
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -120,6 +125,30 @@ open class Deal(
     override val writeAllPermission: String get() = "Sales.Deals.WriteAll"
 }
 
+@Entity
+@Table(name = "sales_project")
+@Filter(name = OwnedFilters.PERSON, condition = "(:system = true or 'Sales.Projects.ReadAll' in (:held) or owner_user_id = :userId)")
+open class Project(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 100) open var title: String = "",
+) : PersonOwnedEntity() {
+    @field:Version
+    open var version: Long = 0
+
+    override val writeAllPermission: String get() = "Sales.Projects.WriteAll"
+}
+
+@Entity
+@Table(name = "sales_project_note")
+open class ProjectNote(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false) open var projectId: UUID = UUID(0, 0),
+) : TenantScopedEntity()
+
+class CreateProject(
+    val title: String,
+)
+
 class CreateDeal(
     val title: String,
 )
@@ -161,6 +190,13 @@ class Switches {
     var assignNumber = false
     var ownId = false
     var queueDirectly = true
+
+    /** Called with the id of the record before an update and before a delete. */
+    var beforeUpdate: ((UUID) -> Unit)? = null
+    var beforeDelete: ((UUID) -> Unit)? = null
+
+    /** Called inside the delete of a project, after its row is gone from the transaction. */
+    var afterDelete: ((UUID) -> Unit)? = null
 }
 
 @Suppress("LongParameterList")
@@ -173,6 +209,7 @@ open class SalesUseCases(
     private val writer: OutboxWriter,
     private val events: EventEnvelopeFactory,
     private val switches: Switches,
+    private val audit: AuditTrail,
 ) {
     private val log = LoggerFactory.getLogger("Sales")
 
@@ -203,6 +240,65 @@ open class SalesUseCases(
             em.persist(Deal(id, request.title))
             id
         }
+
+    fun updateCustomer(
+        id: UUID,
+        request: CreateCustomer,
+    ) {
+        switches.beforeUpdate?.invoke(id)
+        unitOfWork.run { outbox ->
+            val customer = checkNotNull(em.find(Customer::class.java, id))
+            customer.code = request.code
+            customer.name = request.name
+            customer.note = request.note
+            customer.referredById = request.referredById
+            customer.sellerId = request.sellerId
+            audit.recordChange(outbox, "sales", "Customer", AuditKind.UPDATE, id.toString())
+        }
+    }
+
+    fun deleteCustomer(id: UUID) {
+        switches.beforeDelete?.invoke(id)
+        unitOfWork.run { outbox ->
+            em.remove(checkNotNull(em.find(Customer::class.java, id)))
+            audit.recordChange(outbox, "sales", "Customer", AuditKind.DELETE, id.toString())
+        }
+    }
+
+    fun deleteDeal(id: UUID) =
+        unitOfWork.run { outbox ->
+            em.remove(checkNotNull(em.find(Deal::class.java, id)))
+            audit.recordChange(outbox, "sales", "Deal", AuditKind.DELETE, id.toString())
+        }
+
+    fun createProject(request: CreateProject): UUID =
+        unitOfWork.run { _ ->
+            val id = ids.next()
+            em.persist(Project(id, request.title))
+            id
+        }
+
+    fun updateProject(
+        id: UUID,
+        request: CreateProject,
+    ) = unitOfWork.run { outbox ->
+        checkNotNull(em.find(Project::class.java, id)).title = request.title
+        audit.recordChange(outbox, "sales", "Project", AuditKind.UPDATE, id.toString())
+    }
+
+    fun deleteProject(id: UUID) {
+        switches.beforeDelete?.invoke(id)
+        unitOfWork.run { outbox ->
+            val project = checkNotNull(em.find(Project::class.java, id))
+            if (project.title == "locked") throw PlatformException(PlatformErrors.FORBIDDEN, "The project is locked.")
+            em.remove(project)
+            switches.afterDelete?.let {
+                em.flush()
+                it(id)
+            }
+            audit.recordChange(outbox, "sales", "Project", AuditKind.DELETE, id.toString())
+        }
+    }
 
     fun createInvoice(request: CreateInvoice): UUID =
         unitOfWork.run { _ ->
@@ -248,6 +344,7 @@ open class SalesApp {
         writer: OutboxWriter,
         events: EventEnvelopeFactory,
         switches: Switches,
+        audit: AuditTrail,
     ): SalesUseCases =
         SalesUseCases(
             unitOfWork,
@@ -259,12 +356,14 @@ open class SalesApp {
             writer,
             events,
             switches,
+            audit,
         )
 
     @Bean
     open fun customerWriter(
         sales: SalesUseCases,
         switches: Switches,
+        environment: Environment,
     ): LoadWriter<CreateCustomer> =
         LoadWriter(
             "sales",
@@ -273,6 +372,10 @@ open class SalesApp {
             CreateCustomer::class,
             create = { request: CreateCustomer, _: LoadRecord -> sales.createCustomer(request) },
             rebuild = { switches.rebuilt++ },
+            update =
+                { request: CreateCustomer, record: LoadRecord -> sales.updateCustomer(record.id, request) }
+                    .takeIf { environment.getProperty("sales.updates") != "false" },
+            delete = sales::deleteCustomer,
         )
 
     @Bean
@@ -299,6 +402,19 @@ open class SalesApp {
             Deal::class,
             CreateDeal::class,
             create = { request: CreateDeal, _: LoadRecord -> sales.createDeal(request) },
+            delete = { sales.deleteDeal(it) },
+        )
+
+    @Bean
+    open fun projectWriter(sales: SalesUseCases): LoadWriter<CreateProject> =
+        LoadWriter(
+            "sales",
+            "Project",
+            Project::class,
+            CreateProject::class,
+            create = { request: CreateProject, _: LoadRecord -> sales.createProject(request) },
+            update = { request: CreateProject, record: LoadRecord -> sales.updateProject(record.id, request) },
+            delete = { sales.deleteProject(it) },
         )
 
     @Bean

@@ -123,7 +123,7 @@ class LoadContractTest : LoadHarness() {
 
     @Test
     fun `a second run writes nothing and lists a changed row`() {
-        val host = host()
+        val host = host(properties = mapOf("sales.updates" to "false"))
         writeSample()
         run(host)
         val first = host.state()

@@ -20,7 +20,20 @@ public data class LoadResult(
     val marked: List<LoadMarked>,
     /** How many values of the records this run wrote were changed by the rules of values (section 12.1). */
     val changedValues: List<LoadChangedValue>,
+    /** The records deleted because their old row is gone ([LoadRequest.deleteGone]). */
+    val deletedGone: Int,
 )
+
+/** What `--overwrite` and `--delete-gone` would do (hub `spec/load.md` section 9.2). */
+public data class LoadConfirmation(
+    /** The records that a person changed and the run would overwrite. */
+    val overwritten: Int,
+    /** The records that the run would delete. */
+    val deleted: Int,
+) {
+    /** Whether the run would change none. */
+    public val isEmpty: Boolean get() = overwritten == 0 && deleted == 0
+}
 
 /** A record written with a mark. */
 public data class LoadMarked(

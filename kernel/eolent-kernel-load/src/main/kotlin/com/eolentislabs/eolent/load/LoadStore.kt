@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.load
 import com.eolentislabs.eolent.data.SqlVendor
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.sql.ResultSet
 import java.util.UUID
 
 /** One old row in the load map (hub `spec/load.md` section 9.1): which record of which entity it became. */
@@ -22,6 +23,7 @@ internal data class MapRow(
  * The tables of a load. Plain JDBC on the transaction's own connection, so a row is written with its record; every
  * statement names the tenant of the current scope itself.
  */
+@Suppress("TooManyFunctions")
 internal class LoadStore(
     private val jdbc: JdbcClient,
     private val vendor: SqlVendor,
@@ -53,18 +55,24 @@ internal class LoadStore(
                             "where tenant_id = ? and entity = ? and legacy_key in (${wanted.joinToString { "?" }})",
                     ).params(listOf(tenant(), entity) + wanted)
                     .query { rs, _ ->
-                        MapRow(
-                            entity,
-                            rs.getString("legacy_key"),
-                            rs.getString("legacy_id"),
-                            rs.getString("full_key"),
-                            checkNotNull(vendor.uuid(rs, "new_id")),
-                            rs.getString("hash"),
-                            rs.getString("version"),
-                            rs.getString("state"),
-                        )
+                        read(entity, rs)
                     }.list()
             }.associateBy { it.legacyKey }
+
+    private fun read(
+        entity: String,
+        rs: ResultSet,
+    ): MapRow =
+        MapRow(
+            entity,
+            rs.getString("legacy_key"),
+            rs.getString("legacy_id"),
+            rs.getString("full_key"),
+            checkNotNull(vendor.uuid(rs, "new_id")),
+            rs.getString("hash"),
+            rs.getString("version"),
+            rs.getString("state"),
+        )
 
     /** The legacy identifier of each record of [entity] that a load made. */
     fun loadedFrom(entity: String): Map<UUID, String> =
@@ -118,6 +126,101 @@ internal class LoadStore(
         jdbc
             .sql("update eolent_load_map set version = ? where tenant_id = ? and new_id = ? and version = ?")
             .params(listOf(to, tenant(), vendor.uuid(id), from))
+            .update()
+    }
+
+    /** Every row of [entity], in no particular order. */
+    fun rows(
+        entity: String,
+        row: (MapRow) -> Unit,
+    ) {
+        jdbc
+            .sql(
+                "select legacy_key, legacy_id, full_key, new_id, hash, version, state from eolent_load_map " +
+                    "where tenant_id = ? and entity = ?",
+            ).params(listOf(tenant(), entity))
+            .query { rs -> row(read(entity, rs)) }
+    }
+
+    /** The keys of [keys] whose record was erased. */
+    fun tombstones(
+        entity: String,
+        keys: Collection<String>,
+    ): Set<String> =
+        keys
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { wanted ->
+                jdbc
+                    .sql(
+                        "select legacy_key from eolent_load_tombstone " +
+                            "where tenant_id = ? and entity = ? and legacy_key in (${wanted.joinToString { "?" }})",
+                    ).params(listOf(tenant(), entity) + wanted)
+                    .query(String::class.java)
+                    .list()
+                    .filterNotNull()
+            }.toSet()
+
+    /** The marks of a record: code and field of each. */
+    fun marks(
+        entity: String,
+        id: UUID,
+    ): List<Pair<String, String>> =
+        jdbc
+            .sql("select code, field from eolent_load_mark where tenant_id = ? and entity = ? and record_id = ?")
+            .params(listOf(tenant(), entity, vendor.uuid(id)))
+            .query { rs, _ -> rs.getString("code") to rs.getString("field") }
+            .list()
+            .filterNotNull()
+
+    fun deleteMarks(
+        entity: String,
+        id: UUID,
+        keep: String?,
+    ) {
+        jdbc
+            .sql("delete from eolent_load_mark where tenant_id = ? and entity = ? and record_id = ? and code <> ?")
+            .params(listOf(tenant(), entity, vendor.uuid(id), keep.orEmpty()))
+            .update()
+    }
+
+    fun deleteMark(
+        entity: String,
+        id: UUID,
+        mark: Pair<String, String>,
+    ) {
+        jdbc
+            .sql("delete from eolent_load_mark where tenant_id = ? and entity = ? and record_id = ? and code = ? and field = ?")
+            .params(listOf(tenant(), entity, vendor.uuid(id), mark.first, mark.second))
+            .update()
+    }
+
+    /** The row after an update of its record: the next audit entry counts it again. */
+    fun updated(
+        entity: String,
+        key: String,
+        hash: String,
+        version: String?,
+        state: String,
+    ) {
+        jdbc
+            .sql(
+                "update eolent_load_map set hash = ?, version = ?, state = ?, counted = ? " +
+                    "where tenant_id = ? and entity = ? and legacy_key = ?",
+            ).params(listOf(hash, version, state, false, tenant(), entity, key))
+            .update()
+    }
+
+    /** The row after the second pass. */
+    fun finished(
+        entity: String,
+        key: String,
+        version: String?,
+        state: String,
+    ) {
+        jdbc
+            .sql("update eolent_load_map set version = ?, state = ? where tenant_id = ? and entity = ? and legacy_key = ?")
+            .params(listOf(version, state, tenant(), entity, key))
             .update()
     }
 
