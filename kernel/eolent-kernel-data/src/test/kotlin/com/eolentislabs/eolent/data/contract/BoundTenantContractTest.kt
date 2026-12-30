@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
@@ -31,6 +32,7 @@ import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private const val BOUND = "aaaaaaaa-0000-4000-8000-000000000001"
 
@@ -138,7 +140,8 @@ class BoundTenantContractTest
         @Test
         fun `with no tenant the rows are an error, and other entities are not touched`() {
             product("tea")
-            assertFails { tx.execute { em.createQuery("select p from ContractProduct p").resultList } }
+            val refused = assertFails { tx.execute { em.createQuery("select p from ContractProduct p").resultList } }
+            assertTrue(generateSequence(refused) { it.cause }.any { it is TenantRequiredException }, refused.toString())
             assertEquals(0, tx.execute { em.createQuery("select l from ContractLabel l where l.name = 'none'").resultList }!!.size)
         }
 
