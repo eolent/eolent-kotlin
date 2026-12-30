@@ -192,7 +192,23 @@ class EntityOperationsTest {
 
     @Test
     fun `entity soft-delete turns a hard delete into the one entity add writes, and a repeat changes nothing`() {
-        val fields = arrayOf("--field", "title:string:required:100", "--delete", "--delete-permission", "Moderate")
+        converts("--field", "title:string:required:100", "--delete", "--delete-permission", "Moderate")
+    }
+
+    @Test
+    fun `with a secret the answer says when and by whom a row was deleted, also after entity soft-delete`() {
+        // Only the controller is compared: entity soft-delete puts the store's annotations in another order.
+        converts("--field", "title:string:required:100", "--field", "apiToken:secret", "--delete", only = "CommentsController.kt")
+        val controller = file("tracker-api/src/main/kotlin/com/example/tickets/tracker/api/CommentsController.kt")
+        val answer = controller.substring(controller.indexOf("\ndata class Comment("))
+        assertTrue("val deletedAt: Instant? = null," in answer && "val deletedBy: UUID? = null," in answer, answer)
+        assertTrue("updatedAt, deletedAt, deletedBy)" in answer, answer)
+    }
+
+    private fun converts(
+        vararg fields: String,
+        only: String = "",
+    ) {
         assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Comment", *fields, "--hard-delete").first)
         val (code, report) = eolent("entity", "soft-delete", "Tracker", "Comment")
         assertEquals(0, code, report.toString())
@@ -212,7 +228,7 @@ class EntityOperationsTest {
         val direct = generated()
         val keys = converted.keys.filter { "migration" !in it }
         assertEquals(direct.keys.filter { "migration" !in it }.toSet(), keys.toSet())
-        keys.forEach {
+        keys.filter { it.endsWith(only) }.forEach {
             val want = direct.getValue(it).lines()
             val got = converted.getValue(it).lines()
             val differing = want.zip(got).indexOfFirst { (a, b) -> a != b }

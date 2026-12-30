@@ -86,7 +86,7 @@ internal class ReferenceTests(
         )
 
     // A row of an owned entity is made by a person who belongs to a department of their own, as a request makes it.
-    private fun createCall(
+    fun createCall(
         variable: String,
         target: ReferredEntity,
     ): String =

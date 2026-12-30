@@ -1,0 +1,137 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+{{#UseCases}}
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+{{/UseCases}}
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+{{#UseCases}}
+{{TestImports}}
+{{/UseCases}}
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.MediaType
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+/** The import of {{pluralWords}} over HTTP (hub spec/import.md), on a real database, as the development administrator. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("dev")
+@AutoConfigureRestTestClient
+class {{Plural}}ImportTest
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+{{#UseCases}}
+{{TestInjections}}
+{{/UseCases}}
+    ) {
+        private val token =
+            tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
+
+{{#OwnedDepartment}}        // A department for the rows: the administrator holds writeAll, so it may name any active department of the tenant.
+        private val department: String by lazy {
+            val made =
+                client
+                    .post()
+                    .uri("/api/v1/departments")
+                    .header("Authorization", "Bearer $token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(mapOf("name" to "{{Entity}} import ${UUID.randomUUID()}"))
+                    .exchange()
+                    .expectStatus()
+                    .isCreated
+                    .returnResult(Map::class.java)
+            assertNotNull(made.responseBody)["id"].toString()
+        }
+
+{{/OwnedDepartment}}{{#Helpers}}
+{{TestHelpers}}
+
+{{/Helpers}}
+{{#Named}}
+{{NamedHelpers}}
+
+{{/Named}}
+        // A row with the properties of a create request.
+        private fun row(): Map<String, Any?> = mapOf({{TestRow}})
+
+        private fun send(
+            dryRun: Boolean,
+            rows: List<Map<String, Any?>>,
+            caller: String = token,
+        ) = client
+            .post()
+            .uri("/api/v1/{{path}}/actions/import")
+            .header("Authorization", "Bearer $caller")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("dryRun" to dryRun, "rows" to rows))
+            .exchange()
+
+        private fun import(
+            dryRun: Boolean,
+            vararg rows: Map<String, Any?>,
+        ): Map<*, *> =
+            assertNotNull(send(dryRun, rows.toList()).expectStatus().isOk.returnResult(Map::class.java).responseBody)
+
+        private fun assertCounts(
+            answer: Map<*, *>,
+            wouldCreate: Int?,
+            created: Int?,
+            skipped: Int,
+        ) {
+            assertEquals(emptyList<Any?>(), answer["errors"])
+            assertEquals(listOf<Any?>(wouldCreate, created, skipped), listOf(answer["wouldCreate"], answer["created"], answer["skipped"]))
+        }
+
+        @Test
+        fun `a check writes nothing, and the import then creates the row`() {
+            val row = row()
+            assertCounts(import(true, row), wouldCreate = 1, created = null, skipped = 0)
+            assertCounts(import(false, row), wouldCreate = null, created = 1, skipped = 0)
+        }
+{{#Key}}
+
+        @Test
+        fun `a row whose key a record has is skipped`() {
+            val row = row()
+            assertCounts(import(false, row), wouldCreate = null, created = 1, skipped = 0)
+            assertCounts(import(false, row), wouldCreate = null, created = 0, skipped = 1)
+        }
+{{/Key}}
+{{#Named}}
+
+{{NamedTests}}
+{{/Named}}
+
+        @Test
+        fun `a property the create does not take is an error of its row, and nothing is created`() {
+            val answer = import(false, row() + ("eolentNoSuchProperty" to "x"), row())
+            val error = (answer["errors"] as List<*>).single() as Map<*, *>
+            assertEquals(listOf<Any?>(1, "eolentNoSuchProperty", "Eolent.Validation.UnknownValue"), listOf(error["row"], error["field"], error["code"]))
+            assertEquals(0, answer["created"])
+        }
+{{#NoRole}}
+
+        @Test
+        fun `a user without the permission is refused`() {
+            val none = tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.NO_ROLE_USER), UUID.fromString(DevTokens.TENANT)))
+            send(true, listOf(row()), none).expectStatus().isForbidden
+        }
+{{/NoRole}}
+
+        companion object {
+            @JvmStatic
+            @DynamicPropertySource
+            fun database(registry: DynamicPropertyRegistry) = {{AppName}}ApplicationTest.database(registry)
+        }
+    }
