@@ -15,6 +15,7 @@ internal object LoadReportHtml {
             "Eolent.Validation.OutOfRange" to "a number is out of range",
             "Eolent.Validation.Duplicate" to "the same value or row exists already",
             "Eolent.Validation.UnknownValue" to "it refers to something that is not there",
+            "Eolent.Load.ReferenceErased" to "it refers to a record that was erased here",
             "defaulted" to "a value was missing and a default was put in",
             "no-owner" to "nobody owns the record",
             "unresolved" to "it refers to something that is not there, so the field is empty",
