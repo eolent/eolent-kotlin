@@ -19,21 +19,25 @@ internal object SchemaChanges {
         before: ImportReport,
         after: ImportReport,
         generated: Boolean,
+        importedOnly: Boolean = false,
     ): List<SchemaChange> {
+        val looked = { table: ReportTable -> !importedOnly || imported(table.table, before, after) }
         val entities = if (generated) before.usable() else emptyList()
         val nothing = if (generated) "nothing that is generated uses it" else "nothing is generated yet"
         val changes = mutableListOf<SchemaChange>()
-        before.tables.filter { after.table(it.table) == null }.forEach { old ->
+        before.tables.filter { after.table(it.table) == null && looked(it) }.forEach { old ->
             val used = entities.filter { old.table in it.allTables() }.joinToString { it.name }
             val means = if (used.isEmpty()) nothing else "the generated $used reads it and fails"
             changes += SchemaChange(used.isNotEmpty(), "table ${old.table} removed", means)
         }
-        after.tables.forEach { table ->
+        after.tables.filter(looked).forEach { table ->
             val old = before.table(table.table)
             if (old == null) {
                 val imported = table.decision == ImportReport.IMPORT
                 val means = if (imported) "`--generate` adds what the report proposes for it" else "it is left out: ${table.reason}"
                 changes += SchemaChange(false, "table ${table.table} new", means)
+            } else if (old.decision == ImportReport.IMPORT && table.decision != ImportReport.IMPORT) {
+                changes += leftOut(table, entities, nothing)
             } else if (old.columns.isNotEmpty() && table.columns.isNotEmpty()) {
                 // A table that is left out may have no columns in the report, so there is nothing to compare.
                 val of = entities.filter { table.table in it.allTables() }
@@ -48,6 +52,23 @@ internal object SchemaChanges {
             }
         }
         return changes
+    }
+
+    // What a script of the module changes: only the tables it imports, not the others of the same database.
+    private fun imported(
+        table: String,
+        vararg reports: ImportReport,
+    ): Boolean = reports.any { it.table(table)?.decision == ImportReport.IMPORT }
+
+    // A table that the report no longer imports: --tables, the owner's decision, or what it lacks now.
+    private fun leftOut(
+        table: ReportTable,
+        entities: List<ReportEntity>,
+        nothing: String,
+    ): SchemaChange {
+        val used = entities.filter { table.table in it.allTables() }.joinToString { it.name }
+        val means = if (used.isEmpty()) nothing else "`--generate` removes the generated $used"
+        return SchemaChange(used.isNotEmpty(), "table ${table.table} is left out now: ${table.reason}", means)
     }
 
     /** The changes as lines, the stops first. */
@@ -84,6 +105,8 @@ internal object SchemaChanges {
         }
 
         private fun key() {
+            // A table that is left out need not have its key in the report.
+            if (table.decision != ImportReport.IMPORT) return
             if (old.key?.column == table.key?.column && old.key?.databaseType == table.key?.databaseType) return
             val means = if (used.isEmpty()) nothing else "the generated $used addresses its records by the old key"
             add(used.isNotEmpty(), "key of ${table.table} changed from ${named(old)} to ${named(table)}", means)

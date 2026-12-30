@@ -158,8 +158,14 @@ internal class DbAdopt(
         val text = workingDirectory.resolve("import/$module.import.json").readText()
         val report = ReportJson.read(text, "import/$module.import.json")
         val reading = ReadPlan(workingDirectory.resolve("import"), module)
-        val (schema, now) = reading.read(connection, kind, report.schema) { ReportJson.read(text, "import/$module.import.json") }
-        val changes = SchemaChanges.compare(report, now, generated = false)
+        // Only the tables that the module imports: another table that the schema got since is not a reason to refuse,
+        // and least of all the rollback.
+        val taken = report.tables.filter { it.decision == ImportReport.IMPORT }.map { it.table }
+        val (schema, now) =
+            reading.read(connection, kind, report.schema, only = taken) {
+                ReportJson.read(text, "import/$module.import.json")
+            }
+        val changes = SchemaChanges.compare(report, now, generated = false, importedOnly = true)
         if (changes.isNotEmpty()) {
             throw ImportException(
                 "the database changed since the import, so nothing is run; run eolent db import --module $module again:\n" +

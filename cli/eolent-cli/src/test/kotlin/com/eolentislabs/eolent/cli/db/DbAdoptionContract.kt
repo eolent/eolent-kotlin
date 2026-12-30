@@ -243,8 +243,11 @@ internal abstract class DbAdoptionContract {
         // Again: the statements see that everything is there.
         assertEquals(0, adopt("--apply"), run.output)
 
+        // A table that the module does not import is none of the script's business, the rollback's least of all.
+        execute(listOf("CREATE TABLE shop.brands (brand_id integer NOT NULL PRIMARY KEY, name varchar(50) NOT NULL)"))
         run.typed = null
         assertEquals(0, adopt("--rollback", "--apply", "--database", name), run.output)
+        execute(listOf("DROP TABLE shop.brands"))
         assertEquals(before, snapshot())
     }
 

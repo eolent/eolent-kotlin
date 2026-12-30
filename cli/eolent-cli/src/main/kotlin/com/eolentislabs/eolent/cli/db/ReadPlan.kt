@@ -23,13 +23,16 @@ internal class ReadPlan(
         driver: String? = null,
         chosen: List<String>? = null,
         description: ImportDescription? = null,
+        // `db adopt`: only these tables, those of them that are still there.
+        only: List<String>? = null,
         // The merge changes the earlier report it is given, so each plan reads it anew.
         previous: () -> ImportReport?,
     ): Pair<DbSchema, ImportReport> {
         val reader = readerFor(kind, connection, named)
         val schema = reader.read()
         schema.driver = driver
-        val input = { PlanInput(module, schema, chosen, previous(), description, earlier(schema)) }
+        val taken = chosen ?: only?.filter { name -> schema.tables.any { it.name == name } }
+        val input = { PlanInput(module, schema, taken, previous(), description, earlier(schema)) }
         // A first plan says which columns are asked about or declared; their rows without a target are then counted.
         reader.countMissingTargets(schema, DeclaredReferences.toCount(ImportPlanner.plan(input())))
         return schema to ImportPlanner.plan(input())
