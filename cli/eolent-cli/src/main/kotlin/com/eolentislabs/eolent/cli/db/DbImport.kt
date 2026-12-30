@@ -285,6 +285,6 @@ private fun nextStep(
 
         else -> {
             "`eolent db import --module $module --generate` writes the module; what is left to answer in " +
-                "import/$module.import.md is needed only to switch writing on or to name codes"
+                "import/$module.import.md is needed only to switch writing on, to name codes or to show a key as a number"
         }
     }

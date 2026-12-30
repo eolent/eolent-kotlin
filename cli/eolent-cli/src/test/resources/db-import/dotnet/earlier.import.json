@@ -307,7 +307,11 @@
         "column": "order_id",
         "type": "long",
         "databaseType": "bigint",
-        "generated": true
+        "generated": true,
+        "shown": {
+          "answer": null,
+          "property": "number"
+        }
       },
       "adoption": {
         "identifier": "add",

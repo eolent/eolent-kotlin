@@ -576,6 +576,70 @@ internal class ImportGenerator(
             """.trimMargin()
     }
 
+    // What q of the list searches: the text that names a record, its shown number, or the end of its id.
+    private fun search(
+        entity: GenEntity,
+        identifier: String,
+    ): String {
+        val text = entity.display?.takeIf { !it.column.number }?.let { "lower(${it.part.alias}.${it.column.member})" }
+        entity.number?.let { return numberSearch(it, text) }
+        if (text == null) return shortIdSearch(identifier)
+        return """
+            |        filter.searchText?.takeIf { it.isNotBlank() }?.let { text ->
+            |            // The escape character keeps % and _ of the text literal.
+            |            conditions += "$text like :search escape '!'"
+            |            val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            |            parameters["search"] = "%${'$'}literal%"
+            |        }
+            |
+            """.trimMargin()
+    }
+
+    // People use the key as a number: q is that number, as it is written, and never a part of one.
+    private fun numberSearch(
+        number: GenProperty,
+        text: String?,
+    ): String {
+        val key = "${number.part.alias}.${number.column.member}"
+        val parse = "text.trim().takeIf { digits -> digits.all { it in '0'..'9' } }?.to${number.column.type}OrNull()"
+        val start =
+            """
+            |        filter.searchText?.takeIf { it.isNotBlank() }?.let { text ->
+            |            // People use the key as a number: q is that number, as it is written.
+            |            val number = $parse
+            |
+            """.trimMargin()
+        val rest =
+            if (text == null) {
+                """
+                |            if (number == null) {
+                |                conditions += "1 = 0"
+                |            } else {
+                |                conditions += "$key = :number"
+                |                parameters["number"] = number
+                |            }
+                |        }
+                |
+                """.trimMargin()
+            } else {
+                """
+                |            // The escape character keeps % and _ of the text literal.
+                |            val byText = "$text like :search escape '!'"
+                |            val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+                |            parameters["search"] = "%${'$'}literal%"
+                |            if (number == null) {
+                |                conditions += byText
+                |            } else {
+                |                conditions += "(${'$'}byText or $key = :number)"
+                |                parameters["number"] = number
+                |            }
+                |        }
+                |
+                """.trimMargin()
+            }
+        return start + rest
+    }
+
     private fun jpaStore(entity: GenEntity): GenFile {
         val query = EntityQuery(entity)
         val stored = ImportListStore(entity)
@@ -589,19 +653,15 @@ internal class ImportGenerator(
         val toKey = if (root.keyType == "Int") "keys.map { it.toInt() }" else "keys"
         val fromKey = if (root.keyType == "Int") "(it[0] as Int).toLong()" else "it[0] as $key"
         val display =
-            entity.display?.let { "it.${backtick(it.name)}" + if (it.nullable) " ?: it.id.toString()" else "" } ?: "it.id.toString()"
-        val search =
-            entity.display?.let { property ->
-                """
-                |        filter.searchText?.takeIf { it.isNotBlank() }?.let { text ->
-                |            // The escape character keeps % and _ of the text literal.
-                |            conditions += "lower(${property.part.alias}.${property.column.member}) like :search escape '!'"
-                |            val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
-                |            parameters["search"] = "%${'$'}literal%"
-                |        }
-                |
-                """.trimMargin()
-            } ?: shortIdSearch("r.$identifier")
+            entity.display?.let {
+                val value = "it.${backtick(it.name)}"
+                when {
+                    it.column.number -> "$value.toString()"
+                    it.nullable -> "$value ?: it.id.toString()"
+                    else -> value
+                }
+            } ?: "it.id.toString()"
+        val search = search(entity, "r.$identifier")
         val body =
             """
             |/**

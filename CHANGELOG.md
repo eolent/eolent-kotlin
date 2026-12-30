@@ -11,6 +11,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 **Fixed:**
 - `eolent entity add --attachments` on an entity that exists without files adds them; it stopped with "exists with other content" on the web definition.
 
+**An imported module says what people look for (`eolent db import`):**
+- **A key that people use can be shown as a number** (hub ADR 0018, decision 21). Where a table's key is a whole number and no field names a record, the report asks (`tables[].key.shown`); after `yes` the record has a read-only property (`number`) that names it, is searched by `q` and can be sorted and filtered by. Without the answer the key stays on the server.
+- **It says when `sortBy` or `filterBy` names a reference to a table without an entity**, as a problem of the report.
+- **The columns of a list are chosen by what they say**: a code of the record, references with a name, codes and states, amounts, dates; `entities[].columns` sets them. A description is suggested to name a record before a code. A module generated before keeps its screens.
+
 **Lists of generated entities:**
 - **A list sorts and filters by what was asked for.** `entity add` and `module add` take `--sortable <field>` and `--filterable <field>` (or the field options `sortable` and `filterable`, also in the MCP tools). A list is now newest first; it sorts by `createdAt`, by the field that names a row when it is required, and by what was asked for, and filters by `id`, each reference, each field of values and what was asked for (a date, time or number with `gte`, `gt`, `lte` and `lt`). A sort has an index on (tenant, field, id); a filter has one for a reference and for a field asked for.
 - **`q` composes with the filters, the sort and the cursor**, so a search with more matches than a page is read to its end. No index serves "contains": `q` reads the tenant's rows.

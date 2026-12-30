@@ -217,11 +217,9 @@ internal class ImportTestGenerator(
             entity.properties.filter { it.part.optional }.joinToString("") {
                 "\n            assertNotNull(record[\"${it.name}\"])"
             }
-        val search =
-            entity.display
-                ?.let {
-                    "\n            assertEquals(1, page(\"$path?q=${sample(it.column.source, 2)}\").size)"
-                }.orEmpty()
+        // A number that people use is searched by the number itself: the rows of the test have the keys 1, 2 and so on.
+        val asked = if (entity.number != null) "2" else entity.display?.let { sample(it.column.source, 2) }
+        val search = asked?.let { "\n            assertEquals(1, page(\"$path?q=$it\").size)" }.orEmpty()
         // Dates and times without a zone arrive as the columns hold them, whatever zone the test runs in.
         val values =
             entity.properties.filter { !it.part.optional }.joinToString("") {

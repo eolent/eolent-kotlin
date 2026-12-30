@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.cli.db
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ImportPlannerTest {
@@ -57,5 +58,51 @@ class ImportPlannerTest {
 
             assertEquals(shown, report.entities.single().displayField, column)
         }
+    }
+
+    private fun table(
+        name: String,
+        vararg columns: Pair<String, String>,
+    ): DbTable {
+        val table = DbTable(name)
+        columns.forEach { (column, type) ->
+            val length = if (type == "varchar") 100 else null
+            table.columns += DbColumn(column, type, type, length = length, nullable = column in setOf("remark", "discount"))
+        }
+        table.primaryKey += "id"
+        return table
+    }
+
+    @Test
+    fun `a whole number key without a name is asked about, and the columns are chosen by what they say`() {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables += table("customers", "id" to "int4", "name" to "varchar")
+        val orders =
+            table(
+                "orders",
+                "id" to "int4",
+                "due_on" to "date",
+                "total" to "numeric",
+                "remark" to "text",
+                "discount" to "numeric",
+                "state" to "varchar",
+                "customer_id" to "int4",
+            )
+        orders.foreignKeys += DbForeignKey("fk", listOf("customer_id"), "shop", "customers", listOf("id"), true)
+        orders.column("state")!!.codes = listOf("N", "P")
+        schema.tables += orders
+
+        val report = ImportPlanner.plan(PlanInput("Sales", schema, null, null, null, emptyMap()))
+
+        assertNull(report.table("customers")!!.key!!.shown)
+        assertEquals(
+            "number",
+            report
+                .table("orders")!!
+                .key!!
+                .shown!!
+                .property,
+        )
+        assertEquals(listOf("customerId", "state", "total", "dueOn"), ImportListColumns.of(report, report.order()))
     }
 }

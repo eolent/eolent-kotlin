@@ -95,6 +95,7 @@ internal object ImportPlanner {
     // The reasons the reader itself gives for leaving a table or column out: they go when they no longer hold.
     private const val COLUMNS_FOR_A_PREFIX = 3
     private const val CODE_LENGTH = 3
+    private const val SHORT_TEXT = 255
 
     private const val NOT_CHOSEN = "not chosen (--tables)"
 
@@ -686,23 +687,32 @@ internal object ImportPlanner {
         entities: List<ReportEntity>,
     ): Boolean = column.references?.let { to -> to.module == null && entities.none { to.table in it.allTables() } } == true
 
-    // Said by the import, so that --generate does not stop on it: a reference to a table without an entity is either no
-    // property of the module, or the report has already left its column out as one to a table that is not imported.
-    private fun unreachableFilters(report: ImportReport): List<String> {
-        val entities = report.usable()
-        return entities.flatMap { entity ->
-            val columns = entity.allTables().flatMap { report.table(it)?.columns.orEmpty() }
-            entity.filterBy
-                .orEmpty()
-                .filter { name ->
-                    columns.any { it.property == name && unreachable(it, entities) } ||
-                        columns.any { it.use == "skip" && it.reason?.startsWith("foreign key to ") == true && named(it) == name }
-                }.map { "${entity.name}: filterBy names $it, which refers to a table without an entity: take it out" }
+    /**
+     * What a list is asked to be sorted or filtered by and cannot be: a reference to a table that no entity covers, for which
+     * the module has no property. [leftOut] are the columns the report has left out for that.
+     */
+    fun listedWithoutEntity(
+        report: ImportReport,
+        leftOut: Set<Pair<String, String>> = emptySet(),
+    ): List<String> {
+        val covered = report.entities.flatMap { it.allTables() }.toSet()
+        return report.usable().flatMap { entity ->
+            val tables = entity.allTables()
+            val without =
+                tables
+                    .flatMap { report.table(it)!!.columns }
+                    .filter { column ->
+                        column.use == REFERENCE && column.references?.let { it.module == null && it.table !in covered } == true
+                    }.mapNotNull { it.property }
+                    .toSet() + leftOut.filter { it.first in tables }.map { it.second }
+            listOf("sortBy" to entity.sortBy, "filterBy" to entity.filterBy).flatMap { (list, names) ->
+                names.orEmpty().filter { it in without }.map {
+                    "${entity.name}: $list names $it, which refers to a table without an entity: take it out of $list, " +
+                        "or give the table an entity"
+                }
+            }
         }
     }
-
-    // The property a reference column that was left out would have had.
-    private fun named(column: ReportColumn): String = Naming.camel(Naming.words(column.column))
 
     private fun pickList(
         previous: List<String>?,
@@ -720,14 +730,21 @@ internal object ImportPlanner {
                 // A code (a few values to choose from, or three letters) tells one record from another badly.
                 .filter { it.use == FIELD && it.type == "string" && it.codes == null && (it.length ?: Int.MAX_VALUE) > CODE_LENGTH }
         val named =
-            columns.find { it.property == "name" }
-                ?: columns.find { it.property == "title" }
-                ?: columns.find { it.property == "code" }
-                ?: columns.find { it.property!!.endsWith("Name") }
+            columns.find { it.property == "name" || it.property == "title" }
+                ?: columns.find { saysName(it.property!!) }
+                // A long or an empty description names a record badly.
+                ?: columns.find { !it.nullable && (it.length ?: Int.MAX_VALUE) <= SHORT_TEXT && describes(it.property!!) }
+                ?: columns.find { ImportListColumns.isCode(it.property!!) }
                 // Not a column that may be empty: a line with an empty remark could not be opened.
                 ?: columns.find { !it.nullable }
         return named?.property
     }
+
+    private fun saysName(property: String): Boolean = property.endsWith("Name") || property.startsWith("nome") || property.endsWith("Nome")
+
+    private fun describes(property: String): Boolean =
+        property == "label" || property.startsWith("descr") ||
+            listOf("Desc", "Description", "Descricao", "Label").any(property::endsWith)
 
     @Suppress("CyclomaticComplexMethod") // The rules as eolent-dotnet has them, so that a change of one is found in the same place.
     private fun describe(
@@ -893,6 +910,8 @@ internal object ImportPlanner {
         // The owner may decline the column; what is there already is read from the database and its marks, not from the
         // old report.
         if (was.adoption?.version == "absent" && table.adoption?.version == "add") table.adoption!!.version = "absent"
+
+        was.key?.shown?.let { table.key?.shown = it }
 
         // A table that is left out keeps what the owner answered, for when it is imported again.
         if (table.columns.isEmpty() && was.columns.isNotEmpty()) {
@@ -1070,12 +1089,13 @@ internal object ImportPlanner {
             .keys
             .forEach { root -> schema.rowsWithoutPart[root]?.let { report.table(root)!!.rowsWithoutPart = it } }
 
-        DeclaredReferences.settle(report, input)
+        val unheld = DeclaredReferences.settle(report, input)
+        ImportShownKeys.settle(report)
 
         problems += entityProblems(report)
+        problems += listedWithoutEntity(report, unheld)
         problems += keyCycles(report, auto, schema)
         problems += hiddenRows(report, schema)
-        problems += unreachableFilters(report)
         notes(report, schema)
         problems +=
             report.entities

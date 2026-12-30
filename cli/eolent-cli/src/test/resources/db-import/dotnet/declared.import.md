@@ -47,20 +47,20 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 
 ## Lists
 
-What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and reads every row to search a text.
 
-| Entity | Sorted by | Filtered by |
-|---|---|---|
-| Category | name | parentId |
-| Customer | fullName, createdAt |  |
-| Label |  |  |
-| Order |  | customerId, status |
-| PartyCompany | name | kind |
-| PartyCustomer | name | kind |
-| PartyPerson | name | kind |
-| PartySupplier | name | kind |
-| Party | name | kind |
-| Product | name | categoryId |
+| Entity | Columns | Sorted by | Filtered by |
+|---|---|---|---|
+| Category | parentId | name | parentId |
+| Customer | createdAt, email | fullName, createdAt |  |
+| Label | categoryId, mainId |  |  |
+| Order | customerId, orderedAt |  | customerId, status |
+| PartyCompany | kind, registeredOn, registrationNo | name | kind |
+| PartyCustomer | kind, creditLimit, registeredOn, priceLevel | name | kind |
+| PartyPerson | kind, registeredOn, birthDate | name | kind |
+| PartySupplier | kind, registeredOn, paymentDays | name | kind |
+| Party | kind, registeredOn | name | kind |
+| Product | categoryId, price, addedOn, sku | name | categoryId |
 
 No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
 

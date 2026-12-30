@@ -129,6 +129,8 @@ internal class ImportDescriptions(
             .put("operationPrefix", EntityNames.camel(names.kebab) + entity.plural)
         // What the report says names a row: the screens would otherwise pick a text field of their own, also one that may be empty.
         node.put("display", entity.display?.name ?: "id")
+        // The columns of the list after the one that names the record.
+        entity.columns.forEach(node.putArray("columns")::add)
         val fields = node.putArray("fields")
         for (property in entity.properties) {
             val source = property.column.source

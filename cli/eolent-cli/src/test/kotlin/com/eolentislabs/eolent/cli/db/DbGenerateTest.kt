@@ -271,6 +271,62 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `a key that people use is a read-only number that names the record and is searched`() {
+        answer()
+        change { report ->
+            report.tables
+                .single { it.table == "orders" }
+                .key!!
+                .shown = ReportShownKey("yes")
+        }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        val definition = read("modules/shop/entities/Order.json")
+        assertTrue("\"display\" : \"number\"" in definition, definition)
+        val store = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaOrderStore.kt")
+        assertTrue("r.key = :number" in store && "it.number.toString()" in store, store)
+        val controller = read("modules/shop/shop-api/src/main/kotlin/com/example/tickets/shop/api/OrdersController.kt")
+        assertTrue("ListFilter(\"number\"" in controller && "\"number\"" in controller.substringAfter("sortable = ["), controller)
+    }
+
+    @Test
+    fun `a wrong answer about a shown key is named`() {
+        answer()
+        listOf(
+            ReportShownKey("maybe") to "key.shown.answer is yes, no or null",
+            ReportShownKey("yes", "status") to "key.shown.property",
+            ReportShownKey("yes", "id") to "key.shown.property",
+        ).forEach { (shown, error) ->
+            change { report ->
+                report.tables
+                    .single { it.table == "orders" }
+                    .key!!
+                    .shown = shown
+            }
+
+            assertEquals(1, generate("--module", "Shop"), output)
+            assertTrue(error in output, output)
+        }
+    }
+
+    @Test
+    fun `the owner's columns are written in their order, and an unknown one is refused`() {
+        answer()
+        change { report -> report.entities.single { it.name == "Order" }.columns = listOf("status", "customerId") }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        val definition = read("modules/shop/entities/Order.json")
+        assertTrue("\"columns\" : [ \"status\", \"customerId\" ]" in definition, definition)
+
+        app.resolve("modules").toFile().deleteRecursively()
+        change { report -> report.entities.single { it.name == "Order" }.columns = listOf("colour") }
+        assertEquals(1, generate("--module", "Shop"), output)
+        assertTrue("columns names colour" in output, output)
+    }
+
+    @Test
     fun `the application's readiness test asks liveness afterwards`() {
         answer()
         put(

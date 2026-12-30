@@ -14,6 +14,7 @@ postgresql 18.7, schema `shop`. Written by `eolent db import`: do not edit this 
 - customers.created_at: is it the time of create (timestamp.confirmed: true or false)?
 - labels.category_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - labels.category_id: does it hold the key of a row of `categories`, without a foreign key that says so? Answer `declaredReference.answer` with yes or no. Rows that name no row of it: 1.
+- orders.order_id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
 - orders.customer_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - orders.status: name the codes new, paid, shipped
 - parties.name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
@@ -48,20 +49,20 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 
 ## Lists
 
-What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and reads every row to search a text.
 
-| Entity | Sorted by | Filtered by |
-|---|---|---|
-| Category | name | parentId |
-| Customer | fullName, createdAt |  |
-| Label |  |  |
-| Order |  | customerId, status |
-| PartyCompany | name | kind |
-| PartyCustomer | name | kind |
-| PartyPerson | name | kind |
-| PartySupplier | name | kind |
-| Party | name | kind |
-| Product | name | categoryId |
+| Entity | Columns | Sorted by | Filtered by |
+|---|---|---|---|
+| Category | parentId | name | parentId |
+| Customer | createdAt, email | fullName, createdAt |  |
+| Label | categoryId, main |  |  |
+| Order | customerId, status, orderedAt |  | customerId, status |
+| PartyCompany | kind, registeredOn, registrationNo | name | kind |
+| PartyCustomer | kind, creditLimit, registeredOn, priceLevel | name | kind |
+| PartyPerson | kind, registeredOn, birthDate | name | kind |
+| PartySupplier | kind, registeredOn, paymentDays | name | kind |
+| Party | kind, registeredOn | name | kind |
+| Product | categoryId, price, addedOn, sku | name | categoryId |
 
 No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
 

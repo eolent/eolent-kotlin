@@ -9,7 +9,10 @@ postgresql 18.7, schema `Odd Schema`. Written by `eolent db import`: do not edit
 - `compatibility.ormDropsUnknownColumns` (safe or breaks): Does the other application's ORM compare its model with the database and drop or refuse columns it does not know (schema update, push or validate at deploy)?
 - `compatibility.copiesByPosition` (safe or breaks): Does any report, ETL job or replication copy these tables by column position or with a fixed column list?
 - `compatibility.triggers` (safe or breaks): Are there triggers on these tables that filling the new column would fire with an effect that matters?
+- tbl_check.id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
 - tbl_check.kind: name the codes a, b
+- tbl_marked.id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
+- tbl_members.member_id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
 - tbl_Äpfel.Größe: name the codes x
 - tbl_Äpfel.c: name the codes b
 - tbl_Äpfel.createdat: is it the time of create (timestamp.confirmed: true or false)?
@@ -29,14 +32,14 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 
 ## Lists
 
-What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and reads every row to search a text.
 
-| Entity | Sorted by | Filtered by |
-|---|---|---|
-| Check |  | kind |
-| Marked |  |  |
-| Member |  | appleId, codeId |
-| ÄPfel |  | grÖßE, c |
+| Entity | Columns | Sorted by | Filtered by |
+|---|---|---|---|
+| Check | kind, x |  | kind |
+| Marked |  |  |  |
+| Member |  |  | appleId, codeId |
+| ÄPfel | grÖßE, c, amount, createdAt |  | grÖßE, c |
 
 No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
 
