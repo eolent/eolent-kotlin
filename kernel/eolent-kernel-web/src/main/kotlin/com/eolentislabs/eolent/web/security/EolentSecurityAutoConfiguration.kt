@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.web.security
 
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.access.BoundCreatePermissions
 import com.eolentislabs.eolent.kernel.access.DepartmentMembership
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
@@ -17,6 +18,7 @@ import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.manifest.ManifestEvent
 import com.eolentislabs.eolent.kernel.manifest.ManifestRecordAccess
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.tenancy.BoundTenantProvider
 import com.eolentislabs.eolent.kernel.tenancy.BuiltInTenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
@@ -128,8 +130,15 @@ public class EolentSecurityAutoConfiguration {
         modules: ModuleSet,
         grants: ObjectProvider<RoleGrants>,
         properties: EolentProperties,
+        boundTenants: ObjectProvider<BoundTenantProvider>,
     ): AccessEvaluator =
-        AccessEvaluator(modules.permissions, grants.getIfAvailable { NO_GRANTS }, properties.access.hostPrincipalsMayHoldTenantPermissions)
+        AccessEvaluator(
+            modules.permissions,
+            grants.getIfAvailable { NO_GRANTS },
+            properties.access.hostPrincipalsMayHoldTenantPermissions,
+            // Without a provider (no data layer) no tenant is the bound one, so such a create is refused everywhere.
+            BoundCreatePermissions(modules) { boundTenants.ifAvailable?.boundTenant(it) },
+        )
 
     /** The handlers marked with [EolentOperation] are checked against the manifests at startup. */
     @Bean

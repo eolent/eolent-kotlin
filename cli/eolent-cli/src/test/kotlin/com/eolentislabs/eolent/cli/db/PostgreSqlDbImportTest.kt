@@ -390,6 +390,14 @@ class PostgreSqlDbImportTest {
         import(limited)
         assertEquals(emptyList(), hidden())
 
+        // Hidden rows that refer to a category would be missing from the count.
+        sql(shop, "ALTER TABLE shop.categories DISABLE ROW LEVEL SECURITY", "ALTER TABLE shop.labels ENABLE ROW LEVEL SECURITY")
+        folder.resolve("import").toFile().deleteRecursively()
+        import(limited, "--schema", "shop")
+        assertNull(asked("category_id")!!.rowsWithoutTarget)
+        val low = "labels.category_id: row-level security may hide rows of labels"
+        assertTrue(run.report().risks.any { it.startsWith(low) }, run.report().risks.toString())
+
         // The owner of the tables sees every row.
         folder.resolve("import").toFile().deleteRecursively()
         import(shop, "--schema", "shop")
