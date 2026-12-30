@@ -7,11 +7,8 @@ import com.eolentislabs.eolent.cli.hosting.HostingEnvironment
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.sql.Connection
 import java.sql.SQLException
 import kotlin.io.path.exists
-import kotlin.io.path.isDirectory
-import kotlin.io.path.name
 import kotlin.io.path.readText
 
 /**
@@ -24,6 +21,7 @@ internal class DbImport(
     private val environment: HostingEnvironment,
 ) {
     private val steps = mutableListOf<ReportStep>()
+    private var stops = 0
 
     @Suppress("CyclomaticComplexMethod") // The checks of the command in the order of eolent-dotnet.
     fun run(): Report {
@@ -70,7 +68,14 @@ internal class DbImport(
             if (url.isNullOrEmpty()) throw ImportException("set the environment variable $variable to the connection string")
             val report = import(module!!, variable, url, provider)
             val next = nextStep(args.dryRun, module, report)
-            Report(COMMAND, ok = true, dryRun = args.dryRun, steps = steps, error = null, next = listOf(next))
+            val error =
+                if (stops == 0) {
+                    null
+                } else {
+                    "$stops change(s) of the database stop the generated code (import/$module.changes.md); the report and the " +
+                        "scripts are written. `eolent db import --module $module --generate` changes the files that nobody changed"
+                }
+            Report(COMMAND, ok = error == null, dryRun = args.dryRun, steps = steps, error = error, next = listOf(next))
         } catch (exception: ImportException) {
             failed(DbConnections.scrub(exception.message.orEmpty(), url))
         } catch (exception: SQLException) {
@@ -83,6 +88,29 @@ internal class DbImport(
         } catch (exception: ReflectiveOperationException) {
             failed("the MySQL driver could not be loaded (${exception.javaClass.simpleName})")
         }
+    }
+
+    // What changed: against the report the code was generated from when there is one, so that a stop is not forgotten by
+    // the next import; else against the earlier report. The number of stops.
+    private fun changes(
+        module: String,
+        earlier: String?,
+        report: ImportReport,
+    ): Int {
+        val recordFile = workingDirectory.resolve(GeneratedRecord.path(module))
+        val record = if (recordFile.exists()) GeneratedRecord.parse(recordFile.readText(), recordFile.toString()) else null
+        val baseline = record?.report() ?: earlier?.let { ReportJson.read(it, "the earlier report") } ?: return 0
+        val changes = SchemaChanges.compare(baseline, report, generated = record != null)
+        changes.sortedByDescending { it.stop }.forEach {
+            steps += ReportStep("change", it.what, if (it.stop) "stop" else "information", it.means)
+        }
+        val file = workingDirectory.resolve("import/$module.changes.md")
+        if (changes.isNotEmpty() || file.exists()) {
+            val since = if (record == null) "the import before" else "the import that the module was generated from"
+            val lines = if (changes.isEmpty()) "Nothing.\n" else SchemaChanges.lines(changes)
+            write(file, "# What changed in the database of the module $module\n\nSince $since.\n\n$lines")
+        }
+        return changes.count { it.stop }
     }
 
     private fun failed(error: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = steps, error = error)
@@ -123,27 +151,15 @@ internal class DbImport(
         // The merge changes the earlier report it is given, so each plan reads it anew.
         val before = previous?.let { ReportJson.write(it) }
         var loaded: String? = null
-        var schema: DbSchema? = null
-        val report =
+        val (found, report) =
             DbConnections.open(kind, url, workingDirectory, driver, { loaded = it }) { connection ->
-                val reader = readerFor(kind, connection, named)
-                val read = reader.read()
-                read.driver = loaded
-                schema = read
-                planCounted(reader, read) {
-                    PlanInput(
-                        module,
-                        read,
-                        chosen,
-                        before?.let { ReportJson.read(it, file.toString()) },
-                        description,
-                        earlier(folder, module, read),
-                    )
+                ReadPlan(folder, module).read(connection, kind, named, loaded, chosen, description) {
+                    before?.let { ReportJson.read(it, file.toString()) }
                 }
             } ?: throw ImportException(notUnderstood(variable, provider))
 
-        val found = schema!!
         ReferenceEnforcement.mark(report, found)
+        stops = changes(module, previous?.let { before }, report)
         write(file, ReportJson.write(report))
         write(folder.resolve("$module.import.md"), ImportMarkdown.render(report))
         writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
@@ -171,72 +187,9 @@ internal class DbImport(
         }
     }
 
-    private fun readerFor(
-        kind: DbKind,
-        connection: Connection,
-        named: String?,
-    ): SchemaReader =
-        when (kind) {
-            DbKind.POSTGRESQL -> {
-                PostgreSqlSchemaReader(connection, named ?: "public")
-            }
-
-            DbKind.MYSQL -> {
-                val database =
-                    named ?: DbConnections.database(connection)
-                        ?: throw ImportException("name the database in the connection string, or give --schema")
-                MySqlSchemaReader(connection, database)
-            }
-        }
-
-    // A first plan says which columns are asked about or declared; their rows without a target are then counted.
-    private fun planCounted(
-        reader: SchemaReader,
-        schema: DbSchema,
-        input: () -> PlanInput,
-    ): ImportReport {
-        reader.countMissingTargets(schema, DeclaredReferences.toCount(ImportPlanner.plan(input())))
-        return ImportPlanner.plan(input())
-    }
-
     private fun readDescription(path: Path): ImportDescription {
         if (!Files.isRegularFile(path)) throw ImportException("there is no file $path")
         return ReportJson.readDescription(path.readText(), path.toString())
-    }
-
-    /**
-     * The tables that the reports of other modules import from the same database, by their name in this schema
-     * (`schema.table` for another schema).
-     */
-    private fun earlier(
-        folder: Path,
-        module: String,
-        schema: DbSchema,
-    ): Map<String, EarlierTable> {
-        val tables = linkedMapOf<String, EarlierTable>()
-        if (!folder.isDirectory()) return tables
-        val files = Files.list(folder).use { all -> all.filter { it.name.endsWith(".import.json") }.toList() }
-        files.sortedBy { it.toString() }.forEach { file ->
-            val report = ReportJson.read(file.readText(), file.toString())
-            if (report.module == module || report.database != schema.kind.provider) return@forEach
-            report.tables.filter { it.decision == ImportReport.IMPORT }.forEach { table ->
-                val name = if (report.schema == schema.schema) table.table else report.schema + "." + table.table
-                tables.putIfAbsent(name, EarlierTable(report.module, entityOf(report, table.table)?.name, table.key?.column))
-            }
-        }
-        return tables
-    }
-
-    // The entity whose rows are exactly this table's: the one that ends there, or, for a root, the one over it alone or
-    // without a required part. A table without one is imported all the same, and cannot be referred to.
-    private fun entityOf(
-        report: ImportReport,
-        table: String,
-    ): ReportEntity? {
-        val usable = report.usable()
-        return usable.find { it.requiredParts.lastOrNull() == table }
-            ?: usable.find { it.root == table && it.rootOnly }
-            ?: usable.find { it.root == table && it.requiredParts.isEmpty() }
     }
 
     // The report is what the command is for and is made anew from the database and the answers, so it is written over.

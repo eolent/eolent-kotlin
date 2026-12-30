@@ -892,7 +892,7 @@ internal object ImportPlanner {
 
     private fun automatic(reason: String?): Boolean = reason != null && AUTOMATIC_REASONS.any(reason::startsWith)
 
-    @Suppress("ComplexCondition") // The rules as eolent-dotnet has them, so that a change of one is found in the same place.
+    @Suppress("ComplexCondition", "CyclomaticComplexMethod") // The rules as eolent-dotnet has them, in the same places.
     private fun mergeTable(
         was: ReportTable,
         proposed: ReportTable,
@@ -924,9 +924,13 @@ internal object ImportPlanner {
             val before = was.columns.find { it.column == column.column }
             val suggested = proposed.columns.find { it.column == column.column }
             if (before != null && suggested != null) {
-                refuse(table.table, before, suggested, was.key, column.column in generated)
+                // A column that the database has in another form now: an answer about the old one is not forced on it, and
+                // does not stop the import.
+                val another =
+                    before.databaseType != column.databaseType || before.nullable != column.nullable || before.default != column.default
+                if (!another) refuse(table.table, before, suggested, was.key, column.column in generated)
                 column.declaredReference = before.declaredReference
-                mergeColumn(before, suggested, column)
+                mergeColumn(before, suggested, column, another)
             }
         }
     }
@@ -961,11 +965,14 @@ internal object ImportPlanner {
         before: ReportColumn,
         suggested: ReportColumn,
         column: ReportColumn,
+        another: Boolean,
     ) {
+        val retyped = before.type != suggested.type
         // What the owner may change: leaving a column out, and making a field read-only or writable.
         val editable = setOf(FIELD, READ_ONLY)
         val leftOut = before.use == SKIP && suggested.use != SKIP && !automatic(before.reason)
-        if (leftOut || (before.use != suggested.use && before.use in editable && suggested.use in editable)) {
+        val chosenUse = before.use != suggested.use && before.use in editable && suggested.use in editable
+        if (leftOut || (chosenUse && !(another && suggested.use == READ_ONLY))) {
             column.use = before.use
             column.reason = before.reason
             column.property = before.property ?: column.property
@@ -979,7 +986,7 @@ internal object ImportPlanner {
 
         before.codes
             .orEmpty()
-            .filter { it.name != null }
+            .filter { it.name != null && !retyped }
             .forEach { code(column, it.value).name = it.name }
 
         val proposed = column.timestamp
@@ -987,7 +994,7 @@ internal object ImportPlanner {
         if (proposed != null && answered != null) {
             proposed.role = answered.role
             proposed.confirmed = answered.confirmed
-        } else if (answered?.confirmed == true) {
+        } else if (answered?.confirmed == true && !retyped) {
             column.timestamp = answered
         }
 
@@ -1050,11 +1057,42 @@ internal object ImportPlanner {
             }
         }
 
+        entities.forEach { entity ->
+            forget(previous, now, entity, auto.entities.find { same(it, entity) }?.displayField)
+        }
+
         val added =
             now.entities.filter { entity ->
                 entity.allTables().any { it !in known } && entities.none { same(it, entity) }
             }
         now.entities = (entities + added).toMutableList()
+    }
+
+    // The lists of an entity name properties: one whose column the database no longer has is taken out of them, or the
+    // report could not be generated from.
+    private fun forget(
+        previous: ImportReport,
+        now: ImportReport,
+        entity: ReportEntity,
+        display: String?,
+    ) {
+        // A table that is gone takes its entity out as a whole; its lists stay for when it is back.
+        if (entity.allTables().any { now.table(it) == null }) return
+
+        fun properties(report: ImportReport) =
+            entity
+                .allTables()
+                .flatMap { report.table(it)?.columns.orEmpty() }
+                .mapNotNull { it.property }
+                .toSet()
+
+        val gone = properties(previous) - properties(now)
+        if (gone.isEmpty()) return
+        entity.sortBy = entity.sortBy?.filter { it !in gone }
+        entity.filterBy = entity.filterBy?.filter { it !in gone }
+        entity.searchBy = entity.searchBy?.filter { it !in gone }
+        entity.columns = entity.columns?.filter { it !in gone }
+        if (entity.displayField in gone) entity.displayField = display
     }
 
     /** What follows from the answers: entities that lost a table, what stands against writing, the space, the grants and the risks. */

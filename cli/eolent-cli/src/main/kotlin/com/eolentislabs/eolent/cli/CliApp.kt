@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.DbAdopt
 import com.eolentislabs.eolent.cli.db.DbGenerate
 import com.eolentislabs.eolent.cli.db.DbImport
 import com.eolentislabs.eolent.cli.hosting.DeployCommand
@@ -101,6 +102,10 @@ class CliApp internal constructor(
 
             words == "db import" -> {
                 dbImport(args, workingDirectory)
+            }
+
+            words == "db adopt" -> {
+                DbAdopt(args, workingDirectory, hosting).run()
             }
 
             words == "module add" -> {
@@ -384,15 +389,23 @@ class CliApp internal constructor(
               db import --module <Name> [--provider postgresql|mysql] [--schema <schema>] [--connection <ENV_VARIABLE>]
                         [--tables a,b,c] [--describe <names.json>] [--driver <jar>]
                          Reads one schema of an existing database (on MySQL a schema is a database) and writes
-                         import/<Module>.import.json, the report a person answers, and import/<Module>.import.md. It never
-                         changes the database. The connection string is a JDBC URL in the
+                         import/<Module>.import.json, the report a person answers, and import/<Module>.import.md, and says what
+                         changed since the last time (import/<Module>.changes.md). It never changes the database. The connection string is a JDBC URL in the
                          environment variable EOLENT_DB_CONNECTION (or the one --connection names), never an argument.
                          MySQL needs the driver of a built application (found below the current folder, or --driver).
 
               db import --module <Name> --generate
                          Writes a module over the tables from the answered report (connects to nothing): read-only,
                          but create and change where the report switches writing on. It writes nothing while a
-                         question is open, and never rewrites a module.
+                         question is open. A second run writes what is new or changed (import/<Module>.generated.json says
+                         what was written): a file a person changed is never overwritten, it is named, with the difference
+                         in import/<Module>.patch.
+
+              db adopt --module <Name> [--rollback] [--apply [--database <name>]] [--connection <ENV_VARIABLE>] [--driver <jar>]
+                         Shows the adoption script of the module (or the rollback) with the server and the database it would
+                         run on; --apply runs it, after the name of the database is typed (--database <name> where there is
+                         no terminal). It refuses a database that changed since the import, and records what it ran in
+                         import/<Module>.applied.json.
 
               web add [--auth oidc|own|proxy]
                          The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
@@ -471,6 +484,8 @@ internal data class Args(
                 "--import",
                 "--no-import",
                 "--generate",
+                "--apply",
+                "--rollback",
             )
         private val knownOptions =
             setOf(

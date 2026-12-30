@@ -117,6 +117,9 @@ internal class FilePlan(
         files += Triple(path, content, steps.lastIndex)
     }
 
+    /** Every new file of this plan with what it writes there, in the order of the plan. */
+    fun contents(): Map<String, ByteArray> = files.filter { steps[it.third].status != "skipped" }.associate { it.first to it.second }
+
     /** The content this plan writes to [path], or null when it writes nothing there. */
     fun planned(path: String): ByteArray? = files.lastOrNull { it.first == path && steps[it.third].status != "skipped" }?.second
 

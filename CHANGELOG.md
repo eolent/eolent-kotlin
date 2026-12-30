@@ -5,6 +5,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**`eolent db import` again, `--generate` again and `eolent db adopt`:**
+- **A repeat of `eolent db import` after the database changed** keeps the answers that still fit and lists what changed (`import/<Module>.changes.md`): tables, columns, keys, references and unique constraints, each with what it means for the generated code. A change that breaks it, such as a removed column that a generated entity uses, is a stop: the command writes its files and ends with an error.
+- **A second `--generate`** writes what is new and changed. It records what it wrote (`import/<Module>.generated.json`, with a hash of each file): a file that a person changed is never overwritten, it is named, with the difference to make by hand in `import/<Module>.patch`. A module generated before this release has no record and is not touched.
+- **`eolent db adopt`** shows the adoption script, or with `--rollback` the other, with the server and the database; `--apply` runs it after the name of the database is typed (`--database <name>` without a terminal). It refuses a database that changed since the import, runs the rollback on PostgreSQL in one transaction, and records what it ran (`import/<Module>.applied.json`).
+
 **Documentation:**
 - **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
 

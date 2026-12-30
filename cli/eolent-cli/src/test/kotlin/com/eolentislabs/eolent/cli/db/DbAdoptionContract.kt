@@ -29,6 +29,12 @@ internal abstract class DbAdoptionContract {
 
     protected abstract fun connect(): Connection
 
+    /** The connection string of the shop. */
+    protected abstract fun connectionString(): String
+
+    /** What a command needs besides it (the MySQL driver). */
+    protected open val driverWords: List<String> = emptyList()
+
     /** The tables, columns, indexes and constraints as they are. */
     protected abstract fun snapshot(): List<String>
 
@@ -199,6 +205,115 @@ internal abstract class DbAdoptionContract {
         assertTrue(snapshot().any { index in it }, snapshot().toString())
         assertTrue(snapshot().none { "categories eolent_id " in it })
     }
+
+    private fun adopt(vararg words: String): Int =
+        run.command(connectionString(), listOf("db", "adopt", "--module", "Shop", "--connection", "SHOP_DB") + driverWords + words)
+
+    private fun databaseName(): String = if (provider == "mysql") "shop" else values("SELECT current_database()").single()
+
+    // The shop imported, with the owner's word that its application stands the adoption.
+    private fun imported() {
+        newShop()
+        import()
+        run.change { report -> report.compatibility.forEach { it.answer = "safe" } }
+        import()
+    }
+
+    @Test
+    fun `adopt shows what it would run and runs it only for the typed name`() {
+        imported()
+        val before = snapshot()
+        val name = databaseName()
+
+        assertEquals(0, adopt(), run.output)
+        assertTrue("Database: $name" in run.output, run.output)
+        assertTrue("nothing was run" in run.output, run.output)
+        assertEquals(1, adopt("--apply"), run.output)
+        assertTrue("--database" in run.output, run.output)
+        run.typed = "another"
+        assertEquals(1, adopt("--apply"), run.output)
+        assertEquals(1, adopt("--apply", "--database", "another"), run.output)
+        assertEquals(before, snapshot())
+        assertTrue(!run.path("Shop.applied.json").exists())
+
+        run.typed = name
+        assertEquals(0, adopt("--apply"), run.output)
+        assertAdopted(listOf("categories", "products"))
+        assertTrue("\"outcome\" : \"applied\"" in run.read("Shop.applied.json"), run.read("Shop.applied.json"))
+        // Again: the statements see that everything is there.
+        assertEquals(0, adopt("--apply"), run.output)
+
+        run.typed = null
+        assertEquals(0, adopt("--rollback", "--apply", "--database", name), run.output)
+        assertEquals(before, snapshot())
+    }
+
+    @Test
+    fun `adopt refuses an unanswered question, an edited script and a database that changed`() {
+        imported()
+        run.typed = databaseName()
+        val before = snapshot()
+        val script = "Shop.adopt.$provider.sql"
+        val text = run.read(script)
+
+        run.put(script, "$text\n-- step 999: one more\nDELETE FROM shop.order_lines;\n")
+        assertEquals(1, adopt("--apply"), run.output)
+        assertTrue("is not the script" in run.output, run.output)
+        run.put(script, text)
+
+        run.change { it.compatibility.first().answer = "breaks" }
+        assertEquals(1, adopt("--apply"), run.output)
+        assertTrue("[breaks]" in run.output, run.output)
+        run.change { it.compatibility.first().answer = "safe" }
+        assertEquals(before, snapshot())
+
+        execute(listOf("ALTER TABLE shop.products ADD note varchar(100) NULL"))
+        val changed = snapshot()
+        assertEquals(1, adopt("--apply"), run.output)
+        assertTrue("the database changed since the import" in run.output, run.output)
+        assertTrue("column products.note new" in run.output, run.output)
+        assertEquals(changed, snapshot())
+    }
+
+    @Test
+    fun `an import after the schema changed keeps the answers, says what changed and stops for generated code`() {
+        imported()
+        run.change { report ->
+            report.entities.single { it.root == "customers" }.name = "Buyer"
+            report.entities.single { it.root == "customers" }.sortBy = listOf("fullName")
+            report.table("orders")!!.decision = "skip"
+        }
+        import()
+        run.put("Shop.generated.json", GeneratedRecord(1, run.read()).toJson())
+        execute(
+            listOf(
+                "ALTER TABLE shop.products ADD note varchar(100) NULL",
+                "ALTER TABLE shop.customers DROP COLUMN full_name",
+            ),
+        )
+
+        repeat(2) {
+            assertEquals(
+                1,
+                run.command(
+                    connectionString(),
+                    listOf("db", "import", "--connection", "SHOP_DB", "--module", "Shop") + driverWords + schemaWords,
+                ),
+                run.output,
+            )
+            assertTrue("- STOP: column customers.full_name removed" in run.read("Shop.changes.md"), run.read("Shop.changes.md"))
+        }
+
+        assertTrue("column products.note new, nullable" in run.read("Shop.changes.md"))
+        val report = run.report()
+        val buyer = report.entities.single { it.root == "customers" }
+        assertEquals("Buyer", buyer.name)
+        assertTrue("fullName" !in buyer.sortBy.orEmpty() && buyer.displayField != "fullName")
+        assertEquals("skip", report.table("orders")!!.decision)
+        ImportModel.build(report)
+    }
+
+    private val schemaWords get() = if (provider == "mysql") emptyList() else listOf("--schema", "shop")
 
     private companion object {
         const val LOST_EVERY = 3
