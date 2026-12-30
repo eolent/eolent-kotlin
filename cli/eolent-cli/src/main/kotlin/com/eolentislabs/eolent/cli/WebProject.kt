@@ -462,9 +462,9 @@ internal class WebCommand(
         val login =
             listOf(
                 "write the login, POST /api/v1/login, in your application: your accounts and passwords, so it is yours to write. " +
-                    "$WEB/README.md says what the form sends and expects. In development it can answer a token of OwnTokenIssuer for a " +
-                    "user's principal id (eolent.identity.sign-in.principal-id-issuers); " +
-                    "a production host does not start with that setting",
+                    "$WEB/README.md says what the form sends and expects. It answers a token of OwnTokenIssuer with the account's " +
+                    "e-mail, and says it is verified only when it is: an invited person is bound by that address. " +
+                    "How: https://github.com/eolent/eolent-kotlin/blob/main/docs/own-sign-in.md",
             ).takeIf { auth == "own" }.orEmpty()
         val next =
             listOf(
