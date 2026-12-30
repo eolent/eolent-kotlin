@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Documentation:**
+- **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
+
 **Added:**
 - **Import: the kernel part (hub `spec/import.md`, ADR 0041).** A module makes an `ImportAction` bean and answers `POST /api/v1/<things>/actions/import` with `ImportEndpoints.run`: it supplies the reading and validation of a row and the ordinary create use case, how the key is looked up and how linked records are found by name; the kernel checks both permissions, the limit of rows (`eolent.import.max-rows`, default 5,000), reports every wrong row, creates all rows or none and records one `import` entry with `count`. A manifest entity may say `"import": true`; it then needs the tenant permission `Module.Plural.Import`. The command line does not generate an import yet. No migration and nothing to do on upgrade.
 - **New in the unit of work:** `UnitOfWork.runBatch` runs many use cases, each with its own unit of work, in one transaction that keeps all or nothing; `BatchRollback.register` undoes what a transaction cannot, and the files module uses it. `AuditTrail.recordImport` adds the entry of an import. `@EolentOperation` has `alsoRequires` and `dryRunUnkeyed`.
