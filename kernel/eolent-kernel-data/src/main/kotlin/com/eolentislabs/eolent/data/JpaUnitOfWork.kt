@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.data
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
@@ -265,6 +266,9 @@ public class JpaUnitOfWork(
         val managed: Collection<Any> = session.persistenceContextInternal.entitiesByKey.values
         val waiting = managed.filterIsInstance<RequiresNumber>().filter { it.numberSequenceKey != null }
         if (waiting.isEmpty()) return
+        check(!LoadScope.isActive) {
+            "A load assigns no number: a create takes the number of an old record from its row (hub spec/load.md section 9.5)."
+        }
         val counters = checkNotNull(sequences) { "An entity waits for a number, but the application has no sequences (JdbcSequences)." }
         for (entity in waiting.sortedBy { it.numberSequenceKey }) entity.assignNumber(counters.next(checkNotNull(entity.numberSequenceKey)))
     }

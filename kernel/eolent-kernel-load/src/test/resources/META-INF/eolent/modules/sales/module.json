@@ -1,0 +1,12 @@
+{
+  "manifestVersion": "0.2",
+  "name": "sales",
+  "version": "0.1.0",
+  "permissions": [],
+  "entities": [
+    { "name": "Customer", "softDelete": true, "sensitiveProperties": ["note"] },
+    { "name": "Invoice" }
+  ],
+  "events": [{ "name": "sales.customer.created", "direction": "publishes", "entity": "Customer" }],
+  "jobs": [{ "name": "Sales.Customers.Sync", "tenancy": "perTenant" }]
+}

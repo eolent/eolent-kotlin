@@ -1,0 +1,92 @@
+package com.eolentislabs.eolent.load
+
+import java.time.Instant
+
+/** What a run did. It holds legacy identifiers, which can be personal data: it is not for a log. */
+public data class LoadResult(
+    /** When the snapshot of the old system was taken. */
+    val readAt: Instant,
+    /** Whether the user of the old database can write it; a read-only user is recommended. */
+    val sourceUserCanWrite: Boolean,
+    /** The counts of each entry, in the order in which they were loaded. */
+    val entries: List<LoadEntryResult>,
+    /** The rows that were not written. */
+    val rejected: List<LoadRejection>,
+    /** What the run lists of the other rows, each with its code (section 12.3), such as `not-updatable`. */
+    val listed: List<LoadListed>,
+)
+
+/** The counts of one entry. [read] is the sum of the others. */
+public class LoadEntryResult internal constructor(
+    /** The entity, `Module.Entity`. */
+    public val entity: String,
+    /** The name of the entry in legacy identifiers. */
+    public val table: String,
+) {
+    /** The rows read. */
+    public var read: Int = 0
+        internal set
+
+    /** The records written. */
+    public var created: Int = 0
+        internal set
+
+    /** The rows that an earlier run loaded and that have not changed. */
+    public var unchanged: Int = 0
+        internal set
+
+    /** The rows whose record a second run brought up to date. */
+    public var updated: Int = 0
+        internal set
+
+    /** The rows whose record is kept as it is. */
+    public var kept: Int = 0
+        internal set
+
+    /** The rows whose record was deleted or purged in the application; it stays so. */
+    public var deleted: Int = 0
+        internal set
+
+    /** The rows whose record was erased; they are never loaded again. */
+    public var erased: Int = 0
+        internal set
+
+    /** The rows merged into the record of another row. */
+    public var merged: Int = 0
+        internal set
+
+    /** The rows that were not written. */
+    public var rejected: Int = 0
+        internal set
+
+    /** The rows that the conditions of the entry leave out. */
+    public var leftOut: Int = 0
+        internal set
+}
+
+/** One row that was not written. */
+public data class LoadRejection(
+    val entity: String,
+    /** The old row; null when it has no usable key. */
+    val legacyId: String?,
+    /** The field, when the reason is of one. */
+    val field: String?,
+    /** The reason, as a create would report it. */
+    val code: String,
+) {
+    /** Without the legacy identifier, which can be personal data. */
+    override fun toString(): String = "$entity ${field.orEmpty()} $code"
+}
+
+/** An old row the run lists. */
+public data class LoadListed(
+    val entity: String,
+    val legacyId: String,
+    /** Why it is listed. */
+    val code: String,
+    /** For `kept`: the old row changed too. */
+    val conflict: Boolean = false,
+) {
+    /** Without the legacy identifier, which can be personal data. */
+    override fun toString(): String = "$entity $code"
+}

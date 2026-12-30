@@ -23,8 +23,27 @@ dependencies {
     testRuntimeOnly("com.mysql:mysql-connector-j")
 }
 
-tasks.test {
+// The data contracts of this module run away from UTC, so that a value converted through the JVM's zone by mistake shows:
+// all of them east of it, and the date contract once more west of it.
+tasks.withType<Test>().configureEach {
     // The shared data contracts run on one database per run: -Peolent.db=postgres:18 (or mysql:9.7, ...). CI runs one job
     // per database of the matrix.
     systemProperty("eolent.db", providers.gradleProperty("eolent.db").getOrElse("postgres:18"))
+}
+
+val testWestOfUtc by tasks.registering(Test::class) {
+    description = "The date contract on a JVM west of UTC."
+    group = "verification"
+    testClassesDirs =
+        sourceSets.test
+            .get()
+            .output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter { includeTestsMatching("*.DateContractTest") }
+    systemProperty("user.timezone", "America/New_York")
+}
+
+tasks.test {
+    systemProperty("user.timezone", "Pacific/Auckland")
+    finalizedBy(testWestOfUtc)
 }
