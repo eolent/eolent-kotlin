@@ -5,11 +5,19 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /** What the supplier does with the next bookings. */
 enum class Behaviour { BOOK, REFUSE, TURN_AWAY, LOSE_THE_ANSWER, FAIL_AFTER_THE_WORK, NEVER_ARRIVES }
+
+/** An answer given to a question instead of the supplier's own. */
+class Scripted(
+    val status: Int,
+    val type: String = "application/json",
+    val body: String = "",
+)
 
 /** A supplier on a local port: it books one reference once, answers a question about a reference, and can misbehave. */
 class ScriptedSupplier : AutoCloseable {
@@ -19,6 +27,12 @@ class ScriptedSupplier : AutoCloseable {
 
     /** Runs once, after the next booking is made and before it is answered. */
     @Volatile var onBooked: (() -> Unit)? = null
+
+    /** Answers a question about a reference instead of the supplier, when it returns something. */
+    @Volatile var lookup: ((String) -> Scripted?)? = null
+
+    /** The references asked about, in order. */
+    val asked = ConcurrentLinkedQueue<String>()
 
     val bookings = ConcurrentHashMap<String, String>()
     val posts = AtomicInteger()
@@ -42,6 +56,8 @@ class ScriptedSupplier : AutoCloseable {
         mode = Behaviour.BOOK
         down = false
         onBooked = null
+        lookup = null
+        asked.clear()
         bookings.clear()
         posts.set(0)
         gets.set(0)
@@ -51,8 +67,13 @@ class ScriptedSupplier : AutoCloseable {
         // It answers and tells nothing, say with a credential that has run out: not the same as "no such booking".
         if (down) return answer(exchange, 403, null)
         gets.incrementAndGet()
-        val number = bookings[exchange.requestURI.path.substringAfterLast('/')]
-        answer(exchange, if (number == null) 404 else 200, number)
+        val reference = exchange.requestURI.path.substringAfterLast('/')
+        asked += reference
+        val scripted = lookup?.invoke(reference)
+        if (scripted != null) return send(exchange, scripted)
+        val number = bookings[reference]
+        if (number != null) return answer(exchange, 200, number)
+        send(exchange, Scripted(404, body = """{"code":"booking_not_found","reference":"$reference"}"""))
     }
 
     private fun booking(exchange: HttpExchange) {
@@ -92,11 +113,16 @@ class ScriptedSupplier : AutoCloseable {
         exchange: HttpExchange,
         status: Int,
         number: String?,
+    ) = send(exchange, Scripted(status, body = number?.let { "{\"number\":\"$it\"}" }.orEmpty()))
+
+    private fun send(
+        exchange: HttpExchange,
+        answer: Scripted,
     ) {
-        val body = number?.let { "{\"number\":\"$it\"}".toByteArray() }
-        if (body != null) exchange.responseHeaders.add("Content-Type", "application/json")
-        exchange.sendResponseHeaders(status, body?.size?.toLong() ?: -1)
-        body?.let(exchange.responseBody::write)
+        val body = answer.body.toByteArray()
+        if (body.isNotEmpty()) exchange.responseHeaders.add("Content-Type", answer.type)
+        exchange.sendResponseHeaders(answer.status, if (body.isEmpty()) -1 else body.size.toLong())
+        if (body.isNotEmpty()) exchange.responseBody.write(body)
     }
 
     override fun close() = server.stop(0)

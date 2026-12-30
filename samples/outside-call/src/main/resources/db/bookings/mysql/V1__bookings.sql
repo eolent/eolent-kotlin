@@ -8,7 +8,8 @@ create table bookings_booking (
     reference varchar(64),
     supplier_number varchar(64),
     sent_at datetime(6),
+    asked_at datetime(6),
     sending integer not null,
     reported_at datetime(6),
-    index ix_bookings_booking_in_flight (tenant_id, state, sent_at)
+    index ix_bookings_booking_in_flight (tenant_id, state, asked_at, id)
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;

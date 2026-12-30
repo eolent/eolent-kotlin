@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.samples.bookings
 
 import com.eolentislabs.eolent.http.EolentHttpClients
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.jobs.JobContext
 import com.eolentislabs.eolent.kernel.jobs.JobRegistration
 import com.eolentislabs.eolent.kernel.jobs.JobTrigger
@@ -11,9 +12,12 @@ import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -27,6 +31,7 @@ import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private class MovedClock(
@@ -50,6 +55,7 @@ private class ProcessStopped : RuntimeException()
  * that is confirmed at a supplier, with the cases that are easy to get wrong.
  */
 @SpringBootTest(classes = [BookingsApp::class])
+@ExtendWith(OutputCaptureExtension::class)
 class OutsideCallTest
     @Autowired
     constructor(
@@ -258,14 +264,125 @@ class OutsideCallTest
 
             clock.advance(SettleBookings.REPORT_AFTER)
             assertFailsWith<RuntimeException> { settle() }
+            clock.advance(SettleBookings.SETTLE_AFTER)
             assertFailsWith<RuntimeException> { settle() }
 
             assertEquals(BookingState.IN_FLIGHT, find(id).state)
             assertEquals(1, published().count { it == "bookings.booking.unsettled" })
 
             supplier.down = false
+            clock.advance(SettleBookings.SETTLE_AFTER)
             settle()
             assertEquals(BookingState.CONFIRMED, find(id).state)
+        }
+
+        // Bookings sent now and left in flight, without a call; their references.
+        private fun addSent(count: Int): Set<String> =
+            inTenant {
+                val bookings = List(count) { Booking(UUID.randomUUID(), "a room").apply { send(clock.now) } }
+                real.run { bookings.forEach(rows::add) }
+                bookings.map { checkNotNull(it.reference) }.toSet()
+            }
+
+        // In flight here and booked at the supplier: the answer to the booking was lost.
+        private fun sentAndBooked(): UUID {
+            val reference = addSent(1).single()
+            supplier.bookings[reference] = "S-${supplier.bookings.size + 1}"
+            return UUID.fromString(reference.removePrefix("BK-"))
+        }
+
+        @Test
+        fun `more bookings left unanswered than a page do not keep a later one from being settled`() {
+            val stuck = addSent(105)
+            supplier.lookup = { if (it in stuck) Scripted(403) else null }
+            clock.advance(Duration.ofSeconds(1))
+            val later = add()
+            supplier.mode = Behaviour.LOSE_THE_ANSWER
+            confirm(later)
+
+            clock.advance(SettleBookings.SETTLE_AFTER.plusSeconds(1))
+            assertFailsWith<PlatformException> { settle() }
+
+            assertEquals(BookingState.CONFIRMED, find(later).state)
+            assertEquals(106, supplier.asked.toSet().size)
+        }
+
+        @Test
+        fun `the next run asks first about the booking that was not asked about for the longest`() {
+            supplier.mode = Behaviour.LOSE_THE_ANSWER
+            supplier.lookup = { Scripted(403) }
+            val first = add()
+            confirm(first)
+            clock.advance(SettleBookings.SETTLE_AFTER)
+            val second = add()
+            confirm(second)
+
+            // The second is too young for this run, which asks about the first only.
+            clock.advance(Duration.ofSeconds(1))
+            assertFailsWith<PlatformException> { settle() }
+            val version = find(first).version
+            val entries = published()
+            clock.advance(SettleBookings.SETTLE_AFTER)
+            assertFailsWith<PlatformException> { settle() }
+
+            assertEquals(listOf("BK-$first", "BK-$second", "BK-$first"), supplier.asked.toList())
+            // Asking is not a change of the booking: no new version and no audit entry.
+            assertEquals(version, find(first).version)
+            assertEquals(entries, published())
+        }
+
+        @Test
+        fun `a 404 that does not say that the booking is missing leaves it in flight and is reported`(output: CapturedOutput) {
+            val bodies =
+                listOf(
+                    "",
+                    "<html>Not Found</html>",
+                    """{"code":"route_not_found"}""",
+                    """{"code":"booking_not_found","reference":"BK-another"}""",
+                )
+            for (body in bodies) {
+                jdbc.update("delete from eolent_outbox")
+                jdbc.update("delete from bookings_booking")
+                supplier.reset()
+                val id = UUID.fromString(addSent(1).single().removePrefix("BK-"))
+                supplier.lookup = { Scripted(404, body = body) }
+
+                clock.advance(SettleBookings.REPORT_AFTER.plusSeconds(1))
+                assertFailsWith<PlatformException>(body) { settle() }
+
+                assertEquals(BookingState.IN_FLIGHT, find(id).state, body)
+                assertEquals(1, published().count { it == "bookings.booking.unsettled" }, body)
+                assertTrue("Booking $id is still in flight: Refused, status 404" in output.all, body)
+            }
+        }
+
+        @Test
+        fun `an answer that cannot be read leaves that booking in flight and the others are settled`(output: CapturedOutput) {
+            val answers =
+                listOf(
+                    Scripted(200, "text/html", "<html>private words</html>"),
+                    Scripted(200, body = """{"number":"private words"""),
+                    Scripted(200, body = """{"name":"private words"}"""),
+                    Scripted(200, body = "null"),
+                    Scripted(200, "application/json; charset=private-words", """{"number":"S-9"}"""),
+                    Scripted(200),
+                )
+            for (answer in answers) {
+                jdbc.update("delete from bookings_booking")
+                supplier.reset()
+                val broken = sentAndBooked()
+                clock.advance(Duration.ofSeconds(1))
+                val fine = sentAndBooked()
+                supplier.lookup = { if (it == "BK-$broken") answer else null }
+
+                clock.advance(SettleBookings.SETTLE_AFTER.plusSeconds(1))
+                assertFailsWith<PlatformException>(answer.body) { settle() }
+
+                assertEquals(BookingState.IN_FLIGHT, find(broken).state, answer.body)
+                assertEquals(BookingState.CONFIRMED, find(fine).state, answer.body)
+                assertTrue("Booking $broken is still in flight" in output.all, answer.body)
+            }
+            assertFalse("private words" in output.all)
         }
 
         @Test

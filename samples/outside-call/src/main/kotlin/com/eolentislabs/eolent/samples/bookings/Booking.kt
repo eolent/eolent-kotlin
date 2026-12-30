@@ -51,6 +51,10 @@ open class Booking(
     @field:Column(name = "sent_at")
     open var sentAt: Instant? = null
 
+    /** When the settle job last asked about it; until then, when it was sent. The job takes the longest unasked first. */
+    @field:Column(name = "asked_at")
+    open var askedAt: Instant? = null
+
     /** Which sending this is, from 1: an answer counts only for the sending it was asked about. */
     @field:Column(nullable = false)
     open var sending: Int = 0
@@ -64,6 +68,7 @@ open class Booking(
         state = BookingState.IN_FLIGHT
         reference = reference ?: "BK-$id"
         sentAt = now
+        askedAt = now
         sending += 1
         reportedAt = null
     }

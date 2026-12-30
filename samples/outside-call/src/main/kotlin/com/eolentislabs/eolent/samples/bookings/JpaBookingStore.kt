@@ -12,16 +12,37 @@ class JpaBookingStore(
 
     override fun add(booking: Booking) = em.persist(booking)
 
-    override fun inFlightSince(
-        before: Instant,
+    // docs: begin paging
+    override fun inFlight(
+        sentBefore: Instant,
+        askedBefore: Instant,
+        after: Booking?,
         limit: Int,
-    ): List<Booking> =
+    ): List<Booking> {
+        val next = if (after == null) "" else " and (b.askedAt > :asked or (b.askedAt = :asked and b.id > :id))"
+        val query =
+            em
+                .createQuery(
+                    "select b from Booking b where b.state = :state and b.sentAt < :sent and b.askedAt < :before" +
+                        "$next order by b.askedAt, b.id",
+                    Booking::class.java,
+                ).setParameter("state", BookingState.IN_FLIGHT)
+                .setParameter("sent", sentBefore)
+                .setParameter("before", askedBefore)
+        if (after != null) query.setParameter("asked", after.askedAt).setParameter("id", after.id)
+        return query.setMaxResults(limit).resultList
+    }
+
+    // One column, set in the database: no new version, so nobody's edit is refused for it.
+    override fun markAsked(
+        id: UUID,
+        at: Instant,
+    ) {
         em
-            .createQuery(
-                "select b from Booking b where b.state = :state and b.sentAt < :before order by b.sentAt",
-                Booking::class.java,
-            ).setParameter("state", BookingState.IN_FLIGHT)
-            .setParameter("before", before)
-            .setMaxResults(limit)
-            .resultList
+            .createQuery("update Booking b set b.askedAt = :at where b.id = :id")
+            .setParameter("at", at)
+            .setParameter("id", id)
+            .executeUpdate()
+    }
+    // docs: end paging
 }
