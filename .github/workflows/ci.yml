@@ -97,6 +97,10 @@ jobs:
     # and runs the command line on it: java-home, eolent new, an MCP initialize round-trip with the launcher killed hard
     # afterwards (no command line may be left), and on Linux eolent migrations apply, whose ./gradlew runs on JDK 25 too.
     runs-on: ${{ matrix.os }}
+    # The macOS runner is often cancelled by the hosted pool (about half of the recent runs), which says nothing about the
+    # launcher: the leg still runs and shows its result, but it does not decide whether the commit is green. Linux and
+    # Windows do.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:

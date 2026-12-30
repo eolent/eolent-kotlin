@@ -1,4 +1,6 @@
 {
   "Shop.Orders.Closed.Title": "Objednávka je uzavřená",
-  "Shop.Orders.Closed.Detail": "Objednávka {number} je uzavřená."
+  "Shop.Orders.Closed.Detail": "Objednávka {number} je uzavřená.",
+  "Shop.Orders.Duplicate.Title": "Objednávka existuje",
+  "Shop.Orders.Duplicate.Detail": "Objednávka s tímto číslem existuje: {existingId}."
 }
