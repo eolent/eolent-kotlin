@@ -83,9 +83,6 @@ internal class SoftDeleteAdd(
         val migration = migration(plan, app, names, entity)
         plan.commit(COMMAND)?.let { return it }
         val (ran, screensError) = screens.convert()
-        if (screensError != null) {
-            return Report(COMMAND, ok = false, dryRun = args.dryRun, steps = plan.steps + ran, error = screensError)
-        }
         val next =
             if (again && plan.steps.all { it.status == "skipped" }) {
                 emptyList()
@@ -101,7 +98,9 @@ internal class SoftDeleteAdd(
                     screens.next(),
                 )
             }
-        return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps + ran, error = null, next = next)
+        // The code is written by now, also when the screens could not be changed: the migration is said all the same.
+        val steps = plan.steps + ran
+        return Report(COMMAND, ok = screensError == null, dryRun = args.dryRun, steps = steps, error = screensError, next = next)
     }
 
     // The web screens of the entity, if the application has a web project: they say what a delete does, so they change
