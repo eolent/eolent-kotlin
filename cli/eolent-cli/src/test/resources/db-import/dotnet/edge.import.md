@@ -12,6 +12,8 @@ postgresql 18.7, schema `Odd Schema`. Written by `eolent db import`: do not edit
 - tbl_check.kind: name the codes a, b
 - tbl_Äpfel.Größe: name the codes x
 - tbl_Äpfel.c: name the codes b
+- tbl_Äpfel.createdat: is it the time of create (timestamp.confirmed: true or false)?
+- tbl_Äpfel.updated_at: is it the time of change (timestamp.confirmed: true or false)?
 - tbl_Äpfel.ie_qty_nr: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 
 ## Entities
@@ -20,10 +22,10 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 
 | Entity | Tables | Writing | Delete | Shown by | Note |
 |---|---|---|---|---|---|
-| Check (Checks) | tbl_check | off | off | kind |  |
+| Check (Checks) | tbl_check | off | off |  |  |
 | Marked (Markeds) | tbl_marked | off | off |  |  |
 | Member (Members) | tbl_members | off | off | sku |  |
-| ÄPfel (ÄPfels) | tbl_Äpfel | off | off | c |  |
+| ÄPfel (ÄPfels) | tbl_Äpfel | off | off |  |  |
 
 ## Tables
 
@@ -123,10 +125,11 @@ An estimate of the disk space the fill needs beyond what the tables use now (the
 
 ## Grants
 
-Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script.
+Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script. Create it first, run these statements as a user that may grant them, then give the application that user: its own tables go into the schema `eolent`.
 
 ```sql
-CREATE SCHEMA eolent AUTHORIZATION eolent_app;
+CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;
+ALTER ROLE eolent_app SET search_path = eolent;
 GRANT USAGE ON SCHEMA "Odd Schema" TO eolent_app;
 GRANT SELECT ON "Odd Schema"."tbl_check" TO eolent_app;
 GRANT SELECT ON "Odd Schema"."tbl_marked" TO eolent_app;

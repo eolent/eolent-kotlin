@@ -105,6 +105,8 @@ internal class ReportKey(
     var type: String = "",
     var databaseType: String = "",
     var generated: Boolean = false,
+    /** The value the database gives is a default of the column, not an identity or AUTO_INCREMENT. */
+    var fromDefault: Boolean = false,
 )
 
 internal class ReportAdoption(
@@ -156,6 +158,8 @@ internal class ReportReference(
     /** Set when another module imported the table: the manifest then declares a dependency on it. */
     var module: String? = null,
     var entity: String? = null,
+    /** True when a foreign key that the database enforces holds it; without that the generated property is optional. */
+    var enforced: Boolean? = null,
 )
 
 internal class ReportCode(

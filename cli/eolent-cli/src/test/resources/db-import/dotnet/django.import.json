@@ -160,7 +160,8 @@
           "property": "partyId",
           "type": "guid",
           "references": {
-            "table": "directory_party"
+            "table": "directory_party",
+            "enforced": true
           },
           "required": {
             "answer": null,
@@ -503,7 +504,8 @@
     ]
   },
   "grants": [
-    "CREATE SCHEMA eolent AUTHORIZATION eolent_app;",
+    "CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;",
+    "ALTER ROLE eolent_app SET search_path = eolent;",
     "GRANT USAGE ON SCHEMA \"public\" TO eolent_app;",
     "GRANT SELECT ON \"public\".\"directory_address\" TO eolent_app;",
     "GRANT SELECT ON \"public\".\"directory_client\" TO eolent_app;",

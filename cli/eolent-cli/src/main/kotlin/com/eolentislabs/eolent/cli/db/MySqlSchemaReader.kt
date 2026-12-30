@@ -119,6 +119,7 @@ internal class MySqlSchemaReader(
                 comment = comment,
                 addedBy = AdoptionMarks.addedBy(name, comment),
             )
+        column.changesItself = "on update current_timestamp" in extra
         column.unsigned = "unsigned" in lower
         column.collation = collation
         column.maintained = (dataType == "timestamp" || dataType == "datetime") && MAINTAINED in extra

@@ -72,7 +72,7 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "status"
+      "displayField": null
     },
     {
       "name": "Buyer",
@@ -212,7 +212,8 @@
           "property": "parentId",
           "type": "guid",
           "references": {
-            "table": "categories"
+            "table": "categories",
+            "enforced": true
           }
         }
       ]
@@ -338,7 +339,8 @@
           "property": "customerId",
           "type": "guid",
           "references": {
-            "table": "customers"
+            "table": "customers",
+            "enforced": true
           },
           "required": {
             "answer": null,
@@ -728,7 +730,8 @@
           "property": "categoryId",
           "type": "guid",
           "references": {
-            "table": "categories"
+            "table": "categories",
+            "enforced": true
           },
           "required": {
             "answer": null,
@@ -786,7 +789,8 @@
     ]
   },
   "grants": [
-    "CREATE SCHEMA eolent AUTHORIZATION eolent_app;",
+    "CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;",
+    "ALTER ROLE eolent_app SET search_path = eolent;",
     "GRANT USAGE ON SCHEMA \"shop\" TO eolent_app;",
     "GRANT SELECT ON \"shop\".\"categories\" TO eolent_app;",
     "GRANT SELECT ON \"shop\".\"customers\" TO eolent_app;",

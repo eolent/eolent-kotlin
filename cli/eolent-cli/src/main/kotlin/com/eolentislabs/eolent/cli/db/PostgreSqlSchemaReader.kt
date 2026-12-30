@@ -138,9 +138,10 @@ internal class PostgreSqlSchemaReader(
             val target = row.getString(++index)
             val referenced = strings(row, ++index)
             val definition = row.getString(++index)
+            val validated = row.getBoolean(++index)
             when (type) {
                 "p" -> table.primaryKey += columns
-                "f" -> table.foreignKeys += DbForeignKey(name, columns, targetSchema, target, referenced)
+                "f" -> table.foreignKeys += DbForeignKey(name, columns, targetSchema, target, referenced, validated)
                 else -> table.checks += DbCheck(name, definition, columns)
             }
         }
@@ -200,7 +201,7 @@ internal class PostgreSqlSchemaReader(
               ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.o),
               fn.nspname, f.relname,
               ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.o),
-              pg_catalog.pg_get_constraintdef(k.oid)
+              pg_catalog.pg_get_constraintdef(k.oid), k.convalidated
             FROM pg_catalog.pg_constraint k
             JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
             LEFT JOIN pg_catalog.pg_class f ON f.oid = k.confrelid
