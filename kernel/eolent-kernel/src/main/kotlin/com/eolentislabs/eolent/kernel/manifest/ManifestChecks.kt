@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.kernel.manifest
 
+import com.eolentislabs.eolent.kernel.access.BoundCreatePermissions
 import com.eolentislabs.eolent.kernel.access.EveryonePermissions
 import com.eolentislabs.eolent.kernel.access.FeatureValueType
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
@@ -30,6 +31,7 @@ internal object ManifestChecks {
         checkPermissions(manifest, problems)
         checkOperations(manifest, problems)
         checkEveryoneWrites(manifest, problems)
+        checkBoundCreates(manifest, problems)
         checkAgentTools(manifest, problems)
         checkEntitiesAndEvents(manifest, options, problems)
         checkUi(manifest, problems)
@@ -437,6 +439,29 @@ private fun isOnCycle(
     var ancestor = byName[start]?.parent
     while (ancestor != null && ancestor in byName && seen.add(ancestor)) ancestor = byName.getValue(ancestor).parent
     return ancestor == start
+}
+
+// A permission is checked by its name alone, and one that creates boundTenant rows passes no check outside the bound
+// tenant: shared with an operation of another entity, or of none, it would take that one away too (spec/permissions.md
+// section 4).
+private fun checkBoundCreates(
+    manifest: ModuleManifest,
+    problems: MutableList<String>,
+) {
+    val others =
+        manifest.entities
+            .filterNot { it.boundTenant }
+            .map { it.name }
+            .toSet()
+    for (create in BoundCreatePermissions.creates(manifest)) {
+        val sharing = manifest.operations.filter { it.permission == create.permission }
+        for (other in sharing.filter { it.entity == null || it.entity in others }) {
+            val shared = "the permission ${create.permission} of ${create.operationId}, which creates boundTenant rows"
+            val of = other.entity?.let { " of entity $it" }.orEmpty()
+            problems += "operation ${other.operationId}$of has $shared and passes only in the bound " +
+                "tenant: give it a permission of its own"
+        }
+    }
 }
 
 private fun tenancyName(tenancy: ManifestTenancy): String = if (tenancy == ManifestTenancy.NONE) "none" else "tenantScoped"
