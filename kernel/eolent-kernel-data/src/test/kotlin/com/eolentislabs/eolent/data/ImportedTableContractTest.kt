@@ -5,7 +5,10 @@ import com.eolentislabs.eolent.data.contract.ContractDatabase
 import com.eolentislabs.eolent.data.contract.ContractItem
 import com.eolentislabs.eolent.data.contract.ContractItemStock
 import com.eolentislabs.eolent.data.contract.ShopModules
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.persistence.RowVersions
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.BoundTenantProvider
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
@@ -14,8 +17,11 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
 import jakarta.persistence.EntityManager
 import jakarta.persistence.EntityManagerFactory
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.transaction.support.TransactionTemplate
@@ -24,6 +30,7 @@ import javax.sql.DataSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -34,6 +41,7 @@ private const val BOUND = "aaaaaaaa-0000-4000-8000-000000000001"
 
 /** The data layer over tables that another application made and writes (hub ADR 0018): every database of the CI matrix runs it. */
 @SpringBootTest(classes = [ContractApp::class, ShopModules::class], properties = ["eolent.bound-tenants.shop=$BOUND"])
+@ExtendWith(OutputCaptureExtension::class)
 class ImportedTableContractTest
     @Autowired
     constructor(
@@ -42,6 +50,7 @@ class ImportedTableContractTest
         private val tx: TransactionTemplate,
         private val dataSource: DataSource,
         private val provider: BoundTenantProvider,
+        private val unitOfWork: UnitOfWork,
     ) {
         private val bound = UUID.fromString(BOUND)
 
@@ -57,9 +66,103 @@ class ImportedTableContractTest
             }
         }
 
+        private fun byOwner(statement: String) {
+            ContractDatabase.owner().use { connection -> connection.createStatement().use { it.execute(statement) } }
+        }
+
         private fun <T> inBound(block: () -> T): T? = TenantContext.inTenant(bound) { tx.execute { block().also { em.flush() } } }
 
         private fun item(name: String): ContractItem = inBound { ContractItem(name).also(em::persist) }!!
+
+        private fun refusal(work: () -> Unit): PlatformException =
+            assertFailsWith<PlatformException> { TenantContext.inTenant(bound) { unitOfWork.run { work() } } }
+
+        private fun names(): List<String> = inBound { em.createQuery("select i.name from ContractItem i", String::class.java).resultList }!!
+
+        // A trigger of the other application that rejects a row named `bad`; [deferred] raises at the commit (PostgreSQL only).
+        private fun <T> rejecting(
+            event: String,
+            deferred: Boolean = false,
+            test: () -> T,
+        ): T {
+            if (ContractDatabase.isMySql) {
+                byOwner(
+                    "create trigger reject_bad before $event on contract_item for each row " +
+                        "begin if new.name = 'bad' then signal sqlstate '45000' set message_text = 'bad is not a name'; end if; end",
+                )
+            } else {
+                elsewhere(
+                    "create or replace function reject_bad() returns trigger language plpgsql as " +
+                        "'begin if new.name = ''bad'' then raise exception ''% is not a name'', new.name; end if; return new; end'",
+                    if (deferred) {
+                        "create constraint trigger reject_bad after $event on contract_item deferrable initially deferred " +
+                            "for each row execute function reject_bad()"
+                    } else {
+                        "create trigger reject_bad before $event on contract_item for each row execute function reject_bad()"
+                    },
+                )
+            }
+            try {
+                return test()
+            } finally {
+                byOwner(if (ContractDatabase.isMySql) "drop trigger reject_bad" else "drop trigger reject_bad on contract_item")
+            }
+        }
+
+        @Test
+        fun `a rule of the other application refuses a write as 409 and nothing is written`(output: CapturedOutput) {
+            elsewhere("alter table contract_item add constraint contract_item_not_void check (name <> 'void')")
+            try {
+                val checked =
+                    refusal {
+                        em.persist(ContractItem("good"))
+                        em.persist(ContractItem("void"))
+                    }
+                assertEquals(PlatformErrors.REFUSED_BY_DATABASE, checked.type)
+                assertNull(checked.detail)
+                assertEquals(emptyList(), names())
+            } finally {
+                elsewhere(
+                    "alter table contract_item drop " +
+                        (if (ContractDatabase.isMySql) "check" else "constraint") + " contract_item_not_void",
+                )
+            }
+            rejecting("insert") {
+                assertEquals(PlatformErrors.REFUSED_BY_DATABASE, refusal { em.persist(ContractItem("bad")) }.type)
+            }
+            val key = item("tea").key!!
+            rejecting("update") {
+                val changed = refusal { em.find(ContractItem::class.java, key).name = "bad" }
+                assertEquals(PlatformErrors.REFUSED_BY_DATABASE, changed.type)
+            }
+            assertEquals(listOf("tea"), names())
+            assertFalse("bad is not a name" in output.all, "the database's message is in the log")
+            assertTrue("SQLSTATE" in output.all)
+        }
+
+        @Test
+        fun `a deferred rule that refuses at the commit is a 409 too`() {
+            if (ContractDatabase.isMySql) return
+            rejecting("insert", deferred = true) {
+                assertEquals(PlatformErrors.REFUSED_BY_DATABASE, refusal { em.persist(ContractItem("bad")) }.type)
+            }
+            assertEquals(emptyList(), names())
+        }
+
+        @Test
+        fun `a refusal by a table of the application's own stays a fault`() {
+            val failure =
+                assertFails {
+                    TenantContext.inTenant(bound) {
+                        unitOfWork.run {
+                            em.persist(ContractItem("tea"))
+                            em.createNativeQuery("insert into eolent_outbox (id) values (null)").executeUpdate()
+                        }
+                    }
+                }
+            assertFalse(failure is PlatformException, failure.toString())
+            assertEquals(emptyList(), names())
+        }
 
         private fun rows(key: Int) = listOf(ImportedRow(ContractItem::class.java, key), ImportedRow(ContractItemStock::class.java, key))
 
