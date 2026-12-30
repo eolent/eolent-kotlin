@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.DbImport
 import com.eolentislabs.eolent.cli.hosting.DeployCommand
 import com.eolentislabs.eolent.cli.hosting.DeployOptions
 import com.eolentislabs.eolent.cli.hosting.HostingEnvironment
@@ -87,6 +88,10 @@ class CliApp internal constructor(
 
             args.positional.first() == "new" -> {
                 NewApplication(args, workingDirectory).run()
+            }
+
+            words == "db import" -> {
+                DbImport(args, workingDirectory, hosting).run()
             }
 
             words == "module add" -> {
@@ -363,6 +368,14 @@ class CliApp internal constructor(
                          Applies the migrations to the development database (or DB_URL, DB_USER, DB_PASSWORD) through the
                          application's ./gradlew eolentMigrate, and stops before the host serves anything.
 
+              db import --module <Name> [--provider postgresql|mysql] [--schema <schema>] [--connection <ENV_VARIABLE>]
+                        [--tables a,b,c] [--describe <names.json>] [--driver <jar>]
+                         Reads one schema of an existing database (on MySQL a schema is a database) and writes
+                         import/<Module>.import.json, the report a person answers, and import/<Module>.import.md. It never
+                         changes the database, and it generates no module yet. The connection string is a JDBC URL in the
+                         environment variable EOLENT_DB_CONNECTION (or the one --connection names), never an argument.
+                         MySQL needs the driver of a built application (found below the current folder, or --driver).
+
               web add [--auth oidc|own|proxy]
                          The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
                          pointed at the host on port 8081. --auth proxy: behind your proxy, which signs people in and adds
@@ -465,6 +478,12 @@ internal data class Args(
                 "--request",
                 "--response",
                 "--owned",
+                "--connection",
+                "--provider",
+                "--schema",
+                "--tables",
+                "--describe",
+                "--driver",
                 "--app",
                 "--set",
                 "--secret",
