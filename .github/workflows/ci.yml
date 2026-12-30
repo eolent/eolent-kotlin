@@ -300,6 +300,8 @@ jobs:
         run: |
           java eolent/Eolent.java job add Cnb.Load --module Tracker --cron '0 6 * * 1-5' --time-zone Europe/Prague --calendar workingDays:CZ
           java eolent/Eolent.java job add Cleanup --module Tracker --tenancy host --no-run-permission
+          java eolent/Eolent.java job add Offers.Send --module Tracker --queue
+          jq -e '.jobs[] | select(.name == "Tracker.Offers.Send") | .queue' modules/tracker/tracker-api/src/main/resources/META-INF/eolent/modules/tracker/module.json
           java eolent/Eolent.java client add Svc --module Tracker --auth key
           java eolent/Eolent.java client add Octo --module Tracker --auth bearer --base-address https://api.example.com/octo
           java eolent/Eolent.java client add Bank --module Tracker --auth basic --base-address https://bank.example.com

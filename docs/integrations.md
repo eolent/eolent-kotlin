@@ -511,6 +511,8 @@ java eolent/Eolent.java action add Supply Supplier refresh-availability --respon
 
 `eolent job add <Name> --module <Module> [--cron "<5 fields>"] [--time-zone <IANA>] [--calendar <calendar>]` writes a job, its registration, its manifest entry and a test. The job is a loop over items: it checks for a cancel before each, goes on past a failed item and fails the run at the end, so one bad item does not stop the others. Start it by hand with `POST /api/v1/jobs/<name>/actions/run` and an `Idempotency-Key` header, and read the run at `GET /api/v1/job-runs/{jobRunId}` (a host job: `host-jobs` and `host-job-runs`). In development the `DEV TOKEN` the host prints holds the permissions (and in a `multi` application `DEV HOST TOKEN` the host ones); set the client's settings with it first (`PUT /api/v1/settings/<Module>.<Service>.BaseAddress`). A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
 
+With `--queue` the command writes a queued job (`spec/jobs.md` section 9), for work that follows a change: the manifest entry has `"queue": true` and a run permission, the class does one entry, identified by `context.key`, and the application layer of the module gets `eolent-jobs-contracts`. A use case adds an entry with `JobEntries.add(job, key)` inside its unit of work, so the entry is saved with the change or not at all; a person holding the run permission runs a failed entry again. It takes no schedule and no `host` tenancy.
+
 ```kotlin
 @Bean
 fun ratesLoad(rates: RatesService) = JobRegistration("Rates.Cnb.Load", EolentJob { context -> rates.loadFor(context.scheduledAt) })

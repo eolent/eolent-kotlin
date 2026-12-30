@@ -553,7 +553,9 @@ internal object ToolSpecs {
                     "(<Module>.HostJobs.Run for a host job) and a test that builds its JobContext; the jobs module is in the host " +
                     "from eolent new. The next steps name the run endpoint with its Idempotency-Key header and the endpoint that " +
                     "reads a run. Write the job's work in the class through the module's use cases, safe to run again for the " +
-                    "same occurrence.",
+                    "same occurrence. With queue, a queued job instead (spec/jobs.md section 9): code adds an entry with a key " +
+                    "in the unit of work of a change (JobEntries), each entry is one run of the class, with its own attempts, and " +
+                    "a person holding the run permission runs a failed entry, or all failed entries of the job, again.",
                 schema(
                     mapOf(
                         "module" to text(MODULE),
@@ -573,6 +575,13 @@ internal object ToolSpecs {
                                 "description" to "Declare the run permission so a person holding it can start the job.",
                                 "type" to "boolean",
                                 "default" to true,
+                            ),
+                        "queue" to
+                            mapOf(
+                                "description" to "A queued job: one run per entry that code adds, with a key. It takes no cron, " +
+                                    "timeZone or calendar, its tenancy is perTenant or boundTenant, and runPermission stays true.",
+                                "type" to "boolean",
+                                "default" to false,
                             ),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),

@@ -400,7 +400,10 @@ internal object Inputs {
                 listOf("baseAddress" to "--base-address", "auth" to "--auth", "header" to "--header")
             }
         val words = options.flatMap { (input, option) -> Arguments.text(arguments, input)?.let { listOf(option, it) }.orEmpty() }
-        return if (tool == "add_job" && arguments["runPermission"] == false) words + "--no-run-permission" else words
+        if (tool != "add_job") return words
+        val permission = if (arguments["runPermission"] == false) listOf("--no-run-permission") else emptyList()
+        val queue = if (arguments["queue"] == true) listOf("--queue") else emptyList()
+        return words + permission + queue
     }
 
     private val webAuths = setOf("oidc", "own", "proxy")
