@@ -85,7 +85,7 @@ internal object LoadUsers {
         if (records.firstOrNull() != HEADER) {
             throw LoadRefusedException("The users file does not begin with \"${HEADER.joinToString(",")}\"; it is left as it is.")
         }
-        for (record in records.drop(1)) {
+        for (record in records.drop(1).map { it.map(LoadCsv::unguard) }) {
             if (record.size != HEADER.size || lines.put(record[0], record) != null) {
                 throw LoadRefusedException(
                     "The users file has a line with another number of values, or two lines of one old user; it is left as it is.",
@@ -102,10 +102,7 @@ internal object LoadUsers {
     ) {
         val text = StringBuilder(LoadCsv.line(HEADER))
         for (row in rows) {
-            // The id and the user are read back, so they stay as they are.
-            text.append(
-                LoadCsv.line(row.mapIndexed { column, value -> if (column in SIGN_IN_NAME..EMAIL) LoadCsv.guard(value) else value }),
-            )
+            text.append(LoadCsv.line(row.map(LoadCsv::guard)))
         }
         val temporary = path.resolveSibling("${path.fileName}.new")
         Files.deleteIfExists(temporary)
