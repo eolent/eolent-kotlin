@@ -6,14 +6,14 @@ Settings marked **development** are for development, tests and samples: a host s
 
 ## Tokens: `eolent.jwt.*`
 
-The host verifies bearer tokens with one key source. With none set, every token is refused. An empty value counts as unset, for these and for `eolent.list.cursor-key`, except `eolent.jwt.audience`: set but empty next to `issuer-uri` or `jwk-set-uri`, it stops the start, so a forgotten audience never accepts tokens issued for another application.
+The host verifies bearer tokens with one key source. With none set, every token is refused. An empty value counts as unset, for these and for `eolent.list.cursor-key`, except `eolent.jwt.audience`: set but empty next to `issuer-uri` or `jwk-set-uri`, it stops the start, so a forgotten audience never accepts tokens issued for another application. An application that signs its users in itself sets `secret` and `audience`: [its own sign-in](own-sign-in.md).
 
 | Setting | Default | What |
 |---|---|---|
 | `eolent.jwt.issuer-uri` | none | the identity provider's issuer; its keys come from its discovery document, and a token's `iss` must equal it |
 | `eolent.jwt.jwk-set-uri` | none | the provider's key set, instead of `issuer-uri` (the issuer is then not checked) |
 | `eolent.jwt.secret` | none | a shared HS256 key of at least 32 bytes, for tokens the application signs itself (`OwnTokenIssuer`); never together with the two above |
-| `eolent.jwt.audience` | none | when set, a token must name it in `aud`. Recommended with a provider that issues tokens for other applications too |
+| `eolent.jwt.audience` | none | when set, a token must name it in `aud` (`OwnTokenIssuer` writes it). Recommended with a provider that issues tokens for other applications too |
 
 ## Tenancy: `eolent.tenancy.*`
 
