@@ -1,0 +1,12 @@
+{
+  "manifestVersion": "0.2",
+  "name": "bookings",
+  "version": "0.1.0",
+  "entities": [{ "name": "Booking" }],
+  "events": [
+    { "name": "bookings.booking.confirmed", "direction": "publishes", "entity": "Booking" },
+    { "name": "bookings.booking.refused", "direction": "publishes", "entity": "Booking" },
+    { "name": "bookings.booking.unsettled", "direction": "publishes", "entity": "Booking" }
+  ],
+  "jobs": [{ "name": "Bookings.Jobs.Settle", "tenancy": "perTenant", "schedule": { "cron": "*/5 * * * *" } }]
+}

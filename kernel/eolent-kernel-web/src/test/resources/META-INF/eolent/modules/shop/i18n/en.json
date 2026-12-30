@@ -1,4 +1,6 @@
 {
   "Shop.Orders.Closed.Title": "The order is closed",
-  "Shop.Orders.Closed.Detail": "Order {number} is closed."
+  "Shop.Orders.Closed.Detail": "Order {number} is closed.",
+  "Shop.Orders.Duplicate.Title": "The order exists",
+  "Shop.Orders.Duplicate.Detail": "An order with this number exists: {existingId}."
 }
