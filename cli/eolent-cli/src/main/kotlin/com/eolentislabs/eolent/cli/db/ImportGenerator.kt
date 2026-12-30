@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli.db
 
+import com.eolentislabs.eolent.cli.ApiNames
 import com.eolentislabs.eolent.cli.EntityField
 import com.eolentislabs.eolent.cli.EntityNames
 import com.eolentislabs.eolent.cli.ModuleNames
@@ -318,8 +319,8 @@ internal class ImportGenerator(
         )
 
     private fun controller(entity: GenEntity): GenFile {
-        val path = "/api/v1/${apiPath(entity.plural)}"
-        val id = idParam(entity.name)
+        val path = "/api/v1/${ApiNames.apiPath(entity.plural)}"
+        val id = ApiNames.idParam(entity.name)
         val operation = EntityNames.camel(kebab) + entity.plural
         val searchable = if (entity.display == null) "" else ", searchable = true"
         val search = if (entity.display == null) "null" else "request.search"
@@ -712,10 +713,6 @@ internal class ImportGenerator(
 
         private val TYPE_IMPORTS =
             listOf("java.math.BigDecimal", "java.time.Instant", "java.time.LocalDate", "java.time.LocalDateTime", "java.util.UUID")
-
-        fun apiPath(plural: String): String = EntityNames.words(plural).joinToString("-")
-
-        fun idParam(entity: String): String = entity.replaceFirstChar { it.lowercase() } + "Id"
 
         /** The class of a key in a lookup: every whole number is a `Long`, so a column of another module converts to it. */
         fun lookupKey(type: String): String = if (type == "Int") "Long" else type

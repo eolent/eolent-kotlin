@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli.db
 
+import com.eolentislabs.eolent.cli.ApiNames
 import com.eolentislabs.eolent.cli.EntityDefinitions
 import com.eolentislabs.eolent.cli.EntityNames
 import com.eolentislabs.eolent.cli.Manifests
@@ -45,10 +46,10 @@ internal class ImportDescriptions(
                 .put("tenancy", "boundTenant")
                 .put("auditing", true)
             val prefix = EntityNames.camel(names.kebab) + entity.plural
-            val path = "/api/v1/${ImportGenerator.apiPath(entity.plural)}"
+            val path = "/api/v1/${ApiNames.apiPath(entity.plural)}"
             listOf(
                 Triple("List", path, "The ${entity.plural}."),
-                Triple("Get", "$path/{${ImportGenerator.idParam(entity.name)}}", "One ${entity.name}."),
+                Triple("Get", "$path/{${ApiNames.idParam(entity.name)}}", "One ${entity.name}."),
             ).forEach { (suffix, at, about) ->
                 operations
                     .addObject()
@@ -71,8 +72,8 @@ internal class ImportDescriptions(
             .put("module", names.pascal)
             .put("entity", entity.name)
             .put("plural", entity.plural)
-            .put("apiPath", ImportGenerator.apiPath(entity.plural))
-            .put("idParam", ImportGenerator.idParam(entity.name))
+            .put("apiPath", ApiNames.apiPath(entity.plural))
+            .put("idParam", ApiNames.idParam(entity.name))
             .put("operationPrefix", EntityNames.camel(names.kebab) + entity.plural)
         // Without a text field that names a row, the screens show its identifier.
         if (entity.properties.none { it.type == "String" && it.column.source.codes == null }) node.put("display", "id")
@@ -136,8 +137,8 @@ internal class ImportDescriptions(
         return mapper
             .createObjectNode()
             .put("entity", reference.entity)
-            .put("apiPath", path ?: ImportGenerator.apiPath(plural))
-            .put("idParam", ImportGenerator.idParam(reference.entity))
+            .put("apiPath", path ?: ApiNames.apiPath(plural))
+            .put("idParam", ApiNames.idParam(reference.entity))
             .put("display", display ?: "name")
             .put("plural", plural)
     }

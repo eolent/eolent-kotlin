@@ -1,0 +1,92 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** A name of two words has a hyphen in its path (hub `spec/api-conventions.md` section 2); an entity that exists keeps its own. */
+class ApiNamesTest {
+    private val app = Files.createTempDirectory("eolent-names-test")
+    private val mapper = JsonMapper.builder().build()
+    private val runner = ToolRunner { _, _ -> error("nothing runs without --ui") }
+
+    init {
+        app.resolve("eolent.json").writeText("""{"stack":"kotlin","name":"Tickets","package":"com.example.tickets"}""")
+        val anchor = "// The modules of this application (eolent module add writes"
+        app.resolve("settings.gradle.kts").writeText("$anchor their includes below this line).\n")
+        app.resolve("build.gradle.kts").writeText("$anchor one line per module below this one).\n")
+    }
+
+    @AfterTest
+    fun clean() {
+        app.toFile().deleteRecursively()
+    }
+
+    private fun eolent(vararg args: String): Pair<Int, JsonNode> {
+        val out = ByteArrayOutputStream()
+        val code = CliApp(PrintStream(out), PrintStream(ByteArrayOutputStream()), runner).run(args.toList() + "--json", app)
+        return code to mapper.readTree(out.toString())
+    }
+
+    private fun ok(vararg args: String) {
+        val (code, report) = eolent(*args)
+        assertEquals(0, code, report.toString())
+    }
+
+    private val manifestFile = app.resolve("modules/tax/tax-api/src/main/resources/META-INF/eolent/modules/tax/module.json")
+
+    private fun paths() = mapper.readTree(manifestFile.readText())["operations"].toList().map { it["path"].asString() }
+
+    private fun sources(): List<Path> =
+        Files.walk(app).use { files ->
+            files.filter { it.isRegularFile() && (it.toString().endsWith(".kt") || it.toString().endsWith(".json")) }.toList()
+        }
+
+    @Test
+    fun `a word begins at a capital, and an abbreviation is one word, as in eolent-dotnet`() {
+        val plurals = listOf("Products", "PartyCustomers", "VATRates", "Line2Items", "VAT")
+        assertEquals(listOf("products", "party-customers", "vat-rates", "line2-items", "vat"), plurals.map(ApiNames::apiPath))
+        val entities = listOf("Product", "PartyCustomer", "VATRate", "VAT")
+        assertEquals(listOf("productId", "partyCustomerId", "vatRateId", "vatId"), entities.map(ApiNames::idParam))
+    }
+
+    @Test
+    fun `a new entity of two words has the hyphen and a camel case id`() {
+        ok("module", "add", "Tax", "--entity", "VATRate", "--delete")
+        assertTrue("/api/v1/vat-rates" in paths())
+        assertTrue("/api/v1/vat-rates/{vatRateId}" in paths())
+        val definition = mapper.readTree(app.resolve("modules/tax/entities/VATRate.json").readText())
+        assertEquals(listOf("vat-rates", "vatRateId"), listOf("apiPath", "idParam").map { definition[it].asString() })
+    }
+
+    @Test
+    fun `the commands on an entity of an earlier release take its path and its id from its own code`() {
+        ok("module", "add", "Tax", "--entity", "VATRate", "--delete", "--hard-delete")
+        // As an earlier release wrote it: every letter of the abbreviation a word of its own.
+        sources().forEach { file ->
+            val text = file.readText()
+            val old = text.replace("vat-rates", "v-a-t-rates").replace(Regex("\\bvatRate(?![a-z])"), "vATRate")
+            if (old != text) file.writeText(old)
+        }
+
+        ok("action", "add", "Tax", "VATRate", "approve")
+        ok("attachments", "add", "Tax", "VATRate")
+        ok("entity", "soft-delete", "Tax", "VATRate")
+
+        val item = "/api/v1/v-a-t-rates/{vATRateId}"
+        val expected = listOf("$item/actions/approve", "$item/files", "$item/actions/restore", "$item/actions/purge")
+        assertTrue(paths().containsAll(expected), paths().toString())
+        assertFalse(sources().any { "vat-rates" in it.readText() || "vatRateId" in it.readText() })
+    }
+}

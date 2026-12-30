@@ -450,7 +450,7 @@ internal class EntityAdd(
         val keyTaken = code.key?.takeIf { operations.create || operations.update }?.let { KeyErrors(module, entity, plural, it) }
         keyTaken?.let { Manifests.addError(manifest, it.code, it.description) }
         if (attachments) {
-            val path = EntityDefinitions.apiPath(plural)
+            val path = ApiNames.apiPath(plural)
             attachmentsNext =
                 Attachments.plan(
                     plan,
@@ -745,12 +745,12 @@ internal class EntityAdd(
         val table = tableOf(module, entity)
         return mapOf(
             "Entity" to entity,
-            "entity" to entity.replaceFirstChar { it.lowercase(Locale.ROOT) },
+            "entity" to ApiNames.variable(entity),
             "entityWords" to EntityNames.words(entity).joinToString(" "),
             "Plural" to plural,
             "plural" to plural.replaceFirstChar { it.lowercase(Locale.ROOT) },
             "pluralWords" to EntityNames.words(plural).joinToString(" "),
-            "path" to EntityNames.words(plural).joinToString("-"),
+            "path" to ApiNames.apiPath(plural),
             "operationPrefix" to EntityNames.camel(module.kebab) + plural,
             "table" to table,
             "MigrationVersion" to Migrations.version(workingDirectory, table).toString(),
@@ -936,8 +936,8 @@ internal object Manifests {
         if (sensitive.isNotEmpty()) sensitive.forEach(declared.putArray("sensitiveProperties")::add)
         addOnce(manifest.withArray("entities"), "name", declared)
         val prefix = EntityNames.camel(module.kebab) + plural
-        val path = "/api/v1/${EntityNames.words(plural).joinToString("-")}"
-        val item = "$path/{${entity.replaceFirstChar { it.lowercase(Locale.ROOT) }}Id}"
+        val path = "/api/v1/${ApiNames.apiPath(plural)}"
+        val item = "$path/{${ApiNames.idParam(entity)}}"
         val all =
             listOfNotNull(
                 listOf("List", "GET", path, "Read"),

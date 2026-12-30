@@ -337,7 +337,7 @@ internal class EntityCode(
     /** The fields of fixed values that a client writes. */
     val clientValueFields: List<EntityField> = clientFields.filter { it.values.isNotEmpty() }
 
-    private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
+    private val variable = ApiNames.variable(entity)
 
     /** What names a row. */
     val name = RowName(entity, fields, key)

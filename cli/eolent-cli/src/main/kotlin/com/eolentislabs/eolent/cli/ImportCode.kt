@@ -10,7 +10,7 @@ internal class ImportCode(
 ) {
     private val entity = shape.entity
     private val plural = shape.plural
-    private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
+    private val variable = ApiNames.variable(entity)
     private val words = EntityNames.words(entity).joinToString(" ")
 
     private fun named(link: ImportLink): String = "named" + link.text.replaceFirstChar { it.uppercase(Locale.ROOT) }

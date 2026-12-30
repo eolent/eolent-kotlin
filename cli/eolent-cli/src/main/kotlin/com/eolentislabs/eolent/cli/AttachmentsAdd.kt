@@ -92,7 +92,7 @@ internal object Attachments {
         writeManifest: Boolean = true,
         referredOf: (String) -> ReferredEntity,
     ): List<String> {
-        val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
+        val variable = ApiNames.variable(manifest, entity)
         val prefix = EntityNames.camel(module.kebab) + entity + "Files"
         val tests = ReferenceTests(referred, module.pkg, create = false, referredOf)
         val seeded = Isolation.seeded(module.app)
@@ -139,7 +139,7 @@ internal object Attachments {
         path: String,
         prefix: String,
     ) {
-        val item = "/api/v1/$path/{${entity.replaceFirstChar { it.lowercase(Locale.ROOT) }}Id}/files"
+        val item = "/api/v1/$path/{${ApiNames.variable(manifest, entity)}Id}/files"
         val read = "${module.pascal}.$plural.Read"
         val update = "${module.pascal}.$plural.Update"
         val operations = manifest.withArray("operations")

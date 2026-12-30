@@ -25,10 +25,6 @@ internal object EntityDefinitions {
         entity: String,
     ): String = "modules/${module.kebab}/entities/$entity.json"
 
-    fun apiPath(plural: String): String = EntityNames.words(plural).joinToString("-")
-
-    fun idParam(entity: String): String = entity.replaceFirstChar { it.lowercase(Locale.ROOT) } + "Id"
-
     /**
      * The definition, or the problem when a field refers to an entity whose definition is missing and [strict] (`--ui`,
      * whose picker needs the target's names). Without --ui a missing target (an entity made before definitions existed)
@@ -50,7 +46,7 @@ internal object EntityDefinitions {
             val target = field.reference!!
             val (apiPath, display, targetPlural) =
                 if (target == entity) {
-                    Triple(apiPath(plural), code.name.wire, plural)
+                    Triple(ApiNames.apiPath(plural), code.name.wire, plural)
                 } else {
                     other(module, manifest, target, strict, guessed) ?: return null to missing(module, target)
                 }
@@ -59,7 +55,7 @@ internal object EntityDefinitions {
                     .objectNode()
                     .put("entity", target)
                     .put("apiPath", apiPath)
-                    .put("idParam", idParam(target))
+                    .put("idParam", ApiNames.variable(manifest, target) + "Id")
                     .put("display", display)
                     .put("plural", targetPlural)
             // A reference to a lookup is a select of all its rows, ordered by sortOrder.
@@ -73,8 +69,8 @@ internal object EntityDefinitions {
                 .put("module", module.pascal)
                 .put("entity", entity)
                 .put("plural", plural)
-                .put("apiPath", apiPath(plural))
-                .put("idParam", idParam(entity))
+                .put("apiPath", ApiNames.apiPath(plural))
+                .put("idParam", ApiNames.idParam(entity))
                 .put("operationPrefix", EntityNames.camel(module.kebab) + plural)
         code.name.declareIn(definition)
         val array = definition.putArray("fields")
@@ -164,7 +160,7 @@ internal object EntityDefinitions {
             manifest["operations"]?.firstOrNull {
                 it["entity"]?.asString() == target && it["operationId"]?.asString().orEmpty().endsWith("List")
             }
-        return list?.get("path")?.asString()?.removePrefix("/api/v1/") ?: apiPath("${target}s")
+        return list?.get("path")?.asString()?.removePrefix("/api/v1/") ?: ApiNames.apiPath("${target}s")
     }
 
     fun text(definition: JsonNode): ByteArray =

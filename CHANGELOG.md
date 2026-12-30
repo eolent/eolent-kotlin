@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Documentation:**
+- **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
+
 **Added:**
 - **`eolent db import --generate`: a read-only module over the tables of another application (hub ADR 0017 and 0018)**, from the answered report, on PostgreSQL and MySQL. It writes nothing while a question is open and never rewrites a module; see the [README](README.md#the-generated-module). The web kit has the screen definitions; creating, changing and deleting are not generated yet. `@EolentImported` marks an operation `x-eolent-imported` in the OpenAPI description. The report gained `enforced` on a reference.
 - **`eolent db import`: a reference without a foreign key (hub ADR 0018, decision 19).** The report asks where a column's name and type suggest one, and the owner can declare it (`declaredReference`). A column that refers to a skipped table is left out with the reason, what could not be read of a skipped table does not block, the report says that row-level security limits the application's database user too, and a MySQL enum of a column that names a person does not list its values.
@@ -26,6 +29,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 - An entity no longer needs a text field (`eolent entity add`, `module add`, `add_entity`). A row is named by the first required text field a client writes, else by the first optional one (a field of fixed values only when there is no other); without a text field by the `--key` when it is a number, else by a short id, the last eight hexadecimal digits of its id. The list searches what names the row: a number key as text (and lists by it), a short id from four characters on (and lists newest first). An optional text field filters and searches but does not sort. The entity's definition says `display` (the key, or `id`) when there is no text field, which `@eolent/web` needs from the version this repository pins in `react-ref.txt`; its screens for such an entity come with the release after `0.2.0-alpha.20`.
 
 **Changed:**
+- **A name of two words has a hyphen in its path, an abbreviation being one word** (hub `spec/api-conventions.md` section 2): a new entity `VATRate` is at `/api/v1/vat-rates/{vatRateId}`; before it was `/api/v1/v-a-t-rates/{vATRateId}`. Names such as `PartyCustomer` already had the hyphen. An entity that exists keeps its path and its id, and the commands that add to it read them from its manifest.
 - A new entity whose code would not build (a name such as `String`, `Entity` or `Field`, or a name or plural that is a keyword of Kotlin) is refused before anything is written.
 - A generated `<Plural>.kt` has `validateCreate`. Running `entity add` again for an entity made by an earlier release stops on that file; `import add` adds the method itself.
 - A server field never names a row, so `name:string:required:server` is accepted next to a field a client writes. An entity whose fields are all server fields is refused.

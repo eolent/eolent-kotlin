@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli.db
 
+import com.eolentislabs.eolent.cli.ApiNames
 import com.eolentislabs.eolent.cli.Application
 import com.eolentislabs.eolent.cli.Isolation
 import com.eolentislabs.eolent.cli.ModuleNames
@@ -169,7 +170,7 @@ internal class ImportTestGenerator(
     }
 
     private fun entityTests(entity: GenEntity): String {
-        val path = "/api/v1/${ImportGenerator.apiPath(entity.plural)}"
+        val path = "/api/v1/${ApiNames.apiPath(entity.plural)}"
         val words = entity.name
         val tests = StringBuilder()
         val parts =

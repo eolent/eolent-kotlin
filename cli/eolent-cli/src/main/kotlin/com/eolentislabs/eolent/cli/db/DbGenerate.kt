@@ -21,6 +21,7 @@ import kotlin.io.path.readText
  * answered (hub ADR 0018). It connects to nothing. While the report has an open question it writes nothing, and a module
  * that exists is never rewritten.
  */
+@Suppress("TooManyFunctions") // One command: its checks, what it writes and what it says next.
 internal class DbGenerate(
     private val args: Args,
     private val workingDirectory: Path,
