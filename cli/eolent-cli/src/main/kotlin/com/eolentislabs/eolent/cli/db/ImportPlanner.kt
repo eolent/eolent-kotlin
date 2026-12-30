@@ -1017,6 +1017,31 @@ internal object ImportPlanner {
                     "${entity.optionalParts.joinToString(",") { it.table }}:${entity.rootOnly}"
             }.sorted()
 
+    // A list that the owner keeps, with those of the arrived references that the proposal of now lists.
+    private fun withArrived(
+        kept: List<String>?,
+        described: List<String>?,
+        arrived: List<String>,
+    ): List<String>? = kept?.let { list -> list + arrived.filter { described?.contains(it) == true && it !in list } }
+
+    // The references that this run brings: their table was not imported, or the column was no reference. A list that
+    // the owner keeps could not name them before, and a screen shows the records of another only where the list takes
+    // every reference.
+    private fun arrived(
+        previous: ImportReport,
+        now: ImportReport,
+        entity: ReportEntity,
+    ): List<String> =
+        entity.allTables().flatMap { table ->
+            now.table(table)?.columns.orEmpty().mapNotNull { column ->
+                val reference = column.references
+                if (column.use != "reference" || reference == null || reference.module != null) return@mapNotNull null
+                val before = previous.table(table)?.columns?.find { it.column == column.column }
+                val held = before?.use == "reference" && previous.table(reference.table)?.decision == IMPORT
+                column.property.takeIf { !held }
+            }
+        }
+
     private fun mergeEntities(
         previous: ImportReport,
         auto: ImportReport,
@@ -1049,6 +1074,7 @@ internal object ImportPlanner {
                 entity.displayField = pick(entity.displayField, proposed.displayField, described.displayField)
                 entity.sortBy = pickList(entity.sortBy, proposed.sortBy, described.sortBy)
                 entity.filterBy = pickList(entity.filterBy, proposed.filterBy, described.filterBy)
+                entity.filterBy = withArrived(entity.filterBy, described.filterBy, arrived(previous, now, entity))
                 entity.optionalParts.forEach { part ->
                     val before = described.optionalParts.find { it.table == part.table }
                     part.chosenBy = part.chosenBy ?: before?.chosenBy
