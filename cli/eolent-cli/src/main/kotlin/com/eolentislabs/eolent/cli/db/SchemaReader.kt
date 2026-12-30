@@ -40,8 +40,10 @@ internal abstract class SchemaReader(
         val table = result.tables.single { it.name == reference.table }
         val target = result.tables.single { it.name == reference.target }
         val name = "${reference.table}.${reference.column}"
-        if (tooLarge(table) || tooLarge(target)) {
-            val why = "too many rows to read through, so its rows that name no row of ${target.name} were not counted"
+        // Of a table whose policies hide rows, a hidden row would look like a missing one.
+        if (target.rowSecurity || tooLarge(table) || tooLarge(target)) {
+            val cause = if (target.rowSecurity) "row-level security may hide rows of ${target.name}" else "too many rows to read through"
+            val why = "$cause, so its rows that name no row of ${target.name} were not counted"
             result.unchecked += DbNote(table.name, "$name: $why")
             return
         }
