@@ -397,8 +397,9 @@ internal class WebCommand(
         val login =
             listOf(
                 "write the login, POST /api/v1/login, in your application: your accounts and passwords, so it is yours to write. " +
-                    "It answers {\"token\"} issued by OwnTokenIssuer for the person's principal id; list urn:eolent:own-token-issuer " +
-                    "in eolent.identity.sign-in.principal-id-issuers. $WEB/README.md says what the form sends and expects",
+                    "$WEB/README.md says what the form sends and expects. In development it can answer a token of OwnTokenIssuer for a " +
+                    "user's principal id (eolent.identity.sign-in.principal-id-issuers); " +
+                    "a production host does not start with that setting",
             ).takeIf { auth == "own" }.orEmpty()
         val next =
             listOf(
