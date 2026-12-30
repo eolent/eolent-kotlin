@@ -1,10 +1,12 @@
 package com.eolentislabs.eolent.data
 
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.persistence.DataReadiness
 import com.eolentislabs.eolent.kernel.tenancy.BoundTenantProvider
 import com.eolentislabs.eolent.kernel.tenancy.BoundTenants
 import com.eolentislabs.eolent.kernel.tenancy.ConfiguredBoundTenants
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
+import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import jakarta.persistence.EntityManagerFactory
 import org.hibernate.annotations.Filter
 import org.springframework.beans.factory.ObjectProvider
@@ -16,6 +18,7 @@ import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.core.env.Environment
+import javax.sql.DataSource
 
 /** What a module with `boundTenant` entities needs of the data layer (hub ADR 0017). */
 @AutoConfiguration(after = [HibernateJpaAutoConfiguration::class])
@@ -45,6 +48,23 @@ public class EolentBoundTenantAutoConfiguration {
             modules.ifAvailable { BoundTenants.require(it, provider) }
             factory.ifAvailable { requireBoundMappings(it) }
         }
+
+    /** `/health/ready` also asks that the bound tenants exist and that the bound tables are as their classes say. */
+    @Bean
+    public fun eolentBoundTableReadiness(
+        modules: ObjectProvider<ModuleSet>,
+        provider: BoundTenantProvider,
+        tenants: ObjectProvider<TenantDirectory>,
+        factory: ObjectProvider<EntityManagerFactory>,
+        dataSource: ObjectProvider<DataSource>,
+    ): DataReadiness =
+        BoundTableReadiness(
+            { modules.ifAvailable },
+            provider,
+            { tenants.ifAvailable },
+            { factory.ifAvailable },
+            { dataSource.ifUnique },
+        )
 }
 
 internal fun boundClasses(factory: EntityManagerFactory): List<Class<*>> =

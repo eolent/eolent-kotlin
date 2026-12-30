@@ -211,3 +211,14 @@ open class Product(
 ```
 
 The further tables of such a record are `BoundTenantEntity` classes too. In any other tenant the rows do not exist (empty lists, `404`), a write is `403`, and the permission of a `POST` on the entity's collection passes no check, the tenant administrator's included; `GET /api/v1/me/access` leaves it out there. That permission cannot be used by an operation of another kind of entity. Native SQL and plain JDBC are outside these checks.
+
+## Tables of another application
+
+An imported entity ([hub ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)) is a `BoundTenantEntity` over a table that the other application keeps writing. No migration covers it.
+
+- The table's own key is the `@Id`. The API identifier is a second attribute, `@ImportedIdentifier` on a column with `insertable = false, updatable = false` and `@Generated(event = [EventType.INSERT])`: the database gives it and nothing writes it.
+- The version is one the database keeps: `xmin` on PostgreSQL, a column that changes with every update on MySQL, mapped the same way with `event = [EventType.INSERT, EventType.UPDATE]`. `RowVersions.combine` makes one version of the record from the versions of all its rows.
+- A change locks the rows first (`ImportedRows.lock`, the root before the parts), compares the version of the rows the lock returns, then writes, all in one transaction.
+- `/health/ready` answers `503` while the bound tenant does not exist and, until it has passed once, while a table or column is missing, an index is invalid (PostgreSQL) or a row has no identifier.
+
+On MySQL, a plain read in a transaction can give the state from before another application's commit (`REPEATABLE READ`), so compare and change what `lock` returns, never an entity read before; and a lock on a key that has no row locks the gap around it, where PostgreSQL locks nothing.
