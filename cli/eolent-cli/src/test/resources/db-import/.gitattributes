@@ -1,0 +1,2 @@
+# Compared byte for byte, so a checkout on Windows keeps the line ends.
+* text eol=lf

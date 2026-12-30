@@ -184,7 +184,7 @@ class OutsideCallTest
 
         @Test
         fun `without an answer the booking stays in flight and nothing claims success`() {
-            for (behaviour in listOf(Behaviour.LOSE_THE_ANSWER, Behaviour.FAIL_AFTER_THE_WORK)) {
+            for (behaviour in listOf(Behaviour.LOSE_THE_ANSWER, Behaviour.FAIL_AFTER_THE_WORK, Behaviour.ANSWER_UNREADABLY)) {
                 supplier.reset()
                 jdbc.update("delete from eolent_outbox")
                 val id = add()
@@ -195,6 +195,10 @@ class OutsideCallTest
 
                 assertEquals(1, supplier.posts.get(), "$behaviour")
                 assertTrue(published().none { it.startsWith("bookings.") }, "$behaviour")
+
+                clock.advance(SettleBookings.SETTLE_AFTER.plusSeconds(1))
+                settle()
+                assertEquals(BookingState.CONFIRMED, find(id).state, "$behaviour")
             }
         }
 

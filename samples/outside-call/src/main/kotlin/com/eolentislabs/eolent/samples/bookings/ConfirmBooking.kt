@@ -45,6 +45,9 @@ class ConfirmBooking(
             } catch (failure: OutgoingCallFailure) {
                 failed = failure
                 answerOf(failure)
+            } catch (_: UnreadableAnswerException) {
+                // It answered "yes" in a way nobody can read: it probably has the booking, and the job asks for the number.
+                SupplierAnswer.Unknown
             }
         val settled = answers.record(id, booking.sending, answer)
         // Nothing was booked and the booking is open again: the caller gets the failure, a 503.

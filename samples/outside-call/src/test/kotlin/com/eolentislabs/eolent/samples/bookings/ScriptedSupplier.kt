@@ -10,7 +10,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /** What the supplier does with the next bookings. */
-enum class Behaviour { BOOK, REFUSE, TURN_AWAY, LOSE_THE_ANSWER, FAIL_AFTER_THE_WORK, NEVER_ARRIVES }
+enum class Behaviour { BOOK, REFUSE, TURN_AWAY, LOSE_THE_ANSWER, FAIL_AFTER_THE_WORK, ANSWER_UNREADABLY, NEVER_ARRIVES }
 
 /** An answer given to a question instead of the supplier's own. */
 class Scripted(
@@ -101,6 +101,10 @@ class ScriptedSupplier : AutoCloseable {
 
             Behaviour.FAIL_AFTER_THE_WORK -> {
                 answer(exchange, 502, null)
+            }
+
+            Behaviour.ANSWER_UNREADABLY -> {
+                send(exchange, Scripted(201, "text/html", "<html>thank you</html>"))
             }
 
             else -> {
