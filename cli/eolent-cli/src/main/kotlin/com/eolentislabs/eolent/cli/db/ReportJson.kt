@@ -266,6 +266,7 @@ internal object ReportJson {
                         put("type", it.type)
                         put("databaseType", it.databaseType)
                         put("generated", it.generated)
+                        putIfThere("fromDefault", it.fromDefault)
                     }
                 },
             )
@@ -500,7 +501,13 @@ internal object ReportJson {
             engine = node.textOrNull("engine"),
             key =
                 node.objectOrNull("key")?.let {
-                    ReportKey(it.text("column"), it.text("type"), it.text("databaseType"), it.boolean("generated"))
+                    ReportKey(
+                        it.text("column"),
+                        it.text("type"),
+                        it.text("databaseType"),
+                        it.boolean("generated"),
+                        it.boolean("fromDefault"),
+                    )
                 },
             adoption =
                 node.objectOrNull("adoption")?.let { ReportAdoption(it.text("identifier", "add"), it.text("version", "xmin")) },
