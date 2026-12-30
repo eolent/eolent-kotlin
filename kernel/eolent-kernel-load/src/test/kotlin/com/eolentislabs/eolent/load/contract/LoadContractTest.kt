@@ -107,6 +107,29 @@ class LoadContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a batch whose commit arrived before the connection was lost is not written again`() {
+        val whole = host()
+        val cut = host(extra = listOf(LosingCommits::class.java))
+        writeSample()
+        run(whole)
+        var creates = 0
+        // The commit of the second batch.
+        cut.switches.before = { _ -> if (++creates == 11) LostAnswer.armed.set(true) }
+        LostAnswer.lost.set(0)
+
+        assertThatThrownBy { run(cut) }.isInstanceOf(LoadFailedException::class.java)
+
+        assertThat(LostAnswer.lost.get()).isEqualTo(1)
+        cut.switches.before = null
+        val result = run(cut)
+        assertThat(result.rejected).isEmpty()
+        assertThat(result.entries.first().created).isEqualTo(CUSTOMERS - 20)
+        assertThat(cut.state()).isEqualTo(whole.state())
+        assertThat(cut.counted("Sales.Customer")).isEqualTo(CUSTOMERS)
+        assertThat(cut.counted("Sales.Invoice")).isEqualTo(INVOICES)
+    }
+
+    @Test
     fun `a cancelled run goes on and an emptied database gets the same ids`() {
         val host = host()
         val empty = host()
