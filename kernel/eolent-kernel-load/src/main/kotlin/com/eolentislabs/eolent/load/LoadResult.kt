@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.load
 
+import java.math.BigDecimal
 import java.time.Instant
+import java.util.UUID
 
 /** What a run did. It holds legacy identifiers, which can be personal data: it is not for a log. */
 public data class LoadResult(
@@ -14,6 +16,33 @@ public data class LoadResult(
     val rejected: List<LoadRejection>,
     /** What the run lists of the other rows, each with its code (section 12.3), such as `not-updatable`. */
     val listed: List<LoadListed>,
+    /** The records written that break a rule, have a value put in or have no owner (section 5.2). */
+    val marked: List<LoadMarked>,
+    /** How many values of the records this run wrote were changed by the rules of values (section 12.1). */
+    val changedValues: List<LoadChangedValue>,
+)
+
+/** A record written with a mark. */
+public data class LoadMarked(
+    val entity: String,
+    val legacyId: String,
+    val id: UUID,
+    /** The field, or empty when the mark is of the record. */
+    val field: String,
+    val code: String,
+) {
+    /** Without the legacy identifier, which can be personal data. */
+    override fun toString(): String = "$entity $id $field $code"
+}
+
+/** Values of one field that a rule changed: trimmed, blank or rounded. */
+public data class LoadChangedValue(
+    val entity: String,
+    val field: String,
+    val rule: String,
+    val count: Int,
+    /** For `rounded`: what was added to the values in all. */
+    val difference: BigDecimal,
 )
 
 /** The counts of one entry. [read] is the sum of the others. */
