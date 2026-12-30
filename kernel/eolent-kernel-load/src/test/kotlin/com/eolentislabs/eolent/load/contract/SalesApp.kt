@@ -410,9 +410,14 @@ open class SalesApp {
                 // What an ordinary create refuses and a load may keep; and a rule that no writer names.
                 if (request.total.signum() < 0) record.mark("Sales.Invoices.NegativeTotal", "total")
                 if (request.total > BigDecimal(1_000_000)) record.mark("Sales.Invoices.TooLarge", "total")
+                // Nothing to write; and a code that the writer does not name.
+                if (request.total.signum() == 0) {
+                    record.leaveOut(if (request.number == "INV-2") "Sales.Invoices.Empty" else "Sales.Invoices.NothingToBill")
+                }
                 sales.createInvoice(request)
             },
             mayMark = listOf("Sales.Invoices.NegativeTotal"),
+            mayLeaveOut = listOf("Sales.Invoices.NothingToBill"),
         )
 
     @Bean

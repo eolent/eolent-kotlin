@@ -27,6 +27,11 @@ public class LoadFailedException(
         internal set
 }
 
+// The writer left the row out: nothing is wrong with it, there is nothing to write (hub `spec/load.md` section 5.4).
+internal class LeftOutException(
+    val code: String,
+) : RuntimeException(code)
+
 internal object Codes {
     const val INVALID = "Eolent.Validation.Invalid"
     const val REQUIRED = "Eolent.Validation.Required"

@@ -13,6 +13,7 @@ public class LoadRecord(
     public val legacyId: String,
 ) {
     internal var mayMark: Set<String> = emptySet()
+    internal var mayLeaveOut: Set<String> = emptySet()
     internal var entities: Set<String> = emptySet()
     internal val marks = mutableListOf<Pair<String, String>>()
 
@@ -31,6 +32,18 @@ public class LoadRecord(
     }
 
     /**
+     * Leaves the row out: nothing is written, the row is counted as left out and listed with [code], and a later run asks
+     * again (hub `spec/load.md` section 5.4). For an old row for which there is nothing to write. It does not return. Only
+     * a code that the writer names in [LoadWriter.mayLeaveOut], in a create, leaves the row out: else the row is rejected
+     * with that code.
+     */
+    public fun leaveOut(code: String): Nothing {
+        require(code.isNotEmpty()) { "A row is left out by a code." }
+        if (code !in mayLeaveOut) throw LoadRowException(code)
+        throw LeftOutException(code)
+    }
+
+    /**
      * Whether the mapping of this load fills [entity], as a mapping names it (`Module.Entity`). A writer asks it where
      * what is true of its record depends on what else the old system gives.
      */
@@ -42,7 +55,7 @@ public class LoadRecord(
 
 /**
  * How a load writes one entity; a load program declares each as a bean. A module without a loading operation is loaded by
- * its ordinary create (hub `spec/load.md` section 5.3).
+ * its ordinary create (hub `spec/load.md` section 5.4).
  */
 public class LoadWriter<T : Any>(
     /** The manifest name of the module (`sales`). */
@@ -82,6 +95,8 @@ public class LoadWriter<T : Any>(
      * need no rule here.
      */
     public val unique: List<LoadUniqueRule> = emptyList(),
+    /** The codes of its module by which this writer's create may leave a row out ([LoadRecord.leaveOut]). */
+    public val mayLeaveOut: List<String> = emptyList(),
 ) {
     // What the request and the writer's own validation say, for a plan, which creates nothing.
     internal fun look(body: Any) {

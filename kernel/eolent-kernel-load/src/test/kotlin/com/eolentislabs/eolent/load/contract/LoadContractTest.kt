@@ -228,6 +228,29 @@ class LoadContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a row that the writer leaves out is listed, writes nothing and is asked again`() {
+        val host = host()
+        write("clients", clients())
+        val bills = bills(4)
+        bills.take(2).forEach {
+            it["net"] = 0
+            it["tax"] = "0"
+        }
+        write("bills", bills)
+
+        val first = run(host)
+        val second = run(host)
+
+        for (result in listOf(first, second)) {
+            assertThat(result.listed.map { "${it.legacyId} ${it.code}" }).containsExactly("oldshop:bills:1 Sales.Invoices.NothingToBill")
+            assertThat(result.rejected.map { it.code }).containsExactly("Sales.Invoices.Empty")
+            assertThat(result.entries[1].leftOut).isEqualTo(1)
+        }
+        assertThat(listOf(first.entries[1].created, second.entries[1].unchanged)).containsExactly(2, 2)
+        assertThat(host.count("sales_invoice")).isEqualTo(2)
+    }
+
+    @Test
     fun `a load writes into its tenant only and refers to nothing of another`() {
         val host = host()
         writeSample()

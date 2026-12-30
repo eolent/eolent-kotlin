@@ -508,6 +508,11 @@ internal class LoadRun(
                         report(entry, row)
                     }
 
+                    row.leftOut != null -> {
+                        result.leftOut++
+                        listed += LoadListed(entry.entity, checkNotNull(row.legacyId), checkNotNull(row.leftOut))
+                    }
+
                     // No reason: a person changed the record while the run was at work.
                     failed[row] == null -> {
                         keep(entry, result, row, "kept", conflict = true)
@@ -778,12 +783,25 @@ internal class LoadRun(
                     @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
                 ) {
                     if (!alone) throw failure
-                    failed[work.row] = if (work.known != null && isConflict(failure)) null else rejection(failure) ?: throw failure
+                    failed[work.row] = whyNotWritten(work, failure)
                 }
             }
             batch.item { save(written) }
             failed
         }
+
+    // Why a row that was written alone is not: the reason of a rejection, or null when it is no rejection (the writer
+    // left the row out, or a person changed the record). What stops the run is thrown.
+    private fun whyNotWritten(
+        work: Work,
+        failure: RuntimeException,
+    ): LoadRowException? {
+        if (failure is LeftOutException) {
+            work.row.leftOut = failure.code
+            return null
+        }
+        return if (work.known != null && isConflict(failure)) null else rejection(failure) ?: throw failure
+    }
 
     private fun save(written: Written) {
         context.store.insertAll(written.map)
@@ -819,6 +837,7 @@ internal class LoadRun(
     ): LoadRecord =
         LoadRecord(id, legacyId).also {
             it.mayMark = entry.writer.mayMark.toSet()
+            it.mayLeaveOut = entry.writer.mayLeaveOut.toSet()
             it.entities = entities
         }
 
