@@ -147,9 +147,11 @@ internal class DbImport(
                 }
             } ?: throw ImportException(notUnderstood(variable, provider))
 
+        val found = schema!!
+        ReferenceEnforcement.mark(report, found)
         write(file, ReportJson.write(report))
         write(folder.resolve("$module.import.md"), ImportMarkdown.render(report))
-        writeScripts(folder, module, kind, AdoptionScripts.generate(report, schema!!))
+        writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
     }
 
     private fun writeScripts(

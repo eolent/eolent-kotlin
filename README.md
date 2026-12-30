@@ -9,7 +9,7 @@ The Kotlin and Spring Boot implementation of [Eolent](https://github.com/eolent/
 - A kernel and the platform modules (identity, tenants, audit, localization) on Kotlin 2.4, Spring Boot 4.2 and JDK 25.
 - PostgreSQL and MySQL, both tested on every change.
 - The `eolent` command line and its MCP server: `eolent new`, `module add`, `entity add`, `import add`, `migrations`, `web add` and `web sync` write an application, its modules, entities and web screens.
-- `eolent db import` reads an existing PostgreSQL or MySQL database and writes a report for its owner: see [below](#reading-an-existing-database).
+- `eolent db import` reads an existing PostgreSQL or MySQL database, writes a report for its owner and, from the answered report, a read-only module over the tables: see [below](#reading-an-existing-database).
 - Checked by the [Eolent conformance suite](https://github.com/eolent/eolent/tree/main/conformance), the same black-box tests that the C# implementation passes, on both databases; the React kit's own browser tests run against it, and it signs people in with the reference identity provider.
 
 When this repository and the [specification](https://github.com/eolent/eolent/tree/main/spec) disagree, the specification wins.
@@ -18,7 +18,7 @@ Start with [getting started](docs/getting-started.md); every setting is in the [
 
 ## Reading an existing database
 
-`eolent db import` is the first step of putting screens over the tables of a database that another application keeps using (hub [ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)). It reads one schema of PostgreSQL or MySQL 8.4 and 9.7 and **never changes the database**: it writes the report and the [adoption script](#the-adoption-script), which you run. It does not generate a module yet.
+`eolent db import` is the first step of putting screens over the tables of a database that another application keeps using (hub [ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)). It reads one schema of PostgreSQL or MySQL 8.4 and 9.7 and **never changes the database**: it writes the report and the [adoption script](#the-adoption-script), which you run. With every question answered, [`--generate`](#the-generated-module) writes a module over the tables. Today it only reads them.
 
 ```bash
 export EOLENT_DB_CONNECTION='jdbc:postgresql://localhost:5432/shop?user=reader&password=...'
@@ -66,6 +66,24 @@ What you edit in the JSON report:
   "party_persons": { "partOf": { "chosenBy": "kind", "value": "P" } },
   "party_customers": { "entity": "Buyer" } } }
 ```
+
+### The generated module
+
+```bash
+java eolent/Eolent.java db import --module Shop --generate --dry-run   # lists the files
+java eolent/Eolent.java db import --module Shop --generate
+```
+
+It reads `import/Shop.import.json` and connects to nothing. While a question is open it writes nothing, and a module that exists is never rewritten: the code is yours after the first run.
+
+- **What it writes:** `modules/shop` with a row class per table, a read-only entity per entity of the report (`GET /api/v1/party-customers` and `/{partyCustomerId}`, a permission `Shop.PartyCustomers.Read`, operations marked `x-eolent-imported`), its screen definition, and `ShopImportTest`, which makes the tables from the report on a real database and reads the module over HTTP. A module that refers to another one is generated after it.
+- **The records belong to one tenant** (hub [ADR 0017](https://github.com/eolent/eolent/blob/main/docs/adr/0017-bound-tenant-entities.md)). A multi-tenant application names it in `eolent.bound-tenants.shop`, or the host does not start; the command prints the line.
+- **The tables are not in your migrations.** Run the adoption script on the database first. `/health/ready` also asks for these tables, so the application's own test, which has an empty database, is changed to ask `/health/live`.
+- **Changes that the other application makes are not shown in the history of a record.**
+- **A reference that no foreign key enforces is optional** in the API: a row that names a missing record is shown without it. A reference to a table that has no entity gets no property.
+- **Times without a zone** are read as the column holds them, in the zone `shop.time-zone` (an IANA name, UTC by default). Dates are read as they are.
+- **The key of a table never leaves the server.** Lists are in the order of the key and page by a cursor; `q` searches the field that names a row.
+- **On MySQL** the other application's schema is a database of its own on the same server: the application keeps its own database, and its database user needs `SELECT` on the other one. A host whose URL names the other application's database does not start, because its migrations refuse a schema that is not empty. MySQL enforces a foreign key only for rows written while `foreign_key_checks` is on.
 
 ## Building
 

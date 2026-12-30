@@ -156,6 +156,8 @@ internal class ReportReference(
     /** Set when another module imported the table: the manifest then declares a dependency on it. */
     var module: String? = null,
     var entity: String? = null,
+    /** True when a foreign key that the database enforces holds it; without that the generated property is optional. */
+    var enforced: Boolean? = null,
 )
 
 internal class ReportCode(

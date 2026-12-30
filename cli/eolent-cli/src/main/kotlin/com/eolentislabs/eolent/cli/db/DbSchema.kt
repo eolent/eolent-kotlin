@@ -133,6 +133,8 @@ internal data class DbForeignKey(
     val schema: String,
     val table: String,
     val referencedColumns: List<String>,
+    /** The database holds every row to it (PostgreSQL: validated; MySQL: always, unless a session switched the check off). */
+    val enforced: Boolean = true,
 )
 
 internal data class DbUnique(

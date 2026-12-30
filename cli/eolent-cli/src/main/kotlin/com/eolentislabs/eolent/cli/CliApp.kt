@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.DbGenerate
 import com.eolentislabs.eolent.cli.db.DbImport
 import com.eolentislabs.eolent.cli.hosting.DeployCommand
 import com.eolentislabs.eolent.cli.hosting.DeployOptions
@@ -91,7 +92,7 @@ class CliApp internal constructor(
             }
 
             words == "db import" -> {
-                DbImport(args, workingDirectory, hosting).run()
+                if (args.flag("generate")) DbGenerate(args, workingDirectory).run() else DbImport(args, workingDirectory, hosting).run()
             }
 
             words == "module add" -> {
@@ -367,9 +368,13 @@ class CliApp internal constructor(
                         [--tables a,b,c] [--describe <names.json>] [--driver <jar>]
                          Reads one schema of an existing database (on MySQL a schema is a database) and writes
                          import/<Module>.import.json, the report a person answers, and import/<Module>.import.md. It never
-                         changes the database, and it generates no module yet. The connection string is a JDBC URL in the
+                         changes the database. The connection string is a JDBC URL in the
                          environment variable EOLENT_DB_CONNECTION (or the one --connection names), never an argument.
                          MySQL needs the driver of a built application (found below the current folder, or --driver).
+
+              db import --module <Name> --generate
+                         Writes a read-only module over the tables from the answered report (connects to nothing). It
+                         writes nothing while a question is open, and never rewrites a module.
 
               web add [--auth oidc|own|proxy]
                          The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
@@ -447,6 +452,7 @@ internal data class Args(
                 "--collection",
                 "--import",
                 "--no-import",
+                "--generate",
             )
         private val knownOptions =
             setOf(

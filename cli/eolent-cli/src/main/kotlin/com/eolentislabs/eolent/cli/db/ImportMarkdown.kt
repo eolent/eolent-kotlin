@@ -14,6 +14,7 @@ internal object ImportMarkdown {
     fun render(report: ImportReport): String =
         buildString {
             header(report)
+            unreachable(report)
             entities(report)
             tables(report)
             space(report)
@@ -46,6 +47,20 @@ internal object ImportMarkdown {
         val open = open(report)
         open.forEach { line("- $it") }
         if (open.isEmpty()) line("Nothing is open.")
+        line()
+    }
+
+    private fun StringBuilder.unreachable(report: ImportReport) {
+        val left = ImportModel.unreachable(report)
+        if (left.isEmpty()) return
+        line("## Left out of the module")
+        line()
+        left.forEach {
+            line(
+                "- ${it.column} refers to the table ${it.table}, which has no entity: the module has no property for it. " +
+                    "Import that table, or leave it so.",
+            )
+        }
         line()
     }
 
@@ -158,6 +173,9 @@ internal object ImportMarkdown {
             column.reason?.let { add(it) }
             column.references?.let { reference ->
                 add("refers to ${reference.table}" + reference.module?.let { " of the module $it" }.orEmpty())
+                if (reference.enforced != true) {
+                    add("no enforced foreign key: optional in the API, and a row that names a missing record shows no value")
+                }
             }
             column.declaredReference?.takeIf { it.answer == "yes" }?.let { declared ->
                 val missing =
