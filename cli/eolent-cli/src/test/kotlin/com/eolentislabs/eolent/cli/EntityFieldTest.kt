@@ -126,4 +126,41 @@ class EntityFieldTest {
             assertTrue(number.scale() <= s && number.precision() - number.scale() <= p - s, precision)
         }
     }
+
+    @Test
+    fun `text is a long string with limits of its own, which never names a row`() {
+        val (fields, problem) = EntityField.parseAll(listOf("body:text:required", "title:string", "notes:TEXT:40000"))
+        assertNull(problem)
+        assertEquals(listOf(FieldType.STRING, FieldType.STRING, FieldType.STRING), fields.map { it.type })
+        assertEquals(listOf(true, false, true), fields.map { it.long })
+        assertEquals(listOf(20000, 100, 40000), fields.map { it.length })
+        assertEquals("title", EntityCode("Memo", fields, ApiRoute("memos", "memo")).name.wire)
+        assertEquals("id", EntityCode("Memo", fields.take(1), ApiRoute("memos", "memo")).name.wire)
+    }
+
+    @Test
+    fun `a group is a title of letters, digits and single spaces`() {
+        val (fields, problem) =
+            EntityField.parseAll(
+                listOf("title:string:required", "street:string:group=Billing address", "city:string:group=billing Address"),
+            )
+        assertNull(problem)
+        assertEquals("Billing address", fields[1].group)
+        assertEquals("billingAddress", groupName(fields[1].group!!))
+        val refused =
+            mapOf(
+                "title:string:4001" to "give the type text",
+                "body:text:40001" to "the longest long text",
+                "body:text:values=Open" to "for a string field",
+                "body:string:group=" to "title of a group",
+                "body:string:group=Two  spaces" to "single spaces",
+                "body:string:group=1st" to "starting with a letter",
+                "body:string:server:group=Notes" to "no screen shows",
+                "body:string:group=A:group=B" to "given twice",
+            )
+        for ((field, expected) in refused) {
+            val message = EntityField.parseAll(listOf("name:string:required", field)).second
+            assertTrue(message?.contains(expected) == true, "$field: $message")
+        }
+    }
 }

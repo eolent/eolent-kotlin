@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.loading.LoadProgramMarker
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
@@ -87,6 +88,9 @@ public class EolentLoadAutoConfiguration {
         audit: ObjectProvider<AuditTrail>,
         tenancy: TenancyOptions,
         tenants: ObjectProvider<TenantDirectory>,
+        series: ObjectProvider<LoadSeries>,
+        sequences: ObjectProvider<SequenceAdmin>,
+        users: ObjectProvider<LoadUserDirectory>,
     ): LoadRunnerFactory =
         LoadRunnerFactory {
             val source = dataSource.getObject()
@@ -104,6 +108,9 @@ public class EolentLoadAutoConfiguration {
                     audit.ifAvailable,
                     tenancy,
                     tenants.ifAvailable,
+                    series.orderedStream().toList(),
+                    sequences.ifAvailable,
+                    users.ifAvailable,
                 ),
             )
         }
