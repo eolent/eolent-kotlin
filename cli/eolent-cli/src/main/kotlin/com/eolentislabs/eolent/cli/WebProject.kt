@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.Naming
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.JsonNodeFactory
@@ -191,7 +192,7 @@ internal object EntityDefinitions {
             ?.get("permission")
             ?.asString()
             ?.split('.')
-            ?.getOrNull(1) ?: "${target}s"
+            ?.getOrNull(1) ?: Naming.plural(target)
 
     private fun missing(
         module: ModuleNames,

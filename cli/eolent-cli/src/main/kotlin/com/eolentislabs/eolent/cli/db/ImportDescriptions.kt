@@ -202,7 +202,7 @@ internal class ImportDescriptions(
         }
 
     private fun target(reference: GenReference): ObjectNode {
-        var plural = "${reference.entity}s"
+        var plural = Naming.plural(reference.entity)
         var path: String? = null
         var display: String? = null
         val other = reference.module

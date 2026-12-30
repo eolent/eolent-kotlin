@@ -618,9 +618,10 @@ internal class ImportGenerator(
             |
             |    override fun count(filter: ${entity.name}Filter): Long {
             |        val (conditions, parameters) = conditions(filter)
+            |        // With the joins of the list: it counts the records that are there, and a search may name a part.
             |        val query = em.createQuery("select count(r) from ${escaped(
                 query.from,
-            )}${'$'}{where(conditions)}", Long::class.javaObjectType)
+            )}${escaped(query.joins)}${'$'}{where(conditions)}", Long::class.javaObjectType)
             |        parameters.forEach { (name, value) -> query.setParameter(name, value) }
             |        return query.singleResult
             |    }
