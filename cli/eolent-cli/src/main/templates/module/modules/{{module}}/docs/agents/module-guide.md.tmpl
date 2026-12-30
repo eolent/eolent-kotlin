@@ -71,7 +71,7 @@ application's `src/test/kotlin/`.
 
 `java eolent/Eolent.java import add <Module> --entity <Entity>` (the tool add_import) writes `POST /api/v1/<plural>/actions/import`:
 `<Entity>Import.kt` in the api layer says how one row is read, checked and created, `<Entity>ImportQueries.kt` how a linked
-record is found by a text. A check (`dryRun`) rolls back the database only: a create that calls another service must not be
+record is found by a text (a department by its name, `ImportReferences.department`). A check (`dryRun`) rolls back the database only: a create that calls another service must not be
 imported. Change `validateCreate` and `create` of the use cases, not the import, to check more.
 
 ## Rules that are easy to break
