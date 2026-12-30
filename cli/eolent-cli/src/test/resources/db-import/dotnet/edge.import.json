@@ -1,0 +1,563 @@
+{
+  "formatVersion": 1,
+  "module": "Shop",
+  "database": "postgresql",
+  "serverVersion": "18.7",
+  "schema": "Odd Schema",
+  "django": false,
+  "compatibility": [
+    {
+      "id": "insertsWithoutColumnList",
+      "question": "Does any code insert without a column list (INSERT INTO t VALUES (...)) or read by column position (SELECT * mapped by index)? A new column breaks both.",
+      "answer": null,
+      "why": null
+    },
+    {
+      "id": "ormDropsUnknownColumns",
+      "question": "Does the other application's ORM compare its model with the database and drop or refuse columns it does not know (schema update, push or validate at deploy)?",
+      "answer": null,
+      "why": null
+    },
+    {
+      "id": "copiesByPosition",
+      "question": "Does any report, ETL job or replication copy these tables by column position or with a fixed column list?",
+      "answer": null,
+      "why": null
+    },
+    {
+      "id": "triggers",
+      "question": "Are there triggers on these tables that filling the new column would fire with an effect that matters?",
+      "answer": null,
+      "why": null
+    }
+  ],
+  "entities": [
+    {
+      "name": "Check",
+      "plural": "Checks",
+      "root": "tbl_check",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "kind"
+    },
+    {
+      "name": "Marked",
+      "plural": "Markeds",
+      "root": "tbl_marked",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": null
+    },
+    {
+      "name": "Member",
+      "plural": "Members",
+      "root": "tbl_members",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "sku"
+    },
+    {
+      "name": "ÄPfel",
+      "plural": "ÄPfels",
+      "root": "tbl_Äpfel",
+      "requiredParts": [],
+      "optionalParts": [],
+      "writing": {
+        "enabled": false,
+        "otherApplicationKeepsOtherDataUpToDate": null,
+        "otherApplicationStoppedWriting": null
+      },
+      "delete": false,
+      "displayField": "c"
+    }
+  ],
+  "tables": [
+    {
+      "table": "a_cycle",
+      "decision": "import",
+      "reason": null,
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 8192,
+      "key": {
+        "column": "id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        }
+      ]
+    },
+    {
+      "table": "b_cycle",
+      "decision": "import",
+      "reason": null,
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 8192,
+      "key": {
+        "column": "id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "none",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "shared with the root"
+        }
+      ]
+    },
+    {
+      "table": "mv",
+      "decision": "skip",
+      "reason": "a view",
+      "rows": 0,
+      "rowsExact": false,
+      "bytes": 0,
+      "columns": []
+    },
+    {
+      "table": "tbl_bytes",
+      "decision": "skip",
+      "reason": "its primary key has the type bytea, which is not supported",
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 16384,
+      "columns": []
+    },
+    {
+      "table": "tbl_check",
+      "decision": "import",
+      "reason": null,
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 8192,
+      "key": {
+        "column": "id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "checks": [
+        "CHECK ((((kind)::text = 'a'::text) OR ((kind)::text = 'b'::text)))",
+        "CHECK ((x <> 'no'::bpchar))"
+      ],
+      "columns": [
+        {
+          "column": "id",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "kind",
+          "databaseType": "character varying(10)",
+          "nullable": true,
+          "use": "field",
+          "property": "kind",
+          "type": "string",
+          "length": 10,
+          "codes": [
+            {
+              "value": "a",
+              "name": null
+            },
+            {
+              "value": "b",
+              "name": null
+            }
+          ]
+        },
+        {
+          "column": "x",
+          "databaseType": "character(2)",
+          "nullable": true,
+          "use": "field",
+          "property": "x",
+          "type": "string",
+          "length": 2
+        }
+      ]
+    },
+    {
+      "table": "tbl_groups",
+      "decision": "skip",
+      "reason": "a composite primary key",
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 8192,
+      "columns": []
+    },
+    {
+      "table": "tbl_logs",
+      "decision": "skip",
+      "reason": "a partitioned table",
+      "rows": -1,
+      "rowsExact": false,
+      "bytes": 0,
+      "columns": []
+    },
+    {
+      "table": "tbl_marked",
+      "decision": "import",
+      "reason": null,
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 8192,
+      "key": {
+        "column": "id",
+        "type": "long",
+        "databaseType": "bigint",
+        "generated": false
+      },
+      "adoption": {
+        "identifier": "add",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "id",
+          "databaseType": "bigint",
+          "nullable": false,
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        }
+      ]
+    },
+    {
+      "table": "tbl_members",
+      "decision": "import",
+      "reason": null,
+      "rows": 0,
+      "rowsExact": true,
+      "bytes": 32768,
+      "key": {
+        "column": "member_id",
+        "type": "int",
+        "databaseType": "integer",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "present",
+        "version": "xmin"
+      },
+      "triggers": [
+        "trg"
+      ],
+      "unique": [
+        [
+          "member_sku"
+        ]
+      ],
+      "columns": [
+        {
+          "column": "member_id",
+          "databaseType": "integer",
+          "nullable": false,
+          "default": "nextval('\"Odd Schema\".tbl_members_member_id_seq'::regclass)",
+          "use": "key",
+          "reason": "the key inside the database, never in the API"
+        },
+        {
+          "column": "member_a",
+          "databaseType": "integer",
+          "nullable": true,
+          "use": "skip",
+          "reason": "foreign key to tbl_groups: a foreign key over several columns; its value is the other application's key and is not shown"
+        },
+        {
+          "column": "member_b",
+          "databaseType": "integer",
+          "nullable": true,
+          "use": "skip",
+          "reason": "foreign key to tbl_groups: a foreign key over several columns; its value is the other application's key and is not shown"
+        },
+        {
+          "column": "member_sku",
+          "databaseType": "text",
+          "nullable": true,
+          "use": "field",
+          "property": "sku",
+          "type": "string"
+        },
+        {
+          "column": "member_apple",
+          "databaseType": "uuid",
+          "nullable": true,
+          "use": "reference",
+          "property": "appleId",
+          "type": "guid",
+          "references": {
+            "table": "tbl_Äpfel",
+            "enforced": true
+          }
+        },
+        {
+          "column": "member_code",
+          "databaseType": "integer",
+          "nullable": true,
+          "use": "reference",
+          "property": "codeId",
+          "type": "guid",
+          "references": {
+            "table": "tbl_members",
+            "enforced": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "tbl_Äpfel",
+      "decision": "import",
+      "reason": null,
+      "comment": "emoji \uD83C\uDF4E and | pipe and\nnewline \"quotes\" \\ back",
+      "rows": 10,
+      "rowsExact": true,
+      "bytes": 32768,
+      "key": {
+        "column": "id",
+        "type": "guid",
+        "databaseType": "uuid",
+        "generated": true
+      },
+      "adoption": {
+        "identifier": "key",
+        "version": "xmin"
+      },
+      "columns": [
+        {
+          "column": "id",
+          "databaseType": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "use": "key",
+          "reason": "the identifier of the API"
+        },
+        {
+          "column": "Größe",
+          "databaseType": "character varying(5)",
+          "nullable": true,
+          "use": "field",
+          "property": "grÖßE",
+          "type": "string",
+          "length": 5,
+          "confirmName": true,
+          "codes": [
+            {
+              "value": "x",
+              "name": null
+            }
+          ]
+        },
+        {
+          "column": "tags",
+          "databaseType": "text[]",
+          "nullable": true,
+          "use": "skip",
+          "reason": "the type text[] is not supported"
+        },
+        {
+          "column": "m",
+          "databaseType": "\"Odd Schema\".mood",
+          "nullable": true,
+          "use": "skip",
+          "reason": "the type \"Odd Schema\".mood is not supported"
+        },
+        {
+          "column": "c",
+          "databaseType": "\"Odd Schema\".shortcode",
+          "nullable": false,
+          "default": "'a'::character varying",
+          "use": "field",
+          "property": "c",
+          "type": "string",
+          "length": 3,
+          "codes": [
+            {
+              "value": "b",
+              "name": null
+            }
+          ]
+        },
+        {
+          "column": "amount",
+          "databaseType": "numeric",
+          "nullable": true,
+          "use": "field",
+          "property": "amount",
+          "type": "decimal"
+        },
+        {
+          "column": "big",
+          "databaseType": "numeric(40,2)",
+          "nullable": true,
+          "use": "skip",
+          "reason": "the type numeric(40,2) is not supported"
+        },
+        {
+          "column": "createdat",
+          "databaseType": "timestamp with time zone",
+          "nullable": true,
+          "default": "'2019-12-31 22:00:00+00'::timestamp with time zone",
+          "use": "field",
+          "property": "createdat",
+          "type": "datetime",
+          "timestamp": {
+            "as": "createdAt",
+            "confirmed": null
+          }
+        },
+        {
+          "column": "updated_at",
+          "databaseType": "timestamp without time zone",
+          "nullable": true,
+          "default": "now()",
+          "use": "field",
+          "property": "sourceUpdatedAt",
+          "type": "datetime",
+          "zone": "configured (UTC by default)",
+          "timestamp": {
+            "as": "updatedAt",
+            "confirmed": null
+          },
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": false
+          }
+        },
+        {
+          "column": "pwd_hash",
+          "databaseType": "text",
+          "nullable": true,
+          "use": "secret",
+          "reason": "looks like a secret: left out of the API"
+        },
+        {
+          "column": "total",
+          "databaseType": "integer",
+          "nullable": true,
+          "use": "readOnly",
+          "reason": "computed by the database",
+          "property": "total",
+          "type": "int"
+        },
+        {
+          "column": "serial_no",
+          "databaseType": "integer",
+          "nullable": false,
+          "default": "nextval('\"Odd Schema\".\"tbl_Äpfel_serial_no_seq\"'::regclass)",
+          "use": "readOnly",
+          "reason": "generated by the database",
+          "property": "serialNo",
+          "type": "int"
+        },
+        {
+          "column": "ie_qty_nr",
+          "databaseType": "integer",
+          "nullable": false,
+          "use": "field",
+          "property": "ieQtyNr",
+          "type": "int",
+          "confirmName": true,
+          "required": {
+            "answer": null,
+            "value": null,
+            "needed": true
+          }
+        }
+      ]
+    },
+    {
+      "table": "v",
+      "decision": "skip",
+      "reason": "a view",
+      "rows": 0,
+      "rowsExact": false,
+      "bytes": 0,
+      "columns": []
+    }
+  ],
+  "space": {
+    "note": "An estimate of the disk space the fill needs beyond what the tables use now (the transaction log, and on SQL Server the rewrite of a rowversion step, come on top).",
+    "extraBytes": 16384,
+    "tables": [
+      {
+        "table": "tbl_check",
+        "rows": 0,
+        "bytes": 8192,
+        "extraBytes": 8192
+      },
+      {
+        "table": "tbl_marked",
+        "rows": 0,
+        "bytes": 8192,
+        "extraBytes": 8192
+      }
+    ]
+  },
+  "grants": [
+    "CREATE SCHEMA eolent AUTHORIZATION eolent_app;",
+    "GRANT USAGE ON SCHEMA \"Odd Schema\" TO eolent_app;",
+    "GRANT SELECT ON \"Odd Schema\".\"tbl_check\" TO eolent_app;",
+    "GRANT SELECT ON \"Odd Schema\".\"tbl_marked\" TO eolent_app;",
+    "GRANT SELECT ON \"Odd Schema\".\"tbl_members\" TO eolent_app;",
+    "GRANT SELECT ON \"Odd Schema\".\"tbl_Äpfel\" TO eolent_app;"
+  ],
+  "risks": [
+    "Adding a column changes someone else's table: back up first and run the script against a copy, with the other application's own tests, before the real database.",
+    "The other application does not check the version: a form it opened before a change made here and saved after it overwrites that change without a word. One program should write a table at a time.",
+    "Changes the other application makes are not in the audit log and are not published as events. Rules that only its code enforces are not in the schema and are not enforced here.",
+    "The database lets anyone who may update a table change eolent_id, which breaks links to the record. Eolent adds no trigger against it; generated code never writes the column.",
+    "A foreign key never appears as a key of the database in the API; a column that holds one to a table that is not imported is left out.",
+    "The version is PostgreSQL's xmin: every update changes it, also one that changes nothing (a needless 412), and a dump and restore gives every row a new one.",
+    "These tables have triggers, which the fill fires: tbl_members (trg).",
+    "Check constraints are not translated into validation rules; the database refuses the value and the request fails.",
+    "tbl_members: eolent_id is there already and the adoption of this module did not add it. It is used as it is, and the rollback script does not touch it."
+  ],
+  "problems": [
+    "a_cycle and b_cycle: their primary keys refer to each other, so none of them can be the root of a record and no entity is proposed for them. Leave them all out (decision: skip), or drop one of these foreign keys and import again"
+  ]
+}
