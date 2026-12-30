@@ -272,6 +272,8 @@ class JobsApiTest
             assertNotNull(daily.get("nextOccurrenceAt").stringValue())
             assertFalse(daily.get("canBeStarted").booleanValue())
             assertTrue(jobs.single { it.get("name").stringValue() == "Widgets.Jobs.Touch" }.get("canBeStarted").booleanValue())
+            // The job declares a run permission this caller does not hold.
+            assertFalse(jobs.single { it.get("name").stringValue() == "Widgets.Jobs.Restricted" }.get("canBeStarted").booleanValue())
             val queued = jobs.single { it.get("name").stringValue() == "Widgets.Jobs.Queue" }
             assertFalse(queued.get("canBeStarted").booleanValue())
             assertTrue(queued.get("queue").booleanValue())
