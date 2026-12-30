@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Fixed:**
+- The one-shot migration (`eolent.data.migrate-only`, `./gradlew eolentMigrate`, `eolent migrations apply`) no longer starts the job scheduler. It could still hold a connection while the application closed, and MySQL's driver then logged a "Communications link failure" although the migration had succeeded. The export of the API description, which must not reach a database, does not start it either.
+
 **Documentation:**
 - **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
 
