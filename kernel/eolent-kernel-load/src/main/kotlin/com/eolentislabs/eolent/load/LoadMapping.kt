@@ -19,6 +19,8 @@ public class LoadMapping private constructor(
     internal val entries: List<MappingEntry>,
     /** The parts of the mapping that this version of the load does not carry out; a mapping with one is refused. */
     internal val parts: Set<String>,
+    internal val users: MappingUsers?,
+    internal val series: List<MappingSeries>,
 ) {
     public companion object {
         private val mapper: JsonMapper =
@@ -54,9 +56,26 @@ public class LoadMapping private constructor(
                 timeZone = root.get("timeZone").asString(),
                 secretColumns = root.strings("secretColumns"),
                 entries = root.items("entities").map(::entry),
-                parts = listOf("users", "series", "merge", "files", "history", "checks").filter { root.get(it) != null }.toSet(),
+                parts = listOf("merge", "files", "history", "checks").filter { root.get(it) != null }.toSet(),
+                users = root.get("users")?.let(::users),
+                series =
+                    root.items("series").map { one ->
+                        MappingSeries(
+                            one.get("shape").asString(),
+                            one.items("fields").map { it.get("entity").asString() to it.get("field").asString() },
+                        )
+                    },
             )
         }
+
+        private fun users(node: JsonNode): MappingUsers =
+            MappingUsers(
+                from = node.get("from").asString(),
+                key = node.get("key").asString(),
+                signInName = node.text("signInName"),
+                email = node.get("email").asString(),
+                active = node.text("active"),
+            )
 
         private fun entry(node: JsonNode): MappingEntry =
             MappingEntry(
@@ -163,4 +182,18 @@ internal class MappingRule(
     val default: Any?,
     val round: Boolean,
     val keepEmpty: Boolean,
+)
+
+internal class MappingUsers(
+    val from: String,
+    val key: String,
+    val signInName: String?,
+    val email: String,
+    val active: String?,
+)
+
+internal class MappingSeries(
+    val shape: String,
+    /** Entity and field of each. */
+    val fields: List<Pair<String, String>>,
 )
