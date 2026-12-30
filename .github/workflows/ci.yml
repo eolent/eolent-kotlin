@@ -368,6 +368,29 @@ jobs:
           java eolent/Eolent.java entity add Reading --module Supply --field serial:long:required --field total:decimal --key serial
           java eolent/Eolent.java entity add Allocation --module Supply --field quantity:int:required --field movementId:guid:required:ref=Movement --delete --hard-delete
           java eolent/Eolent.java entity add Stock --module Supply --field movementId:guid:required:ref=Movement --field level:int:required --key movementId
+      - name: Entities with an import (import add on entities made above, --import on new ones; references by name, key, lookup code and to itself; their tests run in the build below)
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          for entity in Project Priority Comment Note; do java eolent/Eolent.java import add Tracker --entity "$entity"; done
+          for entity in Booking Ledger Dossier Deal Movement Reading Allocation Stock; do java eolent/Eolent.java import add Supply --entity "$entity"; done
+          # A required secret is never imported, and an import creates records through the create.
+          if java eolent/Eolent.java import add Tracker --entity Ticket; then echo "an entity with a required secret must be refused"; exit 1; fi
+          if java eolent/Eolent.java import add Tracker --entity Account; then echo "an entity without a create must be refused"; exit 1; fi
+          java eolent/Eolent.java module add Buying --entity Vendor --import
+          java eolent/Eolent.java entity add Buyer --module Buying --field code:string:required:40 --field title:string --key code --import
+          java eolent/Eolent.java entity add Grade --module Buying --lookup --row Low --row High --import
+          java eolent/Eolent.java entity add Binder --module Buying --field label:string:required --field parentId:guid:ref=Binder --delete --import
+          java eolent/Eolent.java entity add Purchase --module Buying --field number:int:required --key number --field total:decimal \
+            --field placed:date --field paid:bool --field vendorId:guid:required:ref=Vendor --field gradeId:guid:ref=Grade \
+            --field buyerId:guid:ref=Buyer --field binderId:guid:ref=Binder --field apiToken:secret \
+            --field 'state:string:values=New|Done:default=New' --import
+          java eolent/Eolent.java entity add Line --module Buying --field purchaseId:guid:required:ref=Purchase --field position:int:required \
+            --key position --key-within purchaseId --import
+          java eolent/Eolent.java entity add Mark --module Buying --field points:int --field lineId:guid:ref=Line --import
+          java eolent/Eolent.java import add Buying --entity Purchase --json > "$RUNNER_TEMP/import.json"
+          jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/import.json"
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy

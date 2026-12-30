@@ -39,7 +39,7 @@
     },
     "changesTruncated": { "type": "boolean" },
     "count": {
-      "description": "Only on the action entry of an import: the number of records created (spec/import.md).",
+      "description": "Only on the action entry of an import, the number of records created (spec/import.md), or of a load, the number of records loaded (spec/load.md).",
       "type": "integer",
       "minimum": 0
     },

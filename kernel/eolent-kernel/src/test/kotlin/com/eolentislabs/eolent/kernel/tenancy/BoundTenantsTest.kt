@@ -21,9 +21,11 @@ class BoundTenantsTest {
     private val bound = UUID.fromString("aaaaaaaa-0000-4000-8000-000000000001")
     private val other = UUID.fromString("bbbbbbbb-0000-4000-8000-000000000002")
 
-    private fun manifest(noteCreate: String = "Shop.Notes.Create") =
-        ManifestReader.read(
-            """
+    private fun manifest(
+        noteCreate: String = "Shop.Notes.Create",
+        noteEntity: String = """, "entity": "Note"""",
+    ) = ManifestReader.read(
+        """
             {
               "manifestVersion": "0.2", "name": "shop", "version": "1.0.0",
               "permissions": [{ "name": "Shop.Products" }, { "name": "Shop.Products.Create" }, { "name": "Shop.Notes.Create" }],
@@ -31,12 +33,12 @@ class BoundTenantsTest {
               "operations": [
                 { "operationId": "shopProductsList", "method": "GET", "path": "/api/v1/products", "permission": "Shop.Products", "entity": "Product" },
                 { "operationId": "shopProductsCreate", "method": "POST", "path": "/api/v1/products", "permission": "Shop.Products.Create", "entity": "Product" },
-                { "operationId": "shopNotesCreate", "method": "POST", "path": "/api/v1/notes", "permission": "$noteCreate", "entity": "Note" }
+                { "operationId": "shopNotesCreate", "method": "POST", "path": "/api/v1/notes", "permission": "$noteCreate"$noteEntity }
               ]
             }
             """,
-            "shop",
-        )
+        "shop",
+    )
 
     private val modules = ModuleSet.of(listOf(manifest()))
 
@@ -87,8 +89,11 @@ class BoundTenantsTest {
     }
 
     @Test
-    fun `a permission that creates boundTenant rows is not shared with another entity`() {
+    fun `a permission that creates boundTenant rows is not shared with an operation of another entity or of none`() {
         val refused = assertFailsWith<ManifestException> { manifest(noteCreate = "Shop.Products.Create") }
-        assertContains(refused.problems.single(), "operation shopNotesCreate of entity Note")
+        assertContains(refused.problems.single(), "operation shopNotesCreate of entity Note has the permission")
+        val none = assertFailsWith<ManifestException> { manifest("Shop.Products.Create", noteEntity = "") }
+        assertContains(none.problems.single(), "operation shopNotesCreate has the permission")
+        manifest(noteEntity = "")
     }
 }
