@@ -36,7 +36,7 @@ A call that fails throws `OutgoingCallFailure` with a `kind` (`OutgoingCallFailu
 | `NotConfigured` | No base address (or a base-address setting without an absolute address), a credential or a required header setting without a value, a credential over `http` where `https` is required, or a target the client may not reach. | Nothing: the call was not sent. | Fail the operation (`503`) or tell the operator: a setting is missing or wrong. |
 | `CircuitOpen` | The circuit breaker rejected the call before it was sent, after repeated failures. Only a refused first attempt is `CircuitOpen`: when the breaker opens between the retries of a call, the call ends with the outcome of the attempt before (its `5xx` answer, which `retrieve()` makes `Refused`, or `NoAnswer`). | Nothing. | Try again after the break; a job fails its attempt and the scheduler retries it. |
 | `NoAnswer` | A timeout, or a connection that could not be made or was lost, also while the body was being read. | Maybe the work: the request may have arrived. | Read the other side's state before repeating, or repeat only a call that carries its idempotency key. |
-| `Refused` | The answer's status is not a success (`status`, and `responseBody`: the start of the body, at most 16 K characters, never in the message). | Answered and refused. | Map it to a problem of the module (a `404`, a `409` of your own); never pass the body to a browser. |
+| `Refused` | The answer's status is not a success (`status`, and `responseBody`: the start of the body, at most 16 K characters, never in the message). | Answered with that status. A `4xx` turned the request down; **a `5xx` proves nothing about the work**, which may have been done before the answer (a gateway, a crash after the save). | Map it to a problem of the module (a `404`, a `409` of your own); never pass the body to a browser. |
 
 - **`retrieve()` throws `Refused`** for an answer that is not a `2xx` (a `4xx`, a `5xx` after the retries of a safe call, a redirect, which is never followed). A handler of the request's own wins: `.onStatus({ it.value() == 404 }) { _, _ -> }` lets that answer through, as before. `exchange { request, response -> }` gets every answer as it is; `OutgoingResponses.ensureSuccessOrThrow(response, request)` makes it `Refused`.
 - **The caller's own cancellation stays a cancellation.** A call on a thread that is interrupted (a request whose client went away, a job that is stopping) ends with what the interruption raised and the thread's interrupt status set, never with a kind, so it is not reported as a failure of the other side and does not count against the circuit.
@@ -55,7 +55,7 @@ fun confirm(reference: String): Booking =
         supplier.confirm(reference)
     } catch (failure: OutgoingCallFailure) {
         throw when (failure.kind) {
-            // the other side answered and refused: it did not do the work
+            // the other side answered: a 4xx did not do the work, a 5xx may have (see "A call between two commits")
             OutgoingCallFailureKind.Refused ->
                 if (failure.status == 409) {
                     ModuleException(BookingErrors.UNAVAILABLE, "The supplier refused the booking.", mapOf("reference" to reference))
@@ -73,15 +73,361 @@ fun confirm(reference: String): Booking =
 
 ### A call between two commits
 
-A use case that changes a row because of the call (confirm a booking at the supplier, then store its answer) never holds a transaction open across the call. It commits that the call is in flight, makes the call, then loads the row again and commits the result. Another writer can change the row in between (a refresh job, a second request), so each commit runs through `UnitOfWork.runRetryingConflicts`, the port the application layer already has (`eolent-kernel`; `eolent-kernel-data` implements it): a lost version race repeats that commit from a fresh read, not the call. The attempts and waits are `UnitOfWorkOptions` (a bean of the application replaces the default: 8 attempts, 20 ms doubling to 500 ms); when they are used up the call is `503 Eolent.Unavailable`.
+A use case that changes a row because of the call (book something at a supplier, then store the answer) never holds a transaction open across the call. It commits that the call is **in flight**, with a reference of its own, makes the call, then loads the row again and commits the result. The example below is compiled and tested on PostgreSQL and MySQL (`samples/outside-call`): a booking that is confirmed at a supplier, the job that settles what was left unanswered, and a test for each case named here. The code on this page is that code; a test fails when they differ. A real module puts the parts in its layers: the entity in Domain, the two interfaces, the use case and the job in Application, the client and the store in Infrastructure (a module of the generator's layout keeps a plain class in Domain and the row in Infrastructure).
 
+**The row says where it stands.** `OPEN`, `IN_FLIGHT`, `CONFIRMED` or `REFUSED`, with our reference, which is set once and kept. The entity has a `@Version`, so a commit that would overwrite another writer's change fails.
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/Booking.kt transitions -->
 ```kotlin
-unitOfWork.runRetryingConflicts { outbox -> /* load, mark in flight */ }
-val answer = supplier.confirm(reference)            // no transaction open; may throw OutgoingCallFailure
-unitOfWork.runRetryingConflicts { outbox -> /* load again, store the answer */ }
+fun send(now: Instant) {
+    state = BookingState.IN_FLIGHT
+    reference = reference ?: "BK-$id"
+    sentAt = now
+    askedAt = now
+    sending += 1
+    reportedAt = null
+}
+
+fun confirm(number: String) {
+    state = BookingState.CONFIRMED
+    supplierNumber = number
+}
+
+fun refuse() {
+    state = BookingState.REFUSED
+}
+
+/** The supplier certainly does not have it, so it can be sent again, with the same reference. */
+fun reopen() {
+    state = BookingState.OPEN
+}
 ```
 
-Never make the call inside the work: the work runs again after a lost race. `UnitOfWorkContractTest` of this repository shows the shape.
+Every change is recorded in the audit log, in the same unit of work as the change:
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/BookingChanges.kt audit -->
+```kotlin
+fun apply(
+    booking: Booking,
+    outbox: Outbox,
+    change: Booking.() -> Unit,
+) {
+    val before = shown(booking)
+    booking.change()
+    audit.recordChange(
+        outbox,
+        "bookings",
+        "Booking",
+        AuditKind.UPDATE,
+        booking.id.toString(),
+        AuditChanges.between(before, shown(booking)),
+    )
+}
+```
+
+**The first commit** records that the call is in flight. It runs through `UnitOfWork.runRetryingConflicts`, the port the application layer already has (`eolent-kernel`; `eolent-kernel-data` implements it), which runs the work again from a fresh read when it loses a version race. The attempts and waits are `UnitOfWorkOptions` (a bean of the application replaces the default: 8 attempts, 20 ms doubling to 500 ms); when they are used up the call is `503 Eolent.Unavailable`. Only an `OPEN` booking is sent, so **the same request sent twice, one after the other or at once, makes one booking**: the loser of two commits reads the booking again, finds it in flight and makes no call.
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/ConfirmBooking.kt first-commit -->
+```kotlin
+val (booking, send) =
+    unitOfWork.runRetryingConflicts { outbox ->
+        val booking = store.find(id) ?: throw NotFoundException()
+        if (booking.state != BookingState.OPEN) {
+            booking to false // the same request again, or a second user: no second call
+        } else {
+            // Of two requests at once one commits; the other loses the version race, runs again and finds the
+            // booking in flight.
+            changes.apply(booking, outbox) { send(clock.instant().truncatedTo(ChronoUnit.MICROS)) }
+            booking to true
+        }
+    }
+if (!send) return booking
+```
+
+**The call** is made with no transaction open, and never inside the work of a commit, which may run again.
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/ConfirmBooking.kt call -->
+```kotlin
+var failed: OutgoingCallFailure? = null
+val answer =
+    try {
+        SupplierAnswer.Booked(supplier.book(checkNotNull(booking.reference), booking.item))
+    } catch (failure: OutgoingCallFailure) {
+        failed = failure
+        answerOf(failure)
+    } catch (_: UnreadableAnswerException) {
+        // It answered "yes" in a way nobody can read: it probably has the booking, and the job asks for the number.
+        SupplierAnswer.Unknown
+    }
+val settled = answers.record(id, booking.sending, answer)
+// Nothing was booked and the booking is open again: the caller gets the failure, a 503.
+if (answer == SupplierAnswer.NotBooked) throw checkNotNull(failed)
+return settled
+```
+
+**Say "nothing was booked" only when the failure proves it.** `Refused` is the kind of every answer that is not a success, a `502` from a gateway and a `500` after the work included, so its status decides.
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/Answers.kt failures -->
+```kotlin
+/** What a failed call to book says. Only a failure that proves that nothing was booked may say so. */
+fun answerOf(failure: OutgoingCallFailure): SupplierAnswer =
+    when (failure.kind) {
+        // Nothing was sent.
+        OutgoingCallFailureKind.NotConfigured, OutgoingCallFailureKind.CircuitOpen -> {
+            SupplierAnswer.NotBooked
+        }
+
+        OutgoingCallFailureKind.NoAnswer -> {
+            SupplierAnswer.Unknown
+        }
+
+        OutgoingCallFailureKind.Refused -> {
+            when (failure.status) {
+                // The status the supplier documents for "no".
+                CONFLICT -> SupplierAnswer.Refused
+
+                // 408 and 429 prove nothing for certain.
+                REQUEST_TIMEOUT, TOO_MANY_REQUESTS -> SupplierAnswer.Unknown
+
+                // The request itself was turned away (a bad credential, a bad request).
+                in CLIENT_ERRORS -> SupplierAnswer.NotBooked
+
+                // A 5xx: a gateway or a crash after the work answers like this too.
+                else -> SupplierAnswer.Unknown
+            }
+        }
+    }
+```
+
+**The second commit** loads the row again. Another writer may have changed it since the first one: a change that is committed before the row is loaded is simply there, and one that lands while the answer is being stored makes this commit fail and run again. **The commit is repeated, the call is not.** When someone else has settled the booking in the meantime, the answer is dropped, so it is stored, and published, once; an answer that arrives after the booking was sent again is dropped too, which is what `sending` is for.
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/Answers.kt second-commit -->
+```kotlin
+fun record(
+    id: UUID,
+    sending: Int,
+    answer: SupplierAnswer,
+): Booking =
+    unitOfWork.runRetryingConflicts { outbox ->
+        // Loaded again: the row of the first commit is stale, another writer may have changed it since.
+        val booking = store.find(id) ?: throw NotFoundException()
+        // Settled by someone else, or sent again since: this answer is not stored.
+        if (booking.state == BookingState.IN_FLIGHT && booking.sending == sending) {
+            when (answer) {
+                is SupplierAnswer.Booked -> {
+                    changes.apply(booking, outbox) { confirm(answer.number) }
+                    outbox.publish(
+                        "bookings.booking.confirmed",
+                        mapOf("bookingId" to booking.id, "supplierNumber" to answer.number),
+                        booking.id.toString(),
+                    )
+                }
+
+                SupplierAnswer.Refused -> {
+                    changes.apply(booking, outbox) { refuse() }
+                    outbox.publish("bookings.booking.refused", mapOf("bookingId" to booking.id), booking.id.toString())
+                }
+
+                SupplierAnswer.NotBooked -> {
+                    changes.apply(booking, outbox) { reopen() }
+                }
+
+                // It stays in flight.
+                SupplierAnswer.Unknown -> {}
+            }
+        }
+        booking
+    }
+```
+
+The client is a plain client of `EolentHttpClients`. The `POST` is never repeated by the kernel; the `GET` is.
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/SupplierClient.kt client -->
+```kotlin
+override fun book(
+    reference: String,
+    item: String,
+): String =
+    number {
+        client
+            .post()
+            .uri("/bookings")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("reference" to reference, "item" to item))
+            .retrieve()
+            .body<Map<String, Any?>>()
+    }
+
+override fun find(reference: String): String? =
+    try {
+        number {
+            client
+                .get()
+                .uri("/bookings/{reference}", reference)
+                .retrieve()
+                .body<Map<String, Any?>>()
+        }
+    } catch (failure: OutgoingCallFailure) {
+        if (failure.status != NOT_FOUND || !saysNoBooking(failure.responseBody, reference)) throw failure
+        null
+    }
+
+// The supplier's own "no such booking". Any other 404 (a wrong address, a proxy) says nothing about the booking.
+private fun saysNoBooking(
+    body: String?,
+    reference: String,
+): Boolean {
+    val answer = runCatching { json.readTree(body.orEmpty()) }.getOrNull() ?: return false
+    return answer.path("code").asString("") == "booking_not_found" &&
+        answer.path("reference").asString("") == reference
+}
+
+private fun number(answer: () -> Map<String, Any?>?): String {
+    val number =
+        try {
+            answer()?.get("number") as? String
+        } catch (_: RestClientException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null // a content type that names no known character set
+        }
+    if (number.isNullOrEmpty()) throw UnreadableAnswerException()
+    return number
+}
+```
+
+Two answers need care. **A `404` does not by itself say that there is no booking:** a wrong base address, a proxy or a gateway without the route answers `404` to every question, and a job that believed it would open every booking in flight. So the client takes only the supplier's own answer, a `404` whose body names the missing booking (here `{"code":"booking_not_found","reference":"BK-…"}`); any other `404` stays a failed call. **A success answer that cannot be read** says nothing either: the client throws `UnreadableAnswerException`, without the body. In the use case it ends the request like any failure and the booking stays in flight.
+
+#### What is left in flight: a job
+
+A booking stays `IN_FLIGHT` when no answer came, and when the process stopped between the call and the second commit: nothing claims success, and a second request does not call again. A job asks the supplier with the reference and settles what it learns. It leaves alone a booking sent less than five minutes ago, which may still be on its way.
+
+**Every booking gets its turn.** The job reads pages of 100 and goes through them until none is left, at most 1,000 bookings in one run. It takes them by the time of the last question (at first the time sent) and the id, and notes that time before each question. So bookings that the supplier never answers for do not hide the later ones, within a run or between runs. Noting the question sets one column: it is not a change of the booking, so it makes no new version and no audit entry.
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/JpaBookingStore.kt paging -->
+```kotlin
+override fun inFlight(
+    sentBefore: Instant,
+    askedBefore: Instant,
+    after: Booking?,
+    limit: Int,
+): List<Booking> {
+    val next = if (after == null) "" else " and (b.askedAt > :asked or (b.askedAt = :asked and b.id > :id))"
+    val query =
+        em
+            .createQuery(
+                "select b from Booking b where b.state = :state and b.sentAt < :sent and b.askedAt < :before" +
+                    "$next order by b.askedAt, b.id",
+                Booking::class.java,
+            ).setParameter("state", BookingState.IN_FLIGHT)
+            .setParameter("sent", sentBefore)
+            .setParameter("before", askedBefore)
+    if (after != null) query.setParameter("asked", after.askedAt).setParameter("id", after.id)
+    return query.setMaxResults(limit).resultList
+}
+
+// One column, set in the database: no new version, so nobody's edit is refused for it.
+override fun markAsked(
+    id: UUID,
+    at: Instant,
+) {
+    em
+        .createQuery("update Booking b set b.askedAt = :at where b.id = :id")
+        .setParameter("at", at)
+        .setParameter("id", id)
+        .executeUpdate()
+}
+```
+
+The job itself:
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/SettleBookings.kt job -->
+```kotlin
+private val logger = System.getLogger(SettleBookings::class.java.name)
+
+override fun run(context: JobContext) {
+    var unanswered = 0
+    for (booking in toAsk(clock.instant().truncatedTo(ChronoUnit.MICROS))) {
+        context.checkNotCancelled()
+        try {
+            settle(booking)
+        } catch (failure: OutgoingCallFailure) {
+            // Nothing is known about this booking, so nothing changes. The others are still asked about.
+            unanswered++
+            leftInFlight(booking, "${failure.kind}, status ${failure.status}")
+            // The next call would fare no better.
+            if (failure.kind in NOTHING_WAS_SENT) break
+        } catch (_: UnreadableAnswerException) {
+            unanswered++
+            leftInFlight(booking, "an answer that cannot be read")
+        }
+    }
+    if (unanswered > 0) {
+        // The run fails, so the scheduler retries it and it shows among the failed runs.
+        throw PlatformException(PlatformErrors.UNAVAILABLE, "The supplier could not be asked about every booking.")
+    }
+}
+
+// Page after page, the longest unasked first. Each is marked before its question, so whatever comes of it, another
+// is first next time.
+private fun toAsk(started: Instant): Sequence<Booking> =
+    sequence {
+        var page = page(started, null)
+        while (page.isNotEmpty()) {
+            for (booking in page) {
+                unitOfWork.run { store.markAsked(booking.id, started) }
+                yield(booking)
+            }
+            page = if (page.size < PAGE_SIZE) emptyList() else page(started, page.last())
+        }
+    }.take(MOST_PER_RUN)
+
+private fun page(
+    started: Instant,
+    after: Booking?,
+): List<Booking> = unitOfWork.run { store.inFlight(started - SETTLE_AFTER, started, after, PAGE_SIZE) }
+
+private fun settle(booking: Booking) {
+    val number = supplier.find(checkNotNull(booking.reference))
+    // "No booking with this reference", asked long after the call, means that it never arrived.
+    val answer = number?.let(SupplierAnswer::Booked) ?: SupplierAnswer.NotBooked
+    answers.record(booking.id, booking.sending, answer)
+}
+
+// Never the answer's body or the exception's text: they may hold personal data.
+private fun leftInFlight(
+    booking: Booking,
+    reason: String,
+) {
+    logger.log(System.Logger.Level.WARNING, "Booking ${booking.id} is still in flight: $reason")
+    report(booking)
+}
+```
+
+- **"No booking with this reference" opens the booking again.** This is safe only because the supplier books one reference once: should the first call still arrive, or a person send the booking again, there is one booking. With a supplier that does not promise that, do not reopen it: leave it in flight and give a person an action that settles it.
+- **When a question settles nothing** (no answer, a refusal that is not "no such booking", an unreadable body), that booking stays as it is, the job logs its id with the kind of failure, never the body, and goes on with the others. Only a client that is not configured or has an open circuit stops the run. The run fails, so the scheduler retries it and it shows among the failed runs; a day after it was sent the booking publishes `bookings.booking.unsettled`, once, for a person to look at. With a supplier that offers no way to ask, there is no job to write: publish that event when the answer is missing and let a person settle it.
+
+The module's manifest declares the events and the job `Bookings.Jobs.Settle` (`perTenant`, every five minutes), and a bean registers its code:
+
+<!-- excerpt: samples/outside-call/src/main/kotlin/com/eolentislabs/eolent/samples/bookings/BookingsConfiguration.kt registration -->
+```kotlin
+@Bean
+open fun settleBookings(
+    unitOfWork: UnitOfWork,
+    store: BookingStore,
+    answers: BookingAnswers,
+    supplier: Supplier,
+    clock: Clock,
+) = JobRegistration("Bookings.Jobs.Settle", SettleBookings(unitOfWork, store, answers, supplier, clock))
+```
+
+#### What it leaves behind
+
+A confirmed booking leaves an audit entry for the change to `IN_FLIGHT` and one for the change to `CONFIRMED`, each with the properties that changed (and one for its creation, from the use case that creates it), and one event, `bookings.booking.confirmed`, committed in the same transaction as the change (`refused` and `unsettled` likewise). Reopening a booking is an audited change with no event.
+
+#### On an endpoint
+
+The use case returns the booking: answer `200` when it is `CONFIRMED` or `REFUSED` and `202` when it is `IN_FLIGHT`; a supplier that could not be reached at all is `503 Eolent.Unavailable`, and the booking is `OPEN`. Declare the operation idempotent too (`@EolentOperation("...", idempotent = true)`), so a client that repeats its request with the same `Idempotency-Key` gets the first answer back; the state of the row is what protects the supplier.
 
 ### Addresses and credentials
 

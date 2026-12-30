@@ -5,6 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Documentation:**
+- **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
+
 **Added:**
 - **`eolent db import`: a reference without a foreign key (hub ADR 0018, decision 19).** The report asks where a column's name and type suggest one, and the owner can declare it (`declaredReference`). A column that refers to a skipped table is left out with the reason, what could not be read of a skipped table does not block, the report says that row-level security limits the application's database user too, and a MySQL enum of a column that names a person does not list its values.
 - **`eolent db import` (command line), reading only.** It reads one schema of an existing PostgreSQL or MySQL 8.4/9.7 database and writes `import/<Module>.import.json` and `.md`: which tables can be entities, their fields, references, codes and records over several tables, what the owner has to answer, the grants and the risks (hub ADR 0018). The format is the one of the .NET command line, and on PostgreSQL the files are the same but for the server's version and sizes. The database is not changed. The command line's jar now bundles the PostgreSQL JDBC driver; the MySQL driver is taken from the built application or `--driver`. It generates no module and no adoption script yet, and is not an MCP tool.
