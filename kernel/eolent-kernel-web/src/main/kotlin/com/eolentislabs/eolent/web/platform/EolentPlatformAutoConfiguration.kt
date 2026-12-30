@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.web.platform
 
+import com.eolentislabs.eolent.kernel.persistence.DataReadiness
 import com.eolentislabs.eolent.web.EolentProperties
 import com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration
 import org.springframework.beans.factory.ObjectProvider
@@ -22,8 +23,14 @@ public class EolentPlatformAutoConfiguration {
     @ConditionalOnMissingBean
     public fun eolentHealthController(
         checks: ObjectProvider<ReadinessCheck>,
+        data: ObjectProvider<DataReadiness>,
         clock: Clock,
-    ): HealthController = HealthController(checks.orderedStream().toList(), clock)
+    ): HealthController =
+        HealthController(
+            checks.orderedStream().toList() +
+                data.orderedStream().map { ReadinessCheck { if (it.isReady()) null else ReadinessReasons.NOT_READY } }.toList(),
+            clock,
+        )
 
     /** `/health/ready` checks every database of the application (every `DataSource` bean). */
     @Bean

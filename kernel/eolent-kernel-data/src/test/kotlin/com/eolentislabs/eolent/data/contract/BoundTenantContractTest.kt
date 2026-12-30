@@ -5,8 +5,6 @@ import com.eolentislabs.eolent.data.BoundTenant
 import com.eolentislabs.eolent.data.BoundTenantEntity
 import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
-import com.eolentislabs.eolent.kernel.manifest.ManifestReader
-import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import jakarta.persistence.Column
@@ -18,8 +16,6 @@ import org.hibernate.annotations.Filter
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.context.TestConfiguration
-import org.springframework.context.annotation.Bean
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -56,7 +52,7 @@ open class ContractProductStock(
 ) : BoundTenantEntity()
 
 /** The shared data contract of bound-tenant entities (hub spec/tenancy.md section 4): every database of the CI matrix runs it. */
-@SpringBootTest(classes = [ContractApp::class, BoundTenantContractTest.Shop::class], properties = ["eolent.bound-tenants.shop=$BOUND"])
+@SpringBootTest(classes = [ContractApp::class, ShopModules::class], properties = ["eolent.bound-tenants.shop=$BOUND"])
 class BoundTenantContractTest
     @Autowired
     constructor(
@@ -64,23 +60,6 @@ class BoundTenantContractTest
         private val tx: TransactionTemplate,
         private val jdbc: JdbcTemplate,
     ) {
-        @TestConfiguration(proxyBeanMethods = false)
-        open class Shop {
-            @Bean
-            open fun shopModules(): ModuleSet =
-                ModuleSet.of(
-                    listOf(
-                        ManifestReader.read(
-                            """
-                            { "manifestVersion": "0.2", "name": "shop", "version": "1.0.0",
-                              "entities": [{ "name": "Product", "tenancy": "boundTenant" }] }
-                            """,
-                            "shop",
-                        ),
-                    ),
-                )
-        }
-
         private val ids = UuidV7Generator(Clock.systemUTC())
         private val bound = UUID.fromString(BOUND)
         private val other = ids.next()
