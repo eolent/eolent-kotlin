@@ -512,7 +512,7 @@ internal class EntityCode(
 
     private fun notNull(field: EntityField): String = if (field.required && !field.numbered) " not null" else ""
 
-    // A create records its entry before the series gives the number, so the entry leaves it out instead of saying "".
+    // The column is nullable: a row without a number (one that was there before the series) leaves it out instead of saying "".
     private fun auditPut(field: EntityField): String {
         val put = "put(\"${field.name}\", ${auditValue(field)})"
         return if (field.numbered) {

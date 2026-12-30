@@ -60,6 +60,7 @@ class EntityNumberTest {
         val useCases = source("application", "Orders")
         assertContains(useCases, "sequences.ensure(Order.NUMBER_SERIES)")
         assertContains(useCases, "number = \"\",")
+        assertContains(useCases, "audit.recordChangeAfterNumbering(outbox, MODULE, ENTITY, AuditKind.CREATE")
         assertContains(useCases, "if (order.number.isNotEmpty()) it.put(\"number\", order.number)")
         assertFalse("\"number\", " in useCases.substringAfter("private fun newRow").substringBefore("private fun add").replace("put(", ""))
         val migration =
