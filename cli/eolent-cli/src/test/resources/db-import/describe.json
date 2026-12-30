@@ -1,0 +1,5 @@
+{ "tables": {
+  "parties": { "columns": { "kind": { "codes": { "P": "Person", "C": "Company" } } } },
+  "party_persons": { "partOf": { "chosenBy": "kind", "value": "P" } },
+  "party_companies": { "partOf": { "chosenBy": "kind", "value": "C" } },
+  "party_customers": { "entity": "Buyer" } } }

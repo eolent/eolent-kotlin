@@ -13,3 +13,16 @@ create table contract_label (
     id binary(16) not null primary key,
     name varchar(100) not null
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
+
+create table contract_card (
+    id binary(16) not null primary key,
+    tenant_id binary(16) not null
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
+create table contract_card_more (
+    card_id binary(16) not null primary key,
+    number varchar(50) not null
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
+create table contract_card_tag (
+    card_id binary(16) not null,
+    tag varchar(50) not null
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
