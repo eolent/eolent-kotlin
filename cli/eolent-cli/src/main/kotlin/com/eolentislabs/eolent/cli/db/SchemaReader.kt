@@ -22,6 +22,38 @@ internal abstract class SchemaReader(
 
     protected abstract fun quote(name: String): String
 
+    /** Runs what reads after [read] as that did. */
+    protected open fun readOnly(work: () -> Unit) = work()
+
+    /** Counts, for columns said to hold the key of a table without a foreign key, the rows that name no row of it. */
+    fun countMissingTargets(
+        result: DbSchema,
+        references: List<MissingTarget>,
+    ) = readOnly {
+        references.forEach { countMissing(result, it) }
+    }
+
+    private fun countMissing(
+        result: DbSchema,
+        reference: MissingTarget,
+    ) {
+        val table = result.tables.single { it.name == reference.table }
+        val target = result.tables.single { it.name == reference.target }
+        val name = "${reference.table}.${reference.column}"
+        if (tooLarge(table) || tooLarge(target)) {
+            val why = "too many rows to read through, so its rows that name no row of ${target.name} were not counted"
+            result.unchecked += DbNote(table.name, "$name: $why")
+            return
+        }
+        val column = "r." + quote(reference.column)
+        val sql =
+            "SELECT COUNT(*) FROM ${table(table.name)} AS r WHERE $column IS NOT NULL AND NOT EXISTS " +
+                "(SELECT 1 FROM ${table(target.name)} AS c WHERE c.${quote(target.primaryKey[0])} = $column)"
+        if (!attempt { result.missingTargets[reference] = count(sql) }) {
+            result.unchecked += DbNote(table.name, "$name: its rows that name no row of ${target.name} could not be counted")
+        }
+    }
+
     /** Runs a query that may fail without ending the reading: false when it did. */
     protected abstract fun attempt(work: () -> Unit): Boolean
 
@@ -66,7 +98,7 @@ internal abstract class SchemaReader(
                     table.rowsExact = !table.rowSecurity
                 }
             if (!counted) {
-                result.notes += "${table.name}: the rows could not be counted"
+                result.notes += DbNote(table.name, "${table.name}: the rows could not be counted")
                 table.rows = maxOf(table.rows, 0)
             }
         }
@@ -103,7 +135,7 @@ internal abstract class SchemaReader(
         val sql = "SELECT v, COUNT(*) AS n FROM ($sample) AS s GROUP BY v LIMIT ${MAX_CODES + 1}"
         var values = emptyList<Pair<String, Long>>()
         if (!attempt { values = query(sql) { it.getString(1).trimEnd() to it.getLong(2) } }) {
-            result.notes += "${table.name}.${column.name}: its codes could not be read"
+            result.notes += DbNote(table.name, "${table.name}.${column.name}: its codes could not be read")
             return
         }
         // Codes repeat. A column whose values are mostly different (a plate, initials, a number) is not listed: a value
@@ -135,9 +167,9 @@ internal abstract class SchemaReader(
             .forEach { parent ->
                 val children = result.sharedKeys.filter { it.parent == parent }.map { it.child }
                 if ((children + parent).any { tooLarge(tables.getValue(it)) }) {
+                    val left = children.joinToString(", ")
                     result.unchecked +=
-                        "$parent: too many rows to read through, so its rows without a row in ${children.joinToString(", ")} " +
-                        "were not counted"
+                        DbNote(parent, "$parent: too many rows to read through, so its rows without a row in $left were not counted")
                     return@forEach
                 }
                 val none =
@@ -160,9 +192,12 @@ internal abstract class SchemaReader(
         for (step in result.sharedKeys.indices) root = result.sharedKeys.find { it.child == root }?.parent ?: break
         val coded = tables.getValue(root).columns.filter { it.codes != null }
         if (coded.isNotEmpty() && (tooLarge(tables.getValue(root)) || tooLarge(tables.getValue(shared.child)))) {
+            val values = coded.joinToString(", ") { "$root.${it.name}" }
             result.unchecked +=
-                "${shared.child}: too many rows to read through, so it was not looked up which values of " +
-                "${coded.joinToString(", ") { "$root.${it.name}" }} its rows go with"
+                DbNote(
+                    shared.child,
+                    "${shared.child}: too many rows to read through, so it was not looked up which values of $values its rows go with",
+                )
             return
         }
         val rootKey = quote(tables.getValue(root).primaryKey[0])

@@ -133,11 +133,22 @@ internal class ReportColumn(
     /** A time without a zone: read in the zone the deployment configures (UTC by default). */
     var zone: String? = null,
     var references: ReportReference? = null,
+    /** A reference that no foreign key holds: proposed from the name, or written by the owner. It holds after `yes`. */
+    var declaredReference: ReportDeclaredReference? = null,
     /** The name has an abbreviation the owner should confirm. */
     var confirmName: Boolean = false,
     var codes: MutableList<ReportCode>? = null,
     var timestamp: ReportTimestamp? = null,
     var required: ReportRequired? = null,
+)
+
+internal class ReportDeclaredReference(
+    /** The table whose primary key the column holds. */
+    var table: String = "",
+    /** `yes`, `no` or null. */
+    var answer: String? = null,
+    /** The rows whose value names no row of the table, when they were counted. */
+    var rowsWithoutTarget: Long? = null,
 )
 
 internal class ReportReference(

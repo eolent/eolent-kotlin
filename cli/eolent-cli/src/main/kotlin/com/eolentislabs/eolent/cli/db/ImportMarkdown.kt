@@ -159,6 +159,14 @@ internal object ImportMarkdown {
             column.references?.let { reference ->
                 add("refers to ${reference.table}" + reference.module?.let { " of the module $it" }.orEmpty())
             }
+            column.declaredReference?.takeIf { it.answer == "yes" }?.let { declared ->
+                val missing =
+                    declared.rowsWithoutTarget
+                        ?.takeIf { it > 0 }
+                        ?.let { "; rows without a target: $it" }
+                        .orEmpty()
+                add("declared, not held by the database$missing")
+            }
             if (column.confirmName) add("confirm the name (abbreviation)")
             column.zone?.let { add("time without a zone, $it") }
             column.codes?.let { codes -> add("codes: " + codes.joinToString(", ") { "${it.value} = ${it.name ?: "?"}" }) }
@@ -189,6 +197,17 @@ internal object ImportMarkdown {
                         add(
                             "${table.table}.${column.column}: where does its value come from on create (request, fixed, " +
                                 "timeOfCreate, timeOfChange)? Needed to switch writing on.",
+                        )
+                    }
+                    column.declaredReference?.takeIf { it.answer == null }?.let { asked ->
+                        val missing =
+                            asked.rowsWithoutTarget
+                                ?.takeIf { it > 0 }
+                                ?.let { " Rows that name no row of it: $it." }
+                                .orEmpty()
+                        add(
+                            "${table.table}.${column.column}: does it hold the key of a row of `${asked.table}`, without a foreign " +
+                                "key that says so? Answer `declaredReference.answer` with yes or no.$missing",
                         )
                     }
                     val unnamed = column.codes.orEmpty().filter { it.name == null }

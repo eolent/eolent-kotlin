@@ -89,6 +89,8 @@ internal object ImportPlanner {
         )
 
     // The reasons the reader itself gives for leaving a table or column out: they go when they no longer hold.
+    private const val COLUMNS_FOR_A_PREFIX = 3
+
     private val AUTOMATIC_REASONS =
         listOf(
             "no primary key",
@@ -97,6 +99,7 @@ internal object ImportPlanner {
             "imported by the module",
             "the type ",
             "foreign key to ",
+            "the reference to ",
             "a partitioned table",
             "a foreign table",
             "a temporal table",
@@ -146,7 +149,7 @@ internal object ImportPlanner {
 
         imported.forEach { table ->
             val entry = report.table(table.name)!!
-            val columnPrefix = Naming.commonPrefix(table.columns.filterNot { it.name.startsWith("eolent_") }.map { it.name }, 3)
+            val columnPrefix = columnPrefix(table)
             table.columns.filterNot { it.name == IDENTIFIER || it.name == VERSION }.forEach {
                 entry.columns += column(input, report, table, it, columnPrefix, table.name in parents, rootless)
             }
@@ -471,6 +474,12 @@ internal object ImportPlanner {
             }
         }
 
+        // The type of a hidden enum, and its default, would list the values all the same.
+        if (column.baseType == "enum" && column.codes == null) {
+            entry.databaseType = "enum"
+            entry.default = null
+        }
+
         if (entry.use == FIELD || entry.use == READ_ONLY || entry.use == REFERENCE) {
             shape(kind, entry, column, prefix, type)
             MySqlReport.remark(column, type)?.takeIf { entry.use != REFERENCE }?.let { entry.reason = it }
@@ -495,9 +504,7 @@ internal object ImportPlanner {
         type: String?,
     ) {
         val reference = entry.use == REFERENCE
-        val property = Naming.property(column.name, prefix, reference)
-        entry.property =
-            if (property in OWN_PROPERTIES) "source" + property.replaceFirstChar { it.uppercaseChar() } else property
+        entry.property = propertyName(column.name, prefix, reference)
         entry.type = if (reference) "guid" else type
         entry.confirmName = Naming.needsConfirmation(column.name)
         if (!reference) {
@@ -514,6 +521,19 @@ internal object ImportPlanner {
             entry.timestamp = ReportTimestamp(if (flat in CREATED_NAMES) "createdAt" else "updatedAt")
         }
     }
+
+    // A property of the name of one that every entity has takes "source" in front.
+    fun propertyName(
+        column: String,
+        prefix: String?,
+        reference: Boolean,
+    ): String {
+        val property = Naming.property(column, prefix, reference)
+        return if (property in OWN_PROPERTIES) "source" + property.replaceFirstChar { it.uppercaseChar() } else property
+    }
+
+    fun columnPrefix(table: DbTable): String? =
+        Naming.commonPrefix(table.columns.filterNot { it.name.startsWith("eolent_") }.map { it.name }, COLUMNS_FOR_A_PREFIX)
 
     private fun reference(
         input: PlanInput,
@@ -593,7 +613,7 @@ internal object ImportPlanner {
         return maintained?.let { "reuse:" + it.name } ?: "add"
     }
 
-    private fun displayField(
+    fun displayField(
         report: ImportReport,
         entity: ReportEntity,
     ): String? {
@@ -785,6 +805,7 @@ internal object ImportPlanner {
             val suggested = proposed.columns.find { it.column == column.column }
             if (before != null && suggested != null) {
                 refuse(table.table, before, suggested, was.key, column.column in generated)
+                column.declaredReference = before.declaredReference
                 mergeColumn(before, suggested, column)
             }
         }
@@ -830,7 +851,10 @@ internal object ImportPlanner {
             column.property = before.property ?: column.property
             column.type = column.type ?: before.type
         } else {
-            column.property = column.property?.let { pick(before.property, suggested.property, it) }
+            // The name of an entry that was no field before, or whose declaration the owner now refuses, is made anew.
+            val refused = before.use == REFERENCE && suggested.use != REFERENCE && before.declaredReference?.answer == "no"
+            val renew = before.property == null || refused
+            column.property = column.property?.let { if (renew) it else pick(before.property, suggested.property, it) }
         }
 
         before.codes
@@ -943,6 +967,8 @@ internal object ImportPlanner {
             .keys
             .forEach { root -> schema.rowsWithoutPart[root]?.let { report.table(root)!!.rowsWithoutPart = it } }
 
+        DeclaredReferences.settle(report, input)
+
         problems += entityProblems(report)
         problems += keyCycles(report, auto, schema)
         problems += hiddenRows(report, schema)
@@ -956,11 +982,12 @@ internal object ImportPlanner {
         problems += cycles(report, input)
         if (schema.kind == DbKind.MYSQL) problems += MySqlReport.problems(report, schema)
 
-        problems += schema.notes
+        problems += DeclaredReferences.about(report, schema.notes)
         report.problems = problems.distinct()
         report.space = space(report)
         report.grants = grants(report)
-        report.risks = risks(report) + notOurs(report, schema) + MySqlReport.risks(report, schema) + schema.unchecked
+        report.risks = risks(report) + notOurs(report, schema) + MySqlReport.risks(report, schema) +
+            DeclaredReferences.about(report, schema.unchecked) + rowSecurityRisk(report, schema)
     }
 
     // A column of the adoption's name that cannot be used stops the import: it never renames, changes or removes one.
@@ -1056,6 +1083,22 @@ internal object ImportPlanner {
                 "${it.name}: row-level security shows this database user only some of the rows, so the counts and codes may be " +
                     "incomplete. Import as a user that sees every row, or leave the table out (decision: skip)"
             }
+
+    private fun rowSecurityRisk(
+        report: ImportReport,
+        schema: DbSchema,
+    ): List<String> {
+        val secured =
+            schema.tables
+                .filter { it.rowSecurity && report.table(it.name)!!.decision == IMPORT }
+                .map { it.name }
+                .sorted()
+        if (secured.isEmpty()) return emptyList()
+        return listOf(
+            "Row-level security on ${secured.joinToString(", ")} limits the application's own database user too: eolent_app " +
+                "sees and changes only the rows that the policies give it. Check the policies before the application runs.",
+        )
+    }
 
     // The note is Eolent's own question about a record over several tables, asked while it is open.
     private fun notes(

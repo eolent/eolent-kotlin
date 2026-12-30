@@ -19,14 +19,27 @@ internal class PostgreSqlSchemaReader(
         return exception == null
     }
 
+    override fun readOnly(work: () -> Unit) {
+        try {
+            begin()
+            work()
+        } finally {
+            connection.rollback()
+        }
+    }
+
+    private fun begin() {
+        execute("SET TRANSACTION READ ONLY")
+        execute("SET LOCAL statement_timeout = '30s'")
+        execute("SET LOCAL lock_timeout = '2s'")
+    }
+
     override fun read(): DbSchema {
         connection.autoCommit = false
         connection.transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ
         connection.isReadOnly = true
         try {
-            execute("SET TRANSACTION READ ONLY")
-            execute("SET LOCAL statement_timeout = '30s'")
-            execute("SET LOCAL lock_timeout = '2s'")
+            begin()
             // The driver gives the session this computer's time zone, and a default with a time in it would then read
             // differently from one computer to the next.
             execute("SET LOCAL TimeZone = 'UTC'")
@@ -74,7 +87,7 @@ internal class PostgreSqlSchemaReader(
         }
         result.tables.filter { it.unsupported == null }.forEach { table ->
             val sized = attempt { table.bytes = query("$SIZE $IN_SCHEMA AND c.relname = ?", schema, table.name) { it.getLong(1) }.single() }
-            if (!sized) result.notes += "${table.name}: its size could not be read"
+            if (!sized) result.notes += DbNote(table.name, "${table.name}: its size could not be read")
         }
         return tables
     }

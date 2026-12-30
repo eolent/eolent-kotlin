@@ -35,14 +35,15 @@ java eolent/Eolent.java db import --module Shop --driver build/libs/app.jar
 - **MySQL triggers** are shown only to a user with the `TRIGGER` privilege; without it the report says that they may be missing.
 - **Files:** `import/Shop.import.json` is the report a person edits; `import/Shop.import.md` shows the same and lists what is still to answer. A repeated import keeps your answers, and on an unchanged database changes nothing. A table that is left out keeps them for when it is imported again. The key cannot be left out, and a column the database computes or generates cannot be a `field`: the import stops and names it. The format is the one of the .NET command line.
 - **Not imported:** views, tables without a primary key, composite primary keys, partitioned and foreign tables, Django's and migration tools' own tables. Columns of other types than text, whole numbers, decimal, boolean, date, date and time and UUID are left out, and so are columns that look secret. Tables whose primary keys refer to each other get no entity, and the report says so.
-- **Row-level security (PostgreSQL):** where it applies to the user that reads, the counts and codes are of the rows that user sees. The report says so for each such table; read with a user that sees every row. On MySQL `tinyint(1)` and `bit(1)` are yes/no, `binary(16)` is a UUID, `enum` is text with codes and `set` is left out. A MyISAM table is never switched to writing.
+- **Row-level security (PostgreSQL):** where it applies to the user that reads, the counts and codes are of the rows that user sees. The report says so for each such table; read with a user that sees every row. On MySQL `tinyint(1)` and `bit(1)` are yes/no, `binary(16)` is a UUID, `enum` is text with codes and `set` is left out. A MyISAM table is never switched to writing. Such a policy limits the application's own database user too, which the report says among its risks.
+- **A reference without a foreign key** (hub ADR 0018, decision 19): where a column's name and type suggest it (`customer_id` and a table of customers), the report asks, and you can write `declaredReference` yourself. It holds only after `"answer": "yes"`. The property is optional, because nothing keeps the target there; the report counts the rows that name none. A column that refers to a table you leave out is left out too, with the reason.
 
 What you edit in the JSON report:
 
 | Where | What |
 |---|---|
 | `tables[].decision` | `skip` leaves a table out |
-| `tables[].columns[]` | `property` (the field's name), `use` (`skip` to leave a column out, `readOnly`), `codes[].name`, `timestamp.confirmed`, `required.answer` (`request`, `fixed` with `value`, `timeOfCreate`, `timeOfChange`) |
+| `tables[].columns[]` | `property` (the field's name), `use` (`skip` to leave a column out, `readOnly`), `codes[].name`, `timestamp.confirmed`, `required.answer` (`request`, `fixed` with `value`, `timeOfCreate`, `timeOfChange`), `declaredReference` (`table`, `answer`: `yes` or `no`) |
 | `entities[]` | names, `requiredParts` and `optionalParts` (`chosenBy`, `value`) of a record over several tables, `writing`, `delete`, `displayField` |
 | `compatibility[].answer` | `safe` or `breaks` |
 

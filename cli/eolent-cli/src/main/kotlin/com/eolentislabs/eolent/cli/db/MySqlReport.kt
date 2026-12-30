@@ -54,6 +54,9 @@ internal object MySqlReport {
                 }
         }
 
+    // An enum whose values the report names.
+    private fun listsItsValues(column: DbColumn): Boolean = column.baseType == "enum" && column.codes != null
+
     fun risks(
         report: ImportReport,
         schema: DbSchema,
@@ -88,7 +91,7 @@ internal object MySqlReport {
         say(shown(imported) { it.unsigned && it.baseType in setOf("int", "bigint") }) {
             "Unsigned numbers are read as larger whole numbers, and the database refuses a negative value that a request sends: $it."
         }
-        say(columns { it.baseType == "enum" }) {
+        say(columns(::listsItsValues)) {
             "An enum column takes only the values of its list, which are its codes: name them: $it."
         }
         say(columns { it.baseType == "datetime" }) {

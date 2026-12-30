@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.cli.hosting.HostingEnvironment
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.sql.Connection
 import java.sql.SQLException
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
@@ -124,28 +125,56 @@ internal class DbImport(
         val driver = args.option("driver")?.let { workingDirectory.resolve(it).normalize() }
         val named = args.option("schema") ?: previous?.schema
 
+        // The merge changes the earlier report it is given, so each plan reads it anew.
+        val before = previous?.let { ReportJson.write(it) }
         var loaded: String? = null
-        val schema =
+        val report =
             DbConnections.open(kind, url, workingDirectory, driver, { loaded = it }) { connection ->
-                when (kind) {
-                    DbKind.POSTGRESQL -> {
-                        PostgreSqlSchemaReader(connection, named ?: "public").read()
-                    }
-
-                    DbKind.MYSQL -> {
-                        val database =
-                            named ?: DbConnections.database(connection)
-                                ?: throw ImportException("name the database in the connection string, or give --schema")
-                        MySqlSchemaReader(connection, database).read()
-                    }
+                val reader = readerFor(kind, connection, named)
+                val schema = reader.read()
+                schema.driver = loaded
+                planCounted(reader, schema) {
+                    PlanInput(
+                        module,
+                        schema,
+                        chosen,
+                        before?.let { ReportJson.read(it, file.toString()) },
+                        description,
+                        earlier(folder, module, schema),
+                    )
                 }
             } ?: throw ImportException(notUnderstood(variable, provider))
-        schema.driver = loaded
 
-        val report =
-            ImportPlanner.plan(PlanInput(module, schema, chosen, previous, description, earlier(folder, module, schema)))
         write(file, ReportJson.write(report))
         write(folder.resolve("$module.import.md"), ImportMarkdown.render(report))
+    }
+
+    private fun readerFor(
+        kind: DbKind,
+        connection: Connection,
+        named: String?,
+    ): SchemaReader =
+        when (kind) {
+            DbKind.POSTGRESQL -> {
+                PostgreSqlSchemaReader(connection, named ?: "public")
+            }
+
+            DbKind.MYSQL -> {
+                val database =
+                    named ?: DbConnections.database(connection)
+                        ?: throw ImportException("name the database in the connection string, or give --schema")
+                MySqlSchemaReader(connection, database)
+            }
+        }
+
+    // A first plan says which columns are asked about or declared; their rows without a target are then counted.
+    private fun planCounted(
+        reader: SchemaReader,
+        schema: DbSchema,
+        input: () -> PlanInput,
+    ): ImportReport {
+        reader.countMissingTargets(schema, DeclaredReferences.toCount(ImportPlanner.plan(input())))
+        return ImportPlanner.plan(input())
     }
 
     private fun readDescription(path: Path): ImportDescription {

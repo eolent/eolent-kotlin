@@ -367,6 +367,56 @@ class MySqlDbImportTest {
         assertFalse(driver.parent.toString() in run.read() + run.read("Shop.import.md"))
     }
 
+    @Test
+    fun `a reference without a foreign key is asked about, counted, and follows its table`() {
+        val shop = shop()
+        sql(
+            "CREATE TABLE labels (id int PRIMARY KEY, category_id int NOT NULL)",
+            "INSERT INTO labels SELECT 1, MIN(category_id) FROM categories",
+            "INSERT INTO labels VALUES (2, 999999)",
+        )
+        import(shop)
+        val asked = run.report().column("labels", "category_id")
+        assertEquals("field" to "categories", asked.use to asked.declaredReference!!.table)
+        assertEquals(1L, asked.declaredReference!!.rowsWithoutTarget)
+
+        run.change { it.column("labels", "category_id").declaredReference!!.answer = "yes" }
+        import(shop)
+        assertEquals("reference", run.report().column("labels", "category_id").use)
+
+        run.change { it.table("categories")!!.decision = "skip" }
+        import(shop)
+        assertEquals("skip", run.report().column("labels", "category_id").use)
+        assertEquals("skip", run.report().column("products", "category_id").use)
+
+        run.change { it.table("categories")!!.decision = "import" }
+        import(shop)
+        assertEquals("reference", run.report().column("labels", "category_id").use)
+        assertEquals("reference", run.report().column("products", "category_id").use)
+    }
+
+    @Test
+    fun `an enum of a column that names a person does not list its values`() {
+        val shop = shop()
+        sql("CREATE TABLE tickets (id int PRIMARY KEY, assigned_to enum('jdoe','asmith') DEFAULT 'jdoe', state enum('open','shut'))")
+
+        import(shop)
+
+        val person = run.report().column("tickets", "assigned_to")
+        assertNull(person.codes)
+        assertEquals("enum", person.databaseType)
+        assertEquals(
+            listOf("open", "shut"),
+            run
+                .report()
+                .column("tickets", "state")
+                .codes!!
+                .map { it.value },
+        )
+        val written = run.read() + run.read("Shop.import.md")
+        assertFalse("jdoe" in written || "asmith" in written)
+    }
+
     private companion object {
         const val PORT = 3306
         val container: MySQLContainer by lazy { MySQLContainer(TestDatabase.image).also { it.start() } }

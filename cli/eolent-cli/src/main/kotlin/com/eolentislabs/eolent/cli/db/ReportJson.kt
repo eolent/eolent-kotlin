@@ -285,6 +285,13 @@ internal object ReportJson {
             put("columns", table.columns.map(::tree))
         }
 
+    private fun tree(declared: ReportDeclaredReference) =
+        fields {
+            put("table", declared.table)
+            put("answer", declared.answer)
+            putIfThere("rowsWithoutTarget", declared.rowsWithoutTarget)
+        }
+
     private fun tree(column: ReportColumn) =
         fields {
             put("column", column.column)
@@ -309,6 +316,7 @@ internal object ReportJson {
                     }
                 },
             )
+            putIfThere("declaredReference", column.declaredReference?.let(::tree))
             putIfThere("confirmName", column.confirmName)
             putIfThere(
                 "codes",
@@ -519,6 +527,10 @@ internal object ReportJson {
             references =
                 node.objectOrNull("references")?.let {
                     ReportReference(it.text("table"), it.textOrNull("module"), it.textOrNull("entity"))
+                },
+            declaredReference =
+                node.objectOrNull("declaredReference")?.let {
+                    ReportDeclaredReference(it.text("table"), it.textOrNull("answer"), it.longOrNull("rowsWithoutTarget"))
                 },
             confirmName = node.boolean("confirmName"),
             codes = node.listOrNull("codes") { ReportCode(it.text("value"), it.textOrNull("name")) },

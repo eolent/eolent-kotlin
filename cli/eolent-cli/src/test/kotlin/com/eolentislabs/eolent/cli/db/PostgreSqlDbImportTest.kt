@@ -11,6 +11,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -119,6 +120,18 @@ class PostgreSqlDbImportTest {
         val answered = run.read()
         import(shop)
         assertEquals(answered, run.read())
+    }
+
+    @Test
+    fun `references without a foreign key are asked about and declared as in the NET tool`() {
+        val shop = labels()
+
+        import(shop, "--schema", "shop")
+        assertAsNet("asked")
+
+        run.put("Shop.import.json", resource("declared.input.json"))
+        import(shop)
+        assertAsNet("declared")
     }
 
     @Test
@@ -355,6 +368,8 @@ class PostgreSqlDbImportTest {
 
         val hidden = { problems().filter { "row-level security" in it } }
         assertTrue(hidden().single().startsWith("categories:"), problems().toString())
+        val own = "Row-level security on categories limits the application's own database user"
+        assertTrue(run.report().risks.any { it.startsWith(own) })
         assertFalse(run.report().table("categories")!!.rowsExact)
         assertTrue(run.report().table("products")!!.rowsExact)
         run.change { it.table("categories")!!.decision = "skip" }
@@ -365,6 +380,142 @@ class PostgreSqlDbImportTest {
         folder.resolve("import").toFile().deleteRecursively()
         import(shop, "--schema", "shop")
         assertEquals(emptyList(), hidden())
+    }
+
+    // A table that keeps a category's key twice without a foreign key; one row names no category.
+    private fun labels(): String {
+        val shop = shop()
+        sql(shop, *resource("labels.postgresql.sql").lines().filter { it.isNotBlank() && !it.startsWith("--") }.toTypedArray())
+        return shop
+    }
+
+    private fun asked(column: String) = run.report().column("labels", column).declaredReference
+
+    @Test
+    fun `a reference without a foreign key is asked about and holds only after a yes`() {
+        val shop = labels()
+
+        import(shop, "--schema", "shop")
+
+        val column = run.report().column("labels", "category_id")
+        assertEquals("field", column.use)
+        assertNull(column.references)
+        assertEquals("categories" to null, column.declaredReference!!.table to column.declaredReference!!.answer)
+        assertEquals(1L, column.declaredReference!!.rowsWithoutTarget)
+        assertNull(asked("main"))
+        assertTrue("does it hold the key of a row of `categories`" in run.read("Shop.import.md"))
+
+        run.change { report ->
+            report.column("labels", "category_id").declaredReference!!.answer = "yes"
+            report.column("labels", "main").declaredReference = ReportDeclaredReference("categories", "yes")
+        }
+        import(shop)
+
+        listOf("category_id" to "categoryId", "main" to "mainId").forEach { (name, property) ->
+            val declared = run.report().column("labels", name)
+            assertEquals(listOf("reference", property, "guid"), listOf(declared.use, declared.property, declared.type))
+            assertEquals("categories", declared.references!!.table)
+            assertEquals(1L, declared.declaredReference!!.rowsWithoutTarget)
+        }
+        assertFalse("does it hold the key" in run.read("Shop.import.md"))
+        assertTrue("declared, not held by the database; rows without a target: 1" in run.read("Shop.import.md"))
+        val written = run.read()
+        import(shop)
+        assertEquals(written, run.read())
+
+        run.change { it.column("labels", "category_id").declaredReference!!.answer = "no" }
+        import(shop)
+        val refused = run.report().column("labels", "category_id")
+        assertEquals(listOf("field", "categoryId", "int"), listOf(refused.use, refused.property, refused.type))
+        assertNull(refused.references)
+        assertEquals("no", refused.declaredReference!!.answer)
+    }
+
+    @Test
+    fun `a skipped table takes the references to it and gives them back`() {
+        val shop = labels()
+        import(shop, "--schema", "shop")
+        run.change { report ->
+            report.column("labels", "category_id").declaredReference!!.answer = "yes"
+            report.column("products", "category_id").property = "group"
+        }
+        import(shop)
+
+        run.change { it.table("categories")!!.decision = "skip" }
+        import(shop)
+
+        listOf("labels" to "the reference to categories is declared", "products" to "foreign key to categories:").forEach {
+            val column = run.report().column(it.first, "category_id")
+            assertEquals("skip", column.use)
+            assertTrue(column.reason!!.startsWith(it.second), column.reason)
+            assertNull(column.references)
+        }
+        assertEquals("yes", asked("category_id")!!.answer)
+        import(shop)
+        assertEquals("skip", run.report().column("labels", "category_id").use)
+
+        run.change { it.table("categories")!!.decision = "import" }
+        import(shop)
+
+        listOf("labels" to "categoryId", "products" to "group").forEach { (table, property) ->
+            val column = run.report().column(table, "category_id")
+            assertEquals(listOf("reference", property), listOf(column.use, column.property))
+            assertEquals("categories", column.references!!.table)
+        }
+    }
+
+    @Test
+    fun `a declared reference to a table of an earlier module names its entity`() {
+        val shop = labels()
+        assertEquals(0, run.run(shop, "--module", "Catalog", "--schema", "shop", "--tables", "categories"), run.output)
+
+        import(shop, "--schema", "shop")
+        run.change { it.column("labels", "category_id").declaredReference!!.answer = "yes" }
+        import(shop)
+
+        val reference = run.report().column("labels", "category_id").references!!
+        assertEquals(listOf("categories", "Catalog", "Category"), listOf(reference.table, reference.module, reference.entity))
+    }
+
+    @Test
+    fun `a declaration that cannot hold is refused`() {
+        val shop = labels()
+        import(shop, "--schema", "shop")
+        val first = run.read()
+
+        listOf(
+            Triple("code", "categories", "does not fit the key"),
+            Triple("main", "nothing", "which the schema does not have"),
+            Triple("id", "categories", "cannot hold a declared reference"),
+        ).forEach { (column, target, why) ->
+            run.change { it.column("labels", column).declaredReference = ReportDeclaredReference(target, "yes") }
+
+            assertEquals(1, run.run(shop, "--module", "Shop"), run.output)
+
+            assertTrue("labels.$column" in run.output && why in run.output, run.output)
+            run.put("Shop.import.json", first)
+        }
+    }
+
+    @Test
+    fun `what could not be read of a table that is left out does not block`() {
+        val shop = shop()
+        val reader = "reader_${number.incrementAndGet()}"
+        sql(
+            shop,
+            "CREATE ROLE $reader LOGIN PASSWORD 'reader'",
+            "GRANT USAGE ON SCHEMA shop TO $reader",
+            "GRANT SELECT ON ALL TABLES IN SCHEMA shop TO $reader",
+            "REVOKE SELECT ON shop.products FROM $reader",
+        )
+        val limited = shop.substringBefore('?') + "?user=$reader&password=reader"
+        import(limited, "--schema", "shop")
+        assertTrue(problems().any { it.startsWith("products") }, problems().toString())
+
+        run.change { it.table("products")!!.decision = "skip" }
+        import(limited)
+
+        assertFalse(problems().any { it.startsWith("products") }, problems().toString())
     }
 
     private companion object {

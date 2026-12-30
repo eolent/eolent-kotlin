@@ -231,7 +231,7 @@ class DbReaderTest {
                     .column("flag")!!
                     .otherThanYesNo,
             )
-            assertTrue(limited.unchecked.any { it.startsWith("tickets:") && "in flag" in it }, limited.unchecked.toString())
+            assertTrue(limited.unchecked.any { it.text.startsWith("tickets:") && "in flag" in it.text }, limited.unchecked.toString())
             assertEquals(emptyMap(), limited.rowsWithoutPart)
             assertEquals(emptyMap(), limited.sharedKeys.single().seenWith)
         }
