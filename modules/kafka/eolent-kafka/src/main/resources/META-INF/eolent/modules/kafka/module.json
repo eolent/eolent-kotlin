@@ -1,0 +1,21 @@
+{
+  "manifestVersion": "0.2",
+  "name": "kafka",
+  "version": "0.2.0-alpha.20",
+  "displayName": "Kafka",
+  "description": "Writes chosen events to Kafka topics and reads topics into events (spec/kafka.md).",
+  "permissions": [
+    { "name": "Kafka.Messages", "displayName": "Kafka messages" },
+    { "name": "Kafka.Messages.Retry", "displayName": "Run failed Kafka messages again", "parent": "Kafka.Messages" }
+  ],
+  "entities": [
+    { "name": "KafkaMessage", "tenancy": "tenantScoped", "auditing": false }
+  ],
+  "settings": [
+    { "name": "Kafka.Sasl.Password", "displayName": "Password for the Kafka brokers", "valueType": "secret", "scope": "global" }
+  ],
+  "jobs": [
+    { "name": "Kafka.Messages.Send", "tenancy": "perTenant", "queue": true, "retry": { "maxAttempts": 10, "backoff": "PT30S" }, "runPermission": "Kafka.Messages.Retry" },
+    { "name": "Kafka.Messages.Handle", "tenancy": "perTenant", "queue": true, "retry": { "maxAttempts": 5, "backoff": "PT30S" }, "runPermission": "Kafka.Messages.Retry" }
+  ]
+}
