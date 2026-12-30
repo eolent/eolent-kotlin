@@ -2,6 +2,9 @@
   "manifestVersion": "0.2",
   "name": "shop",
   "version": "1.0.0",
-  "errors": [{ "code": "Shop.Orders.Closed", "status": 409, "arguments": ["number"] }],
+  "errors": [
+    { "code": "Shop.Orders.Closed", "status": 409, "arguments": ["number"] },
+    { "code": "Shop.Orders.Duplicate", "status": 400, "arguments": ["existingId"] }
+  ],
   "localization": { "defaultCulture": "en", "resources": ["i18n/en.json", "i18n/cs.json"] }
 }

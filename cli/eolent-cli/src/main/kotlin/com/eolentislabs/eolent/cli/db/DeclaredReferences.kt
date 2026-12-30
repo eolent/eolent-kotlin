@@ -148,11 +148,18 @@ internal object DeclaredReferences {
             if (why != null) throw ImportException(why)
             if (!shown) return
             if (reference == null) {
+                // A table an earlier module holds cannot be imported again, so that module is named instead.
+                val holder = input.earlier[target]
+                val why =
+                    if (holder == null) {
+                        "$target is not imported (import that table too to get a reference)"
+                    } else {
+                        "the module ${holder.module} has no entity over every row of that table"
+                    }
                 leaveOut(
                     column,
                     prefix,
-                    "the reference to $target is declared, but $target is not imported (import that table too to get a " +
-                        "reference); its value is the other application's key and is not shown",
+                    "the reference to $target is declared, but $why; its value is the other application's key and is not shown",
                 )
             } else {
                 refer(column, reference, prefix)

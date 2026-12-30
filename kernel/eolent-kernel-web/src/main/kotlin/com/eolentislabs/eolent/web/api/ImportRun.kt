@@ -238,7 +238,7 @@ internal class ImportRun<T : Any>(
                 row.texts.keys
                     .firstOrNull { it.idProperty.equals(name, ignoreCase = true) }
                     ?.textProperty ?: name
-            row.add(field, item.code)
+            row.add(field, item.code, item.arguments)
         }
     }
 
