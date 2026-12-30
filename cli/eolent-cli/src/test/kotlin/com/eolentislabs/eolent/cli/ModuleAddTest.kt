@@ -69,6 +69,45 @@ class ModuleAddTest {
     private fun statuses(report: JsonNode) = (0 until report["steps"].size()).map { report["steps"][it]["status"].asString() }.toSet()
 
     @Test
+    fun `a new entity gets an English plural, and one that is there keeps its own`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Category").first)
+        assertEquals(0, eolent(app, "entity", "add", "VATClass", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Day", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Quiz", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Box", "--module", "Tracker", "--plural", "Boxs").first)
+        assertEquals(0, eolent(app, "entity", "add", "Person", "--module", "Tracker", "--plural", "People").first)
+        val (code, repeat) = eolent(app, "entity", "add", "Box", "--module", "Tracker")
+        assertEquals(0, code, repeat.toString())
+        assertEquals(setOf("skipped"), statuses(repeat))
+        val plurals =
+            listOf("Category", "VATClass", "Day", "Quiz", "Box").map {
+                mapper.readTree(app.resolve("modules/tracker/entities/$it.json").readText())["plural"].asString()
+            }
+        assertEquals(listOf("Categories", "VATClasses", "Days", "Quizzes", "Boxs"), plurals)
+
+        // It is read from the controller where the definition is gone.
+        for (entity in listOf("Box", "Person")) {
+            val definition = app.resolve("modules/tracker/entities/$entity.json")
+            val written = definition.readText()
+            Files.delete(definition)
+            assertEquals(0, eolent(app, "entity", "add", entity, "--module", "Tracker").first)
+            assertEquals(written, definition.readText())
+        }
+    }
+
+    @Test
+    fun `an entity with long text keeps its plural where the definition is gone`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Ticket").first)
+        val words = arrayOf("entity", "add", "Person", "--field", "note:text", "--module", "Tracker")
+        assertEquals(0, eolent(app, *words, "--plural", "People").first)
+        val definition = app.resolve("modules/tracker/entities/Person.json")
+        val written = definition.readText()
+        Files.delete(definition)
+        assertEquals(0, eolent(app, *words).first)
+        assertEquals(written, definition.readText())
+    }
+
+    @Test
     fun `writes the five layers, the migration for both databases and the test, and wires the module in`() {
         val (code, report) = eolent(app, "module", "add", "Tracker", "--entity", "Ticket")
         assertEquals(0, code, report.toString())
@@ -617,7 +656,7 @@ class ModuleAddTest {
             error("entity", "add", "Ticket", "--module", "Tracker", "--field", "count:int:server")
                 .contains("at least one field a client writes"),
         )
-        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "title:text").contains("is not one of"))
+        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "title:blob").contains("is not one of"))
         assertTrue(
             error(
                 "entity",
@@ -938,6 +977,37 @@ class ModuleAddTest {
             ).contains("cannot be a --server field"),
         )
         assertFalse(app.resolve("modules/tracker/tracker-domain/src/main/kotlin/com/example/tickets/tracker/domain/Customer.kt").exists())
+    }
+
+    @Test
+    fun `long text is left out of the items of a list, and the definition says long and groups`() {
+        val fields =
+            listOf("title:string:required", "body:text:required", "street:string:group=Billing address", "note:text:group=billing address")
+                .flatMap { listOf("--field", it) }
+                .toTypedArray()
+        val (code, report) = eolent(app, "module", "add", "Supply", "--entity", "Memo", *fields, "--delete")
+        assertEquals(0, code, report.toString())
+        val controller = controller("Memos")
+        assertTrue("ListPage<MemoListItem>" in controller, controller)
+        val item = controller.substringAfter("data class MemoListItem(").substringBefore("private fun Memo.listItem()")
+        assertTrue("val title: String," in item && "val street: String?," in item && "val deletedAt: Instant?," in item, item)
+        assertFalse("body" in item || "note" in item, item)
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V1__supply_memo.sql").readText()
+        assertTrue("body mediumtext not null," in mysql && "note mediumtext," in mysql, mysql)
+        val definition = definition("Memo")
+        assertEquals(listOf("body", "note"), definition["fields"].filter { it["long"] != null }.map { it["name"].asString() })
+        assertEquals(20000, definition["fields"][1]["length"].asInt())
+        assertEquals(
+            """[{"name":"billingAddress","title":{"en":"Billing address"},"fields":["street","note"]}]""",
+            definition["groups"].toString(),
+        )
+    }
+
+    @Test
+    fun `an entity whose only text is long is named by a display that is not the long text`() {
+        val (code, report) = eolent(app, "module", "add", "Supply", "--entity", "Memo", "--field", "body:text:required")
+        assertEquals(0, code, report.toString())
+        assertEquals("id", definition("Memo")["display"].asString())
     }
 
     private fun module(path: String): String = app.resolve("modules/supply/$path").readText()

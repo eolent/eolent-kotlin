@@ -78,7 +78,8 @@ internal object EntityKeys {
             .takeIf { lookup && fields.any { it.name == "name" && it.server } }
     }
 
-    private fun isKey(field: EntityField): Boolean = field.type in KEY_TYPES && field.required && field.values.isEmpty() && !field.server
+    private fun isKey(field: EntityField): Boolean =
+        field.type in KEY_TYPES && field.required && field.values.isEmpty() && !field.server && !field.long
 
     /** The key, or the problem of a command line that cannot work (the rules the tool contract lists). */
     @Suppress("ReturnCount")
@@ -226,10 +227,9 @@ internal object EntityKeys {
 /** The template values of an entity's natural key: the store's findByKey, its fake's, the unique index and the key test. */
 internal class KeyCode(
     private val entity: String,
+    private val variable: String,
     private val key: EntityKey?,
 ) {
-    private val variable = entity.replaceFirstChar { it.lowercase(Locale.ROOT) }
-
     fun values(): Map<String, String> {
         val key = key ?: return PARTS.associateWith { "" }
         val parts = key.parts

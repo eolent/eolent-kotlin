@@ -190,6 +190,10 @@ internal object DbConnections {
         // Whatever the form of the URL, and also when it is none: every piece between its separators.
         SEPARATORS.split(text).forEach { add(it.substringAfter('=').trim('"', '\'', ' ')) }
 
+        // A password that the pieces above do not show as one: in a string that is no URL, before another key without a
+        // separator, or in quotes.
+        PASSWORDS.flatMap { it.findAll(text) }.forEach { add(it.groupValues[1], secret = true) }
+
         return values
             .filterNot { it.lowercase() in NOT_SECRET }
             .distinct()
@@ -206,6 +210,14 @@ internal object DbConnections {
     private const val SHORTEST_PART = 3
     private const val NOT_AFTER_WORD = "(?<![\\p{L}\\p{N}_])"
     private const val NOT_BEFORE_WORD = "(?![\\p{L}\\p{N}_])"
+    private val PASSWORDS =
+        listOf(
+            Regex("""(?:password|pwd|psw)\s*=\s*([^;&"'\s]+)""", RegexOption.IGNORE_CASE),
+            Regex("""(?:password|pwd|psw)\s*=\s*["']([^"';&]+)""", RegexOption.IGNORE_CASE),
+            // The password of the address of a URL, also of one that is none.
+            Regex("""//[^/:;\s@]*:([^/;\s]+)@"""),
+            Regex(""":([^:@/;\s]+)@"""),
+        )
     private val SEPARATORS = Regex("[;&,()/?@:]")
     private val NOT_SECRET = setOf("", "jdbc", "mysql", "postgresql")
 

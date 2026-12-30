@@ -94,7 +94,7 @@ internal class Imports(
         val reader = ImportReader(module, manifest, ::read)
         val read = reader.shape(entity)
         val shape = read.shape ?: return AddedImport(problem = read.problem)
-        val code = ImportCode(module, shape)
+        val code = ImportCode(module, shape, ApiRoute.of(manifest, entity, shape.plural).variable)
         val api = reader.source("api", "${entity}Import")
         val declared = manifest["entities"]?.firstOrNull { it["name"]?.asString() == entity } as? ObjectNode
         // The manifest declares an import that is not in the generated file: it is written by hand elsewhere, or that file was

@@ -60,6 +60,18 @@ public class ProblemWriter(
     private val logger: System.Logger = System.getLogger(ProblemWriter::class.java.name)
     private val mapper: JsonMapper = JsonMapper.builder().build()
 
+    /** The names a value of [type] has in JSON. */
+    internal fun propertiesOf(type: java.lang.reflect.Type): Set<String> {
+        val config = mapper.serializationConfig()
+        val javaType = mapper.constructType(type)
+        val introspector = config.classIntrospectorInstance()
+        return introspector
+            .introspectForSerialization(javaType, introspector.introspectClassAnnotations(javaType))
+            .findProperties()
+            .map { it.name }
+            .toSet()
+    }
+
     /** Writes [problem] as the response. Does nothing when the response has already been committed. */
     public fun write(
         request: HttpServletRequest,
@@ -72,7 +84,9 @@ public class ProblemWriter(
         }
         val localization = context(request)
         val title = localizer.localizeOrKey("${problem.type.code}.Title", localization)
-        val detail = localizer.localize("${problem.type.code}.Detail", localization, problem.arguments)
+        // A list, such as the properties of Eolent.Duplicate, reads as one in the sentence and stays a list in the body.
+        val named = problem.arguments.mapValues { (_, value) -> if (value is List<*>) value.joinToString(", ") else value }
+        val detail = localizer.localize("${problem.type.code}.Detail", localization, named)
         response.resetBuffer()
         // The headers that describe the body that failed are dropped; the ones of the whole response (CORS, security) stay.
         CONTENT_HEADERS.forEach { response.setHeader(it, null) }
