@@ -55,8 +55,12 @@ class ApiNamesTest {
 
     @Test
     fun `a word begins at a capital, and an abbreviation is one word, as in eolent-dotnet`() {
-        val plurals = listOf("Products", "PartyCustomers", "WorkItems", "VATClasses", "VATRates", "Line2Items", "VAT")
-        val paths = listOf("products", "party-customers", "work-items", "vat-classes", "vat-rates", "line2-items", "vat")
+        val plurals =
+            listOf("Products", "PartyCustomers", "WorkItems", "VATClasses", "VATRates", "Line2Items", "VAT") +
+                listOf("APIs", "URLsLists", "ITIssues")
+        val paths =
+            listOf("products", "party-customers", "work-items", "vat-classes", "vat-rates", "line2-items", "vat") +
+                listOf("apis", "urls-lists", "it-issues")
         assertEquals(paths, plurals.map(ApiNames::apiPath))
         val entities = listOf("Product", "PartyCustomer", "WorkItem", "VATClass", "VATRate", "VAT")
         val ids = listOf("productId", "partyCustomerId", "workItemId", "vatClassId", "vatRateId", "vatId")

@@ -6,8 +6,9 @@ import java.util.Locale
 /** How the name of a new entity appears in the API and in the code. What a command uses for an entity is its [ApiRoute]. */
 internal object ApiNames {
     // Where a word of a PascalCase name begins: after a small letter or a digit, and before the last capital of an
-    // abbreviation (VATRate is VAT and Rate). eolent-dotnet has the same expression, so both give the same path.
-    private val wordStart = Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+    // abbreviation (VATRate is VAT and Rate), whose plural stays with it (APIs is one word). eolent-dotnet has the same
+    // expression, so both give the same path.
+    private val wordStart = Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])(?![A-Z]s(?![a-z]))")
 
     /** The path segment of a new entity with this plural: lower case, a hyphen between the words (api-conventions 2). */
     fun apiPath(plural: String): String = plural.split(wordStart).joinToString("-").lowercase(Locale.ROOT)
