@@ -704,6 +704,7 @@ internal class LinesAdd(
                 "key-within" to "a key with a unique index would refuse two lines that swap it",
                 "attachments" to "a line has no operations of its own, so it has no files",
                 "history" to "a line's changes are in the history of its record",
+                "bulk" to "lines are changed and removed through their record",
                 "owned" to "a line is owned as its record is",
                 "import" to "an import creates records, not their lines",
                 "no-import" to "an import creates records, not their lines",

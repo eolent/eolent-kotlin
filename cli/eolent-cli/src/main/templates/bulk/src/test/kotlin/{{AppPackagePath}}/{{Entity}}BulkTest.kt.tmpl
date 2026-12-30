@@ -1,0 +1,120 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+{{TestImports}}
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.MediaType
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+/** Several {{pluralWords}} in one request over HTTP: a request that is wrong as a whole, a version that is not current{{#NoRole}}, a person without the permissions{{/NoRole}}{{#Isolation}}, another tenant's {{entityWords}}{{/Isolation}}{{#Delete}} and a delete{{/Delete}}. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("dev")
+@AutoConfigureRestTestClient
+class {{Entity}}BulkTest
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+{{TestInjections}}
+    ) {
+        private val token =
+            tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
+
+{{#Helpers}}{{TestHelpers}}
+
+{{/Helpers}}        // One {{entityWords}} of the development tenant, made by its use case: its id and version.
+        private fun row(): Pair<String, String> {
+            val body = mapOf<String, Any?>({{TestCreateBody}})
+            val made = TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{CreateCall}} }
+            return made.id.toString() to made.version
+        }
+
+        private fun many(
+            action: String,
+            body: Map<String, Any?>,
+            caller: String = token,
+        ) = client
+            .post()
+            .uri("/api/v1/{{path}}/actions/$action")
+            .header("Authorization", "Bearer $caller")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(body)
+            .exchange()
+
+        private fun request(
+            id: String,
+            version: String,
+        ): Map<String, Any?> = mapOf("items" to listOf(mapOf("id" to id, "version" to version)){{BulkTestSet}})
+
+        private fun answer(
+            action: String,
+            body: Map<String, Any?>,
+            caller: String = token,
+        ): Map<*, *> =
+            assertNotNull(
+                many(action, body, caller)
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+                    .responseBody,
+            )
+
+        private fun refusal(answer: Map<*, *>): Any? = ((answer["errors"] as List<*>).single() as Map<*, *>)["code"]
+
+        @Test
+        fun `a request without records is refused`() {
+            many("{{BulkAction}}", mapOf("items" to emptyList<Any>())).expectStatus().isBadRequest
+        }
+
+        @Test
+        fun `a version that is not current changes nothing`() {
+            val (id, _) = row()
+            val answer = answer("{{BulkAction}}", request(id, "another version"))
+            assertEquals(0, answer["changed"])
+            assertEquals("Eolent.PreconditionFailed", refusal(answer))
+        }{{#Delete}}
+
+        @Test
+        fun `one request deletes the {{entityWords}}{{RestoreTitle}}`() {
+            val (id, version) = row()
+            val deleted = answer("delete-many", mapOf("items" to listOf(mapOf("id" to id, "version" to version))))
+            assertEquals(1, deleted["changed"]){{RestoreCheck}}
+        }{{/Delete}}{{#NoRole}}
+
+        @Test
+        fun `a person without the permissions is refused`() {
+            val none = tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.NO_ROLE_USER), UUID.fromString(DevTokens.TENANT)))
+            val (id, version) = row()
+            many("{{BulkAction}}", request(id, version), none).expectStatus().isForbidden
+        }{{/NoRole}}{{#Isolation}}
+
+        @Test
+        fun `another tenant does not find the {{entityWords}}`() {
+            val other =
+                tokens.issue(
+                    Caller(PrincipalKind.USER, UUID.fromString(DevTokens.SECOND_ADMINISTRATOR), UUID.fromString(DevTokens.SECOND_TENANT)),
+                )
+            val (id, version) = row()
+            assertEquals("Eolent.NotFound", refusal(answer("{{BulkAction}}", request(id, version), other)))
+        }{{/Isolation}}
+
+        companion object {
+            @JvmStatic
+            @DynamicPropertySource
+            fun database(registry: DynamicPropertyRegistry) {
+                {{AppName}}ApplicationTest.database(registry)
+            }
+        }
+    }

@@ -350,6 +350,15 @@ internal class WebTool(
                 "screens need $FIRST_HISTORY_WEB or later"
         }
 
+    /** Why a definition cannot say that the rows of an entity's list can be chosen with this release's @eolent/web, or null. */
+    fun bulkProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? =
+        if (canUse(FIRST_BULK_WEB, version)) {
+            null
+        } else {
+            "the definition for the web project does not say bulk, because @eolent/web $version cannot choose rows: the " +
+                "screens need $FIRST_BULK_WEB or later"
+        }
+
     /** Why the screens of a record with lines cannot be written with this release's @eolent/web, or null when they can. */
     fun linesProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? =
         if (canUse(FIRST_LINES_WEB, version)) {
@@ -560,6 +569,9 @@ internal const val FIRST_LINES_WEB: String = "0.2.0-alpha.21"
 
 /** The first @eolent/web that reads `"history": true` of a definition; an older one refuses a property it does not know. */
 internal const val FIRST_HISTORY_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web that reads `"bulk"` of a definition: its lists choose rows. */
+internal const val FIRST_BULK_WEB: String = "0.2.0-alpha.21"
 
 private val PRERELEASES = listOf("alpha", "beta", "rc")
 

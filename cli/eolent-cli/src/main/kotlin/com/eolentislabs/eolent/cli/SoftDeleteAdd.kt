@@ -104,7 +104,13 @@ internal class SoftDeleteAdd(
                     "rows deleted before this change were removed for good, there is nothing to restore; a unique key now also counts " +
                         "the deleted rows (a deleted record keeps its value until it is purged)",
                     screens.next(),
-                )
+                ) +
+                    listOfNotNull(
+                        (
+                            "${entity}BulkController.kt was written for the delete for good: delete it and run eolent bulk add $module " +
+                                "$entity again, so that delete-many answers the new versions and restore-many is there"
+                        ).takeIf { declared["bulk"]?.asBoolean() == true },
+                    )
             }
         // The code is written by now, also when the screens could not be changed: the migration is said all the same.
         val steps = plan.steps + ran
@@ -394,7 +400,8 @@ internal class Code(
                             "import com.eolentislabs.eolent.data.SoftDeleteOperations\nimport com.eolentislabs.eolent.data.SoftDeleteTarget\n" +
                             "import com.eolentislabs.eolent.data.SoftDeleteViews\nimport com.eolentislabs.eolent.data.SoftDeletion\n" +
                             "import com.eolentislabs.eolent.kernel.outbox.Outbox\n" +
-                            "import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException\n",
+                            "import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException\n" +
+                            VersionedRows.IMPORT,
                         what = "the imports",
                     ),
                     FileEdit.Step(
@@ -416,7 +423,7 @@ internal class Code(
                     ),
                     FileEdit.Step(
                         "(\\) : \\w+\\(\\)) \\{\\n",
-                        "\$1,\n    SoftDeletable {\n",
+                        "\$1,\n" + VersionedRows.DECLARATION,
                         regex = true,
                         what = "the base class of the row",
                     ),

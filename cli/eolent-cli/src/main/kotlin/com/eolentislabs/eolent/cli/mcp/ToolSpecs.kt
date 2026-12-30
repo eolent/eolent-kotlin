@@ -20,7 +20,7 @@ internal object ToolSpecs {
             "call or with what arguments. The tools and the command line do the same work (new_application = eolent new, add_module = " +
             "eolent module add, add_entity = eolent entity add, add_migration = eolent migrations add, add_web_project = eolent web " +
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
-            "eolent client add, add_attachments = eolent attachments add, add_history = eolent history add, " +
+            "eolent client add, add_attachments = eolent attachments add, add_history = eolent history add, add_bulk = eolent bulk add, " +
             "add_import = eolent import add, " +
             "soft_delete_entity = eolent entity soft-delete, " +
             "login_status = eolent login status, deploy = eolent deploy): " +
@@ -414,6 +414,11 @@ internal object ToolSpecs {
                             ),
                         "history" to
                             flag("Give every record a history, who changed it and when, as add_history does for an entity that exists."),
+                        "bulk" to
+                            flag(
+                                "Delete, change and restore several records in one request, as add_bulk does for an " +
+                                    "entity that exists: needs delete or an update. Not with linesOf.",
+                            ),
                         "lookup" to lookup,
                         "rows" to rows,
                         "key" to
@@ -497,6 +502,26 @@ internal object ToolSpecs {
                     mapOf(
                         "module" to text("The module of the entity."),
                         "entity" to text("The entity whose records get files; it must exist (add_entity)."),
+                        "prefix" to prefix,
+                        "dryRun" to flag(DRY_RUN),
+                    ),
+                    listOf("module", "entity"),
+                ),
+                Kind.WRITE,
+            ),
+            tool(
+                "add_bulk",
+                "Lets several records of an existing entity be deleted, changed and restored in one request " +
+                    "(spec/many-rows.md): POST /api/v1/<plural>/actions/delete-many, change-many and restore-many, those the " +
+                    "entity has the operation for one record of, all records or none. Each takes " +
+                    "<Module>.<Plural>.DeleteMany or .ChangeMany and the permission of the operation for one record; " +
+                    "change-many sets the properties of the update without the unique key and secrets. Writes " +
+                    "<Entity>Bulk.cs and its tests, maps it, sets bulk and the permissions in the manifest. A new entity " +
+                    "gets the same with bulk of add_entity. Lines have no such operations.",
+                schema(
+                    mapOf(
+                        "module" to text("The module of the entity."),
+                        "entity" to text("The entity; it must exist (add_entity) with a delete or an update."),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),
                     ),
