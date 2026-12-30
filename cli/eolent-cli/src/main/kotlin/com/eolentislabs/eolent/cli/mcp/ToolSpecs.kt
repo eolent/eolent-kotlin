@@ -20,7 +20,8 @@ internal object ToolSpecs {
             "call or with what arguments. The tools and the command line do the same work (new_application = eolent new, add_module = " +
             "eolent module add, add_entity = eolent entity add, add_migration = eolent migrations add, add_web_project = eolent web " +
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
-            "eolent client add, add_attachments = eolent attachments add, add_import = eolent import add, " +
+            "eolent client add, add_attachments = eolent attachments add, add_history = eolent history add, " +
+            "add_import = eolent import add, " +
             "soft_delete_entity = eolent entity soft-delete, " +
             "login_status = eolent login status, deploy = eolent deploy): " +
             "a guide that names a command means the tool beside it. Signing in (eolent login) needs a person at a browser, so there " +
@@ -411,6 +412,8 @@ internal object ToolSpecs {
                                 "type" to "boolean",
                                 "default" to false,
                             ),
+                        "history" to
+                            flag("Give every record a history, who changed it and when, as add_history does for an entity that exists."),
                         "lookup" to lookup,
                         "rows" to rows,
                         "key" to
@@ -494,6 +497,25 @@ internal object ToolSpecs {
                     mapOf(
                         "module" to text("The module of the entity."),
                         "entity" to text("The entity whose records get files; it must exist (add_entity)."),
+                        "prefix" to prefix,
+                        "dryRun" to flag(DRY_RUN),
+                    ),
+                    listOf("module", "entity"),
+                ),
+                Kind.WRITE,
+            ),
+            tool(
+                "add_history",
+                "Gives the records of an existing entity a history (eolent history add, hub spec/history.md): GET " +
+                    "/api/v1/<plural>/{id}/history says who changed the record and when, newest first, with the old and new " +
+                    "values and the names of linked records and people, read from the audit log. Who holds the entity's " +
+                    "ReadHistory and Read permissions reads it; no permission of the audit log is needed. Writes the " +
+                    "controller and its test, the permission and \"history\": true in the manifest and in the definition for " +
+                    "the web project. A repeat changes nothing. A new entity gets the same with history of add_entity.",
+                schema(
+                    mapOf(
+                        "module" to text("The module of the entity."),
+                        "entity" to text("The entity whose records get a history; it must exist (add_entity)."),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),
                     ),

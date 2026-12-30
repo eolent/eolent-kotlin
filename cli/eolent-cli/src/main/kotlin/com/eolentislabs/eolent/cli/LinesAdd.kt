@@ -358,6 +358,7 @@ internal class LinesAdd(
             return
         }
         if (definition.has("lines")) return
+        val before = definition.deepCopy()
         val code = EntityCode(shape.line, shape.fields, shape.route)
         val (own, problem) =
             EntityDefinitions.of(
@@ -385,6 +386,7 @@ internal class LinesAdd(
         computed(lines, "computed", shape.total?.let { "amount" })
         computed(lines, "totals", shape.total?.name)
         plan.change(path, EntityDefinitions.text(definition), "the lines of ${shape.parent} in its definition")
+        Histories.lines(plan, workingDirectory, shape, before, definition)
     }
 
     private fun computed(
@@ -701,6 +703,7 @@ internal class LinesAdd(
                 "key" to "a key with a unique index would refuse two lines that swap it",
                 "key-within" to "a key with a unique index would refuse two lines that swap it",
                 "attachments" to "a line has no operations of its own, so it has no files",
+                "history" to "a line's changes are in the history of its record",
                 "owned" to "a line is owned as its record is",
                 "import" to "an import creates records, not their lines",
                 "no-import" to "an import creates records, not their lines",

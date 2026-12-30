@@ -79,6 +79,10 @@ internal class WriteTools(
                     listOf("attachments", "add", text("module")!!, text("entity")!!)
                 }
 
+                "add_history" -> {
+                    listOf("history", "add", text("module")!!, text("entity")!!)
+                }
+
                 "add_import" -> {
                     listOf("import", "add", text("module")!!, "--entity", text("entity")!!)
                 }
@@ -173,6 +177,7 @@ internal class WriteTools(
                 "eolent job add" to "add_job",
                 "eolent client add" to "add_client",
                 "eolent attachments add" to "add_attachments",
+                "eolent history add" to "add_history",
                 "eolent import add" to "add_import",
                 "eolent entity soft-delete" to "soft_delete_entity",
                 "eolent new" to "new_application",
@@ -377,6 +382,7 @@ internal object Inputs {
         words += flag(arguments, "delete")
         words += flag(arguments, "hardDelete")
         words += flag(arguments, "attachments")
+        words += flag(arguments, "history")
         Arguments.text(arguments, "deletePermission")?.let { words += listOf("--delete-permission", it) }
         return words
     }

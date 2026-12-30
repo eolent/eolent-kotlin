@@ -297,7 +297,7 @@ internal object ManifestChecks {
                 }
             }
         }
-        manifest.entities.filter { it.history }.forEach { checkHistory(manifest, it, tenantPermissions, problems) }
+        checkHistory(manifest, tenantPermissions, problems)
         val entities = manifest.entities.map { it.name }.toSet()
         for (event in manifest.events) {
             if (event.entity != null && event.entity !in entities) {
@@ -330,29 +330,30 @@ internal object ManifestChecks {
 // is the one of the entity's read by id, when the operations are listed.
 private fun checkHistory(
     manifest: ModuleManifest,
-    entity: ManifestEntity,
     tenantPermissions: Set<String>,
     problems: MutableList<String>,
 ) {
-    if (!entity.auditing || entity.tenancy == ManifestTenancy.NONE) {
-        problems += "entity \"${entity.name}\" declares history, so it must be audited tenant data: its history is read " +
-            "from the audit log"
-    }
-    val read =
-        manifest.operations
-            .firstOrNull {
-                it.entity == entity.name && it.method == "GET" && it.path.endsWith('}') && it.permission?.endsWith(READ) == true
-            }?.permission
-    val expected = read?.removeSuffix(READ)?.let { "$it$READ_HISTORY" }
-    val declared =
-        if (expected == null) {
-            tenantPermissions.any { it.startsWith("${manifest.pascalName}.") && it.endsWith(READ_HISTORY) }
-        } else {
-            expected in tenantPermissions
+    for (entity in manifest.entities.filter { it.history }) {
+        if (!entity.auditing || entity.tenancy == ManifestTenancy.NONE) {
+            problems += "entity \"${entity.name}\" declares history, so it must be audited tenant data: its history is read " +
+                "from the audit log"
         }
-    if (!declared) {
-        val missing = expected ?: "${manifest.pascalName}.<Plural>$READ_HISTORY"
-        problems += "entity \"${entity.name}\" declares history but the module declares no tenant permission \"$missing\""
+        val read =
+            manifest.operations
+                .firstOrNull {
+                    it.entity == entity.name && it.method == "GET" && it.path.endsWith('}') && it.permission?.endsWith(READ) == true
+                }?.permission
+        val expected = read?.removeSuffix(READ)?.let { "$it$READ_HISTORY" }
+        val declared =
+            if (expected == null) {
+                tenantPermissions.any { it.startsWith("${manifest.pascalName}.") && it.endsWith(READ_HISTORY) }
+            } else {
+                expected in tenantPermissions
+            }
+        if (!declared) {
+            val missing = expected ?: "${manifest.pascalName}.<Plural>$READ_HISTORY"
+            problems += "entity \"${entity.name}\" declares history but the module declares no tenant permission \"$missing\""
+        }
     }
 }
 

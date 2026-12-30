@@ -67,6 +67,7 @@ class CliApp internal constructor(
             "action add" -> ActionAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "job add" -> JobAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()
+            "history add" -> HistoryAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
 
@@ -242,7 +243,7 @@ class CliApp internal constructor(
     }
 
     companion object {
-        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add", "import add")
+        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add", "history add", "import add")
 
         private const val USAGE_ERROR = "usage"
 
@@ -274,7 +275,7 @@ class CliApp internal constructor(
               module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--history] [--import|--no-import] [operations]
               entity add <Line> --module <Module> --lines-of <Record> [--total name=a*b] [--plural <Plural>] [--field <field>]... [--ui]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
@@ -323,6 +324,13 @@ class CliApp internal constructor(
                          client names the department, `departmentId`). Two permissions are added, <Module>.<Plural>.ReadAll
                          and .WriteAll, that lift the rule (the tenant administrator holds both); a row that is not visible is
                          a 404. Not for a lookup; --owned department needs the native create (the client names the department).
+
+              history add <Module> <Entity>
+                         A history on every record of an entity that exists (hub spec/history.md): GET
+                         /api/v1/<plural>/{id}/history says who changed the record and when, newest first, with the old and new
+                         values, from the audit log. It takes <Module>.<Plural>.ReadHistory and .Read. Writes the operation and
+                         its test, the permission and "history": true in the manifest and in the definition for the web
+                         project. entity add --history does the same for a new entity.
 
               import add <Module> --entity <Entity>
                          The import of an entity that exists, also one changed by hand (hub spec/import.md):
@@ -441,6 +449,7 @@ internal data class Args(
                 "--lookup",
                 "--no-run-permission",
                 "--attachments",
+                "--history",
                 "--confirm-migrations",
                 "--no-wait",
                 "--include-large",

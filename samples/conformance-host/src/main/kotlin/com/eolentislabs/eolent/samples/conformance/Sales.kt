@@ -476,29 +476,30 @@ private fun readRecord(
     val title = if (current != null && "title" !in body) current.title else reader.text("title")
     val note = if (current != null && "note" !in body) current.note else reader.text("note")
     val account = if (current != null && "accountNumber" !in body) current.accountNumber else reader.text("accountNumber")
-    val widget =
-        if (current != null && WIDGET_ID !in body) {
-            current.widgetId
-        } else {
-            reader.text(WIDGET_ID)?.let { text ->
-                runCatching { UUID.fromString(text) }.getOrNull().also {
-                    if (it ==
-                        null
-                    ) {
-                        reader.add(PlatformErrors.Items.INVALID, WIDGET_ID)
-                    }
-                }
-            }
-        }
-    if (errors.size == wrong) {
-        when {
-            title.isNullOrBlank() -> reader.add(PlatformErrors.Items.REQUIRED, "title")
-            title.length > MAX_TITLE -> reader.add(PlatformErrors.Items.TOO_LONG, "title")
-        }
-        if ((note?.length ?: 0) > MAX_NOTE) reader.add(PlatformErrors.Items.TOO_LONG, "note")
-        if ((account?.length ?: 0) > MAX_ACCOUNT) reader.add(PlatformErrors.Items.TOO_LONG, "accountNumber")
-    }
+    val widget = if (current != null && WIDGET_ID !in body) current.widgetId else readWidgetId(reader)
+    if (errors.size == wrong) checkLengths(reader, title, note, account)
     return RecordInput(title, note, account, widget)
+}
+
+private fun checkLengths(
+    reader: Reader,
+    title: String?,
+    note: String?,
+    account: String?,
+) {
+    when {
+        title.isNullOrBlank() -> reader.add(PlatformErrors.Items.REQUIRED, "title")
+        title.length > MAX_TITLE -> reader.add(PlatformErrors.Items.TOO_LONG, "title")
+    }
+    if ((note?.length ?: 0) > MAX_NOTE) reader.add(PlatformErrors.Items.TOO_LONG, "note")
+    if ((account?.length ?: 0) > MAX_ACCOUNT) reader.add(PlatformErrors.Items.TOO_LONG, "accountNumber")
+}
+
+private fun readWidgetId(reader: Reader): UUID? {
+    val text = reader.text(WIDGET_ID) ?: return null
+    val id = runCatching { UUID.fromString(text) }.getOrNull()
+    if (id == null) reader.add(PlatformErrors.Items.INVALID, WIDGET_ID)
+    return id
 }
 
 private fun id(raw: String): UUID = runCatching { UUID.fromString(raw) }.getOrNull() ?: throw NotFoundException()

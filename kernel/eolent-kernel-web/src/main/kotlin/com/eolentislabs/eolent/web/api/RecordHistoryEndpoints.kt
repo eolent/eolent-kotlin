@@ -318,32 +318,6 @@ public class RecordHistoryEndpoints(
     private fun resource(node: JsonNode?): HistoryResource? =
         node?.takeIf { it.isObject }?.let { HistoryResource(text(it, "type").orEmpty(), text(it, "id")) }
 
-    private fun typeOf(entry: JsonNode): String? = text(entry.get("resource"), "type")
-
-    private fun changes(entry: JsonNode): List<JsonNode> =
-        entry
-            .get("changes")
-            ?.takeIf { it.isArray }
-            ?.values()
-            ?.toList()
-            .orEmpty()
-
-    // The property a change is of: the first segment of its JSON pointer.
-    private fun property(change: JsonNode): String =
-        text(change, "path")
-            .orEmpty()
-            .split('/')
-            .getOrNull(1)
-            .orEmpty()
-
-    private fun text(
-        node: JsonNode?,
-        name: String,
-    ): String? = node?.get(name)?.takeIf { it.isString }?.stringValue()
-
-    private fun identifier(node: JsonNode?): UUID? =
-        node?.takeIf { it.isString }?.let { runCatching { UUID.fromString(it.stringValue()) }.getOrNull() }
-
     public companion object {
         /** The entries of a page when the request says nothing. */
         public const val DEFAULT_LIMIT: Int = 20

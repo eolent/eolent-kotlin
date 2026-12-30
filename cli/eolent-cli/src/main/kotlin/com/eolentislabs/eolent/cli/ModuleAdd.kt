@@ -281,6 +281,8 @@ internal class EntityAdd(
     private val owned = args.option("owned")
     private val attachments = args.flag("attachments")
     private var attachmentsNext: List<String> = emptyList()
+    private val history = args.flag("history")
+    private var historyNext: List<String> = emptyList()
     private var imported = AddedImport()
 
     @Suppress("CyclomaticComplexMethod")
@@ -319,7 +321,7 @@ internal class EntityAdd(
         val isNew = !Files.exists(workingDirectory.resolve(definitionPath))
         val isolationSeeded = Isolation.seeded(module.app)
         val importInto = definition.takeIf { wantsImport(isNew) }
-        planFiles(module, manifest, entity, plural, code, rows, isolationSeeded, importInto)?.let { return failed(it) }
+        planFiles(module, manifest, entity, plural, code, rows, isolationSeeded, importInto, definition!!)?.let { return failed(it) }
         EntityKeys.noteMirror(plan, workingDirectory, module, entity, key, operations)
         owned?.let { EntityKeys.noteOwned(plan, workingDirectory, module, entity, plural, it) }
         val guesses =
@@ -327,7 +329,7 @@ internal class EntityAdd(
                 "check the picker names of $it in $definitionPath (no ${EntityDefinitions.path(module, it)}: " +
                     "its list's path came from the manifest and its naming field is assumed to be name) before --ui"
             }
-        planDefinition(definitionPath, definition!!)
+        planDefinition(definitionPath, definition)
         plan.commit(command)?.let { return it }
         val next =
             (
@@ -337,7 +339,7 @@ internal class EntityAdd(
                         plural,
                         isolationSeeded,
                         module.app,
-                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + imported.next
+                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + historyNext + imported.next
             ).distinct()
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
@@ -430,6 +432,7 @@ internal class EntityAdd(
         rows: List<Pair<String, String>>,
         isolationSeeded: Isolation.Seeded,
         importInto: ObjectNode?,
+        definition: ObjectNode,
     ): String? {
         val fields = code.fields
         val tests =
@@ -464,6 +467,7 @@ internal class EntityAdd(
                     writeManifest = false,
                 ) { DefinitionReader.referred(module, manifest, it) }
         }
+        if (history) planHistory(module, manifest, ReferredEntity(entity, plural, fields, code.key?.field?.name, owned), definition)
         ValueMessages.add(plan, manifest, module, plural, code.valueFields, keyTaken?.messages().orEmpty())
         if (importInto != null) {
             val own = ReferredEntity(entity, plural, fields, code.key?.field?.name, owned)
@@ -506,8 +510,11 @@ internal class EntityAdd(
             there.get("importKey")?.let { definition.put("importKey", it.asString()) }
         }
         if (there?.get("attachments")?.asBoolean() == true) definition.put("attachments", true)
+        if (there?.get("history")?.asBoolean() == true) definition.put("history", true)
         // --attachments on an entity that exists: the files step marks its definition; no second write of the same file.
         if (attachments && there != null && there == definition.deepCopy().without("attachments")) return
+        // --history likewise, when the files of the history are planned for an entity that exists.
+        if (history && there != null && there == definition.deepCopy().without("history")) return
         plan.add(path, if (there == definition) Files.readAllBytes(file) else EntityDefinitions.text(definition))
     }
 
@@ -646,6 +653,36 @@ internal class EntityAdd(
         )
     }
 
+    // The definition on disk is the one this run writes: it is made with history already.
+    private fun planHistory(
+        module: ModuleNames,
+        manifest: ObjectNode,
+        referred: ReferredEntity,
+        definition: ObjectNode,
+    ) {
+        historyNext =
+            Histories.plan(
+                plan,
+                workingDirectory,
+                module,
+                manifest,
+                referred.entity,
+                referred.plural,
+                referred,
+                definition,
+                tool?.historyProblem(),
+                writeManifest = false,
+            ) { DefinitionReader.referred(module, manifest, it) }
+    }
+
+    // What the flags of the entity's extras add to its definition.
+    private fun extras(definition: ObjectNode) {
+        // A lookup: its references are a select of all its rows.
+        if (lookup) definition.put("lookup", true)
+        if (attachments) definition.put("attachments", true)
+        if (history && tool?.historyProblem() == null) definition.put("history", true)
+    }
+
     /** The entity's definition, or the problem that stops the command: a missing referenced entity, or --ui without its web project. */
     private fun definition(
         module: ModuleNames,
@@ -669,9 +706,7 @@ internal class EntityAdd(
         uiProblem(module.app)?.let { return null to it }
         if (args.flag("ui")) tool!!.fieldsProblem(fields)?.let { return null to it }
         return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
-            // A lookup: its references are a select of all its rows.
-            if (lookup) it.first?.put("lookup", true)
-            if (attachments) it.first?.put("attachments", true)
+            it.first?.let(::extras)
         }
     }
 
@@ -730,8 +765,15 @@ internal class EntityAdd(
             args.flag("import") && args.flag("no-import") -> "give --import or --no-import, not both"
             args.option("total") != null -> "--total names what is computed from the lines of a record: give --lines-of too"
             attachments && !operations.update -> "$entity: ${Attachments.NEEDS_UPDATE}"
+            history && !hasAudit() -> "a history is read from the audit log, and the host does not have the audit module"
             else -> fieldProblem ?: operations.problem(args) ?: nameProblem(entity, plural)
         }
+
+    private fun hasAudit(): Boolean {
+        val app = knownModule?.app ?: Application.at(workingDirectory) ?: return true
+        val build = app.root.resolve("build.gradle.kts")
+        return !Files.isRegularFile(build) || "libs.eolent.audit" in Files.readString(build)
+    }
 
     // Only a new entity: one that exists keeps its name, whatever it is.
     private fun nameProblem(
