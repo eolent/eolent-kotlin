@@ -288,4 +288,16 @@ class LoadContractTest : LoadHarness() {
             SpringApplicationBuilder(SalesApp::class.java, EolentLoadConfiguration::class.java).run(*settings.toTypedArray()).close()
         }.hasStackTraceContaining("A web application does not load old data")
     }
+
+    @Test
+    fun `a host that runs its migrations separately does not start without the kernel's tables`() {
+        val separately = mapOf("eolent.data.migrate" to "false")
+
+        assertThatThrownBy { host(properties = separately) }
+            .hasStackTraceContaining("The table eolent_load_mark is missing")
+
+        val migrated = host()
+        migrated.close()
+        host(migrated.url, separately)
+    }
 }

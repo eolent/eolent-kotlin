@@ -74,8 +74,10 @@ internal class LoadRecords(
         SoftDeleteViews.including(em) {
             // Both names are of the data model, never of the mapping's text.
             em
-                .createQuery("select e.${persister.identifierPropertyName}, e.$property from $entity e", Array<Any?>::class.java)
-                .resultStream
+                .createQuery(
+                    "select e.${persister.identifierPropertyName}, e.$property from $entity e where e.$property is not null",
+                    Array<Any?>::class.java,
+                ).resultStream
                 .use { rows -> rows.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } } }
         }
     }

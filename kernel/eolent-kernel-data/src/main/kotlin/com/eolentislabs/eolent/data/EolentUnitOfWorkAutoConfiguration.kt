@@ -25,6 +25,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
 import org.springframework.context.annotation.Bean
+import org.springframework.core.env.Environment
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.orm.jpa.SharedEntityManagerCreator
 import org.springframework.transaction.PlatformTransactionManager
@@ -77,6 +78,7 @@ public class EolentUnitOfWorkAutoConfiguration {
         properties: EolentDataProperties,
         entityManagerFactory: ObjectProvider<EntityManagerFactory>,
         modules: ObjectProvider<ModuleSchema>,
+        environment: Environment,
     ): EolentSchema {
         // Not dead code: asking for the entity manager factory creates it first, and Spring Boot makes that factory depend
         // on its Flyway initializer, so the application's own migrations run before the kernel's. Flyway refuses a first
@@ -84,7 +86,12 @@ public class EolentUnitOfWorkAutoConfiguration {
         entityManagerFactory.ifAvailable
         val vendor = properties.vendor?.let(SqlVendor::named) ?: SqlVendor.of(dataSource)
         return EolentSchema(dataSource, vendor, modules.orderedStream().toList()).also {
-            if (properties.migrate) it.migrate()
+            // The export of the API description reaches no database (EolentDataExportSettings).
+            if (properties.migrate) {
+                it.migrate()
+            } else if (environment.getProperty("eolent.openapi.export").isNullOrBlank()) {
+                it.requireMarkTable()
+            }
         }
     }
 
