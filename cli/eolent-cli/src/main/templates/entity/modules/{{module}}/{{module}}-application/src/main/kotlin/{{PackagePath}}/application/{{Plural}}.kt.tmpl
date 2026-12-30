@@ -141,6 +141,11 @@ class {{Plural}}(
     }
 
 {{/Lookup}}
+    /** Checks a create request as [create] does and writes nothing: the import asks it for a row that it then skips. */
+    fun validateCreate(body: Map<String, Any?>) {
+        newRow(body)
+    }
+
     private fun newRow(body: Map<String, Any?>): {{Entity}} {
         val now = now()
 {{#Secrets}}

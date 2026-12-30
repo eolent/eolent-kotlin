@@ -1,0 +1,27 @@
+# Import of records
+
+An entity can have an import: `POST /api/v1/<plural>/actions/import` takes many rows, checks them or creates all of them or none (hub `spec/import.md`, ADR 0041). The command line writes it.
+
+```bash
+java eolent/Eolent.java import add Contracts --entity Contract          # an entity that exists (the MCP tool add_import)
+java eolent/Eolent.java entity add Vendor --module Contracts --import   # a new one
+```
+
+`entity add` and `module add` give a new entity an import by default when it has screens (`--ui`) and a create. `--no-import` leaves it out, `--import` asks for it also without screens. An entity cannot be imported when it has no create (`--no-create`) or a required secret; asked for with `--import` that is refused with the reason, by default it is left out with a note.
+
+It writes `<Entity>Import.kt` (the controller and the `ImportAction` bean), `<Entity>ImportQueries.kt` (the reads), `<Plural>ImportTest.kt` in the application's tests, the permission `<Module>.<Plural>.Import` and the operation in `module.json`, and says `import` in the entity's definition. A repeat changes nothing. The code is read from the entity's own files, so `import add` works for an entity you have changed; what it cannot find is named and nothing is written.
+
+## The request
+
+```json
+{ "dryRun": true, "rows": [ { "number": 7, "vendor": "Acme Ltd" } ] }
+```
+
+- A row has the properties of the create request. The caller needs `Import` and `Create`.
+- A linked record of the module may be named by a text in the property without `Id` (`vendor` for `vendorId`): the code or name of a lookup, else the other entity's key, else the field that names its rows. It is compared trimmed and without case, among the records the caller can see. A text that several records have is `Eolent.Validation.Ambiguous`; give the id then.
+- A row whose key (`--key`, or a lookup's code) a visible record has is skipped, so the same file can be sent again.
+- A secret is never imported.
+- A wrong row is reported in `errors` of the `200` answer, and then nothing is created. `dryRun` reports the same without creating.
+- The limit of rows is `eolent.import.max-rows`, 5,000 by default.
+
+**A check rolls back the database only.** When a create does something else (a call to another service, a file outside the files module), take the import out of that entity, or register the undo with `BatchRollback`.
