@@ -132,7 +132,9 @@ public class JobScheduler(
             if (job.tenancy == ManifestJob.Tenancy.PER_TENANT && targets.activeTenants == null && targets.builtInTenantId == null) {
                 problems += "job \"${job.name}\" is perTenant, but nothing lists the active tenants (install the tenants module)"
             }
-            if (job.tenancy == ManifestJob.Tenancy.BOUND_TENANT && targets.boundTenants == null && targets.builtInTenantId == null) {
+            if (job.tenancy == ManifestJob.Tenancy.BOUND_TENANT && targets.boundTenants?.boundTenant(module) == null &&
+                targets.builtInTenantId == null
+            ) {
                 problems += "job \"${job.name}\" of module \"$module\" is boundTenant, but the deployment binds no tenant"
             }
         }
