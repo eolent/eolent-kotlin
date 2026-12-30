@@ -25,7 +25,9 @@ import jakarta.persistence.Version
 {{#Secrets}}
 import org.hibernate.annotations.DynamicUpdate
 {{/Secrets}}
-{{#Filtered}}import org.hibernate.annotations.Filter
+{{#ShortName}}import org.hibernate.dialect.MySQLDialect
+{{/ShortName}}{{#ShortName}}import org.hibernate.engine.spi.SessionFactoryImplementor
+{{/ShortName}}{{#Filtered}}import org.hibernate.annotations.Filter
 {{/Filtered}}import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -77,7 +79,15 @@ class Jpa{{Entity}}Store(
 {{#Soft}}    private val softDelete: SoftDeleteOperations,
     private val target: SoftDeleteTarget<{{Entity}}Row>,
 {{/Soft}}) : {{Entity}}Store {
-    override fun find(id: UUID): {{Entity}}? = em.find({{Entity}}Row::class.java, id)?.to{{Entity}}()
+{{#ShortName}}    // The id as hexadecimal text, whose last eight digits are the short id: uuid on PostgreSQL, binary(16) on MySQL.
+    private val idText =
+        if (em.entityManagerFactory.unwrap(SessionFactoryImplementor::class.java).jdbcServices.dialect is MySQLDialect) {
+            "hex(r.id)"
+        } else {
+            "cast(r.id as String)"
+        }
+
+{{/ShortName}}    override fun find(id: UUID): {{Entity}}? = em.find({{Entity}}Row::class.java, id)?.to{{Entity}}()
 
     override fun add({{entity}}: {{Entity}}) {
         em.persist({{Entity}}Row({{entity}}.id, {{RowArguments}}, {{entity}}.version, {{entity}}.createdAt, {{entity}}.updatedAt){{RowOwnerInit}})
@@ -152,11 +162,11 @@ class Jpa{{Entity}}Store(
     ): Pair<String, Map<String, Any>> {
         val conditions = mutableListOf<String>()
         val parameters = mutableMapOf<String, Any>()
-        if (query.{{display}}s.isNotEmpty()) {
+{{#TextName}}        if (query.{{display}}s.isNotEmpty()) {
             conditions += "r.{{display}} in :filter"
             parameters["filter"] = query.{{display}}s
         }
-        if (query.ids.isNotEmpty()) {
+{{/TextName}}        if (query.ids.isNotEmpty()) {
             conditions += "r.id in :ids"
             parameters["ids"] = query.ids
         }
@@ -165,16 +175,33 @@ class Jpa{{Entity}}Store(
 {{/Soft}}{{#Filters}}
 {{ReferenceConditions}}
 {{/Filters}}
-        // The search finds a part of the {{display}} in any case; the escape character keeps % and _ of the text literal.
+{{#TextName}}        // The search finds a part of the {{display}} in any case; the escape character keeps % and _ of the text literal.
         query.search?.takeIf { it.isNotBlank() }?.let { text ->
             conditions += "lower(r.{{display}}) like :search escape '!'"
             val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
             parameters["search"] = "%$literal%"
         }
-        val after = query.after
+{{/TextName}}{{#KeyName}}        // The search finds a part of the {{display}} written as text; no index serves it: the tenant's rows are scanned.
+        query.search?.takeIf { it.isNotBlank() }?.let { text ->
+            conditions += "cast(r.{{display}} as String) like :search escape '!'"
+            val literal = text.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            parameters["search"] = "%$literal%"
+        }
+{{/KeyName}}{{#ShortName}}        // The search finds a part of the short id, the last eight hexadecimal digits of the id, from four characters
+        // on (fewer would match too many rows). No column and no index hold it: the tenant's rows are scanned.
+        query.search?.takeIf { it.isNotBlank() }?.let { text ->
+            if (text.length < SHORT_SEARCH) {
+                conditions += "1 = 0"
+            } else {
+                conditions += "lower(right($idText, 8)) like :search escape '!'"
+                val literal = text.lowercase().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+                parameters["search"] = "%$literal%"
+            }
+        }
+{{/ShortName}}        val after = query.after
         if (withPosition && after != null) {
             val keys = query.sort.map { it.property to it.descending } + ("id" to false)
-            val values = mapOf("{{display}}" to after.{{display}}, "createdAt" to after.createdAt, "id" to after.id{{#Lookup}}, "sortOrder" to after.sortOrder{{/Lookup}})
+            val values = mapOf({{#SortName}}"{{display}}" to after.{{display}}, {{/SortName}}"createdAt" to after.createdAt, "id" to after.id{{#Lookup}}, "sortOrder" to after.sortOrder{{/Lookup}})
             val alternatives =
                 keys.indices.map { i ->
                     val equal = keys.take(i).map { (property, _) -> "r.$property = :p_$property" }
@@ -190,4 +217,8 @@ class Jpa{{Entity}}Store(
 
 {{StoreReferences}}
 {{/References}}
-}
+{{#ShortName}}
+    private companion object {
+        const val SHORT_SEARCH = 4
+    }
+{{/ShortName}}}

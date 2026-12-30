@@ -359,6 +359,15 @@ jobs:
           grep -q '"recordAccess"' modules/supply/supply-api/src/main/resources/META-INF/eolent/modules/supply/module.json
           java eolent/Eolent.java entity add Ledger --module Supply --field title:string:required:120 --owned person --delete --json > "$RUNNER_TEMP/owned.json"
           jq -e '.ok and ([.steps[].status] | unique == ["skipped"])' "$RUNNER_TEMP/owned.json"
+      - name: Entities without a text field (their rows are named by a number key or by a short id; their tests run in the build below)
+        working-directory: ${{ runner.temp }}/Tickets
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          java eolent/Eolent.java entity add Movement --module Supply --field number:int:required --field moved:decimal --key number --delete
+          java eolent/Eolent.java entity add Reading --module Supply --field serial:long:required --field total:decimal --key serial
+          java eolent/Eolent.java entity add Allocation --module Supply --field quantity:int:required --field movementId:guid:required:ref=Movement --delete --hard-delete
+          java eolent/Eolent.java entity add Stock --module Supply --field movementId:guid:required:ref=Movement --field level:int:required --key movementId
       - name: Build and test the generated application
         working-directory: ${{ runner.temp }}/Tickets
         run: ./gradlew build -Peolent.repository=${{ github.workspace }}/build/staging-deploy

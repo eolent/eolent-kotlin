@@ -426,7 +426,8 @@ class ModuleAddTest {
                 listOf("--field", "name:string:required", "--key", "missing") to "names no field",
                 listOf("--field", "name:string:required", "--field", "count:int", "--key", "count") to "must be a required",
                 listOf("--field", "name:string:required", "--field", "code:string:required", "--key-within", "code") to "give --key too",
-                listOf("--field", "name:string:required:server") to "cannot be server",
+                listOf("--field", "name:string:required:server") to "at least one field a client writes",
+                listOf("--field", "total:decimal:server", "--owned", "person") to "at least one field a client writes",
                 listOf("--field", "name:string:required", "--field", "projectId:guid:ref=Ticket:server") to "leave out ref=",
                 listOf("--field", "name:string:required", "--server", "other") to "names no field",
                 listOf("--field", "name:string:required", "--field", "code:string:required:600", "--key", "code") to "at most",
@@ -612,7 +613,10 @@ class ModuleAddTest {
 
         fun error(vararg args: String): String = eolent(app, *args).second["error"].asString()
         assertTrue(error("entity", "add", "Ticket", "--module", "Nowhere").contains("there is no module Nowhere"))
-        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "count:int").contains("required text field"))
+        assertTrue(
+            error("entity", "add", "Ticket", "--module", "Tracker", "--field", "count:int:server")
+                .contains("at least one field a client writes"),
+        )
         assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "title:text").contains("is not one of"))
         assertTrue(
             error(
@@ -934,6 +938,101 @@ class ModuleAddTest {
             ).contains("cannot be a --server field"),
         )
         assertFalse(app.resolve("modules/tracker/tracker-domain/src/main/kotlin/com/example/tickets/tracker/domain/Customer.kt").exists())
+    }
+
+    private fun module(path: String): String = app.resolve("modules/supply/$path").readText()
+
+    private fun store(entity: String) =
+        module("supply-infrastructure/src/main/kotlin/com/example/tickets/supply/infrastructure/Jpa${entity}Store.kt")
+
+    private fun controller(plural: String) = module("supply-api/src/main/kotlin/com/example/tickets/supply/api/${plural}Controller.kt")
+
+    private fun definition(entity: String) = mapper.readTree(module("entities/$entity.json"))
+
+    private fun add(vararg args: String) {
+        val (code, report) = eolent(app, "entity", "add", *args, "--module", "Supply")
+        assertEquals(0, code, report.toString())
+    }
+
+    private fun addOrderLine() {
+        val (code, report) =
+            eolent(
+                app,
+                "module",
+                "add",
+                "Supply",
+                "--entity",
+                "OrderLine",
+                "--field",
+                "quantity:int:required",
+                "--field",
+                "price:decimal:required",
+                "--field",
+                "due:date",
+            )
+        assertEquals(0, code, report.toString())
+    }
+
+    @Test
+    fun `an entity with no text field is named by its number key and else by a short id`() {
+        addOrderLine()
+        add("Movement", "--field", "number:int:required", "--field", "moved:decimal", "--key", "number", "--delete")
+        add(
+            "Allocation",
+            "--field",
+            "orderLineId:guid:required:ref=OrderLine",
+            "--field",
+            "movementId:guid:required:ref=Movement",
+            "--delete",
+            "--hard-delete",
+        )
+
+        // A short id: the search matches the last eight hexadecimal digits of the id from four characters on, newest first,
+        // with no column and no index for the name.
+        val line = store("OrderLine")
+        assertTrue(line.contains("lower(right(\$idText, 8)) like :search"), line)
+        assertTrue(line.contains("\"hex(r.id)\"") && line.contains("\"cast(r.id as String)\""), line)
+        assertTrue(line.contains("text.length < SHORT_SEARCH"), line)
+        val lineList = controller("OrderLines")
+        assertTrue(lineList.contains("sortable = [\"createdAt\"], defaultSort = \"-createdAt\""), lineList)
+        val migration = app.resolve("src/main/resources/db/migration/postgresql/V1__supply_order_line.sql").readText()
+        assertEquals(1, Regex("create index").findAll(migration).count(), migration)
+        assertEquals("id", definition("OrderLine")["display"].asString())
+
+        // A number key names the row: searched as text, listed by it.
+        assertTrue(store("Movement").contains("cast(r.number as String) like :search"), store("Movement"))
+        assertTrue(controller("Movements").contains("defaultSort = \"number\""), controller("Movements"))
+        assertEquals("number", definition("Movement")["display"].asString())
+
+        // A guid key says nothing to a person: the short id names the row, and the key keeps its unique index.
+        add("Stock", "--field", "movementId:guid:required:ref=Movement", "--field", "level:int:required", "--key", "movementId")
+        assertEquals("id", definition("Stock")["display"].asString())
+        assertTrue(store("Stock").contains("right(\$idText, 8)"), store("Stock"))
+        assertTrue(
+            app.resolve("src/main/resources/db/migration/mysql/V4__supply_stock.sql").readText().contains(
+                "unique index ux_supply_stock_movement_id",
+            ),
+        )
+
+        // A reference to such an entity says in the definition how its rows are named.
+        val references = definition("Allocation")["references"]
+        assertEquals("id", references["orderLineId"]["display"].asString())
+        assertEquals("number", references["movementId"]["display"].asString())
+    }
+
+    @Test
+    fun `an optional text field names a row, a server one does not, and a text field says nothing in the definition`() {
+        addOrderLine()
+        add("Remark", "--field", "note:string", "--field", "size:int:required")
+        add("Booking", "--field", "reference:string:server", "--field", "seats:int:required")
+        add("Supplier", "--field", "name:string:required")
+
+        assertEquals(null, definition("Remark")["display"])
+        val remarks = controller("Remarks")
+        // An optional text filters and searches, but a page cannot start after a missing value: it does not sort.
+        assertTrue(remarks.contains("sortable = [\"createdAt\"]") && remarks.contains("ListFilter(\"note\")"), remarks)
+        assertEquals("id", definition("Booking")["display"].asString())
+        assertEquals(null, definition("Supplier")["display"])
     }
 
     private companion object {

@@ -12,6 +12,12 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 **Upgrade:**
 - **Breaking, only for an application whose requests or responses have a Kotlin yes/no property that starts with `is`:** `val isOpen: Boolean?` is now `isOpen` in JSON and in the OpenAPI description; it was `open`, against the entity's own definition. A client that reads `open` reads `isOpen` instead; a web project generates its client again. A property named with `@JsonProperty` keeps that name, and an application that added `@JsonProperty("isOpen")` as a workaround may remove it.
 
+**Added:**
+- An entity no longer needs a text field (`eolent entity add`, `module add`, `add_entity`). A row is named by the first required text field a client writes, else by the first optional one (a field of fixed values only when there is no other); without a text field by the `--key` when it is a number, else by a short id, the last eight hexadecimal digits of its id. The list searches what names the row: a number key as text (and lists by it), a short id from four characters on (and lists newest first). An optional text field filters and searches but does not sort. The entity's definition says `display` (the key, or `id`) when there is no text field, which `@eolent/web` needs from the version this repository pins in `react-ref.txt`; its screens for such an entity come with the release after `0.2.0-alpha.20`.
+
+**Changed:**
+- A server field never names a row, so `name:string:required:server` is accepted next to a field a client writes. An entity whose fields are all server fields is refused.
+
 **Fixed:**
 - A generated entity with a field such as `isOpen:bool` answered it as `open`, so clients and screens did not find it.
 

@@ -50,7 +50,7 @@ internal object EntityDefinitions {
             val target = field.reference!!
             val (apiPath, display, targetPlural) =
                 if (target == entity) {
-                    Triple(apiPath(plural), code.display.name, plural)
+                    Triple(apiPath(plural), code.name.wire, plural)
                 } else {
                     other(module, manifest, target, strict, guessed) ?: return null to missing(module, target)
                 }
@@ -76,6 +76,7 @@ internal object EntityDefinitions {
                 .put("apiPath", apiPath(plural))
                 .put("idParam", idParam(entity))
                 .put("operationPrefix", EntityNames.camel(module.kebab) + plural)
+        code.name.declareIn(definition)
         val array = definition.putArray("fields")
         // A server field is left out: the definition (version 2) has no read-only field yet, and the screens would put it
         // into the create and edit forms. The API still answers it.
@@ -169,9 +170,11 @@ internal object EntityDefinitions {
     fun text(definition: JsonNode): ByteArray =
         (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(definition) + "\n").toByteArray()
 
-    // The field that names a row, as the definition's reader picks it: the first required text field, else the first text
-    // field; a field of values only when there is no other.
+    // The field that names a row, as the definition's reader picks it: its `display` when it has one (an entity without a
+    // text field), else the first required text field, else the first text field; a field of values only when there is no
+    // other.
     private fun displayOf(definition: JsonNode): String {
+        definition["display"]?.let { return it.asString() }
         val strings = definition["fields"].filter { it["type"].asString() == "string" }
         val texts = strings.filter { it["values"] == null }.ifEmpty { strings }
         return (texts.firstOrNull { it["required"].asBoolean() } ?: texts.first())["name"].asString()

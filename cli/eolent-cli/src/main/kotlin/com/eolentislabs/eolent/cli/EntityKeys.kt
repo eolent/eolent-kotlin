@@ -61,16 +61,21 @@ internal object EntityKeys {
             null
     }
 
-    // A server field that a client must write: a reference (checked where a client writes it) or the field that names a row.
-    private fun serverProblem(fields: List<EntityField>): String? {
+    // A server field that a client must write (a reference, a lookup's name), and an entity that no client could write.
+    private fun serverProblem(
+        fields: List<EntityField>,
+        lookup: Boolean,
+    ): String? {
         fields.firstOrNull { it.server && it.reference != null }?.let {
             return "${it.name} is ref=${it.reference} and server: a reference is checked where a client writes it, and a " +
                 "server field is never written by a client; leave out ref= (a plain guid the module fills) or server"
         }
-        return fields.firstOrNull { it.type == FieldType.STRING && it.required && it.values.isEmpty() }?.takeIf { it.server }?.let {
-            "${it.name} names a row (the first required text field without values) and cannot be server: give a text field " +
-                "that a client writes first"
+        // The column of --owned is not counted: the web definition has no field for it.
+        if (fields.filter { !it.owner }.all { it.server }) {
+            return "every field is server, so no create or change could set anything: give at least one field a client writes"
         }
+        return "name names a lookup's row and cannot be server: leave out --server name"
+            .takeIf { lookup && fields.any { it.name == "name" && it.server } }
     }
 
     private fun isKey(field: EntityField): Boolean = field.type in KEY_TYPES && field.required && field.values.isEmpty() && !field.server
@@ -83,7 +88,7 @@ internal object EntityKeys {
         keyWithin: String?,
         lookup: Boolean,
     ): Pair<EntityKey?, String?> {
-        serverProblem(fields)?.let { return null to it }
+        serverProblem(fields, lookup)?.let { return null to it }
         if (keyWithin != null && key == null) return null to "--key-within names the parent field the key is unique within: give --key too"
         if (key == null) return null to null
         if (lookup) return null to "a lookup's key is its code (unique in the tenant already): leave out --key"

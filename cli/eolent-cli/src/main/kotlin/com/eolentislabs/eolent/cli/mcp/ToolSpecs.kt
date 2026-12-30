@@ -77,10 +77,15 @@ internal object ToolSpecs {
     // DEPLOY: replaces a running deployment at a remote Console (destructive and open world, never idempotent).
     private enum class Kind { READ, WRITE, DESTRUCTIVE, DEPLOY }
 
+    // How a row of an entity is named: the words of the hub's contract, after what each tool says its fields are.
+    private const val NAMED_BY =
+        "A secret never names a row; otherwise a row is named in lookups by the first required string field a client " +
+            "writes, else by the first optional one, else by the key when it is a number, else by a short id (the last " +
+            "eight hexadecimal digits of its id); omit for one required text field called name."
+
     private val fields =
         mapOf(
-            "description" to "The fields. The first required text field names, sorts and searches the rows; " +
-                "omit for one required text field called name.",
+            "description" to "The fields. $NAMED_BY",
             "type" to listOf("array", "null"),
             "items" to
                 mapOf(
@@ -318,7 +323,7 @@ internal object ToolSpecs {
                         "entity" to text("The first entity, singular."),
                         "plural" to optionalText("The plural of the entity."),
                         "prefix" to optionalText("Not used on Kotlin: a module's package comes from the application's; omit it."),
-                        "fields" to fields,
+                        "fields" to fields + ("description" to "The fields of the first entity, as for add_entity. $NAMED_BY"),
                         "ui" to flag("Also write the screens of the first entity into the web project (needs web/)."),
                         "noCreate" to
                             flag(
