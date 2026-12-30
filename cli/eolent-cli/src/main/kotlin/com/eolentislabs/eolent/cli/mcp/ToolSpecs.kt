@@ -436,6 +436,23 @@ internal object ToolSpecs {
                                 "The import of add_import. Omit: on for a new entity with ui and a create, left out with a note " +
                                     "where it cannot be. true: also without ui, or refuse. false: none.",
                             ),
+                        "linesOf" to
+                            optionalText(
+                                "Make the entity the lines of this entity of the same module (an order's lines; hub " +
+                                    "spec/lines.md): saved, read and deleted only with their record, in its create and change, " +
+                                    "with a preview and a list of their own. The lines entity takes tenancy, delete and ownership " +
+                                    "from the record, so it takes no delete, no noCreate or noUpdate, no lookup, key, owned, " +
+                                    "attachments or import, and its fields no secret, long text or group. With ui the screens " +
+                                    "of the record are written with its lines when it has no page yet; else the report says " +
+                                    "which files to delete first.",
+                            ),
+                        "total" to
+                            optionalText(
+                                "With linesOf: one computed total, name=factor*factor, for example total=quantity*unitPrice. " +
+                                    "The factors are two required int, long or decimal fields of the line; each line answers " +
+                                    "with amount, and the record gets a property of this name that only the server writes. " +
+                                    "Refused without linesOf.",
+                            ),
                         "dryRun" to flag(DRY_RUN),
                     ),
                     listOf("entity", "module"),

@@ -147,6 +147,8 @@ val applicationTemplate by tasks.registering(Sync::class) {
     into("META-INF/eolent/templates/attachments") { from(layout.projectDirectory.dir("src/main/templates/attachments")) }
     // The files `eolent import add` (and the import of `entity add`) writes.
     into("META-INF/eolent/templates/import") { from(layout.projectDirectory.dir("src/main/templates/import")) }
+    // The files `eolent entity add --lines-of` writes.
+    into("META-INF/eolent/templates/lines") { from(layout.projectDirectory.dir("src/main/templates/lines")) }
     // The user documents of this version, for eolent mcp's search_docs and read_doc (eolent-docs/<file>): every docs/*.md
     // but releasing.md, which is for this repository's maintainers.
     into("META-INF/eolent/docs") {
@@ -189,6 +191,7 @@ val applicationTemplate by tasks.registering(Sync::class) {
             "collection-action",
             "attachments",
             "import",
+            "lines",
         )) {
             val folder = base.get().dir(template).asFile
             val files =

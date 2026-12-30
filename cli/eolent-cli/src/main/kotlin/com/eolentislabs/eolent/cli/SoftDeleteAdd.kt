@@ -37,6 +37,13 @@ internal class SoftDeleteAdd(
         val declared =
             manifest["entities"]?.firstOrNull { it["name"]?.asString() == entity }
                 ?: return failed("the module $module has no entity $entity: eolent entity add $entity --module $module first")
+        if (manifest["entities"].values().any { it["linesOf"]?.asString() == "$module.$entity" }) {
+            return failed(
+                "$entity has lines, and this command does not convert a record with lines: add the soft delete to it by hand (the " +
+                    "class, the row, the manifest and the controller as eolent entity add --delete writes them; its restore answers " +
+                    "the record with its lines, ${entity}Lines.of)",
+            )
+        }
         val operations = manifest["operations"]?.filter { it["entity"]?.asString() == entity }.orEmpty()
         val list =
             operations.firstOrNull { it["operationId"]?.asString().orEmpty().endsWith("List") }

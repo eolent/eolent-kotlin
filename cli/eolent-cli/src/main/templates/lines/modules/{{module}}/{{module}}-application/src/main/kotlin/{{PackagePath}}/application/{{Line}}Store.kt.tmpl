@@ -1,0 +1,43 @@
+package {{Package}}.application
+
+import {{Package}}.domain.{{Line}}
+{{#Total}}import java.math.BigDecimal
+{{/Total}}import java.util.UUID
+
+/** Where the lines of {{parentPluralWords}} are kept: the infrastructure layer implements it, inside the unit of work's transaction. */
+interface {{Line}}Store {
+    /** The lines of one {{parentWords}}, in their order. */
+    fun of({{parent}}Id: UUID): List<{{Line}}>
+
+    /**
+     * Makes [lines] the whole set of a {{parentWords}}: a line that is not among them is removed for good{{#Total}}, and the
+     * {{parentWords}} gets [{{total}}]{{/Total}}. What is pending is written, so that the {{parentWords}} is read with its new version.
+     */
+    fun save(
+        {{parent}}Id: UUID,
+        lines: List<{{Line}}>,
+{{#Total}}        {{total}}: BigDecimal,
+{{/Total}}    )
+
+    /** A page of the lines of the {{parentPluralWords}} the caller may read, ordered by {{parentWords}} and then by place. */
+    fun list(query: {{Line}}Query): List<{{Line}}>
+
+    fun count(query: {{Line}}Query): Long
+{{StorePortReferences}}
+}
+
+/** A page of lines: of the named {{parentPluralWords}} or of all, and the position the page starts after. */
+data class {{Line}}Query(
+    val records: List<UUID> = emptyList(),
+    /** The order of the {{parentPluralWords}}; the lines of one stay in their order. */
+    val descending: Boolean = false,
+    val after: {{Line}}Position? = null,
+    val limit: Int = 50,
+)
+
+/** Where a page ends: the {{parentWords}} of its last line, its place and its id. */
+data class {{Line}}Position(
+    val {{parent}}Id: UUID,
+    val position: Int,
+    val id: UUID,
+)

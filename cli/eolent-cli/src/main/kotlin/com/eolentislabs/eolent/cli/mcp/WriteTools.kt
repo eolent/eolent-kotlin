@@ -370,6 +370,8 @@ internal object Inputs {
         // Left out or null: the command line's default.
         (arguments["import"] as? Boolean)?.let { words += if (it) "--import" else "--no-import" }
         if (!operations) return words
+        Arguments.text(arguments, "linesOf")?.let { words += listOf("--lines-of", it) }
+        Arguments.text(arguments, "total")?.let { words += listOf("--total", it) }
         Arguments.text(arguments, "key")?.let { words += listOf("--key", it) }
         Arguments.text(arguments, "keyWithin")?.let { words += listOf("--key-within", it) }
         words += flag(arguments, "delete")

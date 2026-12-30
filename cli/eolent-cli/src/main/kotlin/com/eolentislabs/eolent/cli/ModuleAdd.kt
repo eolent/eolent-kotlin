@@ -203,6 +203,7 @@ internal class ModuleAdd(
                 name == null -> "give the module's name: eolent module add <Name> --entity <Entity>"
                 !name.matches(PASCAL) -> "the module name '$name' must be PascalCase (letters and digits, a capital first)"
                 args.option("entity") == null -> "give the module's first entity: --entity <Entity>"
+                args.option("lines-of") != null -> "give --lines-of to eolent entity add, once the record is there"
                 args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
                 else -> null
             }
@@ -727,6 +728,7 @@ internal class EntityAdd(
             command == COMMAND && args.option("module") == null -> "give the module: --module <Module>"
             command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
             args.flag("import") && args.flag("no-import") -> "give --import or --no-import, not both"
+            args.option("total") != null -> "--total names what is computed from the lines of a record: give --lines-of too"
             attachments && !operations.update -> "$entity: ${Attachments.NEEDS_UPDATE}"
             else -> fieldProblem ?: operations.problem(args) ?: nameProblem(entity, plural)
         }

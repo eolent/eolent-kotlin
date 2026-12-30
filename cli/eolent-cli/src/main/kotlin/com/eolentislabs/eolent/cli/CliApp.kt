@@ -97,6 +97,10 @@ class CliApp internal constructor(
                 SoftDeleteAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
+            words == "entity add" && (args.option("lines-of") != null || args.flag("lines-of")) -> {
+                LinesAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
+            }
+
             words == "entity add" -> {
                 EntityAdd(args, workingDirectory, tool = WebTool(runner, webEnvironment)).run()
             }
@@ -271,6 +275,7 @@ class CliApp internal constructor(
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
               entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
+              entity add <Line> --module <Module> --lines-of <Record> [--total name=a*b] [--plural <Plural>] [--field <field>]... [--ui]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
@@ -290,6 +295,11 @@ class CliApp internal constructor(
                          and sortOrder (no --field), its list sorts by sortOrder, a reference to it is a select of all
                          its rows, and --row Code[=Name] (repeatable, in order) are the starting rows every new tenant
                          gets. A status the code relies on is a field of values instead.
+                         --lines-of makes the entity the lines of an entity of the same module (hub spec/lines.md): saved,
+                         read and deleted only with their record, with a preview and a list of their own. --total
+                         total=quantity*unitPrice adds an amount to each line and its sum to the record. With --ui the
+                         record's screens are written with its lines when it has no page yet; else the report says which
+                         files to delete first.
                          Operations: --delete adds DELETE (If-Match) with the <Module>.<Plural>.Delete permission, or the
                          one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate). The delete keeps the
                          row, hidden: it can be restored (POST .../actions/restore, Restore permission) or removed for good
@@ -465,6 +475,8 @@ internal data class Args(
                 "--app",
                 "--set",
                 "--secret",
+                "--lines-of",
+                "--total",
                 "--timeout",
             )
 
