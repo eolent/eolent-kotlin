@@ -8,6 +8,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 **Documentation:**
 - **A tested example of a call to another system around a save** (`docs/integrations.md`, "A call between two commits"; code in `samples/outside-call`, not published): a booking confirmed at a supplier in two commits, the job that settles what was left in flight, and a test for each failure, on PostgreSQL and MySQL. The page also says that a `5xx` answer does not prove that the other side did nothing.
 
+**Fixed:**
+- `eolent entity add --attachments` on an entity that exists without files adds them; it stopped with "exists with other content" on the web definition.
+
 **Added:**
 - **Loading the data of an old application: the kernel part (hub `spec/load.md`, ADR 0045).** A new artifact, `eolent-kernel-load`, for a load program (never a web application that serves requests): it reads an old PostgreSQL or MySQL database or a folder of JSON files, follows the mapping file and creates the records through the application's own creates. New tables (`eolent_load_*`) come with the kernel's migrations.
 - **Bound-tenant entities (hub ADR 0017).** A manifest entity may be `boundTenant`: its class is a `BoundTenantEntity`, its table has no tenant column, and only the module's bound tenant (`eolent.bound-tenants.<module>`, or the built-in tenant of a single deployment) sees and writes its rows. See [configuration](docs/configuration.md#bound-tenant-entities). A manifest whose create of such an entity shares its permission with an operation of another entity is refused. A `boundTenant` job now needs the bound tenant of its module to be set.
@@ -29,6 +32,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 - An entity no longer needs a text field (`eolent entity add`, `module add`, `add_entity`). A row is named by the first required text field a client writes, else by the first optional one (a field of fixed values only when there is no other); without a text field by the `--key` when it is a number, else by a short id, the last eight hexadecimal digits of its id. The list searches what names the row: a number key as text (and lists by it), a short id from four characters on (and lists newest first). An optional text field filters and searches but does not sort. The entity's definition says `display` (the key, or `id`) when there is no text field, which `@eolent/web` needs from the version this repository pins in `react-ref.txt`; its screens for such an entity come with the release after `0.2.0-alpha.20`.
 
 **Changed:**
+- **A name of two words has a hyphen in its path, an abbreviation being one word** (hub `spec/api-conventions.md` section 2): a new entity `VATRate` is at `/api/v1/vat-rates/{vatRateId}`; before it was `/api/v1/v-a-t-rates/{vATRateId}`. Names such as `PartyCustomer` already had the hyphen. An entity that exists keeps its path and its id, and every command on it (`entity add` again and the web definition included) reads them from its manifest.
 - A new entity whose code would not build (a name such as `String`, `Entity` or `Field`, or a name or plural that is a keyword of Kotlin) is refused before anything is written.
 - A generated `<Plural>.kt` has `validateCreate`. Running `entity add` again for an entity made by an earlier release stops on that file; `import add` adds the method itself.
 - A server field never names a row, so `name:string:required:server` is accepted next to a field a client writes. An entity whose fields are all server fields is refused.
