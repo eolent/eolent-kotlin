@@ -10,6 +10,7 @@ import com.eolentislabs.eolent.kernel.events.SystemComponent
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenancyMode
@@ -17,6 +18,8 @@ import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import java.lang.reflect.InvocationTargetException
+import java.math.BigDecimal
+import java.nio.file.Path
 import java.sql.SQLException
 import java.util.UUID
 import javax.sql.DataSource
@@ -32,6 +35,11 @@ public class LoadRequest(
     public val key: LoadKey,
     /** The rows of one transaction. */
     public val batchSize: Int = 500,
+    /**
+     * The users file (section 11.1), needed when the mapping has `users`. It is written by the run, a person completes it,
+     * and the next run keeps what they wrote. It holds personal data: keep it out of version control.
+     */
+    public val usersFile: Path? = null,
 ) {
     init {
         require(batchSize >= 1) { "A batch has at least one row." }
@@ -97,8 +105,19 @@ public class LoadRunner internal constructor(
         }
     }
 
+    @Suppress("ThrowsCount")
     private fun plan(request: LoadRequest): LoadPlan {
-        val plan = LoadPlan.build(request.mapping, context.writers, context.transforms, context.modules)
+        if (request.mapping.users != null && (request.usersFile == null || context.users == null)) {
+            throw LoadRefusedException("The mapping has \"users\": the run needs a users file, and the load program a LoadUserDirectory.")
+        }
+        val plan =
+            LoadPlan.build(request.mapping, context.writers, context.transforms, context.modules, context.series, context.records::scale)
+        val notHeld =
+            plan.series
+                .flatMap { it.fields }
+                .filter { !context.records.has(it.entry.writer.recordType, it.field.name) }
+                .map { "series: ${it.entry.writer.recordType.simpleName} has no property ${it.field.name}" }
+        if (notHeld.isNotEmpty()) throw LoadRefusedException(notHeld.distinct())
         val missing =
             plan.entries
                 .filter { !context.records.hasUuidKey(it.writer.recordType) }
@@ -143,6 +162,9 @@ internal class LoadContext(
     val audit: AuditTrail?,
     val tenancy: TenancyOptions,
     val tenants: TenantDirectory?,
+    val series: List<LoadSeries>,
+    val sequences: SequenceAdmin?,
+    val users: LoadUserDirectory?,
 )
 
 // A record that somebody else's code gave another id, or a number: the run cannot go on with such a create.
@@ -159,12 +181,33 @@ internal class LoadRun(
 ) {
     private val rejected = mutableListOf<LoadRejection>()
     private val listed = mutableListOf<LoadListed>()
+    private val marked = mutableListOf<LoadMarked>()
+    private val changes = LinkedHashMap<Triple<String, String, String>, Pair<Int, BigDecimal>>()
+    private val unmatched = HashSet<String>()
+    private var users: Map<String, UUID?> = emptyMap()
+    private val entities = plan.entries.map { it.entity }.toSet()
 
     fun execute(): LoadResult =
         request.source.open().use { snapshot ->
             val tables = plan.entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } }.distinct()
             val canWrite = snapshot.canWrite(tables)
             val results = mutableListOf<LoadEntryResult>()
+            request.mapping.users?.let {
+                users =
+                    LoadUsers.resolve(
+                        snapshot,
+                        it,
+                        request.mapping.secretColumns,
+                        checkNotNull(request.usersFile),
+                        checkNotNull(context.users),
+                    )
+            }
+            // Read before anything is written: a number that would exist twice refuses the whole run.
+            val numbers = LoadSeriesNumbers(context, request, plan, users)
+            val highest = numbers.check(snapshot, listed)
+            // Before the first record: from here on nobody types a number that a row still to come holds, also when the
+            // run stops half way. A series raised too early only leaves a gap.
+            numbers.raise(highest)
             plan.entries.forEachIndexed { i, entry ->
                 val result = LoadEntryResult(entry.entity, entry.mapping.name)
                 results += result
@@ -173,7 +216,15 @@ internal class LoadRun(
                 if (rest.none { it.entity == entry.entity }) count(entry)
                 if (rest.none { it.writer.module == entry.writer.module }) rebuild(entry.writer.module)
             }
-            LoadResult(snapshot.readAt, canWrite, results, rejected, listed)
+            LoadResult(
+                snapshot.readAt,
+                canWrite,
+                results,
+                rejected,
+                listed,
+                marked,
+                changes.map { (key, sum) -> LoadChangedValue(key.first, key.second, key.third, sum.first, sum.second) },
+            )
         }
 
     // The rows of the entry that it keeps, prepared; rows with one key follow each other.
@@ -188,6 +239,7 @@ internal class LoadRun(
 
         fun take() {
             val row = previous ?: return
+            notice(entry, row)
             // Rows with one key: a key that is not unique, or a joined table with more than one row for it. All of them
             // are one rejection.
             if (rows > 1) {
@@ -213,7 +265,7 @@ internal class LoadRun(
                 result.leftOut++
                 return@read
             }
-            val prepared = LoadValues.prepare(plan, request.mapping.source, entry, values)
+            val prepared = LoadValues.prepare(plan, request.mapping.source, entry, values, users)
             if (prepared.legacyId != null && previous?.legacyId == prepared.legacyId) {
                 rows++
             } else {
@@ -260,12 +312,42 @@ internal class LoadRun(
             val failed = writeRows(entry, ready)
             for (row in ready) {
                 val rejection = failed[row]
-                if (rejection == null) result.created++ else reject(entry, result, row, rejection)
+                if (rejection == null) {
+                    result.created++
+                    report(entry, row)
+                } else {
+                    reject(entry, result, row, rejection)
+                }
             }
         }
         LOG.log(System.Logger.Level.INFO) {
             "Load of ${entry.entity}: ${result.read} rows read, ${result.created} created and ${result.updated} updated " +
                 "so far, ${result.rejected} rejected, ${result.unchanged} unchanged"
+        }
+    }
+
+    // What is said of every old row that is read, written or not.
+    private fun notice(
+        entry: PlanEntry,
+        row: PreparedRow,
+    ) {
+        if (row.inexactTime) listed += LoadListed(entry.entity, checkNotNull(row.legacyId), "inexact-time")
+        for (user in row.unmatchedUsers.filter(unmatched::add)) {
+            val from = checkNotNull(request.mapping.users).from
+            listed += LoadListed(from, LegacyIds.of(request.mapping.source, from, listOf(user)).value, "unmatched-user")
+        }
+    }
+
+    // What is said of a row that was written.
+    private fun report(
+        entry: PlanEntry,
+        row: PreparedRow,
+    ) {
+        val legacyId = checkNotNull(row.legacyId)
+        val id = idOf(entry, legacyId)
+        marked += row.written.map { (code, field) -> LoadMarked(entry.entity, legacyId, id, field, code) }
+        for ((field, rule, difference) in row.changes) {
+            changes.merge(Triple(entry.entity, field, rule), 1 to difference) { a, b -> (a.first + b.first) to (a.second + b.second) }
         }
     }
 
@@ -384,7 +466,10 @@ internal class LoadRun(
         val id = idOf(entry, legacyId)
         val body = bind(entry, row)
         scope.item(id, further = { request.key.idOf(request.tenantId, entry.entity, legacyId, it) }) {
-            val created = entry.writer.createFrom(body, LoadRecord(id, legacyId))
+            val target = LoadRecord(id, legacyId)
+            target.mayMark = entry.writer.mayMark.toSet()
+            target.entities = entities
+            val created = entry.writer.createFrom(body, target)
             val record = context.unitOfWork.run { context.records.read(entry.writer.recordType, listOf(created))[created] }
             if (created != id || record == null) {
                 throw LoadRefusedException(
@@ -404,6 +489,10 @@ internal class LoadRun(
                     "created",
                 ),
             )
+            // The marks of the values, of the module's rules and of a missing owner.
+            val owner = if (record.unowned) listOf("no-owner" to "") else emptyList()
+            row.written = (row.marks + target.marks + owner).distinct()
+            context.store.insertMarks(entry.entity, id, row.written)
             scope.changed.forEach { (changed, versions) -> context.store.follow(changed, versions.from, versions.to) }
         }
     }

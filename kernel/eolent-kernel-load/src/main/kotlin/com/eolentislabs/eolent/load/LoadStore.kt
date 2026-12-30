@@ -66,6 +66,28 @@ internal class LoadStore(
                     }.list()
             }.associateBy { it.legacyKey }
 
+    /** The legacy identifier of each record of [entity] that a load made. */
+    fun loadedFrom(entity: String): Map<UUID, String> =
+        jdbc
+            .sql("select new_id, legacy_id from eolent_load_map where tenant_id = ? and entity = ? and state <> ?")
+            .params(listOf(tenant(), entity, "merged"))
+            .query { rs, _ -> checkNotNull(vendor.uuid(rs, "new_id")) to rs.getString("legacy_id") }
+            .list()
+            .toMap()
+
+    fun insertMarks(
+        entity: String,
+        id: UUID,
+        marks: List<Pair<String, String>>,
+    ) {
+        for ((code, field) in marks) {
+            jdbc
+                .sql("insert into eolent_load_mark (tenant_id, entity, record_id, code, field) values (?, ?, ?, ?, ?)")
+                .params(listOf(tenant(), entity, vendor.uuid(id), code, field))
+                .update()
+        }
+    }
+
     fun insert(row: MapRow) {
         jdbc
             .sql(

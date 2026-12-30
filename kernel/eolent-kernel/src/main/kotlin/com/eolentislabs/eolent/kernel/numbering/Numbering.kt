@@ -36,6 +36,18 @@ public interface SequenceAdmin {
 
     /** The counter handed out last, or null when the sequence does not exist or has handed out none. Informational only. */
     public fun last(key: String): Long?
+
+    /**
+     * Makes the sequence [key] hand out only counters after [last], creating it when it does not exist; a sequence that is
+     * further on stays as it is, never lowered. The load of old data does this for the numbers of the old records (hub
+     * `spec/load.md` section 9.5).
+     *
+     * @throws UnsupportedOperationException this store cannot do it.
+     */
+    public fun raise(
+        key: String,
+        last: Long,
+    ): Unit = throw UnsupportedOperationException("This store cannot raise a sequence.")
 }
 
 /** The rules of sequence keys. */
