@@ -63,7 +63,7 @@ class CliApp internal constructor(
         workingDirectory: Path,
     ): Report =
         when (words) {
-            "import add" -> ImportAdd(args, workingDirectory).run()
+            "import add" -> ImportAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "action add" -> ActionAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "job add" -> JobAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()

@@ -14,6 +14,7 @@ import java.util.Locale
 internal class ImportAdd(
     private val args: Args,
     private val workingDirectory: Path,
+    private val tool: WebTool,
 ) {
     @Suppress("ReturnCount")
     fun run(): Report {
@@ -39,7 +40,16 @@ internal class ImportAdd(
             )
         }
         plan.commit(COMMAND)?.let { return it }
-        return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps + added.steps, error = null, next = added.next)
+        val buttons =
+            ImportButtonAdder(app.root, tool, args.dryRun)
+                .add(EntityDefinitions.path(names, entity), names.pascal, entity)
+        val next =
+            added.next + buttons.notes +
+                listOfNotNull(
+                    "eolent web sync    (the button calls the import, which the host's API description must have)".takeIf { buttons.ran },
+                )
+        val steps = plan.steps + added.steps + buttons.steps
+        return Report(COMMAND, ok = buttons.error == null, dryRun = args.dryRun, steps = steps, error = buttons.error, next = next)
     }
 
     private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
@@ -299,10 +309,6 @@ internal class Imports(
             "grant $group.Import to the roles that need it",
         ) + named + department + shape.notes +
             listOfNotNull(
-                (
-                    "with the web project: the definition of ${shape.entity} says import now, so its list gets Import from " +
-                        "Excel when eolent-web writes the screens of ${shape.entity} again (entity add with --ui)"
-                ).takeIf { Files.isRegularFile(root.resolve(WebCommand.WEB).resolve("package.json")) },
                 "when a create of ${shape.entity} does something that the unit of work cannot undo (a call to another service), " +
                     "take the import out again: a check of an import rolls back the database only",
             )

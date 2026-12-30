@@ -327,6 +327,36 @@ class WebProjectTest {
         assertEquals("planned", planned["steps"][0]["status"].asString())
     }
 
+    @Test
+    fun `import add and web sync put the button into a screen written before the import`() {
+        env["EOLENT_WEB_PACKAGE"] = "/tmp/eolent-web.tgz"
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Project", "--no-import").first)
+        app
+            .resolve("web")
+            .createDirectories()
+            .resolve("package.json")
+            .writeText("{}")
+        val screens = app.resolve("web/src/modules/tracker").createDirectories()
+        screens.resolve("project.tsx").writeText("// the screen")
+
+        val (code, report) = eolent("import", "add", "Tracker", "--entity", "Project")
+        assertEquals(0, code, report.toString())
+        val added = runs.last()
+        assertTrue(added.containsAll(listOf("eolent-web", "import", "--definition", "modules/tracker/entities/Project.json")), "$added")
+        assertTrue(report["next"].any { it.asString().startsWith("eolent web sync") })
+
+        runs.clear()
+        assertEquals(0, eolent("web", "sync").first)
+        assertTrue(runs.last().contains("import"), "$runs")
+
+        // A screen that has the import's file is left alone.
+        screens.resolve("project.import.tsx").writeText("// the import")
+        runs.clear()
+        assertEquals(0, eolent("web", "sync").first)
+        assertEquals(0, eolent("import", "add", "Tracker", "--entity", "Project").first)
+        assertTrue(runs.none { "import" in it }, "$runs")
+    }
+
     private fun withEntityScreens() {
         app.resolve("web/src/modules/tracker").createDirectories()
         app.resolve("web/package.json").writeText("{}")
