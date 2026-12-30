@@ -83,6 +83,13 @@ class ModuleAddTest {
                 mapper.readTree(app.resolve("modules/tracker/entities/$it.json").readText())["plural"].asString()
             }
         assertEquals(listOf("Categories", "VATClasses", "Days", "Quizzes", "Boxs"), plurals)
+
+        // A plain `s` is recognised in the manifest too, where the definition is gone.
+        val definition = app.resolve("modules/tracker/entities/Box.json")
+        val written = definition.readText()
+        Files.delete(definition)
+        assertEquals(0, eolent(app, "entity", "add", "Box", "--module", "Tracker").first)
+        assertEquals(written, definition.readText())
     }
 
     @Test

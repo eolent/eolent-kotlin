@@ -283,14 +283,18 @@ internal class EntityAdd(
     private var attachmentsNext: List<String> = emptyList()
     private var imported = AddedImport()
 
-    /** The plural an entity that is there already was written with: the default is for a new entity only. */
+    /**
+     * The plural an entity that is there already was written with: the default is for a new entity only. It is in the
+     * entity's definition; where that file is gone, the plain `s` of earlier versions is recognised in the manifest.
+     */
     private fun recordedPlural(entity: String): String? {
         val app = knownModule?.app ?: Application.at(workingDirectory) ?: return null
         val module = knownModule ?: args.option("module")?.let { ModuleNames(it, app) } ?: return null
+        if (!entity.all(Char::isLetterOrDigit)) return null
         val definition = workingDirectory.resolve(EntityDefinitions.path(module, entity))
-        return definition
-            .takeIf { entity.all(Char::isLetterOrDigit) && Files.isRegularFile(it) }
-            ?.let { Manifests.read(it)?.get("plural")?.asString() }
+        if (Files.isRegularFile(definition)) return Manifests.read(definition)?.get("plural")?.asString()
+        val permissions = Manifests.read(module.manifest)?.get("permissions") ?: return null
+        return "${entity}s".takeIf { plural -> permissions.any { it["name"]?.asString() == "${module.pascal}.$plural" } }
     }
 
     @Suppress("CyclomaticComplexMethod")
