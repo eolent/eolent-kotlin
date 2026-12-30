@@ -281,7 +281,8 @@
           "property": "customerId",
           "type": "guid",
           "references": {
-            "table": "customers"
+            "table": "customers",
+            "enforced": true
           },
           "required": {
             "answer": null,

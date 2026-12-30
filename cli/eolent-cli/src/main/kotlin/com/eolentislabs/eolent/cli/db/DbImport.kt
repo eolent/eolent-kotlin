@@ -128,25 +128,51 @@ internal class DbImport(
         // The merge changes the earlier report it is given, so each plan reads it anew.
         val before = previous?.let { ReportJson.write(it) }
         var loaded: String? = null
+        var schema: DbSchema? = null
         val report =
             DbConnections.open(kind, url, workingDirectory, driver, { loaded = it }) { connection ->
                 val reader = readerFor(kind, connection, named)
-                val schema = reader.read()
-                schema.driver = loaded
-                planCounted(reader, schema) {
+                val read = reader.read()
+                read.driver = loaded
+                schema = read
+                planCounted(reader, read) {
                     PlanInput(
                         module,
-                        schema,
+                        read,
                         chosen,
                         before?.let { ReportJson.read(it, file.toString()) },
                         description,
-                        earlier(folder, module, schema),
+                        earlier(folder, module, read),
                     )
                 }
             } ?: throw ImportException(notUnderstood(variable, provider))
 
+        val found = schema!!
+        ReferenceEnforcement.mark(report, found)
         write(file, ReportJson.write(report))
         write(folder.resolve("$module.import.md"), ImportMarkdown.render(report))
+        writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
+    }
+
+    private fun writeScripts(
+        folder: Path,
+        module: String,
+        kind: DbKind,
+        scripts: ScriptSet,
+    ) {
+        write(folder.resolve("$module.adopt.${kind.provider}.sql"), scripts.adopt)
+        val rollback = folder.resolve("$module.rollback.${kind.provider}.sql")
+        val empties =
+            AdoptionScripts.parse(scripts.rollback).isEmpty() &&
+                rollback.exists() &&
+                AdoptionScripts.parse(rollback.readText()).isNotEmpty()
+        if (empties) {
+            val target = workingDirectory.relativize(rollback).toString().replace('\\', '/')
+            val why = "kept: it removes what an earlier adoption added, and the new one would remove nothing"
+            steps += ReportStep("replace", target, "skipped", why)
+        } else {
+            write(rollback, scripts.rollback)
+        }
     }
 
     private fun readerFor(

@@ -217,6 +217,7 @@ The further tables of such a record are `BoundTenantEntity` classes too. In any 
 An imported entity ([hub ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)) is a `BoundTenantEntity` over a table that the other application keeps writing. No migration covers it.
 
 - The table's own key is the `@Id`. The API identifier is a second attribute, `@ImportedIdentifier` on a column with `insertable = false, updatable = false` and `@Generated(event = [EventType.INSERT])`: the database gives it and nothing writes it.
+- A date or a time without a zone that the other application wrote needs `@JdbcType(LocalDateJdbcType::class)` or `@JdbcType(LocalDateTimeJdbcType::class)` of Hibernate. Without it Hibernate converts through the JDBC time zone (UTC in Eolent) and the zone of the JVM, and the value moves; the generated row classes have it.
 - The version is one the database keeps: `xmin` on PostgreSQL, a column that changes with every update on MySQL, mapped the same way with `event = [EventType.INSERT, EventType.UPDATE]`. `RowVersions.combine` makes one version of the record from the versions of all its rows.
 - A change locks the rows first (`ImportedRows.lock`, the root before the parts), compares the version of the rows the lock returns, then writes, all in one transaction.
 - `/health/ready` answers `503` while the bound tenant does not exist and, until it has passed once, while a table or column is missing, an index is invalid (PostgreSQL) or a row has no identifier.

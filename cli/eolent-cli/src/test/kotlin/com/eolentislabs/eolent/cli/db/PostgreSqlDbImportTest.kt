@@ -74,6 +74,7 @@ class PostgreSqlDbImportTest {
 
         import(shop, "--schema", "shop")
         assertAsNet("shop")
+        assertScriptsAsNet("shop")
         val first = run.read()
         import(shop, "--schema", "shop")
 
@@ -89,6 +90,7 @@ class PostgreSqlDbImportTest {
         import(database("dotnet/DjangoShape.postgresql.sql"))
 
         assertAsNet("django")
+        assertScriptsAsNet("django")
     }
 
     @Test
@@ -96,6 +98,7 @@ class PostgreSqlDbImportTest {
         import(database("edge.postgresql.sql"), "--schema", "Odd Schema")
 
         assertAsNet("edge")
+        assertScriptsAsNet("edge")
     }
 
     @Test
@@ -132,6 +135,15 @@ class PostgreSqlDbImportTest {
         run.put("Shop.import.json", resource("declared.input.json"))
         import(shop)
         assertAsNet("declared")
+    }
+
+    private fun assertScriptsAsNet(name: String) {
+        listOf("adopt", "rollback").forEach {
+            // The expected scripts are of PostgreSQL 18; an older one has no uuidv7.
+            val net = resource("dotnet/$name.$it.sql")
+            val expected = if (TestDatabase.image.startsWith("postgres:17")) net.replace("uuidv7()", "gen_random_uuid()") else net
+            assertEquals(comparable(expected), comparable(run.read("Shop.$it.postgresql.sql")))
+        }
     }
 
     @Test
