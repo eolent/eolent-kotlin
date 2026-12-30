@@ -81,24 +81,25 @@ internal fun secretValues(
 }
 
 /**
- * What an entity with long text answers its lists with: a list never carries long text (hub spec/api-conventions.md
- * section 4), so its items are a class of their own without it. [soft] adds the two values of a deleted record.
+ * What an entity with long text or JSON fields answers its lists with: a list never carries them (hub
+ * spec/api-conventions.md section 4), so its items are a class of their own without them. [soft] adds the two values of a deleted record.
  */
 internal fun listItemValues(
     entity: String,
     fields: List<EntityField>,
     soft: Boolean,
 ): Map<String, String> {
-    val long = fields.any { it.long }
+    val partial = fields.any { it.unlisted }
     val secrets = fields.any { it.type == FieldType.SECRET }
-    val item = if (long) "${entity}ListItem" else entity
+    val item = if (partial) "${entity}ListItem" else entity
     val respond =
         when {
-            long -> ".map { it.listItem() }"
+            partial -> ".map { it.listItem() }"
             secrets -> ".map { it.response() }"
             else -> ""
         }
-    val declaration = if (long) listItem(entity, fields.filter { !it.long }, soft, if (secrets) "${entity}Record" else entity) else ""
+    val record = if (secrets) "${entity}Record" else entity
+    val declaration = if (partial) listItem(entity, fields.filter { !it.unlisted }, soft, record) else ""
     return mapOf("ListType" to item, "ListRespond" to respond, "ListItem" to declaration)
 }
 
@@ -130,7 +131,7 @@ private fun listItem(
     // The template puts it after the last line of the controller: a blank line first, no line end last.
     return listOf(
         "",
-        "/** A $words as an item of a list: without the long text, which the read of one $words carries. */",
+        "/** A $words as an item of a list: without the long text and JSON fields, which the read of one $words carries. */",
         "data class ${entity}ListItem(",
         "$declared)",
         "",

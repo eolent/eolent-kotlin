@@ -11,7 +11,8 @@ import com.eolentislabs.eolent.data.SoftDeleteTarget
 import com.eolentislabs.eolent.data.SoftDeleteViews
 import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.kernel.outbox.Outbox
-{{/Soft}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+{{/Soft}}{{#Json}}import com.eolentislabs.eolent.kernel.json.JsonField
+{{/Json}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import {{Package}}.application.{{Entity}}Query
 import {{Package}}.application.{{Entity}}Store
 import {{Package}}.domain.{{Entity}}

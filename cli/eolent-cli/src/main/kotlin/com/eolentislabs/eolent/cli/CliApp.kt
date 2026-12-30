@@ -275,7 +275,8 @@ class CliApp internal constructor(
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
                          :group=Title], type one of string, text (long text: 20000 characters, or a length up to 40000, a
-                         textarea, not in the items of a list, never the name of a row), int, long, decimal, bool, date, datetime, guid, secret (a value that is
+                         textarea, not in the items of a list, never the name of a row), int, long, decimal, bool, date, datetime, guid, json (an object of any shape, at most 20000 characters or the
+                         length given, up to 40000: not in the items of a list), secret (a value that is
                          written and never read back; its name ends in Password, Secret, Token, ApiKey or PrivateKey,
                          required is its only option and --ui is refused) (default:
                          name:string:required:200). group=Title puts a field into a section of that title on the form and

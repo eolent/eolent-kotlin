@@ -336,7 +336,7 @@ internal class EntityAdd(
                         plural,
                         isolationSeeded,
                         module.app,
-                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + imported.next
+                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + imported.next + jsonNote(entity, fields)
             ).distinct()
         return if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
@@ -600,7 +600,10 @@ internal class EntityAdd(
                 "Lookup".takeIf { lookup },
                 "Secrets".takeIf { code.secrets.isNotEmpty() },
                 // The controller declares a class of its own that needs the types of the fields.
-                "OwnTypes".takeIf { code.secrets.isNotEmpty() || fields.any { it.long } },
+                "OwnTypes".takeIf { code.secrets.isNotEmpty() || fields.any { it.unlisted } },
+                "Json".takeIf { fields.any { it.type == FieldType.JSON } },
+                // The answer of an entity with secrets is a class of the controller: it names the type itself.
+                "JsonAnswer".takeIf { code.secrets.isNotEmpty() && fields.any { it.type == FieldType.JSON } },
                 "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
                 "References".takeIf { references },
                 "Filters".takeIf { references || owned != null },
@@ -673,6 +676,12 @@ internal class EntityAdd(
             if (attachments) it.first?.put("attachments", true)
         }
     }
+
+    // An @eolent/web that does not know the type json writes no screens of the entity.
+    private fun jsonNote(
+        entity: String,
+        fields: List<EntityField>,
+    ): List<String> = listOfNotNull(tool?.jsonNote(entity, fields))
 
     /** With --ui, after the backend's files: the entity's screens in the web project, written by eolent-web. */
     private fun screens(

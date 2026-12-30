@@ -22,7 +22,7 @@ private fun putFields(
                 .put("name", field.name)
                 .put("type", field.type.name.lowercase(Locale.ROOT))
                 .put("required", field.required)
-        if (field.type == FieldType.STRING) node.put("length", field.length)
+        if (field.type == FieldType.STRING || field.type == FieldType.JSON) node.put("length", field.length)
         if (field.long) node.put("long", true)
         field.reference?.let { node.put("reference", it) }
         if (field.values.isNotEmpty()) {
@@ -327,6 +327,7 @@ internal class WebTool(
         fields: List<EntityField>,
         version: String? = CliApp.buildVersions["eolentWeb"],
     ): String? {
+        jsonProblem(fields, version)?.let { return it }
         val long = fields.firstOrNull { it.long }
         val what =
             when {
@@ -337,6 +338,29 @@ internal class WebTool(
         if (canUse(FIRST_LONG_TEXT_WEB, version)) return null
         return "$what: the screens need $FIRST_LONG_TEXT_WEB or later. Leave out --ui, use the eolent of a later release, or set " +
             "EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
+    }
+
+    // An @eolent/web that does not know the type json refuses the definition.
+    private fun jsonProblem(
+        fields: List<EntityField>,
+        version: String?,
+    ): String? {
+        val json = fields.firstOrNull { it.type == FieldType.JSON } ?: return null
+        if (canUse(FIRST_JSON_WEB, version)) return null
+        return "${json.name} is a JSON field, and the screens of @eolent/web $version cannot show it: the screens need " +
+            "$FIRST_JSON_WEB or later. Leave out --ui, use the eolent of a later release, or set EOLENT_WEB_PACKAGE to an " +
+            "@eolent/web package that has it"
+    }
+
+    /** What to say of a written definition with a JSON field that this release's @eolent/web cannot read; null when it can. */
+    fun jsonNote(
+        entity: String,
+        fields: List<EntityField>,
+        version: String? = CliApp.buildVersions["eolentWeb"],
+    ): String? {
+        if (fields.none { it.type == FieldType.JSON && !it.server } || canUse(FIRST_JSON_WEB, version)) return null
+        return "the definition of $entity has a field of the type json, which @eolent/web $version does not know: it writes no " +
+            "screens of $entity (and leaves its section off other records) until the application is on $FIRST_JSON_WEB or later"
     }
 
     /** Whether the @eolent/web this release runs has `soft-delete`, which brings written screens to the soft delete. */
@@ -539,6 +563,9 @@ internal const val FIRST_COLLECTION_ACTION_WEB: String = "0.2.0-alpha.14"
 
 /** The first @eolent/web that keeps a long text out of the list and shows the groups of a definition. */
 internal const val FIRST_LONG_TEXT_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web that knows the field type `json`. */
+internal const val FIRST_JSON_WEB: String = "0.2.0-alpha.21"
 
 /** The first @eolent/web with `soft-delete`. */
 internal const val FIRST_SOFT_DELETE_SCREENS_WEB: String = "0.2.0-alpha.21"

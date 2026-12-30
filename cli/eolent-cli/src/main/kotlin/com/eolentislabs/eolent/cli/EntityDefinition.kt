@@ -18,6 +18,9 @@ internal enum class FieldType(
 
     /** A secret of the record: written, never read back (hub spec/settings.md section 2a). */
     SECRET("String", "\"\""),
+
+    /** A JSON field: an object of a shape that is not fixed (hub spec/api-conventions.md section 4). */
+    JSON("JsonField", "JsonField.parse(\"{}\")"),
 }
 
 /** The name of a group in the web definition: its title's words in camelCase (`Billing address` gives `billingAddress`). */
@@ -28,6 +31,11 @@ internal fun groupName(title: String): String =
         .mapIndexed { at, word ->
             word.replaceFirstChar { if (at == 0) it.lowercase(Locale.ROOT) else it.uppercase(Locale.ROOT) }
         }.joinToString("")
+
+private fun defaultLength(
+    type: FieldType,
+    long: Boolean,
+): Int = if (long || type == FieldType.JSON) EntityField.DEFAULT_TEXT_LENGTH else EntityField.DEFAULT_LENGTH
 
 private fun groupProblem(field: EntityField): String? =
     "\"${field.name}\" is a server field, which no screen shows: it takes no group".takeIf { field.server && field.group != null }
@@ -70,6 +78,9 @@ internal data class EntityField(
 ) {
     /** The column (snake_case). */
     val column: String = EntityNames.words(name.replaceFirstChar { it.uppercase(Locale.ROOT) }).joinToString("_")
+
+    /** Whether the items of a list leave the field out: long text and JSON fields, which only the read of one row has. */
+    val unlisted: Boolean = long || type == FieldType.JSON
 
     /** The Kotlin type of the property: nullable when not required. */
     val kotlinType: String = type.kotlin + if (required) "" else "?"
@@ -207,19 +218,20 @@ internal data class EntityField(
             typeText: String,
         ): Pair<EntityField?, String?> {
             val length = option.toIntOrNull()
-            val limit = if (field.long) MAX_TEXT_LENGTH else MAX_LENGTH
+            val json = field.type == FieldType.JSON
+            val limit = if (field.long || json) MAX_TEXT_LENGTH else MAX_LENGTH
             return when {
-                field.type != FieldType.STRING -> {
+                field.type != FieldType.STRING && !json -> {
                     null to "a length is for a string field; \"${field.name}\" is $typeText"
                 }
 
                 length == null || length !in 1..limit -> {
                     null to
                         "the length of \"${field.name}\" is a whole number from 1 to $limit" +
-                        if (field.long) {
-                            ", the longest long text"
-                        } else {
-                            "; for a longer text give the type text (${field.name}:text, up to $MAX_TEXT_LENGTH characters)"
+                        when {
+                            json -> ", the longest JSON field"
+                            field.long -> ", the longest long text"
+                            else -> "; for a longer text give the type text (${field.name}:text, up to $MAX_TEXT_LENGTH characters)"
                         }
                 }
 
@@ -290,10 +302,9 @@ internal data class EntityField(
                 FieldType.entries.firstOrNull { it.name.equals(if (long) "string" else parts[1], ignoreCase = true) }
                     ?: return null to
                         "the type \"${parts[1]}\" of \"$name\" is not one of string, text, int, long, decimal, bool, date, datetime, " +
-                        "guid, secret"
+                        "guid, secret, json"
             if (type == FieldType.SECRET) return secret(name, parts.drop(2))
-            var field =
-                EntityField(name, type, required = false, length = if (long) DEFAULT_TEXT_LENGTH else DEFAULT_LENGTH, long = long)
+            var field = EntityField(name, type, required = false, length = defaultLength(type, long), long = long)
             val seen = mutableSetOf<String>()
             for (option in parts.drop(2)) {
                 val kind =
@@ -440,7 +451,7 @@ internal class EntityCode(
             "DomainProperties" to fields.joinToString("\n") { "    val ${it.name}: ${it.kotlinType}," },
             "DomainConstants" to
                 fields
-                    .filter { it.type == FieldType.STRING || it.type == FieldType.SECRET }
+                    .filter { it.type == FieldType.STRING || it.type == FieldType.SECRET || it.type == FieldType.JSON }
                     .joinToString("\n") { "        const val MAX_${EntityNames.upperSnake(it.name)} = ${it.length}" } +
                 valueFields.joinToString("") { valuesConstant(it) },
             "RowColumns" to
@@ -462,7 +473,7 @@ internal class EntityCode(
                 ) {
                     "                    ${it.name} = if (\"${it.name}\" in patch) ${patchValue(it)} else before.${it.name},"
                 },
-            "AuditPuts" to fields.joinToString("\n") { "            .put(\"${it.name}\", ${auditValue(it)})" },
+            "AuditPuts" to fields.joinToString("\n") { auditPut(it) },
             "ReferenceChecks" to fields.filter { it.reference != null }.joinToString("\n") { referenceCheck(it) },
             "StorePortReferences" to
                 references.joinToString("\n\n") {
@@ -513,6 +524,10 @@ internal class EntityCode(
         id: String = "id",
     ): String {
         if (field.type == FieldType.SECRET) return readSecret(entity, field, source, id)
+        if (field.type == FieldType.JSON) {
+            val json = "JsonField.read($source[\"${field.name}\"], \"/${field.name}\", $entity.MAX_${EntityNames.upperSnake(field.name)})"
+            return if (field.required) "Fields.required($json, \"${field.name}\")" else json
+        }
         val max =
             when (field.type) {
                 FieldType.STRING -> ", $entity.MAX_${EntityNames.upperSnake(field.name)}"
@@ -542,6 +557,13 @@ internal class EntityCode(
             else -> type.name.lowercase(Locale.ROOT)
         }
 
+    // A JSON field goes into the change set as one value without its secret members.
+    private fun auditPut(field: EntityField): String {
+        if (field.type != FieldType.JSON) return "            .put(\"${field.name}\", ${auditValue(field)})"
+        val optional = if (field.required) "" else "?"
+        return "            .apply { replace(\"${field.name}\", $variable.${field.name}$optional.audited()) }"
+    }
+
     private fun auditValue(field: EntityField): String {
         val value = "$variable.${field.name}"
         val optional = if (field.required) "" else "?"
@@ -569,6 +591,7 @@ internal class EntityCode(
             FieldType.DATE -> "date"
             FieldType.DATETIME -> "timestamp(6) with time zone"
             FieldType.GUID -> "uuid"
+            FieldType.JSON -> "jsonb"
         }
 
     private fun mysql(field: EntityField): String =
@@ -591,6 +614,8 @@ internal class EntityCode(
             FieldType.DATETIME -> "datetime(6)"
 
             FieldType.GUID -> "binary(16)"
+
+            FieldType.JSON -> "json"
         }
 
     private fun valuesConstant(field: EntityField): String {
@@ -708,6 +733,7 @@ internal fun testSample(field: EntityField): String =
         FieldType.DATE -> "\"2026-01-15\""
         FieldType.DATETIME -> "\"2026-01-15T10:00:00Z\""
         FieldType.GUID -> "\"0192f000-0000-7000-8000-000000000001\""
+        FieldType.JSON -> "mapOf(\"size\" to 1)"
     }
 
 /** The longest naming field that is indexed (4 bytes a character fits both databases' index entry limits). */

@@ -236,11 +236,7 @@ class WidgetsController(
         runCatching { UUID.fromString(id) }.getOrNull()?.let { em.find(WidgetRow::class.java, it) } ?: throw NotFoundException()
 
     // Absent or null for none; an object of at most MAX_ATTRIBUTES characters otherwise.
-    private fun attributes(body: Map<String, Any?>): JsonField? {
-        val value = body["attributes"]?.let(JsonField::of) ?: return null
-        value.check("/attributes", MAX_ATTRIBUTES)?.let { throw ValidationException(listOf(it)) }
-        return value
-    }
+    private fun attributes(body: Map<String, Any?>): JsonField? = JsonField.read(body["attributes"], "/attributes", MAX_ATTRIBUTES)
 
     private fun name(body: Map<String, Any?>): String {
         val name = body["name"]

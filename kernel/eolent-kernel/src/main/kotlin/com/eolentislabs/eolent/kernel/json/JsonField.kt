@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.kernel.json
 import com.eolentislabs.eolent.kernel.audit.AuditRedaction
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import tools.jackson.core.JacksonException
 import tools.jackson.core.JsonGenerator
@@ -116,6 +117,21 @@ public class JsonField private constructor(
                     throw IllegalArgumentException(NOT_ACCEPTABLE, invalid)
                 }
             return of(tree).also { require(it.isAcceptable) { NOT_ACCEPTABLE } }
+        }
+
+        /**
+         * The value of a request's field, or null for none: what an endpoint and a generated module read.
+         *
+         * @throws ValidationException it is no value of a JSON field or longer than [maxLength], with an item at [pointer].
+         */
+        public fun read(
+            value: Any?,
+            pointer: String,
+            maxLength: Int = DEFAULT_MAX_LENGTH,
+        ): JsonField? {
+            val field = value?.let(::of) ?: return null
+            field.check(pointer, maxLength)?.let { throw ValidationException(listOf(it)) }
+            return field
         }
 
         /**
