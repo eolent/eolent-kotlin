@@ -32,3 +32,10 @@ create table sales_line_number (
     tenant_id uuid not null,
     number varchar(30) null
 );
+
+create table sales_deal (
+    id uuid not null primary key,
+    tenant_id uuid not null,
+    owner_user_id uuid null,
+    title varchar(100) not null
+);

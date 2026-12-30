@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.load.contract
 
+import com.eolentislabs.eolent.data.OwnedFilters
+import com.eolentislabs.eolent.data.PersonOwnedEntity
 import com.eolentislabs.eolent.data.SoftDeletable
 import com.eolentislabs.eolent.data.SoftDeleteFilters
 import com.eolentislabs.eolent.data.SoftDeleteTarget
@@ -15,7 +17,10 @@ import com.eolentislabs.eolent.kernel.mail.MailSender
 import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.load.LoadRecord
+import com.eolentislabs.eolent.load.LoadSeries
+import com.eolentislabs.eolent.load.LoadUserDirectory
 import com.eolentislabs.eolent.load.LoadWriter
 import jakarta.persistence.Column
 import jakarta.persistence.Embeddable
@@ -105,6 +110,30 @@ open class LineNumber(
     }
 }
 
+@Entity
+@Table(name = "sales_deal")
+@Filter(name = OwnedFilters.PERSON, condition = "(:system = true or 'Sales.Deals.ReadAll' in (:held) or owner_user_id = :userId)")
+open class Deal(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(nullable = false, length = 100) open var title: String = "",
+) : PersonOwnedEntity() {
+    override val writeAllPermission: String get() = "Sales.Deals.WriteAll"
+}
+
+class CreateDeal(
+    val title: String,
+)
+
+/** The users of the tenants, as the identity module of an application knows them. */
+class Users : LoadUserDirectory {
+    val all = mutableListOf<Triple<UUID, UUID, String>>()
+
+    override fun findByEmail(email: String): List<UUID> =
+        all.filter { it.first == TenantContext.requireTenantId() && it.third.equals(email, ignoreCase = true) }.map { it.second }
+
+    override fun exists(userId: UUID): Boolean = all.any { it.first == TenantContext.requireTenantId() && it.second == userId }
+}
+
 class CreateCustomer(
     val code: String,
     val name: String,
@@ -167,6 +196,13 @@ open class SalesUseCases(
         log.error("created {}", request.name)
         return id
     }
+
+    fun createDeal(request: CreateDeal): UUID =
+        unitOfWork.run { _ ->
+            val id = ids.next()
+            em.persist(Deal(id, request.title))
+            id
+        }
 
     fun createInvoice(request: CreateInvoice): UUID =
         unitOfWork.run { _ ->
@@ -246,8 +282,30 @@ open class SalesApp {
             "Invoice",
             Invoice::class,
             CreateInvoice::class,
-            create = { request: CreateInvoice, _: LoadRecord -> sales.createInvoice(request) },
+            create = { request: CreateInvoice, record: LoadRecord ->
+                // What an ordinary create refuses and a load may keep; and a rule that no writer names.
+                if (request.total.signum() < 0) record.mark("Sales.Invoices.NegativeTotal", "total")
+                if (request.total > BigDecimal(1_000_000)) record.mark("Sales.Invoices.TooLarge", "total")
+                sales.createInvoice(request)
+            },
+            mayMark = listOf("Sales.Invoices.NegativeTotal"),
         )
+
+    @Bean
+    open fun dealWriter(sales: SalesUseCases): LoadWriter<CreateDeal> =
+        LoadWriter(
+            "sales",
+            "Deal",
+            Deal::class,
+            CreateDeal::class,
+            create = { request: CreateDeal, _: LoadRecord -> sales.createDeal(request) },
+        )
+
+    @Bean
+    open fun invoiceNumbers(): LoadSeries = LoadSeries("Sales.Invoice", "number") { year -> year?.let { "sales.line:$it" } ?: "sales.line" }
+
+    @Bean
+    open fun users(): Users = Users()
 
     @Bean
     open fun customerSoftDelete(): SoftDeleteTarget<Customer> = SoftDeleteTarget(Customer::class.java, "sales", "Customer")

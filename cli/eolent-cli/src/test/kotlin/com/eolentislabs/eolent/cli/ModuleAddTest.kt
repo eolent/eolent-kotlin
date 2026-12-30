@@ -58,10 +58,13 @@ class ModuleAddTest {
         val command =
             listOf(java, "-Duser.home=${work.resolve("home")}", "-Deolent.repository=${repository.toUri()}", launcher) + args + "--json"
         val out = work.resolve("out.json")
-        val process =
+        val builder =
             ProcessBuilder(
                 command,
-            ).directory(folder.toFile()).redirectOutput(out.toFile()).redirectError(work.resolve("err.txt").toFile()).start()
+            ).directory(folder.toFile()).redirectOutput(out.toFile()).redirectError(work.resolve("err.txt").toFile())
+        // The applications here are of a version that no repository has: the path check reads their own modules only.
+        builder.environment()[ServedPaths.CHECK] = ServedPaths.SOURCES_ONLY
+        val process = builder.start()
         check(process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "eolent did not finish" }
         return process.exitValue() to mapper.readTree(out.readText())
     }

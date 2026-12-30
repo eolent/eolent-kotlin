@@ -304,7 +304,9 @@ internal class EntityAdd(
                     )}): eolent module add ${module.pascal} first",
                 )
         keyIndexProblem(module, entity!!, key)?.let { return failed(it) }
-        val code = EntityCode(entity, fields, ApiRoute.of(manifest, entity, plural!!), key, owned)
+        val paths = servedPaths(module, manifest, entity, plural!!)
+        paths?.problem?.let { return failed(it) }
+        val code = EntityCode(entity, fields, ApiRoute.of(manifest, entity, plural), key, owned)
         val (definition, definitionProblem) = definition(module, manifest, entity, plural, code, fields)
         if (definitionProblem != null) return failed(definitionProblem)
         val definitionPath = EntityDefinitions.path(module, entity)
@@ -325,11 +327,7 @@ internal class EntityAdd(
         )?.let { return failed(it) }
         EntityKeys.noteMirror(plan, workingDirectory, module, entity, key, operations)
         owned?.let { EntityKeys.noteOwned(plan, workingDirectory, module, entity, plural, it) }
-        val guesses =
-            guessed.map {
-                "check the picker names of $it in $definitionPath (no ${EntityDefinitions.path(module, it)}: " +
-                    "its list's path came from the manifest and its naming field is assumed to be name) before --ui"
-            }
+        val guesses = guesses(module, definitionPath)
         planDefinition(definitionPath, definition!!)
         plan.commit(command)?.let { return it }
         val next =
@@ -340,7 +338,7 @@ internal class EntityAdd(
                         plural,
                         isolationSeeded,
                         module.app,
-                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + imported.next
+                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + imported.next + listOfNotNull(paths?.unchecked)
             ).distinct()
         return finished(module, entity, definitionPath, next)
     }
@@ -372,6 +370,28 @@ internal class EntityAdd(
         val (fields, numberProblem) = EntityNumber.add(read.fields, args, lookup)
         return EntityKeys.Read(fields, read.key, numberProblem)
     }
+
+    // What to check in the definition when another entity's was missing.
+    private fun guesses(
+        module: ModuleNames,
+        definitionPath: String,
+    ): List<String> =
+        guessed.map {
+            "check the picker names of $it in $definitionPath (no ${EntityDefinitions.path(module, it)}: " +
+                "its list's path came from the manifest and its naming field is assumed to be name) before --ui"
+        }
+
+    // A new entity takes a path that no other module serves, the installed add-ons included.
+    private fun servedPaths(
+        module: ModuleNames,
+        manifest: JsonNode,
+        entity: String,
+        plural: String,
+    ): ServedPaths.Result? =
+        tool
+            ?.takeUnless { Manifests.hasEntity(manifest, entity) }
+            ?.servedPaths(module.app.root)
+            ?.check(ApiRoute.of(manifest, entity, plural).path, args.dryRun)
 
     /** What to do next, after the files are written. */
     private fun next(
