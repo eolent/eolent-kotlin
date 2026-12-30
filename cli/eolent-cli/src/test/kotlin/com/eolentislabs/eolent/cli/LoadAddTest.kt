@@ -129,6 +129,32 @@ class LoadAddTest {
     ): List<String> = (0 until node.size()).map { node[it][name].asString() }
 
     @Test
+    fun `tables named in another language get a names file to fill in, which is read back`() {
+        val foreign =
+            REPORT
+                .replace("\"name\": \"Order\"", "\"name\": \"Objednavka\"")
+                .replace("\"name\": \"OrderLine\"", "\"name\": \"Polozka\"")
+        write("import/Sales.import.json", foreign)
+
+        assertEquals(0, run("load", "add", "--source", "oldshop"), out.toString())
+
+        assertFalse(root.resolve("load/mapping.json").exists())
+        val names = mapper.readTree(read("load/names.json"))
+        assertEquals("?", names["tables"]["orders"]["entity"].asString())
+        assertEquals("Number", names["tables"]["orders"]["columns"]["number"]["readAs"].asString())
+        write(
+            "names.json",
+            """{"tables": {"orders": {"entity": "Order", "columns": {
+               "number": {"property": "number"}, "placed_on": {"property": "placedOn"}}}}}""",
+        )
+
+        assertEquals(0, run("load", "add", "--source", "oldshop", "--describe", "names.json"), out.toString())
+
+        val mapping = mapper.readTree(read("load/mapping.json"))
+        assertEquals(listOf("Sales.Order"), ids(mapping["entities"], "target"))
+    }
+
+    @Test
     fun `the load project and its mapping come from the report and every gap is listed`() {
         write("import/Sales.import.json", REPORT)
 

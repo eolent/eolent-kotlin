@@ -7,7 +7,7 @@ The load is a program of its own, the Gradle project `loader/`, on the applicati
 ## Start
 
 1. Describe the old database: `eolent db import` writes `import/<Module>.import.json` where the command line has it; without a report, write a description file that names tables, entities and columns.
-2. `eolent load add [--source <name>] [--describe <names.json>]` makes `loader/`, `load/mapping.json` and the load key in `load/load-key.env`.
+2. `eolent load add [--source <name>] [--describe <names.json>]` makes `loader/`, `load/mapping.json` and the load key in `load/load-key.env`. With a report, a names file says which entity and field a table or column is, before what the report reads. When no table has the name of an entity of the application, `load add` writes nothing but a proposal, `load/names.json`: the names as the tool reads them and `"?"` where you decide. Fill it in and run `load add --describe load/names.json`; what stays `"?"` is not loaded.
 3. Read `load/gaps.md`: every table, column and required field the command could not fill in. Finish the mapping by hand; add the writers that are missing to `loader/.../LoadWriters.kt`.
 
 The tables of a load (`eolent_load_*`) come with the kernel's migrations. An application that applies its migrations apart from its start applies them first, as for every new version.

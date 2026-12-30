@@ -94,6 +94,37 @@ internal data class OldDatabase(
                 all(json["tables"]).map(::table),
             )
 
+        /** What a proposed names file says where a person decides; left as it is, it says nothing. */
+        const val UNKNOWN = "?"
+
+        /** A names file over a report: what it says of a table or a column goes before what the report reads. */
+        fun named(
+            report: OldDatabase,
+            names: JsonNode,
+        ): OldDatabase {
+            val described = names["tables"]?.properties().orEmpty().associate { it.key to it.value }
+            val entities = report.entities.associateBy { it.root }.toMutableMap()
+            val tables =
+                report.tables.map { table ->
+                    val about = described[table.name] ?: return@map table
+                    text(about, "entity")?.let { name ->
+                        entities[table.name] = entities[table.name]?.copy(name = name) ?: OldEntity(name, table.name, hasParts = false)
+                    }
+                    table.copy(
+                        columns =
+                            table.columns.map { column ->
+                                val said = about["columns"]?.get(column.name) ?: return@map column
+                                val codes = said["codes"]?.properties().orEmpty().map { it.key to it.value.asString() }
+                                column.copy(
+                                    property = text(said, "property") ?: column.property,
+                                    codes = codes.ifEmpty { column.codes },
+                                )
+                            },
+                    )
+                }
+            return report.copy(entities = entities.values.toList(), tables = tables)
+        }
+
         /** A description file alone (`--describe`) says names, not types or keys. */
         fun ofDescription(json: JsonNode): OldDatabase {
             val tables = requireNotNull(json["tables"]) { "it has no \"tables\"" }
@@ -145,7 +176,7 @@ internal data class OldDatabase(
         private fun text(
             json: JsonNode,
             name: String,
-        ): String? = json[name]?.takeUnless(JsonNode::isNull)?.asString()
+        ): String? = json[name]?.takeUnless(JsonNode::isNull)?.asString()?.takeIf { it != UNKNOWN }
 
         private fun all(json: JsonNode?): List<JsonNode> = json?.let { node -> (0 until node.size()).map(node::get) }.orEmpty()
 
@@ -479,3 +510,72 @@ private fun fixedValues(
             "values as they are; add every other old value to it."
     }
 }
+
+/**
+ * The names file to fill in, in the form that `--describe` reads: the names as the tool reads them, and "?" where a
+ * person decides. Null when every table has its entity.
+ */
+internal fun namesProposal(
+    databases: List<OldDatabase>,
+    app: List<LoadEntity>,
+): String? {
+    val nodes = JsonNodeFactory.instance
+    val tables = nodes.objectNode()
+    var open = false
+    val roots =
+        databases
+            .flatMap { database ->
+                database.entities.mapNotNull { entity ->
+                    val table = database.tables.firstOrNull { it.name == entity.root && it.imported }
+                    table?.let { Triple(database, entity, it) }
+                }
+            }.distinctBy { it.third.name }
+    for ((database, entity, table) in roots) {
+        val matches = app.filter { sameName(it.name, entity.name) }
+        val target = matches.firstOrNull { it.module.pascal == database.module } ?: matches.singleOrNull()
+        open = open || target == null
+        val about = tables.putObject(table.name)
+        about.put("entity", target?.name ?: OldDatabase.UNKNOWN)
+        about.put("readAs", entity.name)
+        proposedColumns(about.putObject("columns"), table, target)
+    }
+    if (!open) return null
+    val proposal = nodes.objectNode()
+    val known = proposal.putObject("entitiesOfTheApplication")
+    app.distinctBy { it.full }.forEach { entity ->
+        val fields = known.putArray(entity.full)
+        entity.fields.forEach { fields.add(it.name) }
+    }
+    proposal.set("tables", tables)
+    return JsonMapper
+        .builder()
+        .enable(SerializationFeature.INDENT_OUTPUT)
+        .build()
+        .writeValueAsString(proposal) + "\n"
+}
+
+private fun proposedColumns(
+    columns: ObjectNode,
+    table: OldTable,
+    target: LoadEntity?,
+) {
+    table.columns
+        .filterNot { it.use in NOT_NAMED || it.name == table.key }
+        .forEach { column ->
+            val field =
+                target?.fields?.firstOrNull {
+                    sameName(it.name, column.property ?: column.name) || sameName(it.name, column.name)
+                }
+            columns
+                .putObject(column.name)
+                .put("property", field?.name ?: OldDatabase.UNKNOWN)
+                .put("readAs", column.property ?: column.name)
+        }
+}
+
+private fun sameName(
+    one: String,
+    other: String,
+): Boolean = one.filter(Char::isLetterOrDigit).uppercase(Locale.ROOT) == other.filter(Char::isLetterOrDigit).uppercase(Locale.ROOT)
+
+private val NOT_NAMED = setOf("secret", "skip", "key", "version")
