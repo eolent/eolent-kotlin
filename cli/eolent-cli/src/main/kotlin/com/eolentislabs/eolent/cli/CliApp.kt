@@ -373,8 +373,9 @@ class CliApp internal constructor(
                          MySQL needs the driver of a built application (found below the current folder, or --driver).
 
               db import --module <Name> --generate
-                         Writes a read-only module over the tables from the answered report (connects to nothing). It
-                         writes nothing while a question is open, and never rewrites a module.
+                         Writes a module over the tables from the answered report (connects to nothing): read-only,
+                         but create and change where the report switches writing on. It writes nothing while a
+                         question is open, and never rewrites a module.
 
               web add [--auth oidc|own|proxy]
                          The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
