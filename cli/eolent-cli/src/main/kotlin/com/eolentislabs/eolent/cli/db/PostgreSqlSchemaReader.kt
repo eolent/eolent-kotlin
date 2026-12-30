@@ -7,7 +7,8 @@ import java.sql.ResultSet
 internal class PostgreSqlSchemaReader(
     connection: Connection,
     schema: String,
-) : SchemaReader(connection, schema) {
+    exactCountBelow: Long = EXACT_COUNT_BELOW,
+) : SchemaReader(connection, schema, exactCountBelow) {
     override fun quote(name: String): String = "\"" + name.replace("\"", "\"\"") + "\""
 
     // A failed statement ends a PostgreSQL transaction unless it ran after a savepoint.

@@ -44,12 +44,16 @@ internal object DbConnections {
             else -> null
         }
 
-    /** Opens [url] of [kind]; [driver] is `--driver`. Null when the driver does not understand the URL. */
+    /**
+     * Opens [url] of [kind]; [driver] is `--driver`. Null when the driver does not understand the URL. [loadedFrom] is
+     * told the name of the jar a MySQL driver came from, without its folder.
+     */
     fun <T> open(
         kind: DbKind,
         url: String,
         workingDirectory: Path,
         driver: Path?,
+        loadedFrom: (String) -> Unit = {},
         use: (Connection) -> T,
     ): T? =
         if (kind == DbKind.POSTGRESQL) {
@@ -62,7 +66,7 @@ internal object DbConnections {
                 .connect(url, properties)
                 ?.use(use)
         } else {
-            loadMySql(driver ?: find(workingDirectory)) { loaded ->
+            loadMySql(driver ?: find(workingDirectory), loadedFrom) { loaded ->
                 val properties = Properties()
                 properties.setProperty("connectTimeout", "${CONNECT_TIMEOUT_SECONDS}000")
                 loaded.connect(url, properties)?.use(use)
@@ -115,6 +119,7 @@ internal object DbConnections {
 
     private fun <T> loadMySql(
         jar: Path,
+        loadedFrom: (String) -> Unit,
         use: (Driver) -> T,
     ): T {
         if (!jar.isRegularFile() || !holdsDriver(jar)) throw ImportException("$jar holds no MySQL driver: $HOW_TO_GET_THE_MYSQL_DRIVER")
@@ -123,12 +128,14 @@ internal object DbConnections {
             val library =
                 ZipFile(jar.toFile()).use { zip ->
                     if (zip.getEntry(MYSQL_DRIVER_ENTRY) != null) {
+                        loadedFrom(jar.fileName.toString())
                         jar
                     } else {
                         // A boot jar holds the driver as a jar inside: it is taken out for the time of the command.
                         val inner = zip.entries().asSequence().first { JAR_IN_BOOT_JAR.matches(it.name) }
                         val target = Files.createTempFile("eolent-mysql-driver-", ".jar")
                         extracted = target
+                        loadedFrom("${jar.fileName} (${inner.name.substringAfterLast('/')})")
                         zip.getInputStream(inner).use { Files.copy(it, target, StandardCopyOption.REPLACE_EXISTING) }
                         target
                     }
@@ -144,7 +151,8 @@ internal object DbConnections {
 
     /**
      * [message] without any value of the connection URL: the host, the user, the database, every parameter's value, and a
-     * password of any length.
+     * password of any length. A value shorter than [SHORTEST_PART] is removed where it stands as a whole word, so that
+     * it does not take letters out of the other words.
      */
     fun scrub(
         message: String,
@@ -152,6 +160,7 @@ internal object DbConnections {
     ): String {
         val text = url.orEmpty()
         val values = mutableListOf<String>()
+        val secrets = mutableSetOf<String>()
 
         fun add(
             value: String,
@@ -159,7 +168,8 @@ internal object DbConnections {
         ) {
             val spellings = listOfNotNull(value, decode(value))
             val parts = spellings + spellings.flatMap { it.split(',') }
-            values += parts.filter { it.length >= if (secret) 1 else SHORTEST_PART }
+            values += parts.filter { it.isNotEmpty() }
+            if (secret) secrets += parts
         }
 
         val rest = text.substringAfter("//", text.substringAfterLast(':'))
@@ -184,10 +194,18 @@ internal object DbConnections {
             .filterNot { it.lowercase() in NOT_SECRET }
             .distinct()
             .sortedByDescending { it.length }
-            .fold(message) { result, value -> result.replace(value, "***", ignoreCase = true) }
+            .fold(message) { result, value ->
+                if (value.length >= SHORTEST_PART || value in secrets) {
+                    result.replace(value, "***", ignoreCase = true)
+                } else {
+                    result.replace(Regex("$NOT_AFTER_WORD${Regex.escape(value)}$NOT_BEFORE_WORD", RegexOption.IGNORE_CASE), "***")
+                }
+            }
     }
 
     private const val SHORTEST_PART = 3
+    private const val NOT_AFTER_WORD = "(?<![\\p{L}\\p{N}_])"
+    private const val NOT_BEFORE_WORD = "(?![\\p{L}\\p{N}_])"
     private val SEPARATORS = Regex("[;&,()/?@:]")
     private val NOT_SECRET = setOf("", "jdbc", "mysql", "postgresql")
 

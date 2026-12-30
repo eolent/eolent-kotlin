@@ -9,12 +9,14 @@ import java.sql.SQLException
  * Reads one schema of an existing database. It only reads: every statement is a SELECT (and the settings of the
  * session), in a session that the database holds read-only, with a statement timeout and a lock timeout. Of the rows it
  * reads counts, whether a few conditions hold, and the distinct values of columns that can hold only short codes (never
- * a column that looks like a name, an address, an e-mail address, free text or a secret).
+ * a column that looks like a name, an address, an e-mail address, free text, a secret, or who did something).
  */
 @Suppress("TooManyFunctions") // What the two readers share.
 internal abstract class SchemaReader(
     protected val connection: Connection,
     protected val schema: String,
+    /** A table that the database estimates to hold this many rows or more is not read through. */
+    protected val exactCountBelow: Long = EXACT_COUNT_BELOW,
 ) {
     abstract fun read(): DbSchema
 
@@ -55,7 +57,7 @@ internal abstract class SchemaReader(
     /** Counts, codes and the facts about shared keys, once the catalogue has been read. */
     protected fun readRows(result: DbSchema) {
         val readable = result.tables.filter { it.unsupported == null }
-        readable.filterNot { it.rows >= EXACT_COUNT_BELOW }.forEach { table ->
+        readable.filterNot(::tooLarge).forEach { table ->
             val counted =
                 attempt {
                     table.rows = count("SELECT COUNT(*) FROM " + table(table.name))
@@ -69,6 +71,8 @@ internal abstract class SchemaReader(
         readable.forEach { table -> table.columns.filter { canHoldCodes(table, it) }.forEach { readCodes(result, table, it) } }
         readSharedKeys(result)
     }
+
+    protected fun tooLarge(table: DbTable): Boolean = table.rows >= exactCountBelow
 
     private fun canHoldCodes(
         table: DbTable,
@@ -127,6 +131,13 @@ internal abstract class SchemaReader(
             .distinct()
             .filter { parent -> result.sharedKeys.none { it.child == parent } }
             .forEach { parent ->
+                val children = result.sharedKeys.filter { it.parent == parent }.map { it.child }
+                if ((children + parent).any { tooLarge(tables.getValue(it)) }) {
+                    result.unchecked +=
+                        "$parent: too many rows to read through, so its rows without a row in ${children.joinToString(", ")} " +
+                        "were not counted"
+                    return@forEach
+                }
                 val none =
                     result.sharedKeys.filter { it.parent == parent }.joinToString(" AND ") {
                         "NOT EXISTS (SELECT 1 FROM ${table(it.child)} AS c WHERE c.${key(it.child)} = r.${key(parent)})"
@@ -145,9 +156,16 @@ internal abstract class SchemaReader(
     ) {
         var root = shared.parent
         for (step in result.sharedKeys.indices) root = result.sharedKeys.find { it.child == root }?.parent ?: break
+        val coded = tables.getValue(root).columns.filter { it.codes != null }
+        if (coded.isNotEmpty() && (tooLarge(tables.getValue(root)) || tooLarge(tables.getValue(shared.child)))) {
+            result.unchecked +=
+                "${shared.child}: too many rows to read through, so it was not looked up which values of " +
+                "${coded.joinToString(", ") { "$root.${it.name}" }} its rows go with"
+            return
+        }
         val rootKey = quote(tables.getValue(root).primaryKey[0])
         val childKey = quote(tables.getValue(shared.child).primaryKey[0])
-        tables.getValue(root).columns.filter { it.codes != null }.forEach { column ->
+        coded.forEach { column ->
             val value = codeValue("r." + quote(column.name))
             val sql =
                 "SELECT $value, COUNT(*) FROM ${table(root)} AS r INNER JOIN ${table(shared.child)} AS c " +
@@ -177,7 +195,7 @@ internal abstract class SchemaReader(
         /** The most rows looked at when the codes of a column are collected. */
         const val CODE_SAMPLE = 100_000
 
-        /** A table that the database estimates to hold more is not counted: the estimate is reported. */
+        /** A table that the database estimates to hold more is not read through: the estimate is reported. */
         const val EXACT_COUNT_BELOW = 2_000_000L
 
         private const val CLIENT_TIMEOUT_SECONDS = 60
