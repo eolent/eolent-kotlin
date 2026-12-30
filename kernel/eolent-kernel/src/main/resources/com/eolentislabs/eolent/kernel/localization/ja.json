@@ -14,6 +14,7 @@
   "Eolent.ExternallyManaged.Title": "ロールと付与はこのアプリケーションの外部で管理されています",
   "Eolent.Duplicate.Title": "この値はすでに使用されています",
   "Eolent.Duplicate.Detail": "同じ {properties} を持つ別のレコードがあります。",
+  "Eolent.RefusedByDatabase.Title": "既存のデータベースがレコードを拒否しました。何も書き込まれていません",
   "Eolent.PreconditionFailed.Title": "事前条件を満たしていません",
   "Eolent.PayloadTooLarge.Title": "リクエスト本文が大きすぎます",
   "Eolent.UnsupportedMediaType.Title": "サポートされていないメディアタイプです",

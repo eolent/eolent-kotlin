@@ -44,7 +44,7 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "kind"
+      "displayField": null
     },
     {
       "name": "Marked",
@@ -86,7 +86,7 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "c"
+      "displayField": null
     }
   ],
   "tables": [
@@ -277,7 +277,8 @@
         "column": "member_id",
         "type": "int",
         "databaseType": "integer",
-        "generated": true
+        "generated": true,
+        "fromDefault": true
       },
       "adoption": {
         "identifier": "present",
@@ -360,7 +361,8 @@
         "column": "id",
         "type": "guid",
         "databaseType": "uuid",
-        "generated": true
+        "generated": true,
+        "fromDefault": true
       },
       "adoption": {
         "identifier": "key",
@@ -539,7 +541,8 @@
     ]
   },
   "grants": [
-    "CREATE SCHEMA eolent AUTHORIZATION eolent_app;",
+    "CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;",
+    "ALTER ROLE eolent_app SET search_path = eolent;",
     "GRANT USAGE ON SCHEMA \"Odd Schema\" TO eolent_app;",
     "GRANT SELECT ON \"Odd Schema\".\"tbl_check\" TO eolent_app;",
     "GRANT SELECT ON \"Odd Schema\".\"tbl_marked\" TO eolent_app;",

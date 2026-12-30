@@ -8,7 +8,14 @@ internal data class GenColumn(
     val member: String,
     val type: String,
     val nullable: Boolean,
-)
+    /** Of a table that is written: the database has a default, which a create that gives nothing leaves to it. */
+    val defaulted: Boolean = false,
+    /** What the generated code writes here on its own: `fixed`, `timeOfCreate`, `timeOfChange` or null. */
+    val written: String? = null,
+) {
+    /** Whether the row's property may hold nothing. */
+    val optionalInRow: Boolean get() = nullable || defaulted
+}
 
 /** A table of the generated module: the row class that maps it. A table may belong to several entities, the class is one. */
 internal data class GenTable(
@@ -21,6 +28,10 @@ internal data class GenTable(
     val columns: List<GenColumn>,
     /** The database column of the row's version; null when the owner declined a version. */
     val versionColumn: String?,
+    /** Whether an entity of the module writes the table. */
+    val writable: Boolean = false,
+    /** Whether the database gives the key of a new row of the table: it is the root of an entity that is written. */
+    val keyGenerated: Boolean = false,
 ) {
     val identifierIsKey: Boolean get() = identifierMember == "key"
 }
@@ -66,6 +77,9 @@ internal data class GenEntity(
     val updated: GenProperty?,
     val display: GenProperty?,
 ) {
+    /** Whether the API creates and changes the records. */
+    val writable: Boolean get() = source.writing.enabled
+
     val name: String get() = source.name
 
     val plural: String get() = source.plural
@@ -75,7 +89,11 @@ internal data class GenEntity(
     /** Whether every table of the record has a version, so the record has one. */
     val versioned: Boolean get() = parts.all { it.table.versionColumn != null }
 
-    val zoned: Boolean get() = (properties + listOfNotNull(created, updated)).any { it.column.source.zone != null }
+    /** Whether the code needs the zone of the times that the database keeps without one. */
+    val zoned: Boolean
+        get() =
+            (properties + listOfNotNull(created, updated)).any { it.column.source.zone != null } ||
+                (writable && parts.any { part -> part.table.columns.any { it.written != null && it.type == "LocalDateTime" } })
 }
 
 /** What the generator writes a module from: an answered report. */
@@ -106,13 +124,15 @@ internal data class UnreachableReference(
  */
 @Suppress("TooManyFunctions", "ThrowsCount", "CyclomaticComplexMethod", "LoopWithTooManyJumpStatements")
 internal object ImportModel {
+    private val WRITTEN_BY_CODE = setOf("fixed", "timeOfCreate", "timeOfChange")
+
     // Names of a property of eolent-dotnet's generated class that a column may not have; kept the same here.
     private val RESERVED = setOf("Key", "Id", "Version", "CreatedAt", "UpdatedAt", "Equals", "GetHashCode", "ToString", "GetType")
     private val MEMBER_RESERVED = setOf("key", "id", "version", "createdAt", "updatedAt", "rowVersion", "equals", "hashCode", "toString")
 
     /** What keeps a module from being generated, in the order of the report; empty when the report is answered. */
     fun open(report: ImportReport): List<String> {
-        val open = report.problems.toMutableList()
+        val open = report.problems.filterNot(ImportPlanner::isLeftOut).toMutableList()
         report.compatibility.filter { it.answer == null }.forEach {
             open += "compatibility.${it.id} (safe or breaks): ${it.question}"
         }
@@ -124,7 +144,47 @@ internal object ImportModel {
                 open += "${table.table}.${column.column}: is it the time of $what (timestamp.confirmed: true or false)?"
             }
         }
+        for (entity in entities.filter { it.writing.enabled }) {
+            ImportPlanner
+                .againstWriting(report, entity)
+                .map { "writing cannot be switched on for ${entity.name}: $it" }
+                .filter { it !in open }
+                .forEach { open += it }
+            if (entity.delete) open += "${entity.name}: delete is not generated yet; set delete to false"
+            entity
+                .allTables()
+                .distinct()
+                .map { report.table(it)!! }
+                .forEach { open += notWritable(report, entity, it) }
+        }
         return open
+    }
+
+    // What would make a generated create fail in the database.
+    private fun notWritable(
+        report: ImportReport,
+        entity: ReportEntity,
+        table: ReportTable,
+    ): List<String> {
+        val open = mutableListOf<String>()
+        table.columns.filter { it.timestamp?.confirmed == true && it.required?.answer == "request" }.forEach {
+            open +=
+                "${table.table}.${it.column} is a time the API shows as createdAt or updatedAt, so no request gives it: answer " +
+                "its required with timeOfCreate or timeOfChange"
+        }
+        table.columns.filter { it.use == "reference" && it.references?.module == null }.forEach { column ->
+            val target = report.table(column.references!!.table)
+            if (target?.decision != ImportReport.IMPORT) {
+                open +=
+                    "${table.table}.${column.column} refers to the table ${column.references!!.table}, which is not imported: " +
+                    "import that table too, or set the column's use to skip"
+            } else if (ofDatabase(column.databaseType) == "Int" && target.key?.type == "long") {
+                open +=
+                    "${table.table}.${column.column} is narrower than the key of ${target.table} that it refers to: set the " +
+                    "column's use to skip, or leave writing of ${entity.name} off"
+            }
+        }
+        return open.filter { it.isNotEmpty() }
     }
 
     /** References to a table that no entity covers: the module has no property for them, so each one is named. */
@@ -143,7 +203,15 @@ internal object ImportModel {
         val wanted = entities.flatMap { it.allTables() }.distinct()
         // The key types first: a column that refers to a table of the module is read with that table's key type.
         val keys = wanted.associateWith { keyType(report.table(it)!!) }
-        val tables = wanted.associateWith { table(report.table(it)!!, report.module, keys) }
+        val writable = entities.filter { it.writing.enabled }
+        val written = writable.flatMap { it.allTables() }.toSet()
+        // A key that is a UUID is made by the application; any other comes from the database.
+        val generated = writable.map { it.root }.filter { report.table(it)!!.key?.type != "guid" }.toSet()
+        writable.flatMap { it.requiredParts + it.optionalParts.map { part -> part.table } }.firstOrNull { it in generated }?.let {
+            throw ImportException("$it is the root of one entity that is written and a part of another: leave writing of one off")
+        }
+        val tables =
+            wanted.associateWith { table(report.table(it)!!, report.module, keys, it in written, it in generated) }
         val built = entities.map { entity(it, entities, tables, report.schema) }
         return GenModule(report, tables.values.sortedBy { it.rowClass }, built)
     }
@@ -155,6 +223,8 @@ internal object ImportModel {
         table: ReportTable,
         module: String,
         keys: Map<String, String>,
+        written: Boolean,
+        generated: Boolean,
     ): GenTable {
         val adoption = table.adoption ?: throw ImportException("${table.table}: the report has no adoption; import it again")
         val key = table.columns.firstOrNull { it.use == "key" } ?: throw ImportException("${table.table}: no column is the key")
@@ -165,10 +235,13 @@ internal object ImportModel {
                 else -> "id"
             }
         val reused = adoption.version.removePrefix("reuse:").takeIf { adoption.version.startsWith("reuse:") }
+
+        // A column the generated code writes on its own is mapped whatever the API does with it.
+        fun own(column: ReportColumn): String? = column.required?.answer?.takeIf { written && column.use != "key" && it in WRITTEN_BY_CODE }
         val columns =
             table.columns
-                .filter { it.use in setOf("field", "readOnly", "reference") || it.column == reused }
-                .map { column(it, keys) }
+                .filter { it.use in setOf("field", "readOnly", "reference") || it.column == reused || own(it) != null }
+                .map { column(it, keys, own(it), written) }
         columns.groupBy { it.member }.values.firstOrNull { it.size > 1 }?.let { twice ->
             throw ImportException(
                 "${table.table}: the columns ${twice.joinToString(" and ") { it.source.column }} would both be named " +
@@ -183,28 +256,47 @@ internal object ImportModel {
                 else -> reused ?: throw ImportException("${table.table}: the version ${adoption.version} is not known")
             }
         val rowClass = pascalOfColumn(table.table) + "Row"
-        return GenTable(table, module + rowClass, key.column, keys.getValue(table.table), identifier, columns, version)
+        return GenTable(table, module + rowClass, key.column, keys.getValue(table.table), identifier, columns, version, written, generated)
     }
 
     private fun column(
         column: ReportColumn,
         keys: Map<String, String>,
+        written: String?,
+        writable: Boolean,
     ): GenColumn {
         val reference = column.use == "reference"
         val type =
             if (reference) {
                 column.references?.takeIf { it.module == null }?.let { keys[it.table] } ?: ofDatabase(column.databaseType)
             } else {
-                kotlinType(column.type ?: "datetime", column.zone)
+                column.type?.let { kotlinType(it, column.zone) }
+                    ?: if (written == null) "Instant" else ofDatabaseValue(column.databaseType)
             }
-        var member = column.property?.replaceFirstChar { it.lowercase(Locale.ROOT) } ?: "stamp"
+        var member =
+            column.property?.replaceFirstChar { it.lowercase(Locale.ROOT) }
+                ?: if (written == null) "stamp" else Naming.camel(Naming.words(column.column))
         if (reference) {
             // The column holds the key of another record.
             member = member.removeSuffix("Id") + "Key"
         } else if (member in MEMBER_RESERVED) {
             member = "source" + pascal(member)
         }
-        return GenColumn(column, member, type, column.nullable)
+        val defaulted = writable && written == null && column.default != null && column.use in setOf("field", "reference")
+        return GenColumn(column, member, type, column.nullable, defaulted, written)
+    }
+
+    // The type of a column that the API does not show and the code writes: from the database's own name for it.
+    private fun ofDatabaseValue(databaseType: String): String {
+        val name = databaseType.substringBefore('(').substringBefore(' ')
+        return when {
+            databaseType == "tinyint(1)" || name in setOf("bool", "boolean", "bit") -> "Boolean"
+            name == "date" -> "LocalDate"
+            databaseType.contains("with time zone") || name == "timestamptz" -> "Instant"
+            name in setOf("datetime", "timestamp") -> "LocalDateTime"
+            name in setOf("numeric", "decimal") -> "BigDecimal"
+            else -> ofDatabase(databaseType)
+        }
     }
 
     private fun entity(
@@ -222,7 +314,9 @@ internal object ImportModel {
         var created: GenProperty? = null
         var updated: GenProperty? = null
         for (part in parts) {
-            for (column in part.table.columns.filter { it.source.property != null }) {
+            // A value the application writes as it is configured is its own business: the API does not show it.
+            val shown = part.table.columns.filter { it.source.property != null && !(entity.writing.enabled && it.written == "fixed") }
+            for (column in shown) {
                 val source = column.source
                 val property = property(entity.name, part, column)
                 if (source.timestamp?.confirmed == true) {
