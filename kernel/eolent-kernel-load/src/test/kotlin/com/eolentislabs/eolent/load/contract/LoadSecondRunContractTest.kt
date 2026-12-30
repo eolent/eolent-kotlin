@@ -18,7 +18,7 @@ import java.nio.file.Files
 import java.util.UUID
 import kotlin.concurrent.thread
 
-private val PEOPLE =
+internal val PEOPLE =
     """
     { "mappingVersion": "1", "source": "oldshop", "timeZone": "UTC",
       "entities": [

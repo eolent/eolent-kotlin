@@ -91,6 +91,7 @@ public class EolentLoadAutoConfiguration {
         series: ObjectProvider<LoadSeries>,
         sequences: ObjectProvider<SequenceAdmin>,
         users: ObjectProvider<LoadUserDirectory>,
+        checks: ObjectProvider<LoadCheck>,
     ): LoadRunnerFactory =
         LoadRunnerFactory {
             val source = dataSource.getObject()
@@ -111,6 +112,7 @@ public class EolentLoadAutoConfiguration {
                     series.orderedStream().toList(),
                     sequences.ifAvailable,
                     users.ifAvailable,
+                    checks.orderedStream().toList(),
                 ),
             )
         }

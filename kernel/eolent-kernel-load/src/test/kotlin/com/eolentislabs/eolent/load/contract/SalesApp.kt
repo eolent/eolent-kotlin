@@ -186,6 +186,9 @@ class Switches {
     /** Called before each create with the code or number of the record. */
     var before: ((String) -> Unit)? = null
     var rebuilt = 0
+
+    /** Called inside the rebuild of the customers. */
+    var rebuilding: (() -> Unit)? = null
     var creates = 0
     var assignNumber = false
     var ownId = false
@@ -371,7 +374,10 @@ open class SalesApp {
             Customer::class,
             CreateCustomer::class,
             create = { request: CreateCustomer, _: LoadRecord -> sales.createCustomer(request) },
-            rebuild = { switches.rebuilt++ },
+            rebuild = {
+                switches.rebuilding?.invoke()
+                switches.rebuilt++
+            },
             update =
                 { request: CreateCustomer, record: LoadRecord -> sales.updateCustomer(record.id, request) }
                     .takeIf { environment.getProperty("sales.updates") != "false" },

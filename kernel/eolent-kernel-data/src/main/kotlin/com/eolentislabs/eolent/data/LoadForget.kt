@@ -32,6 +32,12 @@ public class JdbcLoadErasure(
             ).params(listOf(tenant, entity, record))
             .update()
         jdbc
+            .sql(
+                "delete from eolent_load_line where tenant_id = ? and entity = ? and legacy_key in (" +
+                    "select m.legacy_key from eolent_load_map m where m.tenant_id = ? and m.entity = ? and m.new_id = ?)",
+            ).params(listOf(tenant, entity, tenant, entity, record))
+            .update()
+        jdbc
             .sql("delete from eolent_load_map where tenant_id = ? and entity = ? and new_id = ?")
             .params(listOf(tenant, entity, record))
             .update()

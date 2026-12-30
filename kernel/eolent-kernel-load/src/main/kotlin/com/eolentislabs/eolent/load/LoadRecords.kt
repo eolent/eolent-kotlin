@@ -82,6 +82,20 @@ internal class LoadRecords(
         }
     }
 
+    /** Every record of the tenant that is not deleted, one at a time. Call it inside a unit of work. */
+    fun all(
+        type: KClass<*>,
+        row: (UUID, Any) -> Unit,
+    ) {
+        val entity = factory.jpaMetamodel.entity(type.java).name
+        em.createQuery("select e from $entity e", Any::class.java).resultStream.use { records ->
+            records.forEach { record ->
+                row(factory.persistenceUnitUtil.getIdentifier(record) as UUID, record)
+                em.detach(record)
+            }
+        }
+    }
+
     /** The records with these ids, the deleted ones included. Call it inside a unit of work. */
     fun read(
         type: KClass<*>,

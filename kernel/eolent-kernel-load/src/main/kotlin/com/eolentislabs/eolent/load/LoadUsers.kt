@@ -1,10 +1,7 @@
 package com.eolentislabs.eolent.load
 
-import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
 
 /**
@@ -95,7 +92,6 @@ internal object LoadUsers {
         return lines
     }
 
-    // Only its owner can read it, and it is never seen half written.
     private fun write(
         path: Path,
         rows: List<List<String>>,
@@ -107,12 +103,6 @@ internal object LoadUsers {
                 LoadCsv.line(row.mapIndexed { column, value -> if (column in SIGN_IN_NAME..EMAIL) LoadCsv.guard(value) else value }),
             )
         }
-        val temporary = path.resolveSibling("${path.fileName}.new")
-        Files.deleteIfExists(temporary)
-        if ("posix" in FileSystems.getDefault().supportedFileAttributeViews()) {
-            Files.createFile(temporary, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
-        }
-        Files.writeString(temporary, text)
-        Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        LoadFiles.write(path, text.toString())
     }
 }

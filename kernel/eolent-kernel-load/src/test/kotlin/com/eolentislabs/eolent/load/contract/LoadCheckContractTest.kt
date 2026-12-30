@@ -1,0 +1,408 @@
+package com.eolentislabs.eolent.load.contract
+
+import com.eolentislabs.eolent.kernel.access.RecordScopes
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.load.FolderLoadSource
+import com.eolentislabs.eolent.load.LoadCheck
+import com.eolentislabs.eolent.load.LoadCheckRequest
+import com.eolentislabs.eolent.load.LoadCheckSum
+import com.eolentislabs.eolent.load.LoadCloseRequest
+import com.eolentislabs.eolent.load.LoadFailedException
+import com.eolentislabs.eolent.load.LoadMapping
+import com.eolentislabs.eolent.load.LoadRefusedException
+import com.eolentislabs.eolent.load.LoadReport
+import com.eolentislabs.eolent.load.LoadRequest
+import com.eolentislabs.eolent.load.LoadRunnerFactory
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowableOfType
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import tools.jackson.databind.json.JsonMapper
+import java.math.BigDecimal
+import java.nio.file.FileSystems
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+private val CHECKED =
+    """
+    { "mappingVersion": "1", "source": "oldshop", "timeZone": "America/Sao_Paulo",
+      "entities": [
+        { "target": "Sales.Customer", "from": "clients", "key": ["id"], "fields": { "code": { "column": "code" }, "name": { "join": ["first", "last"] } } },
+        { "target": "Sales.Invoice", "from": "bills", "key": ["id"],
+          "fields": { "customerId": { "ref": "Sales.Customer", "column": "client_id" }, "number": { "column": "no" }, "total": { "sum": ["net", "tax"] }, "issuedOn": { "column": "issued" } } }
+      ],
+      "checks": [
+        { "id": "Customers", "kind": "count", "table": "clients", "target": { "entity": "Sales.Customer" } },
+        { "id": "Amounts billed", "kind": "sum", "table": "bills", "columns": ["net", "tax"], "target": { "entity": "Sales.Invoice", "field": "total" } },
+        { "id": "Billed per month", "kind": "sum", "table": "bills", "columns": ["bills.net", "tax"], "by": "month(issued)", "target": { "entity": "Sales.Invoice", "field": "total", "by": "issuedOn" }, "expected": "3480.00" }
+      ] }
+    """.trimIndent()
+
+// The mapping a hurried person writes: the tax is forgotten.
+private val WRONG = CHECKED.replace("""{ "sum": ["net", "tax"] }""", """{ "column": "net" }""")
+
+private const val VALUE = "Novakova-value-of-the-row"
+
+@Configuration(proxyBeanMethods = false)
+open class StoredBalance {
+    @Bean
+    open fun northBalance(): LoadCheck = LoadCheck("Stored balance") { listOf(LoadCheckSum("north", BigDecimal("10"), BigDecimal("12.5"))) }
+}
+
+@Configuration(proxyBeanMethods = false)
+open class BrokenCheck {
+    @Bean
+    open fun broken(): LoadCheck = LoadCheck("Broken") { throw IllegalArgumentException("The value '$VALUE' is not allowed.") }
+}
+
+/** The checks, the report and the close (hub `spec/load.md` sections 9.5 and 12). */
+@Suppress("FunctionNaming", "MaxLineLength", "LargeClass")
+@ExtendWith(OutputCaptureExtension::class)
+class LoadCheckContractTest : LoadHarness() {
+    // A bill of the first client, which is the only one there is.
+    private fun oneBill() = bills(1)[0].also { it["client_id"] = 1 }
+
+    private fun bill(
+        id: Int,
+        net: Int,
+        number: String = "X-$id",
+        issued: String = "2024-03-05",
+    ): Map<String, Any?> = mapOf("id" to id, "client_id" to 1, "no" to number, "net" to net, "issued" to issued)
+
+    private fun person(
+        id: Int,
+        referrer: Int? = null,
+    ): Map<String, Any?> = mapOf("id" to id, "code" to "P$id", "last" to "old-$id", "referrer" to referrer)
+
+    private fun runner(host: Host) =
+        host.context
+            .getBean(LoadRunnerFactory::class.java)
+            .runner()
+
+    private fun check(
+        host: Host,
+        mapping: String = CHECKED,
+        accepted: String? = null,
+        report: Path? = null,
+    ): LoadReport =
+        runner(host).check(
+            LoadCheckRequest(LoadMapping.parse(mapping), FolderLoadSource(folder), TENANT_A, accepted, report, "1.2.3"),
+        )
+
+    private fun close(
+        host: Host,
+        mapping: String = CHECKED,
+        confirm: Boolean = true,
+    ) = runner(host).close(LoadCloseRequest(LoadMapping.parse(mapping), TENANT_A) { confirm })
+
+    private fun differences(report: LoadReport): List<String> =
+        report.sums
+            .filter { it.difference != "0" }
+            .map { "${it.check} ${it.group.orEmpty()} ${it.source} ${it.target} ${it.difference} ${it.accepted}" }
+
+    private fun acceptance(vararg lines: Map<String, String>): String = JsonMapper().writeValueAsString(lines.toList())
+
+    private fun ofCheck(
+        check: String,
+        difference: String,
+        reason: String,
+        group: String? = null,
+    ): Map<String, String> =
+        listOfNotNull("check" to check, group?.let { "group" to it }, "difference" to difference, "reason" to reason).toMap()
+
+    private fun ofRow(
+        entity: String,
+        legacyId: String,
+        reason: String,
+    ): Map<String, String> = mapOf("entity" to entity, "legacyId" to legacyId, "reason" to reason)
+
+    private fun inSystem(
+        host: Host,
+        work: () -> Unit,
+    ) = TenantContext.inTenant(TENANT_A) {
+        RecordScopes.runAsSystem { host.context.getBean(UnitOfWork::class.java).run { work() } }
+    }
+
+    @Test
+    fun `a right load passes its check and the report says so in a page and in json`(output: CapturedOutput) {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+        val written = folder.resolve("report")
+
+        val report = check(host, report = written)
+
+        assertThat(report.verdict).isEqualTo("passed")
+        assertThat(differences(report)).isEmpty()
+        assertThat(report.sums.map { listOfNotNull(it.check, it.group, it.source, it.target).joinToString(" ") })
+            .containsExactly("Customers 25 25", "Amounts billed 3487.5 3487.5", "Billed per month 2024-03 3487.5 3487.5")
+        assertThat(report.counts).allSatisfy {
+            assertThat(it.created + it.updated + it.unchanged + it.kept + it.merged + it.rejected + it.leftOut + it.deleted + it.erased)
+                .isEqualTo(it.read)
+        }
+        assertThat(report.counts.map { it.read }).containsExactly(25, 30)
+        // Twenty records of each, those with the smallest ids, with what they were and what they are.
+        assertThat(report.samples).hasSize(40)
+        val smallest =
+            host
+                .sql("select new_id from eolent_load_map where entity = 'Sales.Invoice'") { host.uuid(it.getObject(1)).toString() }
+                .sorted()
+                .take(20)
+        val invoices = report.samples.filter { it.entity == "Sales.Invoice" }
+        assertThat(invoices.map { it.id.toString() }).containsExactlyElementsOf(smallest)
+        assertThat(invoices).allSatisfy {
+            assertThat(BigDecimal(it.new["total"]))
+                .isEqualByComparingTo(BigDecimal(it.old["net"]) + BigDecimal(it.old["tax"]))
+        }
+
+        val json = JsonMapper().readTree(Files.readString(written.resolve("report.json")))
+        assertThat(listOf("reportVersion", "verdict", "tenantId", "applicationVersion").map { json.get(it).asString() })
+            .containsExactly("1", "passed", TENANT_A.toString(), "1.2.3")
+        assertThat(json.get("mappingFingerprint").asString()).hasSize(64)
+        assertThat(json.get("source").get("name").asString()).isEqualTo("oldshop")
+        assertThat(json.get("personalData").booleanValue()).isTrue()
+        val html = Files.readString(written.resolve("report.html"))
+        assertThat(html.indexOf("PASSED")).isBetween(0, html.indexOf("<table"))
+        assertThat(html).contains("personal data", "Date: ____")
+        if ("posix" in FileSystems.getDefault().supportedFileAttributeViews()) {
+            listOf("report.html", "report.json").forEach {
+                assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(written.resolve(it)))).isEqualTo("rw-------")
+            }
+        }
+        assertThat(output.all).doesNotContain("Novakova", "oldshop:")
+    }
+
+    @Test
+    fun `a mapping made wrong on purpose fails the check with the sum that shows it`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = WRONG)
+        val written = folder.resolve("report")
+
+        val report = check(host, WRONG, report = written)
+
+        assertThat(report.verdict).isEqualTo("failed")
+        assertThat(differences(report)).containsExactly(
+            "Amounts billed  3487.5 3480 -7.5 false",
+            "Billed per month 2024-03 3487.5 3480 -7.5 false",
+        )
+        val html = Files.readString(written.resolve("report.html"))
+        assertThat(html).contains("NOT PASSED", "<td>-7.5</td><td>DOES NOT AGREE</td>")
+        assertThatThrownBy { close(host, WRONG) }.isInstanceOf(LoadRefusedException::class.java)
+
+        // A person accepts it: the exact amount of each group, with a reason. Another amount accepts nothing.
+        val other =
+            check(
+                host,
+                WRONG,
+                acceptance(
+                    ofCheck("Amounts billed", "-7.50", "tax is no longer kept"),
+                    ofCheck("Billed per month", "-7.4", "old", "2024-03"),
+                ),
+            )
+        assertThat(other.verdict).isEqualTo("failed")
+        assertThat(other.listed.single { it.code == "unused-acceptance" }.entity).isEqualTo("Billed per month")
+        val accepted =
+            check(
+                host,
+                WRONG,
+                acceptance(
+                    ofCheck("Amounts billed", "-7.5", "tax is no longer kept"),
+                    ofCheck("Billed per month", "-7.5", "tax is no longer kept", "2024-03"),
+                ),
+            )
+        assertThat(accepted.verdict).isEqualTo("passed")
+        assertThat(accepted.listed).isEmpty()
+        close(host, WRONG)
+    }
+
+    @Test
+    fun `a rejected row and a conflict fail the check until each is accepted`() {
+        val host = host()
+        write("clients", clients(2))
+        write("bills", listOf(bill(1, 10), bill(2, 20, issued = "not a date")))
+        val mapping =
+            """
+            { "mappingVersion": "1", "source": "oldshop", "timeZone": "UTC",
+              "entities": [
+                { "target": "Sales.Customer", "from": "clients", "key": ["id"], "fields": { "code": { "column": "code" }, "name": { "column": "first" } } },
+                { "target": "Sales.Invoice", "from": "bills", "key": ["id"],
+                  "fields": { "customerId": { "ref": "Sales.Customer", "column": "client_id" }, "number": { "column": "no" }, "total": { "column": "net" }, "issuedOn": { "column": "issued", "default": "2000-01-01" } } } ] }
+            """.trimIndent()
+        run(host, mapping = mapping)
+        inSystem(host) {
+            host.entities
+                .createQuery("select c from Customer c where c.code = 'C001'", Customer::class.java)
+                .singleResult.name = "person"
+        }
+        val clients = clients(2)
+        clients[0]["first"] = "Old"
+        write("clients", clients)
+        run(host, mapping = mapping)
+
+        val report = check(host, mapping)
+
+        assertThat(report.verdict).isEqualTo("failed")
+        assertThat(report.rejected.single().legacyId).isEqualTo("oldshop:bills:2")
+        assertThat(report.conflicts.single().legacyId).isEqualTo("oldshop:clients:1")
+        val accepted =
+            check(
+                host,
+                mapping,
+                acceptance(
+                    ofRow("Sales.Invoice", "oldshop:bills:2", "typed again by hand"),
+                    ofRow("Sales.Customer", "oldshop:clients:1", "ours is right"),
+                ),
+            )
+        assertThat(accepted.verdict).isEqualTo("passed")
+        assertThat(accepted.rejected.single().accepted).isTrue()
+    }
+
+    @Test
+    fun `a close needs a passed check after the last run and a yes and a closed load needs to be reopened`() {
+        val host = host()
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java)
+        assertThatThrownBy { check(host) }.isInstanceOf(LoadRefusedException::class.java)
+        run(host, mapping = CHECKED)
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("no check")
+        assertThat(check(host).verdict).isEqualTo("passed")
+        run(host, mapping = CHECKED)
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("no check")
+        check(host)
+        assertThatThrownBy { close(host, "$CHECKED ") }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("mapping")
+        assertThatThrownBy { close(host, confirm = false) }.isInstanceOf(LoadRefusedException::class.java)
+
+        close(host)
+
+        assertThatThrownBy { run(host, mapping = CHECKED) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("closed")
+        runner(host).run(LoadRequest(LoadMapping.parse(CHECKED), FolderLoadSource(folder), TENANT_A, KEY, reopen = true))
+        run(host, mapping = CHECKED)
+    }
+
+    @Test
+    fun `a close raises the series above the old numbers again`() {
+        val host = host()
+        write("clients", clients(1))
+        write("bills", listOf(bill(1, 10, "INV-41")))
+        run(host, mapping = WITH_SERIES)
+        assertThat(check(host, WITH_SERIES).verdict).isEqualTo("passed")
+        inSystem(host) { host.entities.createNativeQuery("delete from eolent_sequence").executeUpdate() }
+
+        close(host, WITH_SERIES)
+
+        val line = LineNumber(UUID.randomUUID())
+        inSystem(host) { host.entities.persist(line) }
+        assertThat(line.number).isEqualTo("42")
+    }
+
+    @Test
+    fun `a check in code is judged like any other`() {
+        val host = host(extra = listOf(StoredBalance::class.java))
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+
+        val report = check(host)
+
+        assertThat(report.verdict).isEqualTo("failed")
+        assertThat(differences(report)).contains("Stored balance north 10 12.5 2.5 false")
+        assertThat(
+            check(
+                host,
+                accepted =
+                    acceptance(
+                        ofCheck("Stored balance", "2.5", "rounding of the old system", "north"),
+                        ofCheck("Billed per month", "-3378.75", "unused", "2024-03"),
+                    ),
+            ).verdict,
+        ).isEqualTo("passed")
+    }
+
+    @Test
+    fun `a check that names a secret column is refused`() {
+        val host = host()
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+
+        assertThatThrownBy { check(host, CHECKED.replace("\"columns\": [\"net\", \"tax\"]", "\"columns\": [\"password\"]")) }
+            .isInstanceOf(LoadRefusedException::class.java)
+    }
+
+    @Test
+    fun `a reference without a target is reported by the check and does not block the close`() {
+        val host = host()
+        write("clients", listOf(person(1), person(3, referrer = 99)))
+        write("deals", emptyList())
+        run(host, mapping = PEOPLE)
+
+        val report = check(host, PEOPLE)
+
+        assertThat(report.verdict).isEqualTo("passed")
+        assertThat(report.marked.map { "${it.legacyId} ${it.field} ${it.code}" })
+            .containsExactly("oldshop:clients:3 referredById unresolved")
+        close(host, PEOPLE)
+        assertThatThrownBy { run(host, mapping = PEOPLE) }.isInstanceOf(LoadRefusedException::class.java)
+    }
+
+    // Each row has a savepoint of its own, so the rows before a failing one are not written again.
+    @Test
+    fun `a row that fails inside a batch leaves the rows before it written exactly once`(output: CapturedOutput) {
+        val host = host()
+        writeSample()
+        val calls = ConcurrentHashMap<String, Int>()
+        host.switches.before = { code ->
+            calls.merge(code, 1, Int::plus)
+            require(code != "INV-5") { "The value '$VALUE' is not allowed." }
+        }
+
+        val result = run(host, batchSize = 10)
+
+        assertThat(calls["INV-4"]).isEqualTo(1)
+        val rejected = result.rejected.single()
+        assertThat(listOf(rejected.entity, rejected.legacyId, rejected.code))
+            .containsExactly("Sales.Invoice", "oldshop:bills:5", "Eolent.Validation.Invalid")
+        assertThat(result.rejected.toString()).doesNotContain(VALUE)
+        assertThat(output.all).doesNotContain(VALUE)
+        val customers = host.customers()
+        val invoices = host.invoices()
+        assertThat(listOf(customers.size, invoices.size, host.count("eolent_load_map")))
+            .containsExactly(CUSTOMERS, INVOICES - 1, CUSTOMERS + INVOICES - 1)
+        // What each invoice adds to its customer is added once.
+        assertThat(customers.sumOf { it.invoiceTotal }).isEqualByComparingTo(invoices.sumOf { it.total })
+        assertThat(listOf(host.counted("Sales.Customer"), host.counted("Sales.Invoice"))).containsExactly(CUSTOMERS, INVOICES - 1)
+    }
+
+    // An exception of a module outside a row stops the run or the check; what it says stays where it was thrown.
+    @Test
+    fun `no text of an exception of a module reaches the failure of a run or a check`(output: CapturedOutput) {
+        val host = host(extra = listOf(BrokenCheck::class.java))
+        writeSample()
+        host.switches.rebuilding = { throw IllegalArgumentException("The value '$VALUE' is not allowed.") }
+
+        val run = catchThrowableOfType(LoadFailedException::class.java) { run(host) }
+        host.switches.rebuilding = null
+        run(host)
+        val check = catchThrowableOfType(LoadFailedException::class.java) { check(host) }
+
+        for (failure in listOf(run, check)) {
+            assertThat(failure.message).contains("IllegalArgumentException")
+            assertThat(failure.cause).isNull()
+            assertThat(failure.stackTraceToString()).doesNotContain(VALUE)
+        }
+        assertThat(output.all).doesNotContain(VALUE)
+    }
+}

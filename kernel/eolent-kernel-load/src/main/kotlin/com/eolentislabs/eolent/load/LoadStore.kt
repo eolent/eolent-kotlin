@@ -224,6 +224,121 @@ internal class LoadStore(
             .update()
     }
 
+    /** Where the load from [source] stands; null before its first run. */
+    fun state(source: String): StateRow? =
+        jdbc
+            .sql(
+                "select run, finished, checked_run, checked_mapping, passed, closed, outcome from eolent_load_state " +
+                    "where tenant_id = ? and source = ?",
+            ).params(listOf(tenant(), source))
+            .query { rs, _ ->
+                StateRow(
+                    rs.getInt("run"),
+                    rs.getBoolean("finished"),
+                    rs.getInt("checked_run").takeUnless { rs.wasNull() },
+                    rs.getString("checked_mapping"),
+                    rs.getBoolean("passed"),
+                    rs.getBoolean("closed"),
+                    rs.getString("outcome"),
+                )
+            }.optional()
+            .orElse(null)
+
+    /** A run starts to write: an earlier check no longer says anything about the database. */
+    fun begin(source: String) {
+        val updated =
+            jdbc
+                .sql(
+                    "update eolent_load_state set run = run + 1, finished = ?, closed = ? where tenant_id = ? and source = ?",
+                ).params(listOf(false, false, tenant(), source))
+                .update()
+        if (updated == 0) {
+            jdbc
+                .sql(
+                    "insert into eolent_load_state (tenant_id, source, run, finished, passed, closed) values (?, ?, 1, ?, ?, ?)",
+                ).params(listOf(tenant(), source, false, false, false))
+                .update()
+        }
+    }
+
+    /** The run ended: what it did, and a line for each old row it has something to say about. */
+    fun finish(
+        source: String,
+        outcome: String,
+        lines: List<LineRow>,
+    ) {
+        jdbc.sql("delete from eolent_load_line where tenant_id = ? and source = ?").params(listOf(tenant(), source)).update()
+        lines.forEachIndexed { number, line ->
+            jdbc
+                .sql(
+                    "insert into eolent_load_line (tenant_id, source, number, kind, entity, legacy_key, legacy_id, field, code) " +
+                        "values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ).params(
+                    listOf(
+                        tenant(),
+                        source,
+                        number,
+                        line.kind,
+                        line.entity,
+                        LegacyIds.sha256(line.legacyId),
+                        line.legacyId,
+                        line.field,
+                        line.code,
+                    ),
+                ).update()
+        }
+        jdbc
+            .sql("update eolent_load_state set finished = ?, outcome = ? where tenant_id = ? and source = ?")
+            .params(listOf(true, outcome, tenant(), source))
+            .update()
+    }
+
+    fun lines(source: String): List<LineRow> =
+        jdbc
+            .sql(
+                "select kind, entity, legacy_id, field, code from eolent_load_line " +
+                    "where tenant_id = ? and source = ? order by number",
+            ).params(listOf(tenant(), source))
+            .query { rs, _ ->
+                LineRow(
+                    rs.getString("kind"),
+                    rs.getString("entity"),
+                    rs.getString("legacy_id"),
+                    rs.getString("field"),
+                    rs.getString("code"),
+                )
+            }.list()
+            .filterNotNull()
+
+    fun checked(
+        source: String,
+        run: Int,
+        mapping: String,
+        passed: Boolean,
+    ) {
+        jdbc
+            .sql("update eolent_load_state set checked_run = ?, checked_mapping = ?, passed = ? where tenant_id = ? and source = ?")
+            .params(listOf(run, mapping, passed, tenant(), source))
+            .update()
+    }
+
+    fun close(source: String) {
+        jdbc
+            .sql("update eolent_load_state set closed = ? where tenant_id = ? and source = ?")
+            .params(listOf(true, tenant(), source))
+            .update()
+    }
+
+    /** Every mark of the tenant. */
+    fun allMarks(): List<MarkRow> =
+        jdbc
+            .sql("select entity, record_id, code, field from eolent_load_mark where tenant_id = ?")
+            .params(listOf(tenant()))
+            .query { rs, _ ->
+                MarkRow(rs.getString("entity"), checkNotNull(vendor.uuid(rs, "record_id")), rs.getString("code"), rs.getString("field"))
+            }.list()
+            .filterNotNull()
+
     /** Marks what loads wrote of [entity] and no audit entry has counted as counted, and answers how many. */
     fun count(entity: String): Int =
         jdbc
@@ -235,3 +350,31 @@ internal class LoadStore(
         const val CHUNK = 1000
     }
 }
+
+internal class StateRow(
+    /** The number of the last run that wrote. */
+    val run: Int,
+    val finished: Boolean,
+    val checkedRun: Int?,
+    val checkedMapping: String?,
+    val passed: Boolean,
+    val closed: Boolean,
+    val outcome: String?,
+)
+
+/** One line of what the last run said about an old row. */
+internal class LineRow(
+    /** `rejected`, `conflict` or `listed`. */
+    val kind: String,
+    val entity: String,
+    val legacyId: String,
+    val field: String,
+    val code: String,
+)
+
+internal class MarkRow(
+    val entity: String,
+    val id: UUID,
+    val code: String,
+    val field: String,
+)

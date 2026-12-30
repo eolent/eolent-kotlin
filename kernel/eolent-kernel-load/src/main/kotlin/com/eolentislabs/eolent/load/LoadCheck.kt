@@ -1,0 +1,405 @@
+package com.eolentislabs.eolent.load
+
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.TreeMap
+import java.util.UUID
+import kotlin.reflect.full.memberProperties
+import kotlin.reflect.jvm.isAccessible
+
+/** What one check compares. */
+public class LoadCheckRequest(
+    /** The mapping; its `checks` say what is compared. */
+    public val mapping: LoadMapping,
+    /** The old system. */
+    public val source: LoadSource,
+    /** The tenant that was loaded into. */
+    public val tenantId: UUID,
+    /**
+     * The text of `load/accepted.json`: the differences a person has accepted, each with its reason. Null when there is no
+     * such file.
+     */
+    public val accepted: String? = null,
+    /** The folder that gets `report.html` and `report.json`; null writes no file. The files hold personal data. */
+    public val reportFolder: Path? = null,
+    /** The version of the application, for the report. */
+    public val applicationVersion: String? = null,
+)
+
+/** One group of a check in code: the old value and the new one. A difference is judged like that of any check. */
+public data class LoadCheckSum(
+    val group: String?,
+    val source: BigDecimal,
+    val target: BigDecimal,
+)
+
+/**
+ * A check that a mapping cannot say, such as a stored balance of the old system against a computed one (hub
+ * `spec/load.md` section 12.2); a load program declares each as a bean. It runs as the system in the tenant that was
+ * loaded, reads both sides and writes nothing.
+ */
+public class LoadCheck(
+    public val id: String,
+    public val run: (LoadSnapshot) -> List<LoadCheckSum>,
+)
+
+private const val SAMPLES = 20
+
+/** Compares the old data with the new (hub `spec/load.md` section 12). */
+@Suppress("TooManyFunctions")
+internal class LoadChecker(
+    private val context: LoadContext,
+    private val request: LoadCheckRequest,
+    private val plan: LoadPlan,
+    private val accepted: LoadAccepted,
+) {
+    private val source = request.mapping.source
+
+    fun check(): LoadReport {
+        val report = compare()
+        val folder = request.reportFolder ?: return report
+        Files.createDirectories(folder)
+        LoadFiles.write(folder.resolve("report.json"), report.toJson())
+        LoadFiles.write(folder.resolve("report.html"), LoadReportHtml.write(report))
+        return report
+    }
+
+    private fun compare(): LoadReport {
+        val state = context.store.state(source)
+        val stored = state?.outcome
+        if (state == null || !state.finished || stored == null) {
+            throw LoadRefusedException("There is nothing to check: no run of the source \"$source\" has finished in this tenant.")
+        }
+        val outcome = LoadOutcome.parse(stored)
+        val lines = context.store.lines(source)
+        val map =
+            plan.entries
+                .map { it.entity }
+                .distinct()
+                .associateWith { rowsOf(it) }
+        return request.source.open().use { snapshot ->
+            val unloaded = LinkedHashMap<String, Int>()
+            val sums = sums(snapshot, map, unloaded)
+            val rejected =
+                lines.filter { it.kind == "rejected" }.map {
+                    accepted.rejected(it.entity, it.legacyId, it.field.ifEmpty { null }, it.code)
+                }
+            val conflicts = lines.filter { it.kind == "conflict" }.map { accepted.conflict(it.entity, it.legacyId) }
+            val mine = map.values.flatten().filter { it.legacyId.startsWith("$source:") }
+            val byRecord =
+                mine
+                    .filter { it.state != MERGED }
+                    .groupBy { it.entity to it.newId }
+                    .mapValues { rows -> rows.value.minOf { it.legacyId } }
+            val passed =
+                sums.all { it.accepted || it.difference == "0" } && rejected.all { it.accepted } && conflicts.all { it.accepted }
+            val report =
+                LoadReport(
+                    verdict = if (passed) "passed" else "failed",
+                    tenantId = request.tenantId,
+                    applicationVersion = request.applicationVersion ?: "unknown",
+                    mappingFingerprint = outcome.mapping,
+                    checkedMappingFingerprint = request.mapping.fingerprint.takeIf { it != outcome.mapping },
+                    source = LoadReportSource(source, outcome.readAt),
+                    sourceUserCanWrite = outcome.sourceUserCanWrite,
+                    counts = outcome.counts,
+                    sums = sums,
+                    rejected = rejected,
+                    marked = marked(byRecord),
+                    merged =
+                        mine
+                            .filter { it.state == MERGED }
+                            .sortedBy { it.legacyId }
+                            .map { LoadReportMerged(it.entity, it.legacyId, byRecord[it.entity to it.newId].orEmpty()) },
+                    conflicts = conflicts,
+                    listed =
+                        lines.filter { it.kind == "listed" }.map { LoadReportListed(it.entity, it.legacyId, it.code) } +
+                            accepted.unused(),
+                    changedValues = outcome.changedValues,
+                    unloaded = unloaded.filterValues { it > 0 }.map { LoadReportUnloaded(it.key, it.value) },
+                    samples = samples(snapshot, mine),
+                )
+            context.unitOfWork.run { context.store.checked(source, state.run, request.mapping.fingerprint, passed) }
+            report
+        }
+    }
+
+    private fun rowsOf(entity: String): List<MapRow> {
+        val rows = mutableListOf<MapRow>()
+        context.unitOfWork.run { context.store.rows(entity) { rows += it } }
+        return rows
+    }
+
+    private fun sums(
+        snapshot: LoadSnapshot,
+        map: Map<String, List<MapRow>>,
+        unloaded: MutableMap<String, Int>,
+    ): List<LoadReportSum> {
+        val sums = mutableListOf<LoadReportSum>()
+        for (check in request.mapping.checks) {
+            val (groups, others) = sum(snapshot, check, map.getValue(check.entity))
+            unloaded[check.entity] = others
+            sums +=
+                groups.map {
+                    accepted.sum(check.id, if (check.by == null) null else it.group, it.source, it.target, check.expected)
+                }
+        }
+        for (special in context.checks) {
+            sums += special.run(snapshot).map { accepted.sum(special.id, it.group, it.source, it.target, null) }
+        }
+        return sums
+    }
+
+    // One check: the old side by its own query of the table, the new side from the records the map holds for it, group by
+    // group. Answers also how many records of the entity no load made.
+    private fun sum(
+        snapshot: LoadSnapshot,
+        check: MappingCheck,
+        map: List<MapRow>,
+    ): Pair<List<LoadCheckSum>, Int> {
+        val entries = plan.entries.filter { it.entity == check.entity && it.mapping.from == check.table }
+        val type = entries.first().writer.recordType
+        val property = check.targetBy?.let { name -> type.memberProperties.first { it.name == name } }
+        val enumeration = (property?.returnType?.classifier as? kotlin.reflect.KClass<*>)?.java?.isEnum == true
+        val order: Comparator<String> = if (enumeration) String.CASE_INSENSITIVE_ORDER else naturalOrder()
+        val old = TreeMap<String, BigDecimal>(order)
+        val now = TreeMap<String, BigDecimal>(order)
+        old(snapshot, check, entries.first(), old)
+
+        val prefixes = entries.map { "$source:${it.mapping.name}:" }
+        // A count counts the old rows the records stand for, so merged rows count too; a sum counts each record once.
+        val loaded = map.filter { row -> prefixes.any(row.legacyId::startsWith) }.groupingBy { it.newId }.eachCount()
+        val made = map.map { it.newId }.toSet()
+        var others = 0
+        context.unitOfWork.run {
+            context.records.all(type) { id, record ->
+                val rows = loaded[id]
+                if (rows != null) {
+                    add(check, record, rows, now)
+                } else if (id !in made) {
+                    others++
+                }
+            }
+        }
+        val groups = TreeMap<String, Unit>(order)
+        (old.keys + now.keys).forEach { groups[it] = Unit }
+        if (groups.isEmpty() && check.by == null) groups[""] = Unit
+        return groups.keys.map { LoadCheckSum(it, old[it] ?: BigDecimal.ZERO, now[it] ?: BigDecimal.ZERO) } to others
+    }
+
+    // Adds what a loaded record holds to its group; [rows] is the number of old rows it stands for.
+    private fun add(
+        check: MappingCheck,
+        record: Any,
+        rows: Int,
+        now: TreeMap<String, BigDecimal>,
+    ) {
+        val group = check.targetBy?.let { groupOf(check, read(record, it)) }.orEmpty()
+        val amount =
+            if (check.kind == SUM) amount(read(record, checkNotNull(check.field))) ?: BigDecimal.ZERO else rows.toBigDecimal()
+        now.merge(group, amount, BigDecimal::add)
+    }
+
+    private fun groupOf(
+        check: MappingCheck,
+        value: Any?,
+    ): String = if (check.by.orEmpty().startsWith("month(")) month(plan.timeZone, value) else groupText(value)
+
+    private fun old(
+        snapshot: LoadSnapshot,
+        check: MappingCheck,
+        entry: PlanEntry,
+        old: TreeMap<String, BigDecimal>,
+    ) {
+        val grouped = check.by
+        val column = if (grouped != null && grouped.startsWith("month(") && grouped.endsWith(")")) grouped.drop(6).dropLast(1) else grouped
+
+        fun bare(name: String) = name.removePrefix("${check.table}.")
+
+        // The key only orders the rows; what is added and grouped is what the check names.
+        val key =
+            entry.read.columns
+                .take(entry.read.keyLength)
+                .map { it.name }
+        val names = key + (check.columns + listOfNotNull(column, check.only?.column)).map(::bare)
+
+        fun secret(name: String) = LoadPlan.isSecretName(name) || "${check.table}.$name" in request.mapping.secretColumns
+        if (names.any(::secret)) {
+            throw LoadRefusedException("The check \"${check.id}\" names a secret column, which is never read.")
+        }
+        val read = LoadRead(check.table, null, emptyList(), names.map { LoadColumn(null, it) }, key.size, ::secret)
+        snapshot.read(read) { row ->
+            fun value(name: String): Any? {
+                val wanted = bare(name)
+                return row[(key.size until names.size).first { names[it] == wanted }]
+            }
+            val only = check.only
+            if (only != null && !LoadValues.holds(listOf(only), ::value)) return@read
+            var group = if (column == null) "" else groupOf(check, value(column))
+            check.map?.get(group)?.let { group = groupText(it) }
+            old.merge(group, total(check, ::value, old), BigDecimal::add)
+        }
+    }
+
+    // What one old row adds: itself to a count, the sum of its columns to a sum.
+    private fun total(
+        check: MappingCheck,
+        value: (String) -> Any?,
+        old: TreeMap<String, BigDecimal>,
+    ): BigDecimal {
+        if (check.kind != SUM) return BigDecimal.ONE
+        var total = BigDecimal.ZERO
+        for (name in check.columns) {
+            val part = amount(value(name))
+            // Counted apart, so that it is seen and judged.
+            if (part == null) old.merge("(unreadable values)", BigDecimal.ONE, BigDecimal::add) else total += part
+        }
+        return total
+    }
+
+    private fun marked(byRecord: Map<Pair<String, UUID>, String>): List<LoadReportMark> =
+        context.store
+            .allMarks()
+            .mapNotNull { mark ->
+                byRecord[mark.entity to mark.id]?.let { LoadReportMark(mark.entity, it, mark.id, mark.field, mark.code) }
+            }.sortedWith(compareBy({ it.legacyId }, { it.code }, { it.field }))
+
+    // The records with the smallest ids of each entity, so that two checks show the same ones, each with its old row.
+    private fun samples(
+        snapshot: LoadSnapshot,
+        mine: List<MapRow>,
+    ): List<LoadReportSample> =
+        plan.entries.groupBy { it.entity }.flatMap { (entity, entries) ->
+            val loaded = mine.filter { it.entity == entity && it.state != MERGED }.associate { it.legacyId to it.newId }
+            val ids = loaded.values.toSet()
+            val records = TreeMap<String, Pair<UUID, Any>>()
+            context.unitOfWork.run {
+                context.records.all(entries.first().writer.recordType) { id, record ->
+                    if (id in ids) {
+                        records[id.toString()] = id to record
+                        if (records.size > SAMPLES) records.pollLastEntry()
+                    }
+                }
+            }
+            val chosen = records.values.toMap()
+            val found = mutableListOf<LoadReportSample>()
+            for (entry in entries) {
+                snapshot.read(entry.read) { row ->
+                    val legacyId = legacyId(entry, row) ?: return@read
+                    val id = loaded[legacyId] ?: return@read
+                    val record = chosen[id] ?: return@read
+                    found +=
+                        LoadReportSample(
+                            entry.entity,
+                            legacyId,
+                            id,
+                            entry.columns.entries.associate { (name, at) -> name to row[at]?.let(::groupText) },
+                            entry.fields.associate { field -> field.name to read(record, field.name)?.let(::shown) },
+                        )
+                }
+            }
+            found.distinctBy { it.id }.sortedBy { it.id.toString() }
+        }
+
+    // Null for a row without a usable key, which the run rejected.
+    private fun legacyId(
+        entry: PlanEntry,
+        row: List<Any?>,
+    ): String? =
+        try {
+            LoadValues.key(row.take(entry.read.keyLength))?.let { LegacyIds.of(source, entry.mapping.name, it).value }
+        } catch (
+            @Suppress("SwallowedException") bad: com.eolentislabs.eolent.kernel.loading.LoadRowException,
+        ) {
+            null
+        }
+
+    // The value of a property of a record; null when it has no such property.
+    private fun read(
+        record: Any,
+        name: String,
+    ): Any? {
+        val property = record::class.memberProperties.firstOrNull { it.name == name } ?: return null
+        property.isAccessible = true
+        return property.getter.call(record)
+    }
+
+    private fun amount(value: Any?): BigDecimal? =
+        when (value) {
+            null -> BigDecimal.ZERO
+            is BigDecimal -> value
+            is BigInteger -> value.toBigDecimal()
+            is Byte, is Short, is Int, is Long -> BigDecimal.valueOf((value as Number).toLong())
+            is Double, is Float -> value.toString().toBigDecimalOrNull()
+            is String -> if (value.isBlank()) BigDecimal.ZERO else value.trim().toBigDecimalOrNull()
+            else -> null
+        }
+
+    private fun groupText(value: Any?): String =
+        when (value) {
+            null -> ""
+            is Enum<*> -> value.name
+            else -> LegacyIds.text(value) ?: value.toString().trim()
+        }
+
+    // The month of a date or a moment, in the zone of the mapping.
+    private fun month(
+        zone: ZoneId,
+        value: Any?,
+    ): String =
+        when (value) {
+            is LocalDate -> MONTH.format(value)
+            is LocalDateTime -> MONTH.format(value)
+            is Instant -> MONTH.format(value.atZone(zone))
+            is OffsetDateTime -> MONTH.format(value.atZoneSameInstant(zone))
+            is ZonedDateTime -> MONTH.format(value.withZoneSameInstant(zone))
+            is String -> monthOfText(zone, value)
+            else -> ""
+        }
+
+    private fun monthOfText(
+        zone: ZoneId,
+        text: String,
+    ): String {
+        val zoned = text.length > DATE_LENGTH && (text.endsWith('Z') || text.lastIndexOfAny(charArrayOf('+', '-')) > DATE_LENGTH)
+        val moment = if (zoned) parsed { OffsetDateTime.parse(text).atZoneSameInstant(zone) } else null
+        val plain =
+            moment ?: parsed { LocalDateTime.parse(text.replace(' ', 'T')) } ?: parsed { LocalDate.parse(text) }
+        return plain?.let(MONTH::format).orEmpty()
+    }
+
+    private fun <T> parsed(parse: () -> T): T? =
+        try {
+            parse()
+        } catch (
+            @Suppress("SwallowedException") invalid: DateTimeParseException,
+        ) {
+            null
+        }
+
+    private fun shown(value: Any): String =
+        when (value) {
+            is Instant -> SHOWN.format(value.atOffset(ZoneOffset.UTC))
+            is OffsetDateTime -> SHOWN.format(value)
+            else -> groupText(value)
+        }
+
+    private companion object {
+        const val MERGED = "merged"
+        const val SUM = "sum"
+        const val DATE_LENGTH = 10
+        val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
+        val SHOWN: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx")
+    }
+}
