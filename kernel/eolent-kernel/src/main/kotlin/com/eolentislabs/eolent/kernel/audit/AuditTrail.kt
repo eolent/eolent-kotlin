@@ -70,6 +70,21 @@ public class AuditTrail(
         outbox.add(factory.createImport(resourceType, tenantId, count))
     }
 
+    /**
+     * Adds the one entry of a load of [count] records of [entity] (`kind` `action`, `action` `load`, no resource id, hub
+     * `spec/load.md` section 7.1); nothing when the entity's manifest turns `auditing` off.
+     */
+    public fun recordLoad(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        count: Int,
+    ) {
+        require(count >= 0) { "A load writes no fewer than no records." }
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        outbox.add(factory.createLoad(resourceType, tenantId, count))
+    }
+
     // The resource type and tenant of an entry of [entity], or null when nothing is recorded for it.
     private fun audited(
         module: String,

@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.mail.infrastructure
 
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.mail.MailMessage
 import com.eolentislabs.eolent.kernel.mail.MailQueueResult
 import com.eolentislabs.eolent.kernel.mail.MailSender
@@ -24,6 +25,8 @@ public class JdbcMailSender(
 ) : MailSender {
     override fun queue(message: MailMessage): MailQueueResult {
         message.validate()
+        // A load of old data sends nothing (hub spec/load.md section 6).
+        if (LoadScope.isActive) return MailQueueResult.QUEUED
         check(TransactionSynchronizationManager.isActualTransactionActive()) {
             "MailSender.queue joins the caller's unit of work: call it inside UnitOfWork.run."
         }
