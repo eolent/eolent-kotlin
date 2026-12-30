@@ -36,7 +36,7 @@ public data class EventEnvelope(
     val dataSchema: URI? = null,
 ) {
     init {
-        require(isModule(source) || (source.isNotEmpty() && !source.startsWith(RESERVED, ignoreCase = true))) {
+        require(isModule(source) || (source.isNotEmpty() && !isReservedSource(source))) {
             "The source \"$source\" does not name a module ($SOURCE_PREFIX<module>)."
         }
         require(type.isNotEmpty()) { "An event has a type." }
@@ -76,6 +76,23 @@ public data class EventEnvelope(
 
         // Sources under this name are the application's own: only a module's is one.
         private const val RESERVED = "urn:eolent:"
+
+        private val ENCODED = Regex("%([0-9a-fA-F]{2})")
+
+        /**
+         * Whether [source] is under `urn:eolent:`, the application's own name, in any letter case and also once
+         * percent-encoded characters are decoded: what a message from outside may never say.
+         */
+        public fun isReservedSource(source: String): Boolean =
+            ENCODED
+                .replace(source) {
+                    it.groupValues[1]
+                        .toInt(HEX)
+                        .toChar()
+                        .toString()
+                }.startsWith(RESERVED, ignoreCase = true)
+
+        private const val HEX = 16
 
         private fun isModule(source: String): Boolean = source.startsWith(SOURCE_PREFIX) && source.length > SOURCE_PREFIX.length
 

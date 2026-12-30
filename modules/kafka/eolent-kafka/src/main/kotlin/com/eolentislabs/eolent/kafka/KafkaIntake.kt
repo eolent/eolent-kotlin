@@ -121,9 +121,12 @@ internal class KafkaIntake(
         val data = message.get("data")
         return when {
             // What the application says about itself cannot be said from outside.
-            source.startsWith("urn:eolent:", ignoreCase = true) -> "its source is the application's own"
+            EventEnvelope.isReservedSource(source) -> "its source is the application's own"
 
             type in publishedTypes -> "its type is one the application publishes"
+
+            // A binary payload has no place in an event of the application; without it the message would be taken as empty.
+            message.get("data_base64")?.isNull == false -> "it carries data_base64"
 
             data != null && !data.isNull && !data.isObject -> "its data is not a JSON object"
 
@@ -199,11 +202,13 @@ private const val UUID_LENGTH = 36
  */
 internal fun envelopeOf(row: KafkaMessageRow): EventEnvelope {
     val message = MAPPER.readTree(row.json) as ObjectNode
+    val source = checkNotNull(message.text("source"))
+    check(!EventEnvelope.isReservedSource(source)) { "A message from outside never has a source of the application." }
     val trace =
         message.text("traceparent")?.let { traceOf(it, message.text("tracestate")) } ?: TraceContext.newTrace()
     return EventEnvelope(
         id = uuid(message.text("id")) ?: UUID.nameUUIDFromBytes(row.messageKey.toByteArray()),
-        source = checkNotNull(message.text("source")),
+        source = source,
         type = checkNotNull(message.text("type")),
         time = message.text("time")?.let(::instant) ?: row.createdAt,
         data = message.get("data") as? ObjectNode ?: MAPPER.createObjectNode(),

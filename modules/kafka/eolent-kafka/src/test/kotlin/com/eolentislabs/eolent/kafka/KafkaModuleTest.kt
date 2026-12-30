@@ -154,6 +154,13 @@ class KafkaModuleTest
                     message().replace("\"id\"", "\"other\""),
                     message(source = "urn:eolent:module:shop"),
                     message(source = "URN:Eolent:module:shop"),
+                    message(source = "urn:eolent%3Amodule%3Ashop"),
+                    message(source = "urn%3Aeolent%3Amodule:shop"),
+                    message(source = "%55rn:%45olent:module:shop"),
+                    // The JSON escape of a letter is decoded by the reader before the rule sees it.
+                    message(source = "urn:\\u0065olent:module:shop"),
+                    message().dropLast(1) + ""","data_base64":"eyJhIjoxfQ=="}""",
+                    message(data = null).dropLast(1) + ""","data_base64":"eyJhIjoxfQ=="}""",
                     message(type = "shop.order.placed"),
                     message(data = "\"text\""),
                     message(data = "5"),
