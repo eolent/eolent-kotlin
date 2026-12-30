@@ -85,6 +85,25 @@ class PostgreSqlDbImportTest {
     }
 
     @Test
+    fun `for a load nothing about adopting the tables is asked or written`() {
+        val shop = shop()
+        import(shop, "--schema", "shop")
+        val adopted = run.read()
+
+        import(shop, "--schema", "shop", "--for-load")
+
+        // The answers live in the JSON file, which is the same.
+        assertEquals(adopted, run.read())
+        val md = run.read("Shop.import.md")
+        assertTrue("Written by `eolent db import --for-load`" in md, md)
+        listOf("## Entities", "## Space", "## Grants", "## Risks", "compatibility.", "Identifier:", "required without").forEach {
+            assertFalse(it in md, it)
+        }
+        assertTrue("## Tables" in md && md.endsWith("|\n") && !md.endsWith("\n\n"), md)
+        assertTrue("then `eolent load add`" in run.output, run.output)
+    }
+
+    @Test
     fun `a Django schema gives the report of the NET tool`() {
         import(database("dotnet/DjangoShape.postgresql.sql"))
 

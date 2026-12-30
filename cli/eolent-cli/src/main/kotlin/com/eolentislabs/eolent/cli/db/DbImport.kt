@@ -69,11 +69,12 @@ internal class DbImport(
             if (url.isNullOrEmpty()) url = environment.readSecret("$variable (the connection string)")
             if (url.isNullOrEmpty()) throw ImportException("set the environment variable $variable to the connection string")
             import(module!!, variable, url, provider)
+            val then = if (args.flag("for-load")) "`eolent load add`" else "run the command again"
             val next =
                 if (args.dryRun) {
                     "run the command without --dry-run to write these files"
                 } else {
-                    "answer what is open in import/$module.import.md (edit import/$module.import.json), then run the command again"
+                    "answer what is open in import/$module.import.md (edit import/$module.import.json), then $then"
                 }
             Report(COMMAND, ok = true, dryRun = args.dryRun, steps = steps, error = null, next = listOf(next))
         } catch (exception: ImportException) {
@@ -146,7 +147,7 @@ internal class DbImport(
             } ?: throw ImportException(notUnderstood(variable, provider))
 
         write(file, ReportJson.write(report))
-        write(folder.resolve("$module.import.md"), ImportMarkdown.render(report))
+        write(folder.resolve("$module.import.md"), ImportMarkdown.render(report, args.flag("for-load")))
     }
 
     private fun readerFor(
@@ -242,6 +243,17 @@ internal class DbImport(
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
         val VARIABLE = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
         val ALLOWED =
-            setOf("--module", "--provider", "--schema", "--connection", "--tables", "--describe", "--driver", "--json", "--dry-run")
+            setOf(
+                "--module",
+                "--provider",
+                "--schema",
+                "--connection",
+                "--tables",
+                "--describe",
+                "--driver",
+                "--for-load",
+                "--json",
+                "--dry-run",
+            )
     }
 }
