@@ -10,6 +10,8 @@ import com.eolentislabs.eolent.cli.ModuleNames
 import com.eolentislabs.eolent.cli.Report
 import com.eolentislabs.eolent.cli.ReportStep
 import com.eolentislabs.eolent.cli.TemplateEngine
+import com.eolentislabs.eolent.cli.WebCommand
+import com.eolentislabs.eolent.cli.WebTool
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -25,6 +27,7 @@ import kotlin.io.path.readText
 internal class DbGenerate(
     private val args: Args,
     private val workingDirectory: Path,
+    private val tool: WebTool,
 ) {
     private val plan = FilePlan(workingDirectory, args.dryRun)
 
@@ -89,6 +92,8 @@ internal class DbGenerate(
         if (workingDirectory.resolve("modules/${names.kebab}").exists()) {
             throw ImportException("the module $name exists (modules/${names.kebab}): a module is never rewritten")
         }
+        // The screens are asked for: the web project and Node.js are there before anything is written.
+        if (args.flag("ui")) uiProblem(app)?.let { throw ImportException(it) }
         val model = ImportModel.build(report)
         val others = referred(app, model)
         val (reports, noTest) = reports(app, model)
@@ -96,8 +101,9 @@ internal class DbGenerate(
         write(model, names, others)
         val tested = reports != null
         if (tested) {
-            val test = ImportTestGenerator(app, names, model, reports, Isolation.seeded(app)).file()
-            plan.add(test.path, test.text.toByteArray())
+            ImportTestGenerator(app, names, model, reports, Isolation.seeded(app))
+                .files()
+                .forEach { plan.add(it.path, it.text.toByteArray()) }
         }
         ImportModel.unreachable(report).forEach {
             plan.steps +=
@@ -111,7 +117,50 @@ internal class DbGenerate(
         val readiness = liveness(app)
         plan.commit(COMMAND)?.let { return it }
         val next = next(app, names, report, listOfNotNull(noTest, readiness))
+        if (args.flag("ui")) return screens(app, names, model, next)
         return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+    }
+
+    private fun uiProblem(app: Application): String? =
+        when {
+            !Files.isRegularFile(app.root.resolve(WebCommand.WEB).resolve("package.json")) -> {
+                "--ui writes the screens into the web project, and there is none in ${WebCommand.WEB}/: eolent web add first"
+            }
+
+            args.dryRun -> {
+                null
+            }
+
+            else -> {
+                tool.nodeProblem(app.root)
+            }
+        }
+
+    // After the backend's files: each entity's screens in the web project, written by eolent-web from its definition.
+    private fun screens(
+        app: Application,
+        names: ModuleNames,
+        model: GenModule,
+        next: List<String>,
+    ): Report {
+        val steps = plan.steps.toMutableList()
+        var error: String? = null
+        if (args.dryRun) {
+            val entities = model.entities.joinToString { it.name }
+            val what = "the screens of $entities in ${WebCommand.WEB}/"
+            steps += ReportStep("run", "eolent-web screens (${tool.packageSpec})", "planned", what)
+        } else {
+            for (entity in model.entities) {
+                val arguments = listOf("--definition", EntityDefinitions.path(names, entity.name), "--web", WebCommand.WEB)
+                val (ran, failed) = tool.run("screens", arguments, app.root)
+                steps += ran
+                error = failed
+                if (failed != null) break
+            }
+        }
+        val ui = listOf("eolent web sync", "cd ${WebCommand.WEB} && npm run typecheck && npm test")
+        // The backend's files are written either way; a failed screens step says so and can be repeated.
+        return Report(COMMAND, ok = error == null, dryRun = args.dryRun, steps = steps, error = error, next = next + ui)
     }
 
     private fun read(module: String): ImportReport? {
@@ -220,7 +269,7 @@ internal class DbGenerate(
         }
         val descriptions = ImportDescriptions(model, names, others)
         append("modules/${names.kebab}/AGENTS.md", "what an imported module is") { it + descriptions.guide() }
-        plan.add(workingDirectory.relativize(names.manifest).toString().replace('\\', '/'), descriptions.manifest())
+        plan.add(workingDirectory.relativize(names.manifest).toString().replace('\\', '/'), descriptions.manifest(plan))
         model.entities.forEach { plan.add(EntityDefinitions.path(names, it.name), descriptions.definition(it)) }
         ImportGenerator(model, names, others).files().forEach { plan.add(it.path, it.text.toByteArray()) }
     }
@@ -248,7 +297,8 @@ internal class DbGenerate(
             boundTenant(app, names)?.let(::add)
             addAll(warnings)
             add("./gradlew build    (the generated test runs on a real database, over tables made from the report)")
-            add("grant ${report.module}.<Plural>.Read to the roles that need it")
+            val actions = if (report.entities.any { it.writing.enabled }) "Read, .Create and .Update" else "Read"
+            add("grant ${report.module}.<Plural>.$actions to the roles that need it")
             add(ImportGenerator.NOTICE)
         }
 
@@ -304,7 +354,7 @@ internal class DbGenerate(
     private companion object {
         const val COMMAND = "db import"
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
-        val ALLOWED = setOf("--module", "--generate", "--json", "--dry-run")
+        val ALLOWED = setOf("--module", "--generate", "--ui", "--json", "--dry-run")
 
         /** The test that `eolent new` writes, and what it becomes. */
         val READY_TEST =

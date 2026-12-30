@@ -16,6 +16,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.bind.Bindable
 import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+import org.springframework.boot.logging.LogLevel
+import org.springframework.boot.logging.LoggingSystem
 import org.springframework.context.annotation.Bean
 import org.springframework.core.env.Environment
 
@@ -42,10 +44,14 @@ public class EolentBoundTenantAutoConfiguration {
         modules: ObjectProvider<ModuleSet>,
         provider: BoundTenantProvider,
         factory: ObjectProvider<EntityManagerFactory>,
+        environment: Environment,
     ): SmartInitializingSingleton =
         SmartInitializingSingleton {
             modules.ifAvailable { BoundTenants.require(it, provider) }
-            factory.ifAvailable { requireBoundMappings(it) }
+            factory.ifAvailable {
+                requireBoundMappings(it)
+                if (boundClasses(it).isNotEmpty()) keepRefusedValuesOutOfTheLog(environment)
+            }
         }
 
     /** `/health/ready` also asks that the bound tenants exist and that the bound tables are as their classes say. */
@@ -68,6 +74,15 @@ internal fun boundClasses(factory: EntityManagerFactory): List<Class<*>> =
     factory.metamodel.entities
         .mapNotNull { it.javaType }
         .filter { BoundTenantEntity::class.java.isAssignableFrom(it) }
+
+private const val SQL_ERRORS = "org.hibernate.orm.jdbc.error"
+
+// Hibernate logs a failed statement's database message as a warning, and a rule of the other application may quote the
+// values that were sent (spec/error-format.md section 4b). An application that sets the level itself keeps it.
+private fun keepRefusedValuesOutOfTheLog(environment: Environment) {
+    if (environment.getProperty("logging.level.$SQL_ERRORS") != null) return
+    LoggingSystem.get(EolentBoundTenantAutoConfiguration::class.java.classLoader).setLogLevel(SQL_ERRORS, LogLevel.ERROR)
+}
 
 // A class whose two names of its module are missing or differ shows nothing: better not to start.
 private fun requireBoundMappings(factory: EntityManagerFactory) {

@@ -14,6 +14,7 @@
   "Eolent.ExternallyManaged.Title": "Los roles y las concesiones se gestionan fuera de esta aplicación",
   "Eolent.Duplicate.Title": "Este valor ya está en uso",
   "Eolent.Duplicate.Detail": "Otro registro tiene el mismo valor de {properties}.",
+  "Eolent.RefusedByDatabase.Title": "La base de datos existente rechazó el registro; no se ha escrito nada",
   "Eolent.PreconditionFailed.Title": "La condición previa no se cumplió",
   "Eolent.PayloadTooLarge.Title": "El cuerpo de la solicitud es demasiado grande",
   "Eolent.UnsupportedMediaType.Title": "Tipo de medio no admitido",
