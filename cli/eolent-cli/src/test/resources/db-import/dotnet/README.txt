@@ -1,4 +1,4 @@
-Copied from eolent/eolent-dotnet at commit 04537501ca7075a7b4601ffaff3054dc1c83ca48:
+Copied from eolent/eolent-dotnet at commit 9a9e24811368a579cc14121c35fa25eb1457a82d:
 
 - sample-shop.postgresql.sql and DjangoShape.postgresql.sql are tests/Shared/DbImport/ of that commit, unchanged.
 - *.import.json and *.import.md are what `eolent db import` of that commit wrote on PostgreSQL 18 for those scripts
