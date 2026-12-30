@@ -18,7 +18,6 @@ import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.core.env.Environment
-import javax.sql.DataSource
 
 /** What a module with `boundTenant` entities needs of the data layer (hub ADR 0017). */
 @AutoConfiguration(after = [HibernateJpaAutoConfiguration::class])
@@ -56,14 +55,12 @@ public class EolentBoundTenantAutoConfiguration {
         provider: BoundTenantProvider,
         tenants: ObjectProvider<TenantDirectory>,
         factory: ObjectProvider<EntityManagerFactory>,
-        dataSource: ObjectProvider<DataSource>,
     ): DataReadiness =
         BoundTableReadiness(
             { modules.ifAvailable },
             provider,
             { tenants.ifAvailable },
             { factory.ifAvailable },
-            { dataSource.ifUnique },
         )
 }
 

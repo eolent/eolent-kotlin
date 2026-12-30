@@ -6,11 +6,11 @@ import com.eolentislabs.eolent.kernel.tenancy.BoundTenantProvider
 import com.eolentislabs.eolent.kernel.tenancy.BoundTenants
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import jakarta.persistence.EntityManagerFactory
+import org.hibernate.Session
 import org.hibernate.engine.spi.SessionFactoryImplementor
 import org.hibernate.persister.entity.AbstractEntityPersister
 import java.sql.Connection
 import java.sql.SQLException
-import javax.sql.DataSource
 
 /**
  * The readiness of the bound tables (hub ADR 0017 and 0018, decision 12), which no migration covers: every module's bound
@@ -24,7 +24,6 @@ internal class BoundTableReadiness(
     private val provider: BoundTenantProvider,
     private val tenants: () -> TenantDirectory?,
     private val factory: () -> EntityManagerFactory?,
-    private val dataSource: () -> DataSource?,
 ) : DataReadiness {
     private val log: System.Logger = System.getLogger(BoundTableReadiness::class.java.name)
 
@@ -49,17 +48,20 @@ internal class BoundTableReadiness(
 
     private fun tableProblem(): String? {
         val entities = factory()
-        val source = dataSource()
-        if (passed || entities == null || source == null) return null
+        if (passed || entities == null) return null
         val classes = boundClasses(entities)
         if (classes.isEmpty()) return null
         val metamodel = entities.unwrap(SessionFactoryImplementor::class.java).mappingMetamodel
-        val problem =
-            source.connection.use { connection ->
-                classes.firstNotNullOfOrNull { type ->
-                    problemOf(connection, metamodel.getEntityDescriptor(type) as AbstractEntityPersister, type)
-                }
+        // On a connection of the entities' own: an application may have several data sources.
+        var problem: String? = null
+        entities.createEntityManager().use { manager ->
+            manager.unwrap(Session::class.java).doWork { connection: Connection ->
+                problem =
+                    classes.firstNotNullOfOrNull { type ->
+                        problemOf(connection, metamodel.getEntityDescriptor(type) as AbstractEntityPersister, type)
+                    }
             }
+        }
         passed = problem == null
         return problem
     }
@@ -96,6 +98,7 @@ internal class BoundTableReadiness(
         }
     }
 
+    // The unique index of the identifier answers this: both databases keep nulls in an index.
     private fun withoutIdentifier(
         connection: Connection,
         table: AbstractEntityPersister,
