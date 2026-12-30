@@ -355,6 +355,30 @@ class LoadValuesContractTest : LoadHarness() {
     }
 
     @Test
+    fun `every cell of the users file that a spreadsheet would run is held back, and read back as it was`() {
+        val host = host()
+        val file = folder.resolve("users.csv")
+        val ann = UUID.randomUUID()
+        host.context.getBean(Users::class.java).all += Triple(TENANT_A, ann, "ann@example.com")
+        write("people", listOf(mapOf("id" to -1, "login" to "@ann", "email" to "+a@old.example.com", "active" to "=2+3")))
+        write("clients", clients(1))
+        write("bills", listOf(bill(1, 1).apply { put("seller", -1) }))
+
+        val first = run(host, mapping = WITH_USERS, usersFile = file)
+
+        assertThat(first.listed.map { it.code }).contains("unmatched-user")
+        val lines = Files.readAllLines(file)
+        assertThat(lines[1]).isEqualTo("'-1,'@ann,'+a@old.example.com,'=2+3,")
+        lines[1] += ann.toString()
+        Files.write(file, lines)
+
+        val again = run(host, mapping = WITH_USERS, usersFile = file)
+
+        assertThat(Files.readAllLines(file)).containsExactlyElementsOf(lines)
+        assertThat(again.listed.map { it.code }).doesNotContain("unmatched-user")
+    }
+
+    @Test
     fun `a number with too many places in a part of a part rejects the row`() {
         val host = host()
         write("clients", clients(1))

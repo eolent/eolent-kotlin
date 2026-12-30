@@ -14,6 +14,8 @@ import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.security.EolentRequestFilter
 import jakarta.servlet.http.HttpServletRequest
 import tools.jackson.core.JacksonException
+import tools.jackson.core.JsonParser
+import tools.jackson.core.JsonToken
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
@@ -42,11 +44,13 @@ public class ImportEndpoints(
     ): ImportResponse {
         checkOperation(action, request)
         requireJson(request)
-        val (dryRun, rows) = read(body(request))
+        val bytes = bytes(request)
+        val (dryRun, rows) = read(tree(bytes))
+        val names = names(bytes)
         val unit = unitOfWork()
         val response =
             unit.runBatch({ answer: ImportResponse -> !answer.dryRun && answer.errors.isEmpty() }) { batch ->
-                val outcome = ImportRun(action, batch).execute(rows)
+                val outcome = ImportRun(action, batch).execute(rows, names)
                 val created = if (outcome.errors.isEmpty()) outcome.right else 0
                 // Outside the items: the entry and the claim of an Idempotency-Key belong to the request.
                 if (!dryRun && outcome.errors.isEmpty()) {
@@ -93,9 +97,13 @@ public class ImportEndpoints(
         }
     }
 
-    private fun body(request: HttpServletRequest): JsonNode {
+    private fun bytes(request: HttpServletRequest): ByteArray {
         val bytes = request.inputStream.readNBytes(MAX_BODY_BYTES + 1)
         if (bytes.size > MAX_BODY_BYTES) throw PlatformException(PlatformErrors.PAYLOAD_TOO_LARGE, "The body is too large.")
+        return bytes
+    }
+
+    private fun tree(bytes: ByteArray): JsonNode {
         val body =
             try {
                 mapper.readTree(bytes)
@@ -105,6 +113,43 @@ public class ImportEndpoints(
                 null
             }
         return body as? ObjectNode ?: throw ValidationException.of(PlatformErrors.Items.MALFORMED, ProblemLocation.Request)
+    }
+
+    // The names of the properties of each row as the body writes them, for a body that read() has accepted: the tree
+    // keeps only the last value of a name written twice, so it cannot say that there was a first one.
+    private fun names(bytes: ByteArray): List<List<String>> =
+        mapper.createParser(bytes).use { parser ->
+            // Keyed and picked as the tree does it.
+            val arrays = LinkedHashMap<String, List<List<String>>>()
+            parser.nextToken()
+            while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                val name = parser.currentName()
+                val rows = mutableListOf<List<String>>()
+                if (parser.nextToken() == JsonToken.START_ARRAY) {
+                    while (parser.nextToken() != JsonToken.END_ARRAY) rows += objectNames(parser)
+                } else {
+                    parser.skipChildren()
+                }
+                arrays[name] = rows
+            }
+            arrays.entries
+                .lastOrNull { it.key.equals("rows", ignoreCase = true) }
+                ?.value
+                .orEmpty()
+        }
+
+    private fun objectNames(parser: JsonParser): List<String> {
+        val names = mutableListOf<String>()
+        if (parser.currentToken() == JsonToken.START_OBJECT) {
+            while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                names += parser.currentName()
+                parser.nextToken()
+                parser.skipChildren()
+            }
+        } else {
+            parser.skipChildren()
+        }
+        return names
     }
 
     // What is wrong with the request as a whole (spec/import.md section 2); what is wrong inside a row is in the answer.
