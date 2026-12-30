@@ -5,6 +5,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+- **An issued document of an erased party can be loaded** (spec/load.md section 9.3): a writer names such reference fields in `resolvesErased`, and `LoadRecord.refersToErased(field)` says that one was. The tombstone of a load now keeps the record the erasure left (framework migration `V6__eolent_load_erased_record`).
 **Load:**
 - **A load writer may leave a row out** (hub `spec/load.md` section 5.4): `LoadRecord.leaveOut(code)`, with a code that the writer names in `LoadWriter.mayLeaveOut`. Nothing is written for the row, it is counted as left out and listed with the code, and a later run asks again.
 

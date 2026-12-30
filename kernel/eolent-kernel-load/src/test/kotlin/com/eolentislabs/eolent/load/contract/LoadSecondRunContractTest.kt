@@ -217,6 +217,29 @@ class LoadSecondRunContractTest : LoadHarness() {
     }
 
     @Test
+    fun `an issued document of an erased record is loaded and names what is left`() {
+        val host = host(properties = mapOf("sales.resolvesErased" to "true"))
+        write("clients", clients(3))
+        write("bills", emptyList())
+        run(host)
+        val left = KEY.idOf(TENANT_A, "Sales.Customer", "oldshop:clients:2")
+        change(host) { host.context.getBean(LoadErasure::class.java).forget("Sales.Customer", left) }
+        val bills = bills(2)
+        bills[0]["client_id"] = 2
+        bills[1]["client_id"] = 99
+        write("bills", bills)
+
+        val result = run(host)
+
+        assertThat(result.rejected.map { "${it.legacyId} ${it.field} ${it.code}" })
+            .containsExactly("oldshop:bills:2 customerId Eolent.Validation.UnknownValue")
+        change(host) {
+            assertThat(host.entities.createQuery("select i.customerId from Invoice i", UUID::class.java).resultList)
+                .containsExactly(left)
+        }
+    }
+
+    @Test
     fun `a change made while the run is at work is not overwritten`() {
         val host = host()
         write("clients", listOf(person(1), person(2)))

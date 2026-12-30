@@ -343,7 +343,7 @@ internal class LoadMerges(
                 listOf(checkNotNull(it.row.legacyKey), LegacyIds.sha256(into.getValue(entity to checkNotNull(it.row.legacyId))))
             }
         val map = context.store.map(entity, keys).toMutableMap()
-        val erased = context.store.tombstones(entity, keys).toMutableSet()
+        val erased = context.store.erasedRecords(entity, keys).toMutableMap()
         chunk.forEach { write(entity, it, map, erased) }
     }
 
@@ -351,7 +351,7 @@ internal class LoadMerges(
         entity: String,
         one: Merging,
         map: Map<String, MapRow>,
-        erased: MutableSet<String>,
+        erased: MutableMap<String, UUID?>,
     ) {
         val row = one.row
         val key = checkNotNull(row.legacyKey)
@@ -360,7 +360,11 @@ internal class LoadMerges(
         val survivorKey = LegacyIds.sha256(survivor)
         if (key in erased || survivorKey in erased) {
             // A row that is the same as an erased one is erased too.
-            if (erased.add(key)) context.store.insertTombstone(entity, key)
+            if (key !in erased) {
+                val left = erased[survivorKey]
+                context.store.insertTombstone(entity, key, left)
+                erased[key] = left
+            }
             one.result.erased++
             run.listed += LoadListed(entity, legacyId, "erased")
             return

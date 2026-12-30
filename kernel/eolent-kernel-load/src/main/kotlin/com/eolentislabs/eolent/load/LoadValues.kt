@@ -55,6 +55,9 @@ internal class PreparedRow {
     /** The code by which the writer left the row out. */
     var leftOut: String? = null
 
+    /** The reference fields that were resolved through a tombstone, to what an erasure left behind. */
+    val erased = mutableSetOf<String>()
+
     /** Marks that the values alone give, a value that was put in: code and field. */
     val marks = mutableListOf<Pair<String, String>>()
 

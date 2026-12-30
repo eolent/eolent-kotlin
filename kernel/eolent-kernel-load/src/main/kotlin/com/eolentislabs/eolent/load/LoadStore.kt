@@ -223,12 +223,32 @@ internal class LoadStore(
     fun insertTombstone(
         entity: String,
         key: String,
+        recordId: UUID?,
     ) {
         jdbc
-            .sql("insert into eolent_load_tombstone (tenant_id, entity, legacy_key) values (?, ?, ?)")
-            .params(listOf(tenant(), entity, key))
+            .sql("insert into eolent_load_tombstone (tenant_id, entity, legacy_key, record_id) values (?, ?, ?, ?)")
+            .params(listOf(tenant(), entity, key, recordId?.let(vendor::uuid)))
             .update()
     }
+
+    /** The keys of [keys] whose record was erased, with what the erasure left behind, where that is known. */
+    fun erasedRecords(
+        entity: String,
+        keys: Collection<String>,
+    ): Map<String, UUID?> =
+        keys
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { wanted ->
+                jdbc
+                    .sql(
+                        "select legacy_key, record_id from eolent_load_tombstone " +
+                            "where tenant_id = ? and entity = ? and legacy_key in (${wanted.joinToString { "?" }})",
+                    ).params(listOf(tenant(), entity) + wanted)
+                    .query { rs, _ -> rs.getString("legacy_key") to vendor.uuid(rs, "record_id") }
+                    .list()
+                    .filterNotNull()
+            }.toMap()
 
     /** The records of [ids] that other rows were merged into. */
     fun held(

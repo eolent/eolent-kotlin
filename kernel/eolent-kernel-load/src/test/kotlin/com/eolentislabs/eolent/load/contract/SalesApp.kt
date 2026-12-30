@@ -400,7 +400,10 @@ open class SalesApp {
         )
 
     @Bean
-    open fun invoiceWriter(sales: SalesUseCases): LoadWriter<CreateInvoice> =
+    open fun invoiceWriter(
+        sales: SalesUseCases,
+        environment: Environment,
+    ): LoadWriter<CreateInvoice> =
         LoadWriter(
             "sales",
             "Invoice",
@@ -410,13 +413,15 @@ open class SalesApp {
                 // What an ordinary create refuses and a load may keep; and a rule that no writer names.
                 if (request.total.signum() < 0) record.mark("Sales.Invoices.NegativeTotal", "total")
                 if (request.total > BigDecimal(1_000_000)) record.mark("Sales.Invoices.TooLarge", "total")
+                if (record.refersToErased("customerId")) record.mark("Sales.Invoices.CustomerErased", "customerId")
                 // Nothing to write; and a code that the writer does not name.
                 if (request.total.signum() == 0) {
                     record.leaveOut(if (request.number == "INV-2") "Sales.Invoices.Empty" else "Sales.Invoices.NothingToBill")
                 }
                 sales.createInvoice(request)
             },
-            mayMark = listOf("Sales.Invoices.NegativeTotal"),
+            mayMark = listOf("Sales.Invoices.NegativeTotal", "Sales.Invoices.CustomerErased"),
+            resolvesErased = if (environment.getProperty("sales.resolvesErased") == "true") listOf("customerId") else emptyList(),
             mayLeaveOut = listOf("Sales.Invoices.NothingToBill"),
         )
 

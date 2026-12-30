@@ -14,6 +14,7 @@ public class LoadRecord(
 ) {
     internal var mayMark: Set<String> = emptySet()
     internal var mayLeaveOut: Set<String> = emptySet()
+    internal var erased: Set<String> = emptySet()
     internal var entities: Set<String> = emptySet()
     internal val marks = mutableListOf<Pair<String, String>>()
 
@@ -42,6 +43,12 @@ public class LoadRecord(
         if (code !in mayLeaveOut) throw LoadRowException(code)
         throw LeftOutException(code)
     }
+
+    /**
+     * Whether the reference of [field] names a record that was erased here, and was resolved to what the erasure left
+     * behind ([LoadWriter.resolvesErased], hub `spec/load.md` section 9.3).
+     */
+    public fun refersToErased(field: String): Boolean = field in erased
 
     /**
      * Whether the mapping of this load fills [entity], as a mapping names it (`Module.Entity`). A writer asks it where
@@ -97,6 +104,12 @@ public class LoadWriter<T : Any>(
     public val unique: List<LoadUniqueRule> = emptyList(),
     /** The codes of its module by which this writer's create may leave a row out ([LoadRecord.leaveOut]). */
     public val mayLeaveOut: List<String> = emptyList(),
+    /**
+     * The reference fields of an issued document that resolve to what an erasure left of the record they name (hub
+     * `spec/load.md` section 9.3): the document exists as one issued before the erasure does. Any other reference to an
+     * erased record rejects the row.
+     */
+    public val resolvesErased: List<String> = emptyList(),
 ) {
     // What the request and the writer's own validation say, for a plan, which creates nothing.
     internal fun look(body: Any) {
