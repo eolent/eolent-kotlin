@@ -44,8 +44,11 @@ private class Rule(
 ) {
     val claimed = LinkedHashMap<String, MutableList<Holder>>()
 
-    fun key(parts: List<String>): String {
-        var key = parts.joinToString("\u001f", transform = declared.compare)
+    // Null when the form in which the module compares leaves nothing of a part: the field is empty then.
+    fun key(parts: List<String>): String? {
+        val compared = parts.map(declared.compare)
+        if (compared.any { it.isEmpty() }) return null
+        var key = compared.joinToString("\u001f")
         if (ignoreAccents) key = MARKS.replace(Normalizer.normalize(key, Normalizer.Form.NFD), "")
         return if (ignoreCase) key.uppercase(Locale.ROOT) else key
     }
@@ -151,7 +154,9 @@ internal class PlanUnique private constructor(
                     val rule = Rule(declaration, index?.ignoreCase == true, index?.ignoreAccents == true)
                     if (declaration.fields.all { records.has(type, it) }) {
                         records.holders(type, declaration.fields) { id, values ->
-                            rule.claimed.getOrPut(rule.key(values.map(::canonical))) { mutableListOf() } += Holder(id, null)
+                            rule.key(values.map(::canonical))?.let { key ->
+                                rule.claimed.getOrPut(key) { mutableListOf() } += Holder(id, null)
+                            }
                         }
                     }
                     rule
