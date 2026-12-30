@@ -352,6 +352,16 @@ class WebProjectTest {
     }
 
     @Test
+    fun `screens of a JSON field need an @eolent web that knows the type`() {
+        val tool = WebTool(runner, emptyMap())
+        val fields = EntityField.parseAll(listOf("name:string", "attributes:json")).first
+        assertEquals(null, tool.fieldsProblem(fields, FIRST_JSON_WEB))
+        assertEquals(null, tool.jsonNote("Thing", fields, FIRST_JSON_WEB))
+        assertTrue(tool.fieldsProblem(fields, "0.2.0-alpha.20").orEmpty().contains("attributes is a JSON field"))
+        assertTrue(tool.jsonNote("Thing", fields, "0.2.0-alpha.20").orEmpty().contains(FIRST_JSON_WEB))
+    }
+
+    @Test
     fun `versions compare as SemVer with alpha, beta and rc`() {
         assertTrue(isOlder("0.2.0-alpha.6", "0.2.0-alpha.7"))
         assertTrue(isOlder("0.2.0-alpha.10", "0.2.0-beta.1"))
