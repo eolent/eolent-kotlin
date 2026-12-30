@@ -14,10 +14,10 @@ postgresql 18.7, schema `shop`. Written by `eolent db import`: do not edit this 
 - customers.created_at: is it the time of create (timestamp.confirmed: true or false)?
 - labels.category_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - orders.customer_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- orders.status: name the codes new, paid, shipped
+- orders.status: name the codes new, paid, shipped (each name one PascalCase word, as SaoPaulo)
 - parties.name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - parties.kind: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- parties.kind: name the codes C, P
+- parties.kind: name the codes C, P (each name one PascalCase word, as SaoPaulo)
 - parties.registered_on: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - party_companies.registration_no: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - party_customers.credit_limit: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
