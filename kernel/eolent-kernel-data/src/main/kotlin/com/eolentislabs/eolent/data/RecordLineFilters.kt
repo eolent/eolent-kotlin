@@ -26,9 +26,8 @@ public class RecordLineFilters : Integrator {
     ) {
         val byClass = metadata.entityBindings.associateBy { it.mappedClass }
         for ((type, line) in byClass) {
-            val of = type?.getAnnotation(LinesOf::class.java) ?: continue
-            val record = byClass[of.record.java] ?: continue
-            show(line, record, metadata, sessionFactory)
+            val of = type?.getAnnotation(LinesOf::class.java)
+            of?.let { byClass[it.record.java] }?.let { show(line, it, metadata, sessionFactory) }
         }
     }
 

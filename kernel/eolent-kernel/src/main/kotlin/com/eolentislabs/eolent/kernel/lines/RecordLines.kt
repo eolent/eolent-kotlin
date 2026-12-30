@@ -9,14 +9,17 @@ import java.util.UUID
 import kotlin.reflect.KClass
 
 /**
- * Says whose lines an entity class holds: the class of the record (hub `spec/lines.md`, manifest `linesOf`). The entity
- * class also implements [RecordLine].
+ * Says whose lines an entity class holds (hub `spec/lines.md`): the class of the record, and the [module] and [entity]
+ * of the manifest that this class is, whose `linesOf` names the record. The application refuses to start when the two
+ * disagree. The entity class also implements [RecordLine].
  */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
 @MustBeDocumented
 public annotation class LinesOf(
     val record: KClass<out RecordWithLines>,
+    val module: String,
+    val entity: String,
 )
 
 /**

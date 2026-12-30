@@ -73,7 +73,7 @@ open class ContractOrder(
 
 @Entity
 @Table(name = "contract_order_line")
-@LinesOf(ContractOrder::class)
+@LinesOf(ContractOrder::class, module = "contract", entity = "OrderLine")
 open class ContractOrderLine(
     @field:Id override var id: UUID = UUID(0, 0),
     @field:Column(name = "order_id", nullable = false) override var recordId: UUID = UUID(0, 0),

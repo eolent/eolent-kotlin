@@ -285,17 +285,17 @@ abstract class SalesLineRow :
 
 @Entity
 @Table(name = "sales_order_line")
-@LinesOf(OrderRow::class)
+@LinesOf(OrderRow::class, module = MODULE, entity = "OrderLine")
 open class OrderLineRow : SalesLineRow()
 
 @Entity
 @Table(name = "sales_quote_line")
-@LinesOf(QuoteRow::class)
+@LinesOf(QuoteRow::class, module = MODULE, entity = "QuoteLine")
 open class QuoteLineRow : SalesLineRow()
 
 @Entity
 @Table(name = "sales_visit_line")
-@LinesOf(VisitRow::class)
+@LinesOf(VisitRow::class, module = MODULE, entity = "VisitLine")
 open class VisitLineRow : SalesLineRow()
 
 /** One kind of record with lines: what differs between orders, quotes and visits. */
