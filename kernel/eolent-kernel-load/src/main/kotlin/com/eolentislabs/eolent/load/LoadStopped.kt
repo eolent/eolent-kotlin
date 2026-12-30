@@ -1,0 +1,78 @@
+package com.eolentislabs.eolent.load
+
+import com.eolentislabs.eolent.kernel.errors.EolentException
+import java.net.SocketException
+import java.sql.SQLException
+
+/**
+ * What an error that stops a load may say: its type and the database's code, never its message, which can repeat a value
+ * of the old data; and what to do about it.
+ */
+internal object LoadStopped {
+    private const val MIGRATIONS =
+        "A database lacks a table or column that the load needs: apply the application's migrations to its database, and " +
+            "check that the mapping names columns that the old data has."
+    private const val LOGIN =
+        "A database refuses the login: check the user and the password of the application's database or of the old data " +
+            "(EOLENT_LOAD_SOURCE)."
+    private const val RIGHTS = "The user of a database lacks a right: give it, or name another user for it."
+    private const val SPACE = "The database has no space left: make room, then run the command again."
+    private const val AGAIN = "Other work in the database got in the way: run the same command again."
+    private const val NO_DATABASE = "The database does not exist: check its URL, or create it and apply the migrations."
+    private const val UNREACHABLE =
+        "A database did not answer: check that it runs and that the application's settings and EOLENT_LOAD_SOURCE (the " +
+            "old data) name it, then run the command again."
+    private const val OTHER =
+        "What a run committed stays: run the same command again. If it stops at the same place, --verbose says where it " +
+            "was thrown."
+
+    // The states of PostgreSQL, and those that MySQL shares.
+    private val STATES =
+        mapOf(
+            "42P01" to MIGRATIONS,
+            "42703" to MIGRATIONS,
+            "42S02" to MIGRATIONS,
+            "42S22" to MIGRATIONS,
+            "3D000" to NO_DATABASE,
+            "28P01" to LOGIN,
+            "28000" to LOGIN,
+            "42501" to RIGHTS,
+            "53100" to SPACE,
+            "40001" to AGAIN,
+            "40P01" to AGAIN,
+            "55P03" to AGAIN,
+        )
+
+    // MySQL says these by number only.
+    private val NUMBERS =
+        mapOf(
+            1021 to SPACE,
+            1044 to RIGHTS,
+            1049 to NO_DATABASE,
+            1114 to SPACE,
+            1142 to RIGHTS,
+            1143 to RIGHTS,
+            1205 to AGAIN,
+        )
+
+    /** The type, the codes and the advice. */
+    fun describe(failure: Throwable): String {
+        val chain = generateSequence(failure) { it.cause.takeIf { cause -> cause !== it } }.take(DEPTH).toList()
+        val database = chain.filterIsInstance<SQLException>().firstOrNull()
+        val state = database?.sqlState
+        val name =
+            failure.javaClass.simpleName + state?.let { " $it" }.orEmpty() +
+                (failure as? EolentException)?.let { " " + it.type.code }.orEmpty()
+        val advice =
+            NUMBERS[database?.errorCode]
+                ?: STATES[state]
+                ?: UNREACHABLE.takeIf { state?.startsWith("08") == true || chain.any { it is SocketException } }
+                ?: OTHER
+        return "$name.\n$advice"
+    }
+
+    /** Where it was thrown, without any message: a message can repeat a value. */
+    fun trace(failure: Throwable): String = failure.stackTrace.joinToString("\n") { "\tat $it" }
+
+    private const val DEPTH = 20
+}

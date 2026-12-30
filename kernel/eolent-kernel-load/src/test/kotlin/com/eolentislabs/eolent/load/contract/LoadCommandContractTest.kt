@@ -53,6 +53,23 @@ class LoadCommandContractTest : LoadHarness() {
     ): Map<String, Any?> = mapOf("id" to id, "client_id" to client, "no" to number, "net" to net, "issued" to "2024-03-05")
 
     @Test
+    fun `an error that stops a command says what to do, and where only when asked`() {
+        val host = host()
+        mapping(MAPPING)
+        writeSample()
+        host.switches.before = { _ -> error("the process stops with Jana in its message") }
+
+        val quiet = command(host, "run")
+        val verbose = command(host, "run", "--verbose")
+
+        assertThat(quiet.exit).isEqualTo(1)
+        assertThat(quiet.output)
+            .startsWith("Error: The run stopped: IllegalStateException.\nWhat a run committed stays")
+            .doesNotContain("\tat ", "Jana")
+        assertThat(verbose.output).contains("\tat ").doesNotContain("Jana")
+    }
+
+    @Test
     fun `the commands take a load from a plan to a close`() {
         val host = host()
         mapping(CHECKED)
