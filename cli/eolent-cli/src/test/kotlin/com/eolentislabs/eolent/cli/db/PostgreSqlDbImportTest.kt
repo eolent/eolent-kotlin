@@ -245,6 +245,16 @@ class PostgreSqlDbImportTest {
         val reference = run.report().column("addresses", "party_id").references!!
         assertEquals("Catalog" to "Party", reference.module to reference.entity)
         assertEquals("imported by the module Catalog", run.report().table("party_persons")!!.reason)
+
+        // A declared reference to the table without an entity names the module; the table cannot be imported again.
+        sql(shop, "CREATE TABLE shop.badges (badge_id int PRIMARY KEY, holder int NOT NULL)")
+        import(shop, "--schema", "shop")
+        run.change { it.column("badges", "holder").declaredReference = ReportDeclaredReference("party_persons", "yes") }
+        import(shop)
+
+        val holder = run.report().column("badges", "holder")
+        assertEquals("skip", holder.use)
+        assertTrue("the module Catalog has no entity over every row of that table" in holder.reason!!, holder.reason)
     }
 
     @Test
