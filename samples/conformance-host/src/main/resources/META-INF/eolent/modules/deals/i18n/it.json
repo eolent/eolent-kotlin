@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "Trattative",
+  "Deals.Deal.NameExists.Title": "Un'altra trattativa ha questo nome",
+  "Deals.Deal.NameExists.Detail": "Un'altra trattativa ha lo stesso nome.",
+  "Deals.Deal.LargeAmount.Title": "Importo elevato",
+  "Deals.Deal.LargeAmount.Detail": "L'importo è superiore a 1000.",
+  "Deals.Deal.AlreadyWon.Title": "La trattativa è vinta",
+  "Deals.Deal.AlreadyWon.Detail": "Si sta eliminando una trattativa vinta.",
+  "Deals.Deal.DiscountTooHigh.Title": "Sconto troppo alto",
+  "Deals.Deal.DiscountTooHigh.Detail": "Lo sconto è superiore a 50."
+}

@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "交易",
+  "Deals.Deal.NameExists.Title": "另一笔交易使用了此名称",
+  "Deals.Deal.NameExists.Detail": "另一笔交易的名称与此相同。",
+  "Deals.Deal.LargeAmount.Title": "金额较大",
+  "Deals.Deal.LargeAmount.Detail": "金额超过 1000。",
+  "Deals.Deal.AlreadyWon.Title": "交易已赢单",
+  "Deals.Deal.AlreadyWon.Detail": "正在删除已赢单的交易。",
+  "Deals.Deal.DiscountTooHigh.Title": "折扣过高",
+  "Deals.Deal.DiscountTooHigh.Detail": "折扣超过 50。"
+}

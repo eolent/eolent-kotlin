@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "商談",
+  "Deals.Deal.NameExists.Title": "同じ名前の商談があります",
+  "Deals.Deal.NameExists.Detail": "別の商談が同じ名前です。",
+  "Deals.Deal.LargeAmount.Title": "金額が大きいです",
+  "Deals.Deal.LargeAmount.Detail": "金額が 1000 を超えています。",
+  "Deals.Deal.AlreadyWon.Title": "受注済みの商談です",
+  "Deals.Deal.AlreadyWon.Detail": "受注済みの商談を削除しようとしています。",
+  "Deals.Deal.DiscountTooHigh.Title": "値引きが大きすぎます",
+  "Deals.Deal.DiscountTooHigh.Detail": "値引きが 50 を超えています。"
+}

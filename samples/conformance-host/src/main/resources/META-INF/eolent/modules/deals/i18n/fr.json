@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "Affaires",
+  "Deals.Deal.NameExists.Title": "Une autre affaire porte ce nom",
+  "Deals.Deal.NameExists.Detail": "Une autre affaire porte le même nom.",
+  "Deals.Deal.LargeAmount.Title": "Montant élevé",
+  "Deals.Deal.LargeAmount.Detail": "Le montant dépasse 1000.",
+  "Deals.Deal.AlreadyWon.Title": "L'affaire est gagnée",
+  "Deals.Deal.AlreadyWon.Detail": "Une affaire gagnée va être supprimée.",
+  "Deals.Deal.DiscountTooHigh.Title": "Remise trop élevée",
+  "Deals.Deal.DiscountTooHigh.Detail": "La remise dépasse 50."
+}
