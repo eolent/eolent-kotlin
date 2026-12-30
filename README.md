@@ -18,7 +18,7 @@ Start with [getting started](docs/getting-started.md); every setting is in the [
 
 ## Reading an existing database
 
-`eolent db import` is the first step of putting screens over the tables of a database that another application keeps using (hub [ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)). It reads one schema of PostgreSQL or MySQL 8.4 and 9.7 and **never changes the database**. It does not generate a module or a script yet.
+`eolent db import` is the first step of putting screens over the tables of a database that another application keeps using (hub [ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)). It reads one schema of PostgreSQL or MySQL 8.4 and 9.7 and **never changes the database**: it writes the report and the [adoption script](#the-adoption-script), which you run. It does not generate a module yet.
 
 ```bash
 export EOLENT_DB_CONNECTION='jdbc:postgresql://localhost:5432/shop?user=reader&password=...'
@@ -37,6 +37,17 @@ java eolent/Eolent.java db import --module Shop --driver build/libs/app.jar
 - **Not imported:** views, tables without a primary key, composite primary keys, partitioned and foreign tables, Django's and migration tools' own tables. Columns of other types than text, whole numbers, decimal, boolean, date, date and time and UUID are left out, and so are columns that look secret. Tables whose primary keys refer to each other get no entity, and the report says so.
 - **Row-level security (PostgreSQL):** where it applies to the user that reads, the counts and codes are of the rows that user sees. The report says so for each such table; read with a user that sees every row. On MySQL `tinyint(1)` and `bit(1)` are yes/no, `binary(16)` is a UUID, `enum` is text with codes and `set` is left out. A MyISAM table is never switched to writing. Such a policy limits the application's own database user too, which the report says among its risks.
 - **A reference without a foreign key** (hub ADR 0018, decision 19): where a column's name and type suggest it (`customer_id` and a table of customers), the report asks, and you can write `declaredReference` yourself. It holds only after `"answer": "yes"`. The property is optional, because nothing keeps the target there; the report counts the rows that name none. A column that refers to a table you leave out is left out too, with the reason.
+
+### The adoption script
+
+`import/Shop.adopt.<database>.sql` adds what the API needs: `eolent_id` with a default on the root tables, filled in batches, then required and unique, and on MySQL `eolent_version`, a time to the microsecond that the database sets on every change. `eolent` writes it and **never runs it**; `Shop.rollback.<database>.sql` undoes it.
+
+- **Back up first**, try it on a copy with the other application's own tests, and read what the header says is not answered.
+- **PostgreSQL:** as the owner of the tables, outside a transaction: `psql -v ON_ERROR_STOP=1 -f Shop.adopt.postgresql.sql`. The text is the one the .NET command line writes.
+- **MySQL:** `mysql --host <host> --user <user> --password <database> < Shop.adopt.mysql.sql`, never with `--force`. The user needs `SELECT, INSERT, UPDATE, CREATE, ALTER, INDEX` on the tables; no `CREATE ROUTINE`. The identifier is a random UUID (version 4). The binary log must be in row format (the default) or mixed: in statement format a replica would make other identifiers, also for the other application's own inserts, so the script stops before its first change. Keep it so afterwards.
+- **It can be run again** after a stop at any statement. MySQL has no transaction around a change of a table and no loop outside a stored routine: a change that depends on what is there is a prepared statement, and the fill is one `UPDATE` per 5,000 rows, written for twice the rows that were counted. When rows are left, the script stops and says to run it again.
+- **Locks on MySQL:** every change lets writes go on. A statement waits a second for a table in use, and then the script stops instead of making the other application queue; run it again when the long transaction has ended. A table that MySQL cannot change that way (one with a `FULLTEXT` index) stops the script at its first change, with MySQL's message.
+- **Added columns are marked** with a column comment. So an import without its earlier report still writes a rollback that removes them. A column `eolent_id` or `eolent_version` without the mark is somebody else's: no script changes or removes it. A rollback script with steps is never replaced by one without.
 
 What you edit in the JSON report:
 
