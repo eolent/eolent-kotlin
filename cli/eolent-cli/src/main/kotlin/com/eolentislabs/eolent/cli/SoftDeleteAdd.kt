@@ -2,6 +2,7 @@
 
 package com.eolentislabs.eolent.cli
 
+import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
@@ -19,8 +20,9 @@ import java.util.Locale
 internal class SoftDeleteAdd(
     private val args: Args,
     private val workingDirectory: Path,
+    private val tool: WebTool,
 ) {
-    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     fun run(): Report {
         val words = args.positional
         val (module, entity) = words.getOrNull(MODULE_AT) to words.getOrNull(ENTITY_AT)
@@ -35,8 +37,10 @@ internal class SoftDeleteAdd(
         val declared =
             manifest["entities"]?.firstOrNull { it["name"]?.asString() == entity }
                 ?: return failed("the module $module has no entity $entity: eolent entity add $entity --module $module first")
-        // Nothing to convert: a second migration of the same columns would stop the application at its start.
-        if (declared["softDelete"]?.asBoolean() == true) return alreadySoft(names, entity)
+        val again = declared["softDelete"]?.asBoolean() == true
+        // Soft from the start (no migration of this command): nothing to convert, and a migration would add columns the
+        // table has. An entity that this command converted goes on: a repeat is how its screens are changed later.
+        if (again && Migrations.all(app.root).none { it.second == migrationName(names, entity) }) return alreadySoft(names, entity)
         val operations = manifest["operations"]?.filter { it["entity"]?.asString() == entity }.orEmpty()
         val list =
             operations.firstOrNull { it["operationId"]?.asString().orEmpty().endsWith("List") }
@@ -77,21 +81,97 @@ internal class SoftDeleteAdd(
             )
         }
         manifest(plan, names, manifest, declared as ObjectNode, entity, plural, path, delete)
+        val screens = Screens(app, names, entity)
+        screens.problem()?.let { return failed(it) }
+        screens.definition(plan)
         val migration = migration(plan, app, names, entity)
         plan.commit(COMMAND)?.let { return it }
+        val (ran, screensError) = screens.convert()
         val next =
-            listOf(
-                "from now on a delete keeps the row: it is hidden and can be restored or purged",
-                "the migration ${migration.first} (both databases) adds the columns of the deleted rows: eolent migrations apply, " +
-                    "then ./gradlew build (the generated test proves delete, the deleted list, restore and purge)",
-                "grant ${names.pascal}.$plural.Restore and ${names.pascal}.$plural.Purge to the roles that may bring deleted " +
-                    "records back or remove them for good; one who holds neither cannot list the deleted rows",
-                "rows deleted before this change were removed for good, there is nothing to restore; a unique key now also counts " +
-                    "the deleted rows (a deleted record keeps its value until it is purged)",
-                "the web screens: run eolent web sync, and the definition of $entity gets softDelete when the web kit knows it",
-            )
-        return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+            if (again && plan.steps.all { it.status == "skipped" }) {
+                emptyList()
+            } else {
+                listOf(
+                    "from now on a delete keeps the row: it is hidden and can be restored or purged",
+                    "the migration ${migration.first} (both databases) adds the columns of the deleted rows: eolent migrations apply, " +
+                        "then ./gradlew build (the generated test proves delete, the deleted list, restore and purge)",
+                    "grant ${names.pascal}.$plural.Restore and ${names.pascal}.$plural.Purge to the roles that may bring deleted " +
+                        "records back or remove them for good; one who holds neither cannot list the deleted rows",
+                    "rows deleted before this change were removed for good, there is nothing to restore; a unique key now also counts " +
+                        "the deleted rows (a deleted record keeps its value until it is purged)",
+                    screens.next(),
+                )
+            }
+        // The code is written by now, also when the screens could not be changed: the migration is said all the same.
+        val steps = plan.steps + ran
+        return Report(COMMAND, ok = screensError == null, dryRun = args.dryRun, steps = steps, error = screensError, next = next)
     }
+
+    // The web screens of the entity, if the application has a web project: they say what a delete does, so they change
+    // with it.
+    private inner class Screens(
+        private val app: Application,
+        names: ModuleNames,
+        private val entity: String,
+    ) {
+        private val path = EntityDefinitions.path(names, entity)
+        private val file = app.root.resolve(path)
+        private val web = Files.isRegularFile(app.root.resolve(WebCommand.WEB).resolve("package.json"))
+        private val defined = Files.isRegularFile(file)
+        private val converting = web && defined && tool.canConvertScreens()
+
+        fun problem(): String? = if (converting && !args.dryRun) tool.nodeProblem(app.root) else null
+
+        fun definition(plan: FilePlan) {
+            if (!defined) return
+            val definition = runCatching { JsonMapper.builder().build().readTree(Files.readString(file)) }.getOrNull()
+            // Version 1 knows no softDelete.
+            if (definition !is ObjectNode || definition["definitionVersion"]?.asInt() != EntityDefinitions.VERSION) return
+            if (definition["softDelete"]?.asBoolean() == true) return
+            definition.put("softDelete", true)
+            plan.change(path, EntityDefinitions.text(definition), "softDelete in the web definition of $entity")
+        }
+
+        fun convert(): Pair<List<ReportStep>, String?> {
+            if (!converting) return emptyList<ReportStep>() to null
+            if (args.dryRun) {
+                val planned = ReportStep("run", "eolent-web soft-delete (${tool.packageSpec})", "planned", "the screens of $entity")
+                return listOf(planned) to null
+            }
+            return tool.run("soft-delete", listOf("--definition", path, "--web", WebCommand.WEB), app.root)
+        }
+
+        fun next(): String =
+            when {
+                converting -> {
+                    "eolent web sync, then cd ${WebCommand.WEB} && npm run typecheck && npm test"
+                }
+
+                !web -> {
+                    "the application has no web project: there are no screens to change"
+                }
+
+                !defined -> {
+                    "$entity has no definition for the web project ($path), so no screen was changed: check that none says " +
+                        "that a removed record is gone for good"
+                }
+
+                else -> {
+                    "the screens of $entity still say that a removed record is gone for good: this release's @eolent/web " +
+                        "cannot change them; use the eolent of a later release, or set EOLENT_WEB_PACKAGE, and run this command again"
+                }
+            }
+    }
+
+    private fun tableName(
+        names: ModuleNames,
+        entity: String,
+    ): String = (EntityNames.words(names.pascal) + EntityNames.words(entity)).joinToString("_")
+
+    private fun migrationName(
+        names: ModuleNames,
+        entity: String,
+    ): String = "soft_delete_" + tableName(names, entity)
 
     private fun alreadySoft(
         names: ModuleNames,
@@ -170,8 +250,8 @@ internal class SoftDeleteAdd(
         names: ModuleNames,
         entity: String,
     ): Pair<String, String> {
-        val table = (EntityNames.words(names.pascal) + EntityNames.words(entity)).joinToString("_")
-        val name = "soft_delete_$table"
+        val table = tableName(names, entity)
+        val name = migrationName(names, entity)
         val version = Migrations.version(app.root, name)
         for (vendor in Migrations.VENDORS) {
             val sql =
@@ -530,6 +610,25 @@ internal class Code(
                     ),
                 )
             }
+        // An entity with long text has an item of its own for its lists: it takes the two values of a deleted record too.
+        // This comes after the answer of an entity with secrets, whose class by then no longer ends as the item's does.
+        val listItem =
+            if ("data class ${entity}ListItem(" !in text) {
+                emptyList()
+            } else {
+                listOf(
+                    FileEdit.Step(
+                        "    val updatedAt: Instant,\n)\n\nprivate fun ",
+                        "    val updatedAt: Instant,\n    val deletedAt: Instant?,\n    val deletedBy: UUID?,\n)\n\nprivate fun ",
+                        what = "the item of the list",
+                    ),
+                    FileEdit.Step(
+                        "        updatedAt = updatedAt,\n",
+                        "        updatedAt = updatedAt,\n        deletedAt = deletedAt,\n        deletedBy = deletedBy,\n",
+                        what = "the mapping of the item of the list",
+                    ),
+                )
+            }
         return FileEdit(
             file,
             "restore and purge on $plural, and filter[deleted] on its list",
@@ -588,7 +687,7 @@ internal class Code(
                             "        const val PURGE = \"${module.pascal}.$plural.Purge\"\n",
                         what = "the constants of the controller",
                     ),
-                ) + shown,
+                ) + shown + listItem,
         )
     }
 
