@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.kernel.events
 import com.eolentislabs.eolent.kernel.audit.AuditRedaction
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.manifest.ManifestEntity
 import com.eolentislabs.eolent.kernel.manifest.ManifestEvent
 import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
@@ -121,7 +122,7 @@ public class EventEnvelopeFactory(
             invalid(type, "it is about tenant-scoped data but no tenant is established; events never guess a tenant")
         }
         return EventEnvelope(
-            id = id ?: ids.next(),
+            id = id ?: LoadScope.ordinaryIds(ids::next),
             source = EventEnvelope.SOURCE_PREFIX + publisher.manifest.name,
             type = type,
             // Microseconds: what both databases keep (DATETIME(6), timestamptz), so a stored event reads back equal.
