@@ -196,21 +196,40 @@ class ImportEndpointsTest {
     }
 
     @Test
-    fun `one property in two spellings is an error, and a blank text names nothing`() {
+    fun `a property given twice is one error on the last spelling, and a blank text names nothing`() {
         val answer =
             import(
                 """
                 { "dryRun": true, "rows": [
-                    { "Name": "a", "name": "b" },
-                    { "name": "c", "Parent": "a", "parent": "b" },
-                    { "name": "d", "parent": "  " }
+                    { "name": "a", "Name": "b" },
+                    { "name": "c", "parent": "a", "parent": "b", "parent": "a" },
+                    { "name": "d", "parent": "a", "Parent": "a" },
+                    { "name": "e", "nothing": 1, "Nothing": 2 },
+                    { "name": "f", "parent": "  " },
+                    { "name": 1, "name": "g" },
+                    { "other": 1, "name": "h", "Name": "h", "other": { "x": [1] } }
                 ] }
                 """,
             )
         assertEquals(
-            listOf("1 name Eolent.Validation.Invalid", "2 parent Eolent.Validation.Invalid"),
+            listOf(
+                "1 Name Eolent.Validation.Invalid",
+                "2 parent Eolent.Validation.Invalid",
+                "3 Parent Eolent.Validation.Invalid",
+                "4 Nothing Eolent.Validation.Invalid",
+                "6 name Eolent.Validation.Invalid",
+                "7 other Eolent.Validation.Invalid",
+                "7 Name Eolent.Validation.Invalid",
+            ),
             answer.errors.map { "${it.row} ${it.field} ${it.code}" },
         )
+        assertEquals(1, answer.wouldCreate)
+    }
+
+    @Test
+    fun `the rows that count are those of the last rows property`() {
+        val answer = import("""{ "dryRun": true, "rows": [ { "name": "a", "name": "a" } ], "rows": [ { "name": "b" } ] }""")
+        assertEquals(emptyList(), answer.errors)
         assertEquals(1, answer.wouldCreate)
     }
 

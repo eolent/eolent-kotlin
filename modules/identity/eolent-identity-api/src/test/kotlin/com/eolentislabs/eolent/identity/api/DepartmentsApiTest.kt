@@ -2,9 +2,14 @@ package com.eolentislabs.eolent.identity.api
 
 import com.eolentislabs.eolent.data.SqlVendor
 import com.eolentislabs.eolent.kernel.access.DepartmentMembership
+import com.eolentislabs.eolent.kernel.access.DepartmentNames
+import com.eolentislabs.eolent.kernel.access.NamedDepartment
+import com.eolentislabs.eolent.kernel.access.RecordScope
+import com.eolentislabs.eolent.kernel.access.RecordScopes
 import com.eolentislabs.eolent.kernel.outbox.OutboxDispatcher
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.web.api.ImportReferences
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
@@ -48,6 +53,7 @@ class DepartmentsApiTest
         private val dispatcher: OutboxDispatcher,
         private val dataSource: DataSource,
         private val membership: DepartmentMembership,
+        private val departmentNames: DepartmentNames,
     ) {
         private val mapper = JsonMapper.builder().build()
         private val vendor get() = SqlVendor.of(dataSource)
@@ -106,6 +112,51 @@ class DepartmentsApiTest
                 .get("items")
                 .elements()
                 .map { it.get("email").stringValue() }
+
+        @Test
+        fun `an import row names an active department of the tenant that the caller may name`() {
+            val sales = UUID.fromString(id(create("  Sales  ")))
+            val support = UUID.fromString(id(create("Support \u00c1\u017d")))
+            val closed = create("Closed")
+            assertEquals(
+                200,
+                call(
+                    "PATCH",
+                    "/api/v1/departments/${id(closed)}",
+                    mapOf("isActive" to false),
+                    ifMatch = closed.etag,
+                    contentType = PATCH,
+                ).status,
+            )
+            val names = listOf("sales", "support \u00e1\u017e", "closed", "nobody", "suport")
+
+            fun <T> inTenant(
+                tenant: UUID,
+                block: () -> T,
+            ): T = TenantContext.inTenant(tenant, block)
+
+            fun found(
+                scope: RecordScope?,
+                tenant: UUID = ROLE_MANAGER.tenantId!!,
+            ): Set<Any> {
+                val reference = ImportReferences.department("Shop.Orders.WriteAll", departmentNames)
+                val ask = { reference.find(names).map { it.id }.toSet() }
+                return inTenant(tenant) { if (scope == null) ask() else RecordScopes.run(scope, ask) }
+            }
+
+            val person = UUID.randomUUID()
+            val mine = RecordScope(person, setOf(sales, UUID.fromString(id(closed))))
+            val all = RecordScope(person, setOf(sales), setOf("Shop.Orders.WriteAll"))
+            assertEquals(setOf<Any>(sales), found(mine))
+            assertEquals(setOf<Any>(sales, support), found(all))
+            assertEquals(emptySet(), found(RecordScope(person, emptySet(), setOf("Shop.Claims.WriteAll"))))
+            assertEquals(emptySet(), found(null))
+            // Another tenant sees none of them, whatever it may name.
+            assertEquals(emptySet(), found(all, OTHER_TENANT))
+            // The names come as a person writes them.
+            val written = inTenant(ROLE_MANAGER.tenantId!!) { departmentNames.findActive(listOf("  SALES "), null) }
+            assertEquals(listOf(NamedDepartment(sales, "Sales")), written)
+        }
 
         @Test
         fun `a department is created once by name, whatever its case, and a blank name is refused`() {
