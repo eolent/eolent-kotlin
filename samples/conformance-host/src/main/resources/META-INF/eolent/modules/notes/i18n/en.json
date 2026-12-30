@@ -1,4 +1,6 @@
 {
   "Notes.Notes.CodeTaken.Title": "The note code is already used",
-  "Notes.Notes.CodeTaken.Detail": "A note with this code exists in this tenant, deleted or not."
+  "Notes.Notes.CodeTaken.Detail": "A note with this code exists in this tenant, deleted or not.",
+  "Notes.Notes.ApproverIsCaller.Title": "The approver is the caller",
+  "Notes.Notes.ApproverIsCaller.Detail": "A note cannot be approved by the person who asks for it."
 }

@@ -48,7 +48,7 @@ class EntityFieldTest {
         fun name(vararg specs: String): String {
             val (fields, problem) = EntityField.parseAll(specs.toList())
             assertEquals(null, problem)
-            return EntityCode("Ticket", fields).name.wire
+            return EntityCode("Ticket", fields, ApiRoute("tickets", "ticket")).name.wire
         }
         val status = "status:string:required:values=Open|Closed"
         assertEquals("title", name(status, "note:string", "title:string:required"))
@@ -60,7 +60,7 @@ class EntityFieldTest {
     @Test
     fun `a create without a field of values takes its default, and any value is checked`() {
         val (fields, _) = EntityField.parseAll(listOf("title:string:required", "status:string:required:values=Open|Closed:default=Open"))
-        val values = EntityCode("Ticket", fields).values()
+        val values = EntityCode("Ticket", fields, ApiRoute("tickets", "ticket")).values()
         assertTrue(
             values
                 .getValue(
@@ -76,7 +76,7 @@ class EntityFieldTest {
     fun `a required reference is allowed, filters the list, and the test makes its row first`() {
         val (fields, problem) = EntityField.parseAll(listOf("body:string:required", "ticketId:guid:required:ref=Ticket"))
         assertNull(problem)
-        val values = EntityCode("Comment", fields).values()
+        val values = EntityCode("Comment", fields, ApiRoute("comments", "comment")).values()
         assertEquals(", ListFilter(\"ticketId\", ListFilterType.UUID)", values.getValue("ReferenceFilters"))
         assertTrue(values.getValue("ReferenceChecks").contains("if (!store.existsTicket(comment.ticketId)) Fields.invalid(\"ticketId\")"))
         val project = ReferredEntity("Project", "Projects", EntityField.parseAll(listOf("name:string:required")).first)
@@ -102,7 +102,7 @@ class EntityFieldTest {
     fun `the generated test sends texts that fit their fields`() {
         for (length in listOf(1, 3, 8, 9)) {
             val (fields, _) = EntityField.parseAll(listOf("title:string:required:$length", "code:string:required:3"))
-            val values = EntityCode("Ticket", fields).values()
+            val values = EntityCode("Ticket", fields, ApiRoute("tickets", "ticket")).values()
             val names = values.filterKeys { it.startsWith("Test") && it != "TestSearch" }.values
             assertTrue(names.all { it.length <= length }, "$length: $names")
             assertEquals(names.size, names.toSet().size, "$length: $names")
@@ -124,6 +124,43 @@ class EntityFieldTest {
             val (p, s) = precision.split(',').map(String::toInt)
             val number = java.math.BigDecimal(sample).stripTrailingZeros()
             assertTrue(number.scale() <= s && number.precision() - number.scale() <= p - s, precision)
+        }
+    }
+
+    @Test
+    fun `text is a long string with limits of its own, which never names a row`() {
+        val (fields, problem) = EntityField.parseAll(listOf("body:text:required", "title:string", "notes:TEXT:40000"))
+        assertNull(problem)
+        assertEquals(listOf(FieldType.STRING, FieldType.STRING, FieldType.STRING), fields.map { it.type })
+        assertEquals(listOf(true, false, true), fields.map { it.long })
+        assertEquals(listOf(20000, 100, 40000), fields.map { it.length })
+        assertEquals("title", EntityCode("Memo", fields, ApiRoute("memos", "memo")).name.wire)
+        assertEquals("id", EntityCode("Memo", fields.take(1), ApiRoute("memos", "memo")).name.wire)
+    }
+
+    @Test
+    fun `a group is a title of letters, digits and single spaces`() {
+        val (fields, problem) =
+            EntityField.parseAll(
+                listOf("title:string:required", "street:string:group=Billing address", "city:string:group=billing Address"),
+            )
+        assertNull(problem)
+        assertEquals("Billing address", fields[1].group)
+        assertEquals("billingAddress", groupName(fields[1].group!!))
+        val refused =
+            mapOf(
+                "title:string:4001" to "give the type text",
+                "body:text:40001" to "the longest long text",
+                "body:text:values=Open" to "for a string field",
+                "body:string:group=" to "title of a group",
+                "body:string:group=Two  spaces" to "single spaces",
+                "body:string:group=1st" to "starting with a letter",
+                "body:string:server:group=Notes" to "no screen shows",
+                "body:string:group=A:group=B" to "given twice",
+            )
+        for ((field, expected) in refused) {
+            val message = EntityField.parseAll(listOf("name:string:required", field)).second
+            assertTrue(message?.contains(expected) == true, "$field: $message")
         }
     }
 }
