@@ -437,7 +437,7 @@ internal class EntityAdd(
                     plural,
                     code.key,
                 ) + Lookups.values(rows) + ("PositionSize" to "${code.name.positionSize(lookup)}") +
-                ownedValues(module, plural, tests)
+                ownedValues(module, plural, tests) + listItemValues(entity, fields, operations.softDelete)
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
         plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
@@ -549,6 +549,8 @@ internal class EntityAdd(
             setOfNotNull(
                 "Lookup".takeIf { lookup },
                 "Secrets".takeIf { code.secrets.isNotEmpty() },
+                // The controller declares a class of its own that needs the types of the fields.
+                "OwnTypes".takeIf { code.secrets.isNotEmpty() || fields.any { it.long } },
                 "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
                 "References".takeIf { references },
                 "Filters".takeIf { references || owned != null },
@@ -614,6 +616,7 @@ internal class EntityAdd(
                 "the web screens have no write-only input yet, so --ui cannot write the screens of an entity with a secret field; leave out --ui"
         }
         uiProblem(module.app)?.let { return null to it }
+        if (args.flag("ui")) tool!!.fieldsProblem(fields)?.let { return null to it }
         return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
             // A lookup: its references are a select of all its rows.
             if (lookup) it.first?.put("lookup", true)

@@ -192,7 +192,8 @@ class EntityOperationsTest {
 
     @Test
     fun `entity soft-delete turns a hard delete into the one entity add writes, and a repeat changes nothing`() {
-        val fields = arrayOf("--field", "title:string:required:100", "--delete", "--delete-permission", "Moderate")
+        val fields =
+            arrayOf("--field", "title:string:required:100", "--field", "body:text", "--delete", "--delete-permission", "Moderate")
         assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Comment", *fields, "--hard-delete").first)
         val (code, report) = eolent("entity", "soft-delete", "Tracker", "Comment")
         assertEquals(0, code, report.toString())

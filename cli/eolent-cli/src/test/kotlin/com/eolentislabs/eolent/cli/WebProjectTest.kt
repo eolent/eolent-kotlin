@@ -247,6 +247,46 @@ class WebProjectTest {
     }
 
     @Test
+    fun `--ui with long text or a group needs an @eolent web that knows them`() {
+        app
+            .resolve("web")
+            .createDirectories()
+            .resolve("package.json")
+            .writeText("{}")
+        for (field in listOf("body:text", "note:string:group=Notes")) {
+            val arguments = arrayOf("module", "add", "Tracker", "--entity", "Project", "--field", "title:string:required")
+            val (refused, report) = eolent(*arguments, "--field", field, "--ui")
+            assertEquals(1, refused)
+            assertTrue(report["error"].asString().contains(FIRST_LONG_TEXT_WEB), report.toString())
+            assertFalse(app.resolve("modules/tracker").exists(), "nothing was written")
+        }
+        env["EOLENT_WEB_PACKAGE"] = "/tmp/eolent-web.tgz"
+        val (code, written) = eolent("module", "add", "Tracker", "--entity", "Project", "--field", "body:text", "--ui")
+        assertEquals(0, code, written.toString())
+    }
+
+    @Test
+    fun `entity soft-delete changes the screens too, or says that it cannot`() {
+        app
+            .resolve("web")
+            .createDirectories()
+            .resolve("package.json")
+            .writeText("{}")
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Project", "--delete", "--hard-delete", "--ui").first)
+        val before = runs.size
+        val (code, report) = eolent("entity", "soft-delete", "Tracker", "Project")
+        assertEquals(0, code, report.toString())
+        assertTrue(definition("Project")["softDelete"].asBoolean())
+        assertEquals(before, runs.size, "this release's @eolent/web has no soft-delete")
+        assertTrue(report["next"].toString().contains("EOLENT_WEB_PACKAGE"), report.toString())
+
+        env["EOLENT_WEB_PACKAGE"] = "/tmp/eolent-web.tgz"
+        val (again, converted) = eolent("entity", "soft-delete", "Tracker", "Project")
+        assertEquals(0, again, converted.toString())
+        assertTrue(runs.last().containsAll(listOf("eolent-web", "soft-delete", "modules/tracker/entities/Project.json")), runs.toString())
+    }
+
+    @Test
     fun `an old Node, or a failed eolent-web, is reported`() {
         app
             .resolve("web")

@@ -95,7 +95,9 @@ internal object ToolSpecs {
                             "name" to optional("The field name: letters and digits, starting with a letter.", "string"),
                             "type" to
                                 optional(
-                                    "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret " +
+                                    "One of string, text, int, long, decimal, bool, date, datetime, guid, secret. text " +
+                                        "is long text: a textarea on the form, left out of the items of a list by the API, " +
+                                        "never the name of a row and never a key. A secret " +
                                         "is a value of the record that is written and never read (hub spec/settings.md " +
                                         "section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, " +
                                         "ignoring case (or is one of these), it takes no other field option but required, " +
@@ -104,7 +106,12 @@ internal object ToolSpecs {
                                     "string",
                                 ),
                             "required" to optional("True when a value is required (default false).", "boolean"),
-                            "length" to optional("The longest text, for a string field (default 100).", "integer"),
+                            "length" to
+                                optional(
+                                    "The longest text, for a string field (default 100) or a text field (default 20000, at " +
+                                        "most 40000).",
+                                    "integer",
+                                ),
                             "precision" to optional("The number of digits of a decimal field (default 18).", "integer"),
                             "scale" to
                                 optional(
@@ -127,6 +134,13 @@ internal object ToolSpecs {
                                     "items" to mapOf("type" to "string"),
                                 ),
                             "default" to optional("With values: the value a create without the field starts at.", "string"),
+                            "group" to
+                                optional(
+                                    "The title of the group of the field on the screens, for example Billing address: letters, " +
+                                        "digits and single spaces. Fields of one title are shown together, the rest come first. " +
+                                        "Not for a server field.",
+                                    "string",
+                                ),
                             "server" to
                                 optional(
                                     "True for a field that only the module writes (a status it sets, a reference the other side " +
