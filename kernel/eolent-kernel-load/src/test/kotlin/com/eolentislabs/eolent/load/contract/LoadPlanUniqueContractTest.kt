@@ -106,6 +106,22 @@ class LoadPlanUniqueContractTest : LoadHarness() {
         assertThat(run(host).rejected).isEmpty()
     }
 
+    @Test
+    fun `an index over some of the records only is not read as a rule`() {
+        assumeFalse(LoadDatabase.isMySql)
+        val host = host()
+        host.execute("alter table sales_customer drop constraint uq_sales_customer_code")
+        host.execute("create unique index main_code on sales_customer (tenant_id, code) where note = 'main'")
+        val rows = clients(2)
+        rows[1]["code"] = "C001"
+        write("clients", rows)
+        write("bills", emptyList())
+
+        // Were the condition not told by the driver, the index would count for every record and the plan would name both.
+        assertThat(plan(host).repeated).isEmpty()
+        assertThat(run(host).rejected).isEmpty()
+    }
+
     private fun plan(host: Host): LoadPlanReport =
         host.context
             .getBean(LoadRunnerFactory::class.java)
