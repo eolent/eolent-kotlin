@@ -74,6 +74,16 @@ class LoadPlanUniqueTest {
     }
 
     @Test
+    fun `the name of a collation says whether accents count`() {
+        listOf("0900_ai_ci", "general_ci", "unicode_ci", "unicode_520_ci").forEach {
+            assertThat(LoadIndexes.ignoresAccents("utf8mb4_$it")).`as`(it).isTrue()
+        }
+        listOf("0900_as_ci", "0900_as_cs", "0900_bin", "bin", "general_cs", "czech_ci").forEach {
+            assertThat(LoadIndexes.ignoresAccents("utf8mb4_$it")).`as`(it).isFalse()
+        }
+    }
+
+    @Test
     fun `a quoted name of a table keeps its case`() {
         assertThat(LoadIndexes.tableName("shop.\"SalesTag\"", mysql = false)).isEqualTo("SalesTag")
         assertThat(LoadIndexes.tableName("SalesTag", mysql = false)).isEqualTo("salestag")
