@@ -34,6 +34,10 @@ private val PROJECTS =
       "entities": [{ "target": "Sales.Project", "from": "projects", "key": ["id"], "fields": { "title": { "column": "title" } } }] }
     """.trimIndent()
 
+// Only projects that are not closed are read and kept.
+private val OPEN_PROJECTS =
+    PROJECTS.replace(""""key": ["id"],""", """"key": ["id"], "where": [{ "column": "state", "equals": "open" }],""")
+
 /** The second run (hub `spec/load.md` section 9) and the fields of `later`. */
 @Suppress("FunctionNaming", "MaxLineLength", "LargeClass")
 class LoadSecondRunContractTest : LoadHarness() {
@@ -401,6 +405,25 @@ class LoadSecondRunContractTest : LoadHarness() {
         assertThat(back.deletedGone).isZero()
         assertThat(listed(back)).containsExactly("projects:1 deleted")
         assertThat(projects(host)).isEmpty()
+    }
+
+    @Test
+    fun `a row that where leaves out now is gone and delete-gone deletes its record`() {
+        val host = host()
+        val open = old(1, "one") + ("state" to "open")
+        val other = old(2, "two") + ("state" to "open")
+        write("projects", listOf(open, other))
+        run(host, mapping = OPEN_PROJECTS)
+
+        write("projects", listOf(open, other + ("state" to "closed")))
+        val listedOnly = run(host, mapping = OPEN_PROJECTS)
+        assertThat(listed(listedOnly)).containsExactly("projects:2 gone")
+        assertThat(projects(host)).containsExactly("one", "two")
+
+        val result = run(host, mapping = OPEN_PROJECTS, deleteGone = true, confirm = { true })
+
+        assertThat(result.deletedGone).isOne()
+        assertThat(projects(host)).containsExactly("one")
     }
 
     @Test

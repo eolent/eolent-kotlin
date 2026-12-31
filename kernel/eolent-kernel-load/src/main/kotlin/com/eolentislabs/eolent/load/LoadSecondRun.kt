@@ -88,7 +88,8 @@ internal class LoadSecondRun(
         row: MapRow,
     ): Boolean = row.version != null && record != null && !record.deleted && record.version == row.version
 
-    // The map rows of the entry that no row of it has the key of any more.
+    // The map rows of the entry that no row it reads and keeps has the key of (the load specification, section 9.2). A
+    // row that `where` leaves out is one of them: an old row that the old application marked as deleted is gone.
     private fun gone(
         entry: PlanEntry,
         keys: Set<String>,
