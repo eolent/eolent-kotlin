@@ -225,6 +225,23 @@ class LoadAddTest {
     }
 
     @Test
+    fun `a column that one module's table lacks is told for that module`() {
+        write("import/Sales.import.json", REPORT)
+        write(
+            "import/Shop.import.json",
+            """{ "formatVersion": 1, "module": "Shop", "database": "postgresql", "schema": "shop", "entities": [],
+              "tables": [ { "table": "orders", "decision": "import", "key": { "column": "id" },
+                "columns": [ { "column": "id", "use": "key" } ] } ] }""",
+        )
+        write("names.json", """{"tables": {"orders": {"columns": {"number": {"property": "number"}}}}}""")
+
+        assertEquals(0, run("load", "add", "--describe", "names.json"), out.toString())
+
+        assertTrue("orders has no column number in the report of Shop" in out.toString(), out.toString())
+        assertFalse("in the report of Sales" in out.toString(), out.toString())
+    }
+
+    @Test
     fun `a names file that a person removed is not proposed again where no table matches`() {
         write(
             "import/Sales.import.json",
