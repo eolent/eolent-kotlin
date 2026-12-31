@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Base64
@@ -34,6 +35,17 @@ public object LegacyIds {
         val full = "$source:$name:$key"
         return if (full.length <= MAX_LENGTH) LegacyId(full, null) else LegacyId("$source:$name:${sha256(key)}", key)
     }
+
+    // What a set of many rows keeps of a text in place of the text: half of its SHA-256, sixteen bytes a row.
+    internal fun short(text: String): UUID = shortOfKey(sha256(text))
+
+    // The same of a text whose SHA-256 is at hand, the key of a map row.
+    internal fun shortOfKey(legacyKey: String): UUID {
+        val bytes = ByteBuffer.wrap(HexFormat.of().parseHex(legacyKey, 0, SHORT_DIGITS))
+        return UUID(bytes.long, bytes.long)
+    }
+
+    private const val SHORT_DIGITS = 32
 
     internal fun sha256(text: String): String =
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)))
@@ -109,6 +121,11 @@ public class LoadKey private constructor(
         private const val LOW_SIX = 0x3f
         private const val VERSION_8 = 0x80
         private const val VARIANT = 0x80
+
+        private const val RANDOM_BYTES = 32
+
+        // A key of no consequence, for what only names the records it would make.
+        internal fun random(): LoadKey = LoadKey(ByteArray(RANDOM_BYTES).also(SecureRandom()::nextBytes))
 
         /** The key from its base64 text. A refusal never repeats the text. */
         public fun fromBase64(text: String?): LoadKey {

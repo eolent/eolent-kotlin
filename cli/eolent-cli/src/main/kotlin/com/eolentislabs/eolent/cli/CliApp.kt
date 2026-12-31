@@ -29,6 +29,8 @@ class CliApp internal constructor(
         words: List<String>,
         workingDirectory: Path,
     ): Int {
+        // The commands of a load are those of the application's load project: they are passed on as they are.
+        if (LoadForward.takes(words)) return LoadForward(out, runner, webEnvironment).run(words, workingDirectory)
         val args = Args.parse(words)
         val report =
             when {
@@ -139,6 +141,14 @@ class CliApp internal constructor(
 
             args.positional.first() == "migrations" -> {
                 MigrationsCommand(args, workingDirectory, runner).run()
+            }
+
+            args.positional.first() == "load" -> {
+                if (words == "load add") {
+                    LoadAdd(args, workingDirectory).run()
+                } else {
+                    usageError(args, "give the load command: eolent load add, plan, duplicates, run, check or close")
+                }
             }
 
             args.positional.first() == "web" -> {
@@ -284,7 +294,7 @@ class CliApp internal constructor(
               module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--number <Field>] [--ui] [--owned person|department] [--import|--no-import] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:sortable|:filterable|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
@@ -300,6 +310,8 @@ class CliApp internal constructor(
                          codes a string field takes (checked by the server, labels in the module's i18n/en.json and
                          cs.json) and default= the one a create without the field starts at. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
+                         --number <Field> (entity add only) numbers every new record from a gap-free series of its tenant: a
+                         read-only text field that no request holds, six digits (more after 999999), which names the record.
                          --lookup makes a list a tenant manages (a priority, a category): its fields are name, code
                          and sortOrder (no --field), its list sorts by sortOrder, a reference to it is a select of all
                          its rows, and --row Code[=Name] (repeatable, in order) are the starting rows every new tenant
@@ -375,6 +387,14 @@ class CliApp internal constructor(
                          key (secret <Module>.<Service>.ApiKey in --header, X-Api-Key), bearer (the same key as
                          Authorization: Bearer) or basic (<Module>.<Service>.User and secret .Password), and a test.
 
+              load add [--source <name>] [--describe <names.json>]
+                  Makes the load project of the application (loader/) and load/mapping.json with its checks from
+                  import/*.import.json (eolent db import), or from the description file alone, lists every gap in
+                  load/gaps.md and makes the load key (load/load-key.env, never committed). It overwrites no file.
+              load plan|duplicates|run|check|close [--mapping <file>] [--tenant <id>] [--folder <folder>]
+                  run: [--overwrite <Module.Entity>]... [--delete-gone] [--confirm-changes] [--reopen]; close: [--confirm]
+                  Builds and runs the load project (docs/load.md). DB_URL, DB_USER, DB_PASSWORD, EOLENT_LOAD_SOURCE
+                  and, for run, EOLENT_LOAD_KEY come from the environment. What needs a yes needs its option.
               migrations add <Name>
                          An empty migration for a change written by hand, with the next free version, in both databases'
                          folders (src/main/resources/db/migration/postgresql and mysql). entity add writes its table itself.
@@ -479,6 +499,7 @@ internal data class Args(
                 "--package",
                 "--entity",
                 "--plural",
+                "--number",
                 "--module",
                 "--field",
                 "--auth",
@@ -509,6 +530,7 @@ internal data class Args(
                 "--set",
                 "--secret",
                 "--timeout",
+                "--source",
             )
 
         fun parse(words: List<String>): Args {

@@ -227,6 +227,7 @@ internal class ModuleAdd(
                 name == null -> "give the module's name: eolent module add <Name> --entity <Entity>"
                 !name.matches(PASCAL) -> "the module name '$name' must be PascalCase (letters and digits, a capital first)"
                 args.option("entity") == null -> "give the module's first entity: --entity <Entity>"
+                args.option("number") != null -> "--number is an option of entity add: add the module, then a numbered entity"
                 args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
                 else -> null
             }
@@ -312,14 +313,7 @@ internal class EntityAdd(
     fun run(): Report {
         val entity = if (command == COMMAND) args.positional.getOrNull(2) else args.option("entity")
         val plural = args.option("plural") ?: entity?.let { recordedPlural(it) ?: Naming.plural(it) }
-        val parsed = queriedFields()
-        val ownedProblem = if (parsed.second == null) ownedProblem(parsed.first) else null
-        val (fields, key, fieldProblem) =
-            when {
-                parsed.second != null || ownedProblem != null -> EntityKeys.Read(emptyList(), null, parsed.second ?: ownedProblem)
-                owned != null -> EntityKeys.read(parsed.first + EntityField.ownerOf(owned) to null, args, lookup)
-                else -> EntityKeys.read(parsed, args, lookup)
-            }
+        val (fields, key, fieldProblem) = fieldsAndKey()
         val (rows, rowProblem) = Lookups.rows(args.options("row"))
         val problem = problem(entity, plural, fieldProblem ?: rowProblem)
         if (problem != null) return failed(problem)
@@ -335,7 +329,7 @@ internal class EntityAdd(
                         module.manifest,
                     )}): eolent module add ${module.pascal} first",
                 )
-        keyIndexProblem(module, entity!!, key)?.let { return failed(it) }
+        indexProblem(module, entity!!, key, fields)?.let { return failed(it) }
         val paths = servedPaths(module, manifest, entity, plural!!)
         paths?.problem?.let { return failed(it) }
         val code = EntityCode(entity, fields, ApiRoute.of(manifest, entity, plural), key, owned)
@@ -345,8 +339,18 @@ internal class EntityAdd(
         // The default of --import is for a new entity only: a repeat of entity add keeps what the entity has.
         val isNew = !Files.exists(workingDirectory.resolve(definitionPath))
         val isolationSeeded = Isolation.seeded(module.app)
-        val importInto = definition.takeIf { wantsImport(isNew) }
-        planFiles(module, manifest, entity, plural, code, rows, isolationSeeded, importInto)?.let { return failed(it) }
+        planFiles(
+            module,
+            manifest,
+            entity,
+            plural,
+            code,
+            rows,
+            isolationSeeded,
+            definition.takeIf {
+                wantsImport(isNew)
+            },
+        )?.let { return failed(it) }
         EntityKeys.noteMirror(plan, workingDirectory, module, entity, key, operations)
         owned?.let { EntityKeys.noteOwned(plan, workingDirectory, module, entity, plural, it) }
         val guesses = guesses(module, definitionPath)
@@ -362,11 +366,35 @@ internal class EntityAdd(
                         module.app,
                     ) + EntityKeys.next(entity, key, operations) + attachmentsNext + imported.next + listOfNotNull(paths?.unchecked)
             ).distinct()
-        return if (args.flag("ui")) {
+        return finished(module, entity, definitionPath, next)
+    }
+
+    // The report of what was written, after the screens where --ui asks for them.
+    private fun finished(
+        module: ModuleNames,
+        entity: String,
+        definitionPath: String,
+        next: List<String>,
+    ): Report =
+        if (args.flag("ui")) {
             screens(module, entity, definitionPath, next)
         } else {
             Report(command, ok = true, dryRun = args.dryRun, steps = plan.steps + imported.steps, error = null, next = next)
         }
+
+    // The fields with --server, --owned and --number applied, and the key; or the problem of the first step that failed.
+    private fun fieldsAndKey(): EntityKeys.Read {
+        val parsed = queriedFields()
+        val ownedProblem = if (parsed.second == null) ownedProblem(parsed.first) else null
+        val read =
+            when {
+                parsed.second != null || ownedProblem != null -> EntityKeys.Read(emptyList(), null, parsed.second ?: ownedProblem)
+                owned != null -> EntityKeys.read(parsed.first + EntityField.ownerOf(owned) to null, args, lookup)
+                else -> EntityKeys.read(parsed, args, lookup)
+            }
+        if (read.problem != null) return read
+        val (fields, numberProblem) = EntityNumber.add(read.fields, args, lookup)
+        return EntityKeys.Read(fields, read.key, numberProblem)
     }
 
     // What to check in the definition when another entity's was missing.
@@ -613,7 +641,9 @@ internal class EntityAdd(
             )
         // The administrator of the test names the department it made (the test's `department`), as a client must.
         if (owned != EntityField.OWNED_DEPARTMENT) return fixed
-        return fixed + ("TestCreateBody" to tests.values().getValue("TestCreateBody") + ", \"departmentId\" to department")
+        // An entity may have no required field of its own, so the body may start empty.
+        val body = listOf(tests.values().getValue("TestCreateBody"), "\"departmentId\" to department").filter { it.isNotEmpty() }
+        return fixed + ("TestCreateBody" to body.joinToString())
     }
 
     // The fields, marked with what --sortable and --filterable name.
@@ -675,6 +705,7 @@ internal class EntityAdd(
                 "Remove".takeIf { code.key != null || operations.delete },
                 "RemoveHard".takeIf { (code.key != null || operations.delete) && !operations.softDelete },
                 "RemoveSoft".takeIf { (code.key != null || operations.delete) && operations.softDelete },
+                "Numbered".takeIf { code.numberField != null },
             ) + operations.flags()
     }
 
@@ -827,17 +858,24 @@ internal class EntityAdd(
 
     // The 409 for a repeated key compares the name of the unique index with the name the database reports. PostgreSQL cuts an
     // identifier at 63 bytes (and MySQL refuses one over 64 characters), so a longer name would be reported differently and the
-    // client would get a 500 again: such a key is refused before anything is written.
-    private fun keyIndexProblem(
+    // client would get a 500 again: such a key is refused before anything is written, and so is such a number.
+    private fun indexProblem(
         module: ModuleNames,
         entity: String,
         key: EntityKey?,
+        fields: List<EntityField>,
     ): String? {
-        key ?: return null
-        val index = "ux_${tableOf(module, entity)}_${key.field.column}"
-        if (index.toByteArray().size <= MAX_INDEX_NAME) return null
-        return "the unique index of the key ($index) would be ${index.toByteArray().size} bytes long, and a database name is at most " +
-            "$MAX_INDEX_NAME: use a shorter module name, entity name or key field name"
+        val indexes = listOfNotNull(key?.let { "key" to it.field }, fields.firstOrNull { it.numbered }?.let { "number" to it })
+        return indexes.firstNotNullOfOrNull { (kind, field) ->
+            val index = "ux_${tableOf(module, entity)}_${field.column}"
+            val bytes = index.toByteArray().size
+            if (bytes <= MAX_INDEX_NAME) {
+                null
+            } else {
+                "the unique index of the $kind ($index) would be $bytes bytes long, and a database name is at most " +
+                    "$MAX_INDEX_NAME: use a shorter module name, entity name or $kind field name"
+            }
+        }
     }
 
     private fun failed(problem: String) = Report(command, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
