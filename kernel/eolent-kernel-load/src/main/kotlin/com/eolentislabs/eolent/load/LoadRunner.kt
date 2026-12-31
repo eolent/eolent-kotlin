@@ -438,6 +438,11 @@ internal class LoadRun(
             @Suppress("SwallowedException") unusable: LoadRowException,
         ) {
             null
+        } catch (
+            // A type that cannot be a key: a row that is left out stops nothing.
+            @Suppress("SwallowedException") unusable: LoadRefusedException,
+        ) {
+            null
         }
 
     private fun load(
