@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.DbGenerate
 import com.eolentislabs.eolent.cli.db.DbImport
 import com.eolentislabs.eolent.cli.hosting.DeployCommand
 import com.eolentislabs.eolent.cli.hosting.DeployOptions
@@ -28,6 +29,8 @@ class CliApp internal constructor(
         words: List<String>,
         workingDirectory: Path,
     ): Int {
+        // The commands of a load are those of the application's load project: they are passed on as they are.
+        if (LoadForward.takes(words)) return LoadForward(out, runner, webEnvironment).run(words, workingDirectory)
         val args = Args.parse(words)
         val report =
             when {
@@ -71,6 +74,14 @@ class CliApp internal constructor(
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
 
+    private fun dbImport(
+        args: Args,
+        workingDirectory: Path,
+    ): Report {
+        if (!args.flag("generate")) return DbImport(args, workingDirectory, hosting).run()
+        return DbGenerate(args, workingDirectory, WebTool(runner, webEnvironment)).run()
+    }
+
     @Suppress("CyclomaticComplexMethod")
     private fun command(
         args: Args,
@@ -91,7 +102,7 @@ class CliApp internal constructor(
             }
 
             words == "db import" -> {
-                DbImport(args, workingDirectory, hosting).run()
+                dbImport(args, workingDirectory)
             }
 
             words == "module add" -> {
@@ -130,6 +141,14 @@ class CliApp internal constructor(
 
             args.positional.first() == "migrations" -> {
                 MigrationsCommand(args, workingDirectory, runner).run()
+            }
+
+            args.positional.first() == "load" -> {
+                if (words == "load add") {
+                    LoadAdd(args, workingDirectory).run()
+                } else {
+                    usageError(args, "give the load command: eolent load add, plan, duplicates, run, check or close")
+                }
             }
 
             args.positional.first() == "web" -> {
@@ -275,7 +294,7 @@ class CliApp internal constructor(
               module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--ui] [--owned person|department] [--import|--no-import] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--number <Field>] [--ui] [--owned person|department] [--import|--no-import] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
@@ -291,6 +310,8 @@ class CliApp internal constructor(
                          codes a string field takes (checked by the server, labels in the module's i18n/en.json and
                          cs.json) and default= the one a create without the field starts at. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
+                         --number <Field> (entity add only) numbers every new record from a gap-free series of its tenant: a
+                         read-only text field that no request holds, six digits (more after 999999), which names the record.
                          --lookup makes a list a tenant manages (a priority, a category): its fields are name, code
                          and sortOrder (no --field), its list sorts by sortOrder, a reference to it is a select of all
                          its rows, and --row Code[=Name] (repeatable, in order) are the starting rows every new tenant
@@ -359,6 +380,14 @@ class CliApp internal constructor(
                          key (secret <Module>.<Service>.ApiKey in --header, X-Api-Key), bearer (the same key as
                          Authorization: Bearer) or basic (<Module>.<Service>.User and secret .Password), and a test.
 
+              load add [--source <name>] [--describe <names.json>]
+                  Makes the load project of the application (loader/) and load/mapping.json with its checks from
+                  import/*.import.json (eolent db import), or from the description file alone, lists every gap in
+                  load/gaps.md and makes the load key (load/load-key.env, never committed). It overwrites no file.
+              load plan|duplicates|run|check|close [--mapping <file>] [--tenant <id>] [--folder <folder>]
+                  run: [--overwrite <Module.Entity>]... [--delete-gone] [--confirm-changes] [--reopen]; close: [--confirm]
+                  Builds and runs the load project (docs/load.md). DB_URL, DB_USER, DB_PASSWORD, EOLENT_LOAD_SOURCE
+                  and, for run, EOLENT_LOAD_KEY come from the environment. What needs a yes needs its option.
               migrations add <Name>
                          An empty migration for a change written by hand, with the next free version, in both databases'
                          folders (src/main/resources/db/migration/postgresql and mysql). entity add writes its table itself.
@@ -370,11 +399,16 @@ class CliApp internal constructor(
                         [--tables a,b,c] [--describe <names.json>] [--driver <jar>] [--for-load]
                          Reads one schema of an existing database (on MySQL a schema is a database) and writes
                          import/<Module>.import.json, the report a person answers, and import/<Module>.import.md. It never
-                         changes the database, and it generates no module yet. The connection string is a JDBC URL in the
+                         changes the database. The connection string is a JDBC URL in the
                          environment variable EOLENT_DB_CONNECTION (or the one --connection names), never an argument.
                          MySQL needs the driver of a built application (found below the current folder, or --driver).
                          --for-load reads for a load into an application of its own (eolent load add): nothing about adopting
                          the tables is asked or written in the .md file.
+
+              db import --module <Name> --generate
+                         Writes a module over the tables from the answered report (connects to nothing): read-only,
+                         but create and change where the report switches writing on. It writes nothing while a
+                         question is open, and never rewrites a module.
 
               web add [--auth oidc|own|proxy]
                          The application's web project in web/ (Vite, React, the @eolent/* kit), its development server
@@ -453,6 +487,7 @@ internal data class Args(
                 "--collection",
                 "--import",
                 "--no-import",
+                "--generate",
             )
         private val knownOptions =
             setOf(
@@ -460,6 +495,7 @@ internal data class Args(
                 "--package",
                 "--entity",
                 "--plural",
+                "--number",
                 "--module",
                 "--field",
                 "--auth",
@@ -488,6 +524,7 @@ internal data class Args(
                 "--set",
                 "--secret",
                 "--timeout",
+                "--source",
             )
 
         fun parse(words: List<String>): Args {

@@ -14,6 +14,8 @@ internal data class PlanInput(
     val previous: ImportReport?,
     val description: ImportDescription?,
     val earlier: Map<String, EarlierTable>,
+    /** The modules that have a report, which a description may name before a table. */
+    val modules: Set<String> = emptySet(),
 )
 
 /**
@@ -23,6 +25,7 @@ internal data class PlanInput(
  */
 @Suppress("TooManyFunctions", "LargeClass") // The rules as eolent-dotnet has them, so that a change of one is found in the same place.
 internal object ImportPlanner {
+    private val NEXTVAL = Regex("""nextval\('([^']+)'""")
     private const val IDENTIFIER = AdoptionMarks.IDENTIFIER
     private const val VERSION = AdoptionMarks.VERSION
 
@@ -91,6 +94,36 @@ internal object ImportPlanner {
 
     // The reasons the reader itself gives for leaving a table or column out: they go when they no longer hold.
     private const val COLUMNS_FOR_A_PREFIX = 3
+    private const val CODE_LENGTH = 3
+
+    private const val NOT_CHOSEN = "not chosen (--tables)"
+
+    private const val LEFT_OUT = " is left out: "
+
+    /** An entity that lost a table is said, not asked: nothing is generated for it, and the rest is. */
+    fun isLeftOut(problem: String): Boolean = problem.startsWith("the entity ") && LEFT_OUT in problem
+
+    // Without --tables a repeat proposes nothing for the tables that an earlier choice left out.
+    private fun stillChosen(input: PlanInput): PlanInput {
+        if (input.chosen != null) return input
+        val outside =
+            input.previous
+                ?.tables
+                .orEmpty()
+                .filter { it.decision == SKIP && it.reason == NOT_CHOSEN }
+                .map { it.table }
+                .toSet()
+        return if (outside.isEmpty()) {
+            input
+        } else {
+            input.copy(
+                chosen =
+                    input.schema.tables
+                        .map { it.name }
+                        .filterNot { it in outside },
+            )
+        }
+    }
 
     private val AUTOMATIC_REASONS =
         listOf(
@@ -109,9 +142,9 @@ internal object ImportPlanner {
         )
 
     fun plan(input: PlanInput): ImportReport {
-        val plain = input.copy(description = null, previous = null)
+        val plain = stillChosen(input).copy(description = null, previous = null)
         val now = propose(plain)
-        input.description?.let { describe(now, it) }
+        input.description?.let { describe(now, it, input.modules) }
         // The merge changes what it is given, and reads an untouched proposal beside it.
         val auto = propose(plain)
         val result = input.previous?.let { merge(it, auto, now, input) } ?: now
@@ -182,14 +215,21 @@ internal object ImportPlanner {
             )
         val reason =
             whyNot(input.schema.kind, table, django)
-                ?: "not chosen (--tables)".takeIf { input.chosen != null && table.name !in input.chosen }
+                ?: NOT_CHOSEN.takeIf { input.chosen != null && table.name !in input.chosen }
                 ?: input.earlier[table.name]?.let { "imported by the module ${it.module}" }
         if (reason != null) {
             entry.decision = SKIP
             entry.reason = reason
         } else {
             val key = table.column(table.primaryKey[0])!!
-            entry.key = ReportKey(key.name, fieldType(input.schema.kind, key)!!, key.type, key.identity || key.default != null)
+            entry.key =
+                ReportKey(
+                    key.name,
+                    fieldType(input.schema.kind, key)!!,
+                    key.type,
+                    key.identity || key.default != null,
+                    key.default != null,
+                )
         }
         return entry
     }
@@ -622,7 +662,8 @@ internal object ImportPlanner {
         val columns =
             (listOf(entity.root) + entity.requiredParts)
                 .flatMap { report.table(it)?.columns.orEmpty() }
-                .filter { it.use == FIELD && it.type == "string" }
+                // A code (a few values to choose from, or three letters) tells one record from another badly.
+                .filter { it.use == FIELD && it.type == "string" && it.codes == null && (it.length ?: Int.MAX_VALUE) > CODE_LENGTH }
         val named =
             columns.find { it.property == "name" }
                 ?: columns.find { it.property == "title" }
@@ -637,8 +678,12 @@ internal object ImportPlanner {
     private fun describe(
         report: ImportReport,
         description: ImportDescription,
+        modules: Set<String>,
     ) {
-        description.tables.forEach { (name, table) ->
+        description.tables.forEach { (key, table) ->
+            val name = describedTable(report, key, modules) ?: return@forEach
+            // As in `load add`: a name with the module goes before a plain one.
+            if (name == key && "${report.module}.$key" in description.tables.keys) return@forEach
             val entry =
                 report.table(name)
                     ?: throw ImportException("the description names the table \"$name\", which the schema does not have")
@@ -660,6 +705,24 @@ internal object ImportPlanner {
                 }
         }
         report.entities.forEach { it.displayField = displayField(report, it) }
+    }
+
+    // A names file of `load add` writes <Module>.<table> where two modules have a table of one name. Null for another
+    // module's entry, which is passed over whether or not this schema has its table; a module that has no report is a
+    // mistake, and is said.
+    private fun describedTable(
+        report: ImportReport,
+        key: String,
+        modules: Set<String>,
+    ): String? {
+        if (report.table(key) != null || key.indexOf('.') <= 0) return key
+        val module = key.substringBefore('.')
+        if (module == report.module) return key.substringAfter('.')
+        if (module in modules) return null
+        throw ImportException(
+            "the description names \"$key\": there is no table of that name, and no import/$module.import.json of a " +
+                "module $module",
+        )
     }
 
     private fun describePart(
@@ -949,7 +1012,7 @@ internal object ImportPlanner {
         report.entities.forEach { entity ->
             val gone = entity.allTables().filter { report.table(it)?.decision != IMPORT }
             if (gone.isNotEmpty()) {
-                problems += "the entity ${entity.name} is left out: ${gone.joinToString(", ")} is not imported"
+                problems += "the entity ${entity.name}$LEFT_OUT${gone.joinToString(", ")} is not imported"
             }
         }
 
@@ -1146,6 +1209,7 @@ internal object ImportPlanner {
         if (entity.writing.otherApplicationStoppedWriting !in setOf("yes", "no")) {
             against += "answer whether the other application has stopped writing these tables (otherApplicationStoppedWriting)"
         }
+        keyProblem(report, report.table(entity.root)!!)?.let { against += "${entity.root}.$it" }
         entity.allTables().forEach { name ->
             val table = report.table(name)!!
             table.engine?.let {
@@ -1156,6 +1220,34 @@ internal object ImportPlanner {
             }
         }
         return against
+    }
+
+    // Why the key of a new record cannot be had; null when it can. A UUID is made by the application. Otherwise the database
+    // gives it, and on MySQL only the value of AUTO_INCREMENT is told to the one who inserts.
+    private fun keyProblem(
+        report: ImportReport,
+        table: ReportTable,
+    ): String? {
+        val key = table.key ?: return null
+        return when {
+            key.type == "guid" -> {
+                null
+            }
+
+            report.database != DbKind.MYSQL.provider -> {
+                (
+                    "${key.column} is a key that the database does not give (no identity, sequence or default), so a new " +
+                        "record cannot be created"
+                ).takeUnless { key.generated }
+            }
+
+            else -> {
+                (
+                    "${key.column} is a key that the database does not give by AUTO_INCREMENT, the only value MySQL tells " +
+                        "the one who inserts, so a new record cannot be created"
+                ).takeUnless { key.generated && !key.fromDefault }
+            }
+        }
     }
 
     private fun unanswered(column: ReportColumn): Boolean {
@@ -1222,10 +1314,13 @@ internal object ImportPlanner {
         val grants =
             if (mySql) {
                 // A MySQL schema is a database.
-                mutableListOf("CREATE DATABASE eolent;", "GRANT ALL PRIVILEGES ON eolent.* TO $user;")
+                mutableListOf("CREATE DATABASE IF NOT EXISTS eolent;", "GRANT ALL PRIVILEGES ON eolent.* TO $user;")
             } else {
                 mutableListOf(
-                    "CREATE SCHEMA eolent AUTHORIZATION $user;",
+                    "CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION $user;",
+                    // The application's own tables are named without a schema: without this its first migration goes into
+                    // the default one, where its user may create nothing.
+                    "ALTER ROLE $user SET search_path = eolent;",
                     "GRANT USAGE ON SCHEMA ${quote(report.schema)} TO $user;",
                 )
             }
@@ -1241,8 +1336,24 @@ internal object ImportPlanner {
                     else -> "SELECT, INSERT, UPDATE"
                 }
             grants += "GRANT $rights ON ${quote(report.schema)}.${quote(table)} TO $user;"
+            // A serial column of PostgreSQL takes its value from a sequence, which the one who inserts must be allowed to use.
+            sequence(report, table).takeIf { writers.isNotEmpty() }?.let { grants += "GRANT USAGE ON SEQUENCE $it TO $user;" }
         }
         return grants
+    }
+
+    // The sequence behind the key of a table, as `nextval` names it; null for an identity and outside PostgreSQL.
+    private fun sequence(
+        report: ImportReport,
+        table: String,
+    ): String? {
+        val key = report.table(table)!!.columns.firstOrNull { it.use == KEY } ?: return null
+        val name =
+            key.default
+                ?.let { NEXTVAL.find(it) }
+                ?.groupValues
+                ?.get(1) ?: return null
+        return if ('.' in name) name else "\"${report.schema.replace("\"", "\"\"")}\".$name"
     }
 
     private fun risks(report: ImportReport): List<String> {
@@ -1273,6 +1384,19 @@ internal object ImportPlanner {
             risks +=
                 "These tables have triggers, which the fill fires: " +
                 imported.filter { it.triggers != null }.joinToString(", ") { "${it.table} (${it.triggers!!.joinToString(", ")})" } + "."
+        }
+        // Said before writing is switched on; on PostgreSQL every key that the database gives can be read back.
+        val unwritable =
+            report
+                .usable()
+                .map { it.root }
+                .distinct()
+                .sorted()
+                .filter { report.database == DbKind.MYSQL.provider && keyProblem(report, report.table(it)!!) != null }
+        if (unwritable.isNotEmpty()) {
+            risks +=
+                "No entity over one of these tables can be written, only read, because its key is not a UUID and not " +
+                "AUTO_INCREMENT: ${unwritable.joinToString(", ")}."
         }
         if (imported.any { it.checks != null }) {
             risks += "Check constraints are not translated into validation rules; the database refuses the value and the request fails."

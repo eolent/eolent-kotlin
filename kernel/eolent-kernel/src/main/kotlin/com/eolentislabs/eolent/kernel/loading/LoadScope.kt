@@ -17,6 +17,10 @@ public class LoadScope private constructor() {
     /** Whether the writes of the item keep their ordinary audit entry (an overwrite, a delete; section 7.1). */
     public var audited: Boolean = false
 
+    /** What a save of this item said of the record [recordId], or null while none did. */
+    public var saved: SavedRecord? = null
+        private set
+
     private var further: ((Int) -> UUID)? = null
     private var used = 0
     private val changes = LinkedHashMap<UUID, RecordChange>()
@@ -34,6 +38,15 @@ public class LoadScope private constructor() {
         to: String,
     ) {
         changes[id] = RecordChange(changes[id]?.from ?: from, to)
+        saved?.let { if (id == recordId) saved = SavedRecord(it.type, to, it.unowned) }
+    }
+
+    /** Notes the insert of the record [id], so that the load need not read it back. Another record is ignored. */
+    public fun inserted(
+        id: UUID,
+        record: SavedRecord,
+    ) {
+        if (id == recordId) saved = record
     }
 
     /**
@@ -51,6 +64,7 @@ public class LoadScope private constructor() {
         used = if (exists) 1 else 0
         audited = false
         changes.clear()
+        saved = null
         try {
             return block()
         } finally {
@@ -96,6 +110,13 @@ public class LoadScope private constructor() {
         public fun nextRecordId(): UUID? = if (OUTSIDE.isBound) null else current?.nextId()
     }
 }
+
+/** A record that a load's create saved: its entity class, the value of its `@Version`, and whether it has no owner. */
+public data class SavedRecord(
+    val type: Class<*>,
+    val version: String?,
+    val unowned: Boolean,
+)
 
 /** A record's version before and after a load's writes. */
 public data class RecordChange(

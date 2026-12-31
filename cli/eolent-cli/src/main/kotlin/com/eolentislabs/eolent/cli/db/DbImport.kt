@@ -68,13 +68,12 @@ internal class DbImport(
         return try {
             if (url.isNullOrEmpty()) url = environment.readSecret("$variable (the connection string)")
             if (url.isNullOrEmpty()) throw ImportException("set the environment variable $variable to the connection string")
-            import(module!!, variable, url, provider)
-            val then = if (args.flag("for-load")) "`eolent load add`" else "run the command again"
+            val report = import(module!!, variable, url, provider)
             val next =
-                if (args.dryRun) {
-                    "run the command without --dry-run to write these files"
+                if (args.flag("for-load") && !args.dryRun) {
+                    "answer what is open in import/$module.import.md (edit import/$module.import.json), then `eolent load add`"
                 } else {
-                    "answer what is open in import/$module.import.md (edit import/$module.import.json), then $then"
+                    nextStep(args.dryRun, module, report)
                 }
             Report(COMMAND, ok = true, dryRun = args.dryRun, steps = steps, error = null, next = listOf(next))
         } catch (exception: ImportException) {
@@ -108,7 +107,7 @@ internal class DbImport(
         variable: String,
         url: String,
         provider: String?,
-    ) {
+    ): ImportReport {
         val kind = DbConnections.kindOf(url) ?: throw ImportException(notUnderstood(variable, provider))
         if (provider != null && provider != kind.provider) {
             throw ImportException("--provider is $provider, but the connection string in $variable is for ${kind.provider}")
@@ -129,25 +128,55 @@ internal class DbImport(
         // The merge changes the earlier report it is given, so each plan reads it anew.
         val before = previous?.let { ReportJson.write(it) }
         var loaded: String? = null
+        var schema: DbSchema? = null
         val report =
             DbConnections.open(kind, url, workingDirectory, driver, { loaded = it }) { connection ->
                 val reader = readerFor(kind, connection, named)
-                val schema = reader.read()
-                schema.driver = loaded
-                planCounted(reader, schema) {
+                val read = reader.read()
+                read.driver = loaded
+                schema = read
+                planCounted(reader, read) {
                     PlanInput(
                         module,
-                        schema,
+                        read,
                         chosen,
                         before?.let { ReportJson.read(it, file.toString()) },
                         description,
-                        earlier(folder, module, schema),
+                        earlier(folder, module, read),
+                        modules(folder),
                     )
                 }
             } ?: throw ImportException(notUnderstood(variable, provider))
 
+        val found = schema!!
+        ReferenceEnforcement.mark(report, found)
         write(file, ReportJson.write(report))
-        write(folder.resolve("$module.import.md"), ImportMarkdown.render(report, args.flag("for-load")))
+        val forLoad = args.flag("for-load")
+        write(folder.resolve("$module.import.md"), ImportMarkdown.render(report, forLoad))
+        // A load writes into the application's own tables: nothing is adopted, so there is no script.
+        if (!forLoad) writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
+        return report
+    }
+
+    private fun writeScripts(
+        folder: Path,
+        module: String,
+        kind: DbKind,
+        scripts: ScriptSet,
+    ) {
+        write(folder.resolve("$module.adopt.${kind.provider}.sql"), scripts.adopt)
+        val rollback = folder.resolve("$module.rollback.${kind.provider}.sql")
+        val empties =
+            AdoptionScripts.parse(scripts.rollback).isEmpty() &&
+                rollback.exists() &&
+                AdoptionScripts.parse(rollback.readText()).isNotEmpty()
+        if (empties) {
+            val target = workingDirectory.relativize(rollback).toString().replace('\\', '/')
+            val why = "kept: it removes what an earlier adoption added, and the new one would remove nothing"
+            steps += ReportStep("replace", target, "skipped", why)
+        } else {
+            write(rollback, scripts.rollback)
+        }
     }
 
     private fun readerFor(
@@ -255,5 +284,39 @@ internal class DbImport(
                 "--json",
                 "--dry-run",
             )
+    }
+}
+
+// What the report says to do next.
+private fun nextStep(
+    dryRun: Boolean,
+    module: String,
+    report: ImportReport,
+): String =
+    when {
+        dryRun -> {
+            "run the command without --dry-run to write these files"
+        }
+
+        ImportModel.open(report).isNotEmpty() -> {
+            "answer what is open in import/$module.import.md (edit import/$module.import.json), then run the command again"
+        }
+
+        else -> {
+            "`eolent db import --module $module --generate` writes the module; what is left to answer in " +
+                "import/$module.import.md is needed only to switch writing on or to name codes"
+        }
+    }
+
+// The modules that have a report.
+private fun modules(folder: Path): Set<String> {
+    if (!folder.isDirectory()) return emptySet()
+    return Files.list(folder).use { all ->
+        all
+            .map { it.name }
+            .filter { it.endsWith(".import.json") }
+            .map { it.removeSuffix(".import.json") }
+            .toList()
+            .toSet()
     }
 }
