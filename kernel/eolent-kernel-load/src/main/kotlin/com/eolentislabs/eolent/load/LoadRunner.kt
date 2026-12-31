@@ -720,12 +720,12 @@ internal class LoadRun(
     ): Map<PreparedRow, LoadRowException?> {
         val fast = context.unitOfWork as? BatchesWithoutSavepoints
         if (fast != null) {
-            // Set when the work of an attempt has ended: a failure from there on is one of the commit.
+            // Set when the commit of an attempt is sent: only a failure from there on may have left the rows written.
             var committing = false
             try {
-                return fast.runBatchWithoutSavepoints { batch ->
+                return fast.runBatchWithoutSavepoints({ committing = true }) { batch ->
                     committing = false
-                    writeBatch(batch, entry, rows, alone = false).also { committing = true }
+                    writeBatch(batch, entry, rows, alone = false)
                 }
             } catch (
                 @Suppress("TooGenericExceptionCaught") failure: RuntimeException,

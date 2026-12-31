@@ -190,6 +190,9 @@ class Switches {
     /** The code of a customer whose create makes a save that fails, and goes on. */
     var failedSaveFor: String? = null
 
+    /** The code of a customer whose create runs a unit of work that fails for no reason of the database, and goes on. */
+    var failedCheckFor: String? = null
+
     /** Called inside the rebuild of the customers. */
     var rebuilding: (() -> Unit)? = null
     var creates = 0
@@ -231,6 +234,15 @@ open class SalesUseCases(
                 @Suppress("TooGenericExceptionCaught") refused: RuntimeException,
             ) {
                 System.getLogger("sales").log(System.Logger.Level.DEBUG, "The second key is refused", refused)
+            }
+        }
+        if (switches.failedCheckFor == request.code) {
+            try {
+                unitOfWork.run { _ -> error("Not allowed here") }
+            } catch (
+                @Suppress("TooGenericExceptionCaught") refused: RuntimeException,
+            ) {
+                System.getLogger("sales").log(System.Logger.Level.DEBUG, "The check is refused", refused)
             }
         }
         val id =
