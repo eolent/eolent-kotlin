@@ -14,6 +14,8 @@ internal data class PlanInput(
     val previous: ImportReport?,
     val description: ImportDescription?,
     val earlier: Map<String, EarlierTable>,
+    /** The modules that have a report, which a description may name before a table. */
+    val modules: Set<String> = emptySet(),
 )
 
 /**
@@ -142,7 +144,7 @@ internal object ImportPlanner {
     fun plan(input: PlanInput): ImportReport {
         val plain = stillChosen(input).copy(description = null, previous = null)
         val now = propose(plain)
-        input.description?.let { describe(now, it) }
+        input.description?.let { describe(now, it, input.modules) }
         // The merge changes what it is given, and reads an untouched proposal beside it.
         val auto = propose(plain)
         val result = input.previous?.let { merge(it, auto, now, input) } ?: now
@@ -676,13 +678,10 @@ internal object ImportPlanner {
     private fun describe(
         report: ImportReport,
         description: ImportDescription,
+        modules: Set<String>,
     ) {
         description.tables.forEach { (key, table) ->
-            // A names file of `load add` writes `<Module>.<table>` where two modules have a table of one name.
-            val qualified = key.takeIf { report.table(it) == null }?.substringAfter('.', "").orEmpty()
-            val ofTable = qualified.isNotEmpty() && report.table(qualified) != null
-            if (ofTable && key.substringBefore('.') != report.module) return@forEach
-            val name = if (ofTable) qualified else key
+            val name = describedTable(report, key, modules) ?: return@forEach
             val entry =
                 report.table(name)
                     ?: throw ImportException("the description names the table \"$name\", which the schema does not have")
@@ -704,6 +703,23 @@ internal object ImportPlanner {
                 }
         }
         report.entities.forEach { it.displayField = displayField(report, it) }
+    }
+
+    // A names file of `load add` writes <Module>.<table> where two modules have a table of one name. Null for another
+    // module's entry, which is passed over; a module that has no report is a mistake, and is said.
+    private fun describedTable(
+        report: ImportReport,
+        key: String,
+        modules: Set<String>,
+    ): String? {
+        if (report.table(key) != null || key.indexOf('.') <= 0) return key
+        val module = key.substringBefore('.')
+        if (module == report.module) return key.substringAfter('.')
+        if (module in modules) return null
+        throw ImportException(
+            "the description names \"$key\": there is no table of that name, and no import/$module.import.json of a " +
+                "module $module",
+        )
     }
 
     private fun describePart(
