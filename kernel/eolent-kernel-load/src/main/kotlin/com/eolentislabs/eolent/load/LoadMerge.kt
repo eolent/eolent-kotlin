@@ -323,7 +323,8 @@ internal class LoadMerges(
         rows: Int,
     ): Boolean {
         val key = entry.entity to (row.legacyId ?: return false)
-        if (rows == 1 && key in into) {
+        // A row that cannot be loaded is rejected as any other, not merged.
+        if (rows == 1 && key in into && row.rejection == null) {
             merging += Merging(entry, row, result)
             return true
         }

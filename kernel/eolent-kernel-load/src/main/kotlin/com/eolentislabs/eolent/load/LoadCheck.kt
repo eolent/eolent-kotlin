@@ -39,7 +39,7 @@ public class LoadCheckRequest(
     public val reportFolder: Path? = null,
     /** The version of the application, for the report. */
     public val applicationVersion: String? = null,
-    /** False leaves nothing behind: the database does not learn of this check, so it does not count for a close. */
+    /** False records no pass: the check does not count for a close. One that fails still takes an earlier pass away. */
     public val record: Boolean = true,
 )
 
@@ -83,7 +83,7 @@ internal class LoadChecker(
     ) {
         val folder = request.reportFolder
         val passed = report.verdict == "passed"
-        if (folder != null || !passed) record(run, false)
+        if ((folder != null && request.record) || !passed) record(run, false)
         if (folder == null) return
         LoadFiles.folder(folder)
         LoadFiles.write(folder.resolve("report.json"), report.toJson())
@@ -95,9 +95,9 @@ internal class LoadChecker(
         run: Int,
         passed: Boolean,
     ) {
-        if (request.record) {
-            context.unitOfWork.run { context.store.checked(source, run, request.mapping.fingerprint, passed) }
-        }
+        // A check that leaves nothing behind still takes a pass away when the data does not agree.
+        if (passed && !request.record) return
+        context.unitOfWork.run { context.store.checked(source, run, request.mapping.fingerprint, passed) }
     }
 
     private fun compare(): LoadReport {

@@ -218,6 +218,21 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a check that records nothing takes a pass away when it fails`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+        assertThat(check(host).verdict).isEqualTo("passed")
+
+        write("bills", bills().dropLast(1))
+        val dry = LoadCheckRequest(LoadMapping.parse(CHECKED), FolderLoadSource(folder), TENANT_A, record = false)
+        assertThat(runner(host).check(dry).verdict).isEqualTo("failed")
+
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
+    }
+
+    @Test
     fun `a moment with a space and a zone in the old database has its month`() {
         val host = host()
         write("clients", clients())
