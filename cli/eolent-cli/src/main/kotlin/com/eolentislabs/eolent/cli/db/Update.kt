@@ -97,8 +97,11 @@ internal class Update(
         if (entry == null && current == null) {
             write(path, text, "new")
             next[path] = GeneratedFile(hash, hash)
+        } else if (current == null) {
+            // A file that a person removed stays removed, and no patch is made against what is not there.
+            step(path, BY_HAND, "it was removed after it was generated, so it is not written again")
         } else if (asWritten) {
-            if (current?.let { GeneratedRecord.hash(it) } != hash) {
+            if (GeneratedRecord.hash(current) != hash) {
                 write(path, text, "as it was generated, so it is generated anew")
             }
             next[path] = GeneratedFile(hash, hash)
@@ -106,14 +109,8 @@ internal class Update(
             // The difference from what was generated before to what is generated now; where that text is not known, from
             // the file as it is.
             val exact = earlier != null && entry != null && GeneratedRecord.hash(earlier) == entry.generated
-            patch.append(UnifiedDiff.of(path, if (exact) earlier else current.orEmpty(), text))
-            val why =
-                if (current == null) {
-                    "it was removed after it was generated, so it is not written again"
-                } else {
-                    "it was changed after it was generated: it is left as it is, make the difference of the patch by hand"
-                }
-            step(path, BY_HAND, why)
+            patch.append(UnifiedDiff.of(path, if (exact) earlier else current, text))
+            step(path, BY_HAND, "it was changed after it was generated: it is left as it is, make the difference of the patch by hand")
         }
     }
 

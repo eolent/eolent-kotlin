@@ -46,7 +46,12 @@ public class ListCursors(
         val expires: Long,
     )
 
-    /** The cursor of the page that starts after [position], for a request of [scope] in [tenant]. */
+    /**
+     * The cursor of the page that starts after [position], for a request of [scope] in [tenant].
+     *
+     * @throws ValidationException `400 Eolent.Validation` with an `Eolent.Validation.Invalid` item for `sort`: the values
+     *   of the position are too long for a cursor, so a list cannot be paged in this order past this record.
+     */
     public fun encode(
         position: List<String>,
         request: ListRequest,
@@ -62,7 +67,7 @@ public class ListCursors(
         json.put("e", payload.expires)
         val cursor = encoder.encodeToString(nonce + cipher.doFinal(mapper.writeValueAsBytes(json)))
         // Refused here rather than when it comes back: a page never hands out a cursor its next request would reject.
-        require(cursor.length <= MAX_LENGTH) { "The position is too long for a cursor; keep the sort values of a position short." }
+        if (cursor.length > MAX_LENGTH) throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("sort"))
         return cursor
     }
 

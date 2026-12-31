@@ -185,11 +185,15 @@ internal object DbConnections {
         val hosts = authority.substringAfterLast('@')
         add(hosts)
         hosts.split(',').forEach { add(it.substringBeforeLast(':')) }
+        // What else the URL holds: a user or a host of the database's name is taken out all the same.
+        val others = mutableSetOf<String>()
+        if ('@' in authority) others += authority.substringBeforeLast('@').split(':')
+        others += hosts.split(',').flatMap { listOf(it, it.substringBeforeLast(':')) }
         val databases = mutableSetOf(rest.substringAfter('/', "").substringBefore('?'))
         add(databases.first())
         rest.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.forEach {
             val name = it.substringBefore('=').lowercase()
-            if (name in DATABASE_KEYS) databases += it.substringAfter('=', "")
+            if (name in DATABASE_KEYS) databases += it.substringAfter('=', "") else others += it.substringAfter('=', "")
             add(it.substringAfter('=', it), secret = "password" in name || "pwd" in name)
         }
         // Whatever the form of the URL, and also when it is none: every piece between its separators.
@@ -199,7 +203,7 @@ internal object DbConnections {
         // separator, or in quotes.
         PASSWORDS.flatMap { it.findAll(text) }.forEach { add(it.groupValues[1], secret = true) }
 
-        return removed(message, values, secrets, kept = if (keepDatabase) databases else emptySet())
+        return removed(message, values, secrets, kept = if (keepDatabase) databases - others else emptySet())
     }
 
     private fun removed(
