@@ -67,7 +67,9 @@ internal object LoadStopped {
     /** The type, the codes and the advice. */
     fun describe(failure: Throwable): String {
         val chain = causes(failure)
-        val database = chain.filterIsInstance<SQLException>().firstOrNull()
+        // A wrapper of a batch can carry no state where its cause has one.
+        val errors = chain.filterIsInstance<SQLException>()
+        val database = errors.firstOrNull { !it.sqlState.isNullOrEmpty() } ?: errors.firstOrNull()
         val state = database?.sqlState?.takeIf { it.isNotEmpty() }
         val name =
             failure.javaClass.simpleName + state?.let { " $it" }.orEmpty() +

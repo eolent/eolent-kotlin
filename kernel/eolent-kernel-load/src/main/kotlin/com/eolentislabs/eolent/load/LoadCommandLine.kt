@@ -159,7 +159,9 @@ public object LoadCommandLine {
         val trace = if ("--verbose" in args) LoadStopped.trace(failure) else null
         terminal.line(
             if ("--json" in args) {
-                MAPPER.writeValueAsString(linkedMapOf("ok" to false, "error" to error, "trace" to trace))
+                MAPPER.writeValueAsString(
+                    linkedMapOf<String, Any>("ok" to false, "error" to error).apply { trace?.let { put("trace", it) } },
+                )
             } else {
                 "Error: $error" + (trace?.let { "\n$it" } ?: "\nWith --verbose the command also says where it happened.")
             },
