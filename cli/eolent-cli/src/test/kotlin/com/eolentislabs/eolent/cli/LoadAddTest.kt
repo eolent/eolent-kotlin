@@ -190,6 +190,41 @@ class LoadAddTest {
     }
 
     @Test
+    fun `a table of one name is named with its module also where it is no entity's root`() {
+        val foreign = REPORT.replace("\"name\": \"Order\"", "\"name\": \"Objednavka\"")
+        write("import/Sales.import.json", foreign)
+        write(
+            "import/Shop.import.json",
+            """{ "formatVersion": 1, "module": "Shop", "database": "postgresql", "schema": "shop", "entities": [],
+              "tables": [ { "table": "orders", "decision": "import", "key": { "column": "id" }, "columns": [] } ] }""",
+        )
+
+        assertEquals(0, run("load", "add"), out.toString())
+
+        val tables = mapper.readTree(read("load/names.json"))["tables"]
+        assertEquals("?", tables["Sales.orders"]["entity"].asString())
+        assertNull(tables["orders"])
+    }
+
+    @Test
+    fun `a code that a names file leaves open is no name`() {
+        write("import/Sales.import.json", REPORT)
+        write(
+            "names.json",
+            """{"tables": {"orders": {"columns": {"state": {"codes": {"1": "?"}}}}}}""",
+        )
+
+        assertEquals(0, run("load", "add", "--describe", "names.json"), out.toString())
+
+        val entries = mapper.readTree(read("load/mapping.json"))["entities"]
+        val order = (0 until entries.size()).map { entries[it] }.single { it["target"].asString() == "Sales.Order" }
+        val map = order["fields"]["state"]["map"]
+        // The report's name for 1 stays.
+        assertEquals("Open", map["1"].asString())
+        assertFalse("?" in map.toString(), map.toString())
+    }
+
+    @Test
     fun `a names file that a person removed is not proposed again where no table matches`() {
         write(
             "import/Sales.import.json",

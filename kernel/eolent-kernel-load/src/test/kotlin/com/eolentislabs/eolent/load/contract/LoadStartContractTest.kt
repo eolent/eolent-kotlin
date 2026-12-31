@@ -24,6 +24,8 @@ class LoadStartContractTest {
         val err = ByteArrayOutputStream()
         val oldOut = System.out
         val oldErr = System.err
+        // What the test sets is put back as it was, a property that the build set included.
+        val before = settings.keys.associateWith(System::getProperty)
         settings.forEach { System.setProperty(it.key, it.value) }
         System.setOut(PrintStream(out))
         System.setErr(PrintStream(err))
@@ -33,7 +35,9 @@ class LoadStartContractTest {
             } finally {
                 System.setOut(oldOut)
                 System.setErr(oldErr)
-                settings.keys.forEach(System::clearProperty)
+                before.forEach { (key, value) ->
+                    if (value == null) System.clearProperty(key) else System.setProperty(key, value)
+                }
             }
 
         assertEquals(1, code)
