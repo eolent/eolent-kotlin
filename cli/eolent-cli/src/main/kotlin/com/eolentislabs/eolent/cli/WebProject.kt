@@ -230,6 +230,12 @@ internal fun interface ToolRunner {
         command: List<String>,
         folder: Path,
     ): ToolResult
+
+    /** A program that takes as long as it takes, such as a load: it is not stopped after a time. */
+    fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = run(command, folder)
 }
 
 internal object ProcessRunner : ToolRunner {
@@ -241,6 +247,17 @@ internal object ProcessRunner : ToolRunner {
     override fun run(
         command: List<String>,
         folder: Path,
+    ): ToolResult = start(command, folder, TIMEOUT_MINUTES)
+
+    override fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = start(command, folder, Long.MAX_VALUE)
+
+    private fun start(
+        command: List<String>,
+        folder: Path,
+        minutes: Long,
     ): ToolResult {
         val process =
             runCatching {
@@ -263,7 +280,7 @@ internal object ProcessRunner : ToolRunner {
                 Thread.ofVirtual().start { stdout.append(process.inputStream.bufferedReader().readText()) },
                 Thread.ofVirtual().start { stderr.append(process.errorStream.bufferedReader().readText()) },
             )
-        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+        if (!process.waitFor(minutes, TimeUnit.MINUTES)) {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
             readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }

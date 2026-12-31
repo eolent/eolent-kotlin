@@ -36,7 +36,7 @@ internal val PEOPLE =
       ] }
     """.trimIndent()
 
-private val PROJECTS =
+internal val PROJECTS =
     """
     { "mappingVersion": "1", "source": "oldshop", "timeZone": "UTC",
       "entities": [{ "target": "Sales.Project", "from": "projects", "key": ["id"], "fields": { "title": { "column": "title" } } }] }

@@ -16,6 +16,7 @@ import jakarta.persistence.EntityManagerFactory
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.orm.jpa.SharedEntityManagerCreator
 import tools.jackson.databind.JsonNode
@@ -90,6 +91,18 @@ class Host(
         statement: String,
         id: UUID,
     ): Int = jdbc.sql(statement).params(listOf(bind(id))).update()
+
+    /** Many rows of one statement, past the run. */
+    fun insert(
+        statement: String,
+        rows: List<List<Any?>>,
+    ) {
+        JdbcTemplate(context.getBean(DataSource::class.java)).batchUpdate(statement, rows.map { it.toTypedArray() })
+    }
+
+    fun execute(statement: String) {
+        jdbc.sql(statement).update()
+    }
 
     fun count(table: String): Int = jdbc.sql("select count(*) from $table").query(Int::class.java).single()
 

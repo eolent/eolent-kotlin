@@ -1,0 +1,326 @@
+package com.eolentislabs.eolent.cli
+
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.io.IOException
+import java.nio.file.FileSystems
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.SecureRandom
+import java.util.Base64
+
+/**
+ * `eolent load add`: the load project of an application (hub spec/load.md) and its mapping, filled in from the
+ * description of the old database (`eolent db import`) and from the definitions of the application's entities. What
+ * cannot be filled in is a gap, listed in `load/gaps.md`. A file that exists is kept as it is.
+ */
+internal class LoadAdd(
+    private val args: Args,
+    private val workingDirectory: Path,
+) {
+    private val mapper = JsonMapper.builder().build()
+    private val steps = ArrayList<ReportStep>()
+    private var failure: String? = null
+
+    @Suppress("ReturnCount")
+    fun run(): Report {
+        val source = args.option("source") ?: "old"
+        val app = Application.at(workingDirectory) ?: return failed(Application.NOT_AN_APPLICATION)
+        val problem =
+            when {
+                args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
+                !SOURCE_NAME.matches(source) -> "--source is a short name of the old system: lower case letters, digits and -"
+                else -> null
+            }
+        if (problem != null) return Report(USAGE, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
+        val databases =
+            try {
+                databases(app)
+            } catch (unreadable: IOException) {
+                return failed(unreadable.message.orEmpty())
+            } catch (unreadable: tools.jackson.core.JacksonException) {
+                return failed("a description of the old database is not the JSON expected: ${unreadable.originalMessage}")
+            } catch (unreadable: IllegalArgumentException) {
+                return failed("a description of the old database cannot be read: ${unreadable.message}")
+            }
+        if (databases.first.isEmpty()) {
+            return failed(
+                "there is no description of the old database: run `eolent db import --module <Name> --describe <names.json>` " +
+                    "first (it writes import/<Name>.import.json), or give --describe <names.json>.",
+            )
+        }
+        val (entities, unreadable) = LoadEntities(app).read()
+        if (entities.isEmpty()) return failed(noEntity(unreadable))
+        val draft = LoadDrafting(source, entities, unreadable, databases.second).draft(databases.first)
+        if (draft.writers.isEmpty()) {
+            return failed(
+                "no table of the description matches an entity of the application: name the entities in the description file " +
+                    "(--describe). " + draft.gaps.take(SHOWN).joinToString(" "),
+            )
+        }
+        write(app, draft)
+        return report(draft.gaps)
+    }
+
+    // The reports of `eolent db import`, or the description file alone; true when only names are known.
+    private fun databases(app: Application): Pair<List<OldDatabase>, Boolean> {
+        val folder = app.root.resolve("import")
+        val reports =
+            if (Files.isDirectory(folder)) {
+                Files.list(folder).use { files ->
+                    files.filter { it.fileName.toString().endsWith(".import.json") }.sorted().toList()
+                }
+            } else {
+                emptyList()
+            }
+        val described =
+            args.option("describe")?.let { OldDatabase.ofDescription(mapper.readTree(Files.readString(workingDirectory.resolve(it)))) }
+        // With reports the mapping is made from them: a description given here would be dropped without a word.
+        if (reports.isNotEmpty() && args.option("describe") != null) {
+            throw IOException(
+                "import/ holds the reports of `eolent db import`, which the mapping is made from: --describe is only for " +
+                    "an application without them. Give the file to `eolent db import --describe`, or leave it out.",
+            )
+        }
+        return if (reports.isNotEmpty()) {
+            reports.map { OldDatabase.ofReport(mapper.readTree(Files.readString(it))) } to false
+        } else {
+            listOfNotNull(described) to true
+        }
+    }
+
+    private fun noEntity(unreadable: List<Unreadable>): String =
+        if (unreadable.isEmpty()) {
+            "the application's modules have no entity definition: add the entities first (`eolent module add`, `eolent entity add`)."
+        } else {
+            "no entity of the application's modules can be loaded: ${unreadable.joinToString("; ") { it.reason }}."
+        }
+
+    private fun write(
+        app: Application,
+        draft: LoadDraft,
+    ) {
+        // Both files that are changed are checked before anything is written.
+        val settings = edit(app.root, SETTINGS, "the load project in the build") { LoadProject.settings(it) }
+        val catalog = edit(app.root, CATALOG, "the library of the load program") { LoadProject.catalog(it) }
+        if (failure != null) return
+        val files = LoadProject(app, draft.writers)
+        files.files().forEach { (path, text) -> keep(app.root, path, text) }
+        keep(app.root, "load/mapping.json", draft.mapping)
+        keep(app.root, "load/gaps.md", gapsFile(draft.gaps))
+        listOfNotNull(settings, catalog).forEach { it() }
+        ignore(app.root)
+        key(app.root)
+    }
+
+    // A file the person has not got yet; one that exists is theirs.
+    private fun keep(
+        root: Path,
+        path: String,
+        text: String,
+    ) {
+        val file = root.resolve(path)
+        if (Files.exists(file)) {
+            steps += ReportStep("edit", path, "skipped", "exists: kept as it is")
+            return
+        }
+        if (!args.dryRun) {
+            Files.createDirectories(file.parent)
+            Files.writeString(file, text)
+        }
+        steps += ReportStep("edit", path, done())
+    }
+
+    // Answers what writes the change; the check is made at once.
+    private fun edit(
+        root: Path,
+        path: String,
+        why: String,
+        change: (String) -> String?,
+    ): (() -> Unit)? {
+        val file = root.resolve(path)
+        val changed = if (Files.isRegularFile(file)) change(Files.readString(file)) else null
+        if (changed == null) {
+            failure = "$path is missing, or has not the lines `eolent new` wrote: add the load project to it by hand."
+            steps += ReportStep("edit", path, "failed", "nothing was written")
+            return null
+        }
+        val same = changed == Files.readString(file)
+        return {
+            if (!same && !args.dryRun) Files.writeString(file, changed)
+            steps += ReportStep("edit", path, if (same) "skipped" else done(), why)
+        }
+    }
+
+    private fun ignore(root: Path) {
+        val path = ".gitignore"
+        val file = root.resolve(path)
+        if (!Files.exists(file)) return keep(root, path, IGNORE_LINES)
+        val text = Files.readString(file)
+        val there = "load/load-key.env" in text
+        if (!there && !args.dryRun) Files.writeString(file, text.trimEnd('\n') + "\n\n" + IGNORE_LINES)
+        steps +=
+            ReportStep(
+                "edit",
+                path,
+                if (there) "skipped" else done(),
+                "keeps the files of a load that hold personal data or the key out of version control",
+            )
+    }
+
+    // The key is made once, in a file only its owner reads; it is never printed.
+    private fun key(root: Path) {
+        val path = "load/load-key.env"
+        val file = root.resolve(path)
+        if (Files.exists(file)) {
+            steps += ReportStep("edit", path, "skipped", "exists: the load key is made once")
+            return
+        }
+        if (!args.dryRun) {
+            Files.createDirectories(file.parent)
+            if ("posix" in FileSystems.getDefault().supportedFileAttributeViews()) {
+                Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+            }
+            val key = ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes)
+            Files.writeString(file, "EOLENT_LOAD_KEY=${Base64.getEncoder().encodeToString(key)}\n")
+        }
+        steps += ReportStep("edit", path, done(), "a new load key")
+    }
+
+    private fun done(): String = if (args.dryRun) "planned" else "done"
+
+    private fun report(gaps: List<String>): Report {
+        failure?.let { return failed(it) }
+        val next =
+            listOf(
+                "Read load/gaps.md (${gaps.size}) and finish load/mapping.json and its checks",
+                "Set the variables: DB_URL, DB_USER, DB_PASSWORD (the application's database, started as the application is), " +
+                    "EOLENT_LOAD_SOURCE (the old one, a user that only reads), and for a run " +
+                    "`set -a; . load/load-key.env; set +a` (keep a copy of the key outside the repository)",
+                "Then `eolent load plan`",
+            )
+        val data = gaps.mapIndexed { i, gap -> "gap${i + 1}" to gap }.toMap()
+        return Report(
+            COMMAND,
+            ok = true,
+            dryRun = args.dryRun,
+            steps = steps,
+            error = null,
+            next = next,
+            data = data.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = steps, error = problem)
+
+    private companion object {
+        const val COMMAND = "load add"
+        const val USAGE = "usage"
+
+        /** `load`, `add`. */
+        const val WORDS = 2
+        const val SHOWN = 5
+        const val KEY_BYTES = 32
+        const val SETTINGS = "settings.gradle.kts"
+        const val CATALOG = "gradle/libs.versions.toml"
+        const val IGNORE_LINES =
+            "# A load (spec/load.md): personal data and the key of the load.\n" +
+                "load/users.csv\nload/merge.csv\nload/report/\nload/load-key.env\n"
+        val SOURCE_NAME = Regex("^[a-z][a-z0-9-]{0,30}$")
+    }
+}
+
+private fun gapsFile(gaps: List<String>): String =
+    "# What `eolent load add` could not fill in\n\n" +
+        (if (gaps.isEmpty()) "Nothing.\n" else gaps.joinToString("") { "- $it\n" })
+
+/** The entities the load can write, read from the definitions of the application's modules and their use cases. */
+internal class LoadEntities(
+    private val app: Application,
+) {
+    private val mapper = JsonMapper.builder().build()
+    private val found = ArrayList<LoadEntity>()
+    private val unreadable = ArrayList<Unreadable>()
+
+    fun read(): Pair<List<LoadEntity>, List<Unreadable>> {
+        val modules = app.root.resolve("modules")
+        if (Files.isDirectory(modules)) {
+            Files.list(modules).use { it.sorted().toList() }.forEach(::module)
+        }
+        return found to unreadable
+    }
+
+    private fun module(folder: Path) {
+        val definitions = folder.resolve("entities")
+        if (!Files.isDirectory(definitions)) return
+        Files
+            .list(definitions)
+            .use { files ->
+                files.filter { it.fileName.toString().endsWith(".json") }.sorted().toList()
+            }.forEach { entity(folder.fileName.toString(), it) }
+    }
+
+    @Suppress("ReturnCount")
+    private fun entity(
+        folder: String,
+        file: Path,
+    ) {
+        val name = file.fileName.toString().removeSuffix(".json")
+
+        fun refuse(reason: String) {
+            unreadable += Unreadable(folder, name, reason)
+        }
+        val definition =
+            runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
+                ?: return refuse("the definition of $name is not JSON")
+        val module = definition["module"]?.asString() ?: return refuse("the definition of $name names no module")
+        val plural = definition["plural"]?.asString() ?: return refuse("the definition of $name names no plural")
+        val fields = fields(definition) ?: return refuse("the fields of the definition of $name could not be read")
+        val names = ModuleNames(module, app)
+        val useCase = source(names, "application", "$plural.kt")
+        if (useCase == null || "fun create(body" !in useCase) {
+            return refuse("there is no create in $plural.kt beside the definition of $name")
+        }
+        if (source(names, "infrastructure", "Jpa${name}Store.kt")?.contains("class ${name}Row(") != true) {
+            return refuse("there is no class ${name}Row in Jpa${name}Store.kt")
+        }
+        val manifest =
+            runCatching { mapper.readTree(Files.readString(names.manifest))["name"]?.asString() }.getOrNull() ?: names.kebab
+        found +=
+            LoadEntity(
+                names,
+                manifest,
+                name,
+                plural,
+                fields,
+                validates = "fun validateCreate(" in useCase,
+                updates = "fun update(" in useCase,
+                deletes = "fun delete(" in useCase,
+            )
+    }
+
+    private fun fields(definition: JsonNode): List<LoadField>? {
+        val fields = definition["fields"] ?: return null
+        return (0 until fields.size()).map { index ->
+            val field = fields[index]
+            val name = field["name"]?.asString() ?: return null
+            val type = field["type"]?.asString()?.takeIf { it in LoadProject.TYPES } ?: return null
+            val defaulted = field["default"] != null
+            val required = field["required"]?.asBoolean() == true && !defaulted
+            LoadField(name, type, required, defaulted, field["reference"]?.asString())
+        }
+    }
+
+    private fun source(
+        module: ModuleNames,
+        layer: String,
+        file: String,
+    ): String? {
+        val path =
+            app.root.resolve(
+                "modules/${module.kebab}/${module.kebab}-$layer/src/main/kotlin/${module.pkg.replace('.', '/')}/$layer/$file",
+            )
+        return if (Files.isRegularFile(path)) Files.readString(path) else null
+    }
+}

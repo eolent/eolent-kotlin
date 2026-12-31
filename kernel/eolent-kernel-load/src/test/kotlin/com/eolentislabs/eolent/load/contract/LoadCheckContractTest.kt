@@ -34,7 +34,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-private val CHECKED =
+internal val CHECKED =
     """
     { "mappingVersion": "1", "source": "oldshop", "timeZone": "America/Sao_Paulo",
       "entities": [

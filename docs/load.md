@@ -1,0 +1,79 @@
+# Loading the data of an old application
+
+A load moves the records of an application that is being replaced into an Eolent application (hub `spec/load.md`, ADR 0045). The records go in through the application's own creates, so every rule of a module holds; a second run updates what changed; a check compares the old data with the new; a close ends it.
+
+The load is a program of its own, the Gradle project `loader/`, on the application and its modules: a writer per entity calls its use cases. The host never depends on `eolent-kernel-load`, and a web application that serves requests refuses to start with it.
+
+## Start
+
+1. Describe the old database: `eolent db import` writes `import/<Module>.import.json` where the command line has it; without a report, write a description file that names tables, entities and columns. `load add` refuses `--describe` where there is a report.
+2. `eolent load add [--source <name>] [--describe <names.json>]` makes `loader/`, `load/mapping.json` and the load key in `load/load-key.env`.
+3. Read `load/gaps.md`: every table, column and required field the command could not fill in. Finish the mapping by hand; add the writers that are missing to `loader/.../LoadWriters.kt`.
+
+The tables of a load (`eolent_load_*`) come with the kernel's migrations. An application that applies its migrations apart from its start applies them first, as for every new version.
+
+`load add` keeps every file that exists. The generated mapping assumes the time zone UTC, maps columns to fields of the same name, turns a foreign key into a `ref`, and writes a count per entity and a sum per decimal field, by month where the record has a date. It is a first draft: the checks are what the person accepts the load by, so read them.
+
+It does not fill in users (`"users"` needs a `LoadUserDirectory` bean), number series, merge rules, joins of a record that lies over several tables, transforms, or the owner of an owned record.
+
+A description file alone:
+
+```json
+{ "tables": { "customer": { "entity": "Customer", "columns": { "full_name": { "property": "Name" } } } } }
+```
+
+## Variables
+
+The load program starts as the application does, with its settings and profile (`SPRING_PROFILES_ACTIVE`), and listens on no port.
+
+| Variable | What |
+|---|---|
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | The database of the application that is loaded. |
+| `EOLENT_LOAD_SOURCE` | The old database, a JDBC URL of PostgreSQL or MySQL. Give the load a user that only reads. `--folder <folder>` reads `<table>.json` files instead. |
+| `EOLENT_LOAD_KEY` | The load key, for a run: `set -a; . load/load-key.env; set +a`. The ids of the loaded records come from it: keep a copy outside the repository, never commit it. |
+| `EOLENT_LOAD_TENANT` | The tenant, or `--tenant <id>`; a single-tenant application needs neither. |
+
+A MySQL source needs the MySQL driver, which no Eolent artifact brings: add `runtimeOnly("com.mysql:mysql-connector-j")` to `loader/build.gradle.kts`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `eolent load plan` | Reads and transforms everything, writes nothing, and says what would be rejected, marked, merged and left out, which entities have no `"import"` in their manifest, and whether the source user can write. |
+| `eolent load duplicates` | Writes `load/merge.csv`: groups of duplicates by the mapping's `merge` rules. A person confirms them in the file. |
+| `eolent load run` | Loads. `--overwrite <Module.Entity>` and `--delete-gone` change or delete what a second run would otherwise keep; without a terminal they also need `--confirm-changes`. A record is gone when no old row that the mapping reads and keeps has its key: a row that `where` now leaves out counts too, so check the list of `gone` records of a run before you add `--delete-gone`, above all after you narrowed a `where`. The confirmation and the report count the two cases apart: an old row that is no longer there, and one that is there but left out. |
+| `eolent load check` | Compares old and new, and writes `load/report/report.html` and `report.json`. A difference fails until it is accepted in `load/accepted.json` with its amount and a reason. The old side of a check reads its table itself: an entry's `where` does not apply to it, so say with the check's `only` which old rows it counts. |
+| `eolent load close` | Ends the load after a passed check; asks for a yes, or `--confirm`. A later run needs `--reopen`. |
+
+Each takes `--json`; `--dry-run` writes nothing, with one exception: a `check --dry-run` that fails takes the pass of an earlier check away. (`run --dry-run` is a plan; a dry check does not count for a close.) The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
+
+An agent passes `--confirm` or `--confirm-changes` only with the consent of the person whose data it is.
+
+## Personal data
+
+`load/users.csv`, `load/merge.csv` and `load/report/` hold personal data: they are readable by their owner only and `load add` puts them in `.gitignore`. The load writes no value of an old record to a log.
+
+## Large databases
+
+Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,000 customers and 200,000 invoices, four fifths of them with a paid date. The machine was a laptop with 10 processor cores, heavily busy with other work (load average 50 to 120), and PostgreSQL in a container with 8 GB. Memory is the peak of the whole process, the runtime included; the heap was at most 512 MB.
+
+| Command | Time | Memory (heap) |
+|---|---|---|
+| `plan` | 3.7 s | 493 MB (148 MB) |
+| `run`, the first | 41 min | 523 MB (187 MB) |
+| `run` again, nothing changed | 1 min 52 s | 482 MB (169 MB) |
+| `check` | 10 s | 480 MB (137 MB) |
+| `duplicates` | 0.4 s | 457 MB (106 MB) |
+| the counting pass of `run` with overwrite | 17 s | 463 MB (147 MB) |
+
+- The first run waits for the database, not for the tool: every record is created by the application's own create, one row at a time, in about a dozen statements each in this test application. Of its 41 minutes the program used the processor for 5. It loaded about 90 rows a second here; an idle machine will be faster (not measured).
+- Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
+- What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read, and `check` the merged rows of an entity it compares.
+
+## Nobody writes during a check
+
+`check` reads the new data in many statements, not in one state of the database. Keep the application closed to writes from the start of the check to the close: a report holds only if nobody wrote meanwhile, and says so. A record written during a check can be missed or counted in one check and not in another.
+
+## What only a run shows
+
+`plan` does not write, so unique values, references the database enforces and the rules of the modules show only in a run. Rehearse into a database that is thrown away.

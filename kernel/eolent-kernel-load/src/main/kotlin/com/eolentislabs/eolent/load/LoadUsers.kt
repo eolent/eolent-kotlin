@@ -35,6 +35,7 @@ internal object LoadUsers {
         secretColumns: List<String>,
         path: Path,
         directory: LoadUserDirectory,
+        write: Boolean = true,
     ): Map<String, UUID?> {
         val names = listOf(mapping.key, mapping.signInName, mapping.email, mapping.active)
 
@@ -71,7 +72,7 @@ internal object LoadUsers {
         }
         // Old users that are gone keep their line.
         rows += written.values
-        write(path, rows)
+        if (write) write(path, rows)
         return users
     }
 

@@ -29,6 +29,8 @@ class CliApp internal constructor(
         words: List<String>,
         workingDirectory: Path,
     ): Int {
+        // The commands of a load are those of the application's load project: they are passed on as they are.
+        if (LoadForward.takes(words)) return LoadForward(out, runner, webEnvironment).run(words, workingDirectory)
         val args = Args.parse(words)
         val report =
             when {
@@ -139,6 +141,14 @@ class CliApp internal constructor(
 
             args.positional.first() == "migrations" -> {
                 MigrationsCommand(args, workingDirectory, runner).run()
+            }
+
+            args.positional.first() == "load" -> {
+                if (words == "load add") {
+                    LoadAdd(args, workingDirectory).run()
+                } else {
+                    usageError(args, "give the load command: eolent load add, plan, duplicates, run, check or close")
+                }
             }
 
             args.positional.first() == "web" -> {
@@ -370,6 +380,14 @@ class CliApp internal constructor(
                          key (secret <Module>.<Service>.ApiKey in --header, X-Api-Key), bearer (the same key as
                          Authorization: Bearer) or basic (<Module>.<Service>.User and secret .Password), and a test.
 
+              load add [--source <name>] [--describe <names.json>]
+                  Makes the load project of the application (loader/) and load/mapping.json with its checks from
+                  import/*.import.json (eolent db import), or from the description file alone, lists every gap in
+                  load/gaps.md and makes the load key (load/load-key.env, never committed). It overwrites no file.
+              load plan|duplicates|run|check|close [--mapping <file>] [--tenant <id>] [--folder <folder>]
+                  run: [--overwrite <Module.Entity>]... [--delete-gone] [--confirm-changes] [--reopen]; close: [--confirm]
+                  Builds and runs the load project (docs/load.md). DB_URL, DB_USER, DB_PASSWORD, EOLENT_LOAD_SOURCE
+                  and, for run, EOLENT_LOAD_KEY come from the environment. What needs a yes needs its option.
               migrations add <Name>
                          An empty migration for a change written by hand, with the next free version, in both databases'
                          folders (src/main/resources/db/migration/postgresql and mysql). entity add writes its table itself.
@@ -503,6 +521,7 @@ internal data class Args(
                 "--set",
                 "--secret",
                 "--timeout",
+                "--source",
             )
 
         fun parse(words: List<String>): Args {

@@ -69,16 +69,25 @@ internal class LoadRecords(
         property: String,
         row: (UUID, Any) -> Unit,
     ) {
-        val persister = checkNotNull(persister(type))
+        val id = checkNotNull(persister(type)).identifierPropertyName
         val entity = factory.jpaMetamodel.entity(type.java).name
-        SoftDeleteViews.including(em) {
-            // Both names are of the data model, never of the mapping's text.
-            em
-                .createQuery(
-                    "select e.${persister.identifierPropertyName}, e.$property from $entity e where e.$property is not null",
-                    Array<Any?>::class.java,
-                ).resultStream
-                .use { rows -> rows.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } } }
+        var after: UUID? = null
+        while (true) {
+            val page =
+                SoftDeleteViews.including(em) {
+                    // The names are of the data model, never of the mapping's text.
+                    val next = if (after == null) "" else " and e.$id > :after"
+                    val query =
+                        em.createQuery(
+                            "select e.$id, e.$property from $entity e where e.$property is not null$next order by e.$id",
+                            Array<Any?>::class.java,
+                        )
+                    after?.let { query.setParameter("after", it) }
+                    query.setMaxResults(PAGE).resultList
+                }
+            page.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } }
+            if (page.size < PAGE) return
+            after = page.last()[0] as UUID
         }
     }
 

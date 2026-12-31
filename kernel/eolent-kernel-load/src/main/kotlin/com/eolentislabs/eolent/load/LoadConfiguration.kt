@@ -14,6 +14,7 @@ import com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.config.BeanPostProcessor
+import org.springframework.boot.Banner
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
 import org.springframework.boot.builder.SpringApplicationBuilder
@@ -25,6 +26,7 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.MapPropertySource
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.orm.jpa.SharedEntityManagerCreator
+import java.util.Locale
 import javax.sql.DataSource
 
 /**
@@ -71,6 +73,39 @@ public object LoadProgram {
                 it.environment.propertySources.addFirst(MapPropertySource("eolentLoadProgram", SETTINGS))
             },
         )
+
+    private val LOGGING = mapOf("logging.level.root" to "warn", "logging.level.com.eolentislabs.eolent.load" to "info")
+
+    /**
+     * The whole program: starts [application] with [sources], runs the command line [args] and ends it. Returns the exit
+     * code. Standard output holds the answer of the command only; what the application logs or prints goes to standard
+     * error, at `warn` unless the person says otherwise (`-Dlogging.level.root`, `LOGGING_LEVEL_ROOT`).
+     *
+     * For the `main` of a load program only: it redirects the standard output of the whole process while it runs.
+     */
+    public fun run(
+        args: Array<String>,
+        vararg sources: Class<*>,
+    ): Int {
+        val answer = System.out
+        System.setOut(System.err)
+        val set =
+            LOGGING.filterKeys { System.getProperty(it) == null && System.getenv(variable(it)) == null }.onEach {
+                System.setProperty(it.key, it.value)
+            }
+        return try {
+            // The words of the command are not handed to Spring: a value such as --folder would become a property.
+            application(*sources)
+                .bannerMode(Banner.Mode.OFF)
+                .run()
+                .use { LoadCommandLine.run(it, args, LoadTerminal(output = answer)) }
+        } finally {
+            set.keys.forEach(System::clearProperty)
+            System.setOut(answer)
+        }
+    }
+
+    private fun variable(property: String): String = property.replace('.', '_').uppercase(Locale.ROOT)
 }
 
 /** The runner of a load program; everything else is the application's own. */

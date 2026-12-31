@@ -21,14 +21,14 @@ internal class LoadSecondRun(
         var deleted = 0
         var deletedLeftOut = 0
         for (entry in plan.entries) {
-            val keys = HashSet<String>()
-            val leftOut = HashSet<String>()
+            val keys = HashSet<UUID>()
+            val leftOut = HashSet<UUID>()
             val batch = mutableListOf<PreparedRow>()
             val overwrites = entry.writer.update != null && entry.entity in request.overwrite
             // An entry of which nothing is counted is not read for it.
             if (!overwrites && !(request.deleteGone && entry.writer.delete != null)) continue
             run.readRows(snapshot, entry, null, leftOut) { row, rows ->
-                row.legacyKey?.let(keys::add)
+                row.legacyKey?.let { keys.add(LegacyIds.shortOfKey(it)) }
                 if (overwrites && whole(row, rows)) {
                     batch += row
                     if (batch.size == request.batchSize) {
@@ -40,7 +40,7 @@ internal class LoadSecondRun(
             if (batch.isNotEmpty()) overwritten += changedHere(entry, batch)
             val deletable = deletable(entry, keys)
             deleted += deletable.size
-            deletedLeftOut += deletable.count { it.legacyKey in leftOut }
+            deletedLeftOut += deletable.count { LegacyIds.shortOfKey(it.legacyKey) in leftOut }
         }
         val counts = LoadConfirmation(overwritten, deleted, deletedLeftOut)
         if (!counts.isEmpty && request.confirm?.invoke(counts) != true) {
@@ -79,7 +79,7 @@ internal class LoadSecondRun(
     // The records that are gone in the old system and that nobody changed here.
     private fun deletable(
         entry: PlanEntry,
-        keys: Set<String>,
+        keys: Set<UUID>,
     ): List<MapRow> {
         if (!request.deleteGone || entry.writer.delete == null) return emptyList()
         return gone(entry, keys).chunked(request.batchSize).flatMap { chunk ->
@@ -105,14 +105,14 @@ internal class LoadSecondRun(
     // row that `where` leaves out is one of them: an old row that the old application marked as deleted is gone.
     private fun gone(
         entry: PlanEntry,
-        keys: Set<String>,
+        keys: Set<UUID>,
     ): List<MapRow> {
         val prefix = "${request.mapping.source}:${entry.mapping.name}:"
         val gone = mutableListOf<MapRow>()
         context.unitOfWork.run {
             context.store.rows(entry.entity) { row ->
                 // Compared here: a database may compare text without case.
-                if (row.legacyId.startsWith(prefix) && row.legacyKey !in keys) gone += row
+                if (row.legacyId.startsWith(prefix) && LegacyIds.shortOfKey(row.legacyKey) !in keys) gone += row
             }
         }
         return gone.sortedBy { it.legacyId }
@@ -151,7 +151,7 @@ internal class LoadSecondRun(
             val here = record != null && !record.deleted
             // Counted whether it is deleted now or kept; one that was deleted before is not.
             if (here) {
-                if (row.legacyKey in run.leftOutKeys[entry].orEmpty()) result.goneLeftOut++ else result.goneAbsent++
+                if (LegacyIds.shortOfKey(row.legacyKey) in run.leftOutKeys[entry].orEmpty()) result.goneLeftOut++ else result.goneAbsent++
             }
             val free = deletes && row.newId !in held && untouched(record, row)
             if (free && delete.size < left) {
@@ -172,7 +172,7 @@ internal class LoadSecondRun(
                         } catch (
                             @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
                         ) {
-                            if (!run.isConflict(failure) && run.rejection(failure) == null) throw failure
+                            if (!isConflict(failure) && rejection(failure) == null) throw failure
                             refused += row
                         }
                     }
@@ -296,7 +296,7 @@ internal class LoadSecondRun(
                         } catch (
                             @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
                         ) {
-                            refused[one.row] = if (run.isConflict(failure)) null else run.rejection(failure) ?: throw failure
+                            refused[one.row] = if (isConflict(failure)) null else rejection(failure) ?: throw failure
                         }
                     }
                     refused
