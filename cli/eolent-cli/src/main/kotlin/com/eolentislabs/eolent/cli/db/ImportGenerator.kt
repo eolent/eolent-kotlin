@@ -433,8 +433,7 @@ internal class ImportGenerator(
                 "org.springframework.web.bind.annotation.PostMapping",
                 "org.springframework.web.bind.annotation.RequestBody",
                 "org.springframework.web.bind.annotation.RestController",
-                "java.util.UUID",
-            ),
+            ) + TYPE_IMPORTS,
             """
             |/** The ${entity.plural} over HTTP: a list and one record, each declared in the manifest. $NOTICE */
             |@RestController

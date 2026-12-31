@@ -434,6 +434,38 @@ class PostgreSqlDbImportTest {
     }
 
     @Test
+    fun `only a B-tree index over every row makes a column one that a list can be ordered by`() {
+        val shop = shop()
+        sql(
+            shop,
+            "CREATE INDEX products_name_hash ON shop.products USING hash (name)",
+            "CREATE INDEX products_added_brin ON shop.products USING brin (added_on)",
+        )
+
+        import(shop, "--schema", "shop")
+        val before =
+            run
+                .report()
+                .table("products")!!
+                .indexed
+                .orEmpty()
+
+        assertTrue("name" !in before && "added_on" !in before, before.toString())
+
+        sql(shop, "CREATE INDEX products_name_btree ON shop.products (name)")
+        import(shop)
+
+        assertTrue(
+            "name" in
+                run
+                    .report()
+                    .table("products")!!
+                    .indexed
+                    .orEmpty(),
+        )
+    }
+
+    @Test
     fun `an index of the adoption's name on another column does not make eolent_id the adoption's`() {
         val shop = shop()
         sql(

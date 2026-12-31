@@ -48,6 +48,12 @@ if report["module"] == "Shop":
             ]
     report["entities"] = [e for e in report["entities"] if e["name"] not in ("PartyPerson", "PartyCompany")]
 
+# A filter and an order by a time that the database keeps without a zone, so that the code for it is compiled and run.
+for entity in report["entities"]:
+    if entity["name"] == "Order":
+        entity["filterBy"] = sorted(set((entity.get("filterBy") or []) + ["orderedAt"]))
+        entity["sortBy"] = sorted(set((entity.get("sortBy") or []) + ["orderedAt"]))
+
 # Writing is switched on where the conformance fixtures write; everything else stays read-only.
 WRITTEN = {"Product", "PartyCustomer", "PartySupplier"}
 for entity in report["entities"]:
