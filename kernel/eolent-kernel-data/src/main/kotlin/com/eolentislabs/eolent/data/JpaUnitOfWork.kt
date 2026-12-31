@@ -163,10 +163,12 @@ public class JpaUnitOfWork(
     override fun <T> runBatch(
         keep: (T) -> Boolean,
         work: (UnitOfWorkBatch) -> T,
-    ): T = batches?.run(keep, savepoints = true, work) ?: super.runBatch(keep, work)
+    ): T = batches?.run(keep, savepoints = true, work = work) ?: super.runBatch(keep, work)
 
-    override fun <T> runBatchWithoutSavepoints(work: (UnitOfWorkBatch) -> T): T =
-        batches?.run({ true }, savepoints = false, work) ?: super.runBatch({ true }, work)
+    override fun <T> runBatchWithoutSavepoints(
+        committing: () -> Unit,
+        work: (UnitOfWorkBatch) -> T,
+    ): T = batches?.run({ true }, savepoints = false, committing, work) ?: super.runBatch({ true }, work)
 
     private fun <T> attempt(
         template: TransactionTemplate,

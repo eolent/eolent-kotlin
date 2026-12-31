@@ -61,7 +61,7 @@ The load writes a batch of rows in one transaction. When a row of it fails, the 
 
 ## Large databases
 
-Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,000 customers and 200,000 invoices, four fifths of them with a paid date. The machine was a laptop with 10 processor cores, busy with other work (load average 30 to 90), and PostgreSQL in a container with 8 GB. Memory is the peak of the whole process, the runtime included; the heap was at most 512 MB.
+Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,000 customers and 200,000 invoices, four fifths of them with a paid date. The machine was a laptop with 10 processor cores, busy with other work (load average 30 to 90), and PostgreSQL in a container with 8 GB. The times are those of one run: do not compare them with the figures of an earlier version of this page, which were taken under another load on the machine. Memory is the peak of the whole process, the runtime included; the heap was at most 512 MB.
 
 | Command | Time | Memory (heap) |
 |---|---|---|

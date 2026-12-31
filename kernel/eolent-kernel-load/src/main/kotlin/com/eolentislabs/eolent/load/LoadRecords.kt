@@ -132,6 +132,8 @@ internal class LoadRecords(
         return ids
             .distinct()
             .chunked(IDS)
+            // A query, unlike a find, lets Hibernate flush what is pending of this entity first. A create or update
+            // flushes in its own unit of work, so nothing is; what were, the commit of the item would flush as well.
             .flatMap { wanted ->
                 SoftDeleteViews.including(em) {
                     em
