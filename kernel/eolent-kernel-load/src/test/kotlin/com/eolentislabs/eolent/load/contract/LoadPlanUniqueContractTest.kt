@@ -122,6 +122,32 @@ class LoadPlanUniqueContractTest : LoadHarness() {
         assertThat(run(host).rejected).isEmpty()
     }
 
+    @Test
+    fun `a space in front of a value makes it another one, as it does for the index`() {
+        val host = host()
+        TenantContext.inTenant(TENANT_A) { host.sales.createCustomer(CreateCustomer("C001", "Typed by hand")) }
+        // As a record written before the application checked its values.
+        host.execute("update sales_customer set code = ' C001'")
+        write("clients", clients(1))
+        write("bills", emptyList())
+
+        assertThat(plan(host).repeated).isEmpty()
+        assertThat(run(host).rejected).isEmpty()
+    }
+
+    @Test
+    fun `a column of a fixed width holds its value without the padding`() {
+        assumeFalse(LoadDatabase.isMySql)
+        val host = host()
+        host.execute("alter table sales_customer alter column code type char(20)")
+        TenantContext.inTenant(TENANT_A) { host.sales.createCustomer(CreateCustomer("C001", "Typed by hand")) }
+        write("clients", clients(1))
+        write("bills", emptyList())
+
+        assertThat(plan(host).repeated.map { it.alreadyThere }).containsExactly(true)
+        assertThat(run(host).rejected).hasSize(1)
+    }
+
     private fun plan(host: Host): LoadPlanReport =
         host.context
             .getBean(LoadRunnerFactory::class.java)

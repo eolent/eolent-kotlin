@@ -110,7 +110,7 @@ internal class LoadRecords(
 
     /** The unique indexes of the table of [type]. */
     fun uniques(type: KClass<*>): TableUniques {
-        val persister = persister(type) as? AbstractEntityPersister ?: return TableUniques(emptyList(), emptySet(), emptySet())
+        val persister = persister(type) as? AbstractEntityPersister ?: return TableUniques(emptyList(), emptySet(), emptySet(), emptySet())
         val read = ReturningWork { connection: Connection -> LoadIndexes.read(persister, connection) }
         return em.unwrap(Session::class.java).doReturningWork(read)
     }
