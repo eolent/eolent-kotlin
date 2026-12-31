@@ -92,7 +92,7 @@ class LoadCheckContractTest : LoadHarness() {
         host: Host,
         mapping: String = CHECKED,
         accepted: String? = null,
-        report: Path? = null,
+        report: Path? = folder.resolve("checked"),
     ): LoadReport =
         runner(host).check(
             LoadCheckRequest(LoadMapping.parse(mapping), FolderLoadSource(folder), TENANT_A, accepted, report, "1.2.3"),
@@ -175,11 +175,39 @@ class LoadCheckContractTest : LoadHarness() {
         assertThat(html.indexOf("PASSED")).isBetween(0, html.indexOf("<table"))
         assertThat(html).contains("personal data", "Date: ____")
         if ("posix" in FileSystems.getDefault().supportedFileAttributeViews()) {
+            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(written))).isEqualTo("rwx------")
             listOf("report.html", "report.json").forEach {
                 assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(written.resolve(it)))).isEqualTo("rw-------")
             }
         }
         assertThat(output.all).doesNotContain("Novakova", "oldshop:")
+    }
+
+    @Test
+    fun `a check that writes no report does not count as passed`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+
+        assertThat(check(host, report = null).verdict).isEqualTo("passed")
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("no check")
+    }
+
+    @Test
+    fun `a record deleted in the application is not part of the new side of a check`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+        val gone =
+            host
+                .sql("select new_id from eolent_load_map where entity = 'Sales.Customer' and legacy_id = 'oldshop:clients:4'") {
+                    host.uuid(it.getObject(1))
+                }.single()
+        inSystem(host) { host.entities.remove(host.entities.find(Customer::class.java, gone)) }
+
+        assertThat(differences(check(host)).filter { it.startsWith("Customers ") }).containsExactly("Customers  25 24 -1 false")
     }
 
     @Test
