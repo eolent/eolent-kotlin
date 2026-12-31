@@ -58,7 +58,10 @@ internal class ReportEntity(
     var displayField: String? = null,
     /** The owner's columns of the list after the one that names the record: property names and `createdAt`; absent, they are chosen. */
     var columns: List<String>? = null,
-    /** The owner's texts that `q` searches besides what names the record; absent, the codes and numbers that the list shows. */
+    /**
+     * The owner's texts that `q` searches besides what names the record; absent, the texts of the list that are a code or a
+     * number by their name or unique alone; never one with a list of values.
+     */
     var searchBy: List<String>? = null,
     /** What the list can be sorted by besides the order of the key, `createdAt` and `updatedAt` among them: the owner's to change. */
     var sortBy: List<String>? = null,
