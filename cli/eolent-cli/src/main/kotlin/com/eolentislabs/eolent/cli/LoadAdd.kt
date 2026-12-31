@@ -62,10 +62,16 @@ internal class LoadAdd(
         if (entities.isEmpty()) return failed(noEntity(unreadable))
         val draft = LoadDrafting(source, entities, unreadable, databases.second).draft(databases.first)
         // Tables whose names say no entity of the application: a person says which is which, in a file proposed to them.
-        val proposal = namesProposal(databases.first, entities).takeIf { args.option("describe") == null && !databases.second }
+        // A proposal that the person removed is not made again.
+        val proposal =
+            namesProposal(databases.first, entities).takeIf {
+                args.option("describe") == null && !databases.second &&
+                    (Files.exists(app.root.resolve(NAMES)) || NAMES_PROPOSED !in recorded(app.root))
+            }
         if (draft.writers.isEmpty() && proposal != null) {
             // Nothing but the file to fill in: no table has the name of an entity, so there is nothing to load yet.
             keep(app.root, NAMES, proposal)
+            noteProposed(app.root, args.dryRun)?.let(steps::add)
             return answer(args.dryRun, steps, draft.gaps, FILL_IN)
         }
         if (draft.writers.isEmpty()) {
@@ -75,7 +81,13 @@ internal class LoadAdd(
             )
         }
         write(app, draft)
-        proposal?.let { keep(app.root, NAMES, it) }
+        // After a step that failed nothing is written, and there is nothing to fill in yet.
+        if (failure == null) {
+            proposal?.let {
+                keep(app.root, NAMES, it)
+                noteProposed(app.root, args.dryRun)?.let(steps::add)
+            }
+        }
         return report(draft.gaps, partly = proposal != null)
     }
 
@@ -238,6 +250,27 @@ internal class LoadAdd(
     }
 }
 
+private fun recorded(root: Path): List<String> {
+    val file = root.resolve(RECORD)
+    if (!Files.exists(file)) return emptyList()
+    return Files.readAllLines(file).filter { it.isNotEmpty() && !it.startsWith("#") }
+}
+
+// Notes that the names file was proposed, so that one the person removes stays removed.
+private fun noteProposed(
+    root: Path,
+    dryRun: Boolean,
+): ReportStep? {
+    val lines = recorded(root)
+    if (NAMES_PROPOSED in lines) return null
+    val file = root.resolve(RECORD)
+    if (!dryRun) {
+        Files.createDirectories(file.parent)
+        Files.writeString(file, RECORD_HEAD + (lines + NAMES_PROPOSED).sorted().joinToString("") { "$it\n" })
+    }
+    return ReportStep("edit", RECORD, done(dryRun), "what the load project got")
+}
+
 private fun done(dryRun: Boolean): String = if (dryRun) "planned" else "done"
 
 private fun answer(
@@ -259,6 +292,11 @@ private fun answer(
 }
 
 private const val NAMES = "load/names.json"
+private const val RECORD = "load/added.txt"
+private const val NAMES_PROPOSED = "names file"
+private const val RECORD_HEAD =
+    "# What `eolent load add` has put into the load project and listed in gaps.md. A line here is not added again: " +
+        "delete it to have it added.\n"
 
 private val FILL_IN =
     listOf(

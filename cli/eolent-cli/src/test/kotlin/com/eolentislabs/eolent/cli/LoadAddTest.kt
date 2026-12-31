@@ -157,6 +157,48 @@ class LoadAddTest {
     }
 
     @Test
+    fun `a names file that a person removed is not proposed again where no table matches`() {
+        write(
+            "import/Sales.import.json",
+            REPORT
+                .replace("\"name\": \"Order\"", "\"name\": \"Objednavka\"")
+                .replace("\"name\": \"OrderLine\"", "\"name\": \"Polozka\""),
+        )
+        assertEquals(0, run("load", "add"), out.toString())
+        root.resolve("load/names.json").toFile().delete()
+
+        assertEquals(1, run("load", "add"), out.toString())
+
+        assertFalse(root.resolve("load/names.json").exists())
+    }
+
+    @Test
+    fun `a names file that a person removed is not proposed again beside the load project`() {
+        write("import/Sales.import.json", REPORT)
+        assertEquals(0, run("load", "add"), out.toString())
+        assertTrue(root.resolve("load/names.json").exists())
+        root.resolve("load/names.json").toFile().delete()
+        out.reset()
+
+        assertEquals(0, run("load", "add"), out.toString())
+
+        assertFalse(root.resolve("load/names.json").exists())
+        assertFalse("names of no entity" in out.toString(), out.toString())
+    }
+
+    @Test
+    fun `nothing is proposed after a step that failed`() {
+        write("import/Sales.import.json", REPORT)
+        write("gradle/libs.versions.toml", "")
+
+        assertEquals(1, run("load", "add"), out.toString())
+
+        assertFalse(root.resolve("load/names.json").exists())
+        assertFalse(root.resolve("load/added.txt").exists())
+        assertFalse("names of no entity" in out.toString(), out.toString())
+    }
+
+    @Test
     fun `the load project and its mapping come from the report and every gap is listed`() {
         write("import/Sales.import.json", REPORT)
 
