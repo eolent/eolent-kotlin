@@ -301,7 +301,7 @@ class CliApp internal constructor(
                          cs.json) and default= the one a create without the field starts at. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
                          --number <Field> (entity add only) numbers every new record from a gap-free series of its tenant: a
-                         read-only text field that no request holds, six digits, which names the record.
+                         read-only text field that no request holds, six digits (more after 999999), which names the record.
                          --lookup makes a list a tenant manages (a priority, a category): its fields are name, code
                          and sortOrder (no --field), its list sorts by sortOrder, a reference to it is a select of all
                          its rows, and --row Code[=Name] (repeatable, in order) are the starting rows every new tenant
