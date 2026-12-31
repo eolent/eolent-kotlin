@@ -336,6 +336,8 @@ internal class LoadMerges(
         for (chunk in merging.filter { it.entry.entity == entity }.chunked(request.batchSize)) {
             context.unitOfWork.run { write(entity, chunk) }
         }
+        // Written rows are not held while the other entities load.
+        merging.removeAll { it.entry.entity == entity }
     }
 
     private fun write(
