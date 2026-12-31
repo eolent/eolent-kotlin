@@ -403,12 +403,14 @@ class CliApp internal constructor(
                          application's ./gradlew eolentMigrate, and stops before the host serves anything.
 
               db import --module <Name> [--provider postgresql|mysql] [--schema <schema>] [--connection <ENV_VARIABLE>]
-                        [--tables a,b,c] [--describe <names.json>] [--driver <jar>]
+                        [--tables a,b,c] [--describe <names.json>] [--driver <jar>] [--for-load]
                          Reads one schema of an existing database (on MySQL a schema is a database) and writes
                          import/<Module>.import.json, the report a person answers, and import/<Module>.import.md. It never
                          changes the database. The connection string is a JDBC URL in the
                          environment variable EOLENT_DB_CONNECTION (or the one --connection names), never an argument.
                          MySQL needs the driver of a built application (found below the current folder, or --driver).
+                         --for-load reads for a load into an application of its own (eolent load add): nothing about adopting
+                         the tables is asked or written in the .md file.
 
               db import --module <Name> --generate
                          Writes a module over the tables from the answered report (connects to nothing): read-only,
@@ -488,6 +490,7 @@ internal data class Args(
                 "--confirm-migrations",
                 "--no-wait",
                 "--include-large",
+                "--for-load",
                 "--collection",
                 "--import",
                 "--no-import",

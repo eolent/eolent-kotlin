@@ -69,7 +69,12 @@ internal class DbImport(
             if (url.isNullOrEmpty()) url = environment.readSecret("$variable (the connection string)")
             if (url.isNullOrEmpty()) throw ImportException("set the environment variable $variable to the connection string")
             val report = import(module!!, variable, url, provider)
-            val next = nextStep(args.dryRun, module, report)
+            val next =
+                if (args.flag("for-load") && !args.dryRun) {
+                    "answer what is open in import/$module.import.md (edit import/$module.import.json), then `eolent load add`"
+                } else {
+                    nextStep(args.dryRun, module, report)
+                }
             Report(COMMAND, ok = true, dryRun = args.dryRun, steps = steps, error = null, next = listOf(next))
         } catch (exception: ImportException) {
             failed(DbConnections.scrub(exception.message.orEmpty(), url))
@@ -146,8 +151,10 @@ internal class DbImport(
         val found = schema!!
         ReferenceEnforcement.mark(report, found)
         write(file, ReportJson.write(report))
-        write(folder.resolve("$module.import.md"), ImportMarkdown.render(report))
-        writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
+        val forLoad = args.flag("for-load")
+        write(folder.resolve("$module.import.md"), ImportMarkdown.render(report, forLoad))
+        // A load writes into the application's own tables: nothing is adopted, so there is no script.
+        if (!forLoad) writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
         return report
     }
 
@@ -265,7 +272,18 @@ internal class DbImport(
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
         val VARIABLE = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
         val ALLOWED =
-            setOf("--module", "--provider", "--schema", "--connection", "--tables", "--describe", "--driver", "--json", "--dry-run")
+            setOf(
+                "--module",
+                "--provider",
+                "--schema",
+                "--connection",
+                "--tables",
+                "--describe",
+                "--driver",
+                "--for-load",
+                "--json",
+                "--dry-run",
+            )
     }
 }
 
