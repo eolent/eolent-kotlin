@@ -44,8 +44,8 @@ public class LoadRequest(
      */
     public val usersFile: Path? = null,
     /**
-     * The entities whose records that a person changed are overwritten by their changed old rows (section 9.2), each as
-     * `Module.Entity`.
+     * The entities whose records that a person changed are overwritten by their old rows, whether or not the old row
+     * changed since (section 9.2), each as `Module.Entity`.
      */
     public val overwrite: Set<String> = emptySet(),
     /** Whether a record whose old row is gone is deleted with the entity's delete, when nobody changed it since the load. */
