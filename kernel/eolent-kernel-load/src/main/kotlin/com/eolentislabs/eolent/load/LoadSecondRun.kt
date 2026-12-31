@@ -97,7 +97,8 @@ internal class LoadSecondRun(
         row: MapRow,
     ): Boolean = row.version != null && record != null && !record.deleted && record.version == row.version
 
-    // The map rows of the entry that no row of it has the key of any more.
+    // The map rows of the entry that no row it reads and keeps has the key of (the load specification, section 9.2). A
+    // row that `where` leaves out is one of them: an old row that the old application marked as deleted is gone.
     private fun gone(
         entry: PlanEntry,
         keys: Set<String>,
@@ -170,6 +171,10 @@ internal class LoadSecondRun(
         return delete.size - kept.size
     }
 
+    // The map row stays after the delete. A record that the application deleted is left so and listed (the load
+    // specification, section 9.2): a later run lists it as `deleted`, whether its old row is still gone or has come
+    // back, and never loads or deletes it again. Without the row, an old row that came back would make the record anew.
+    // Only an erasure removes the row, and leaves a tombstone instead (section 9.3).
     private fun delete(
         scope: LoadScope,
         entry: PlanEntry,
