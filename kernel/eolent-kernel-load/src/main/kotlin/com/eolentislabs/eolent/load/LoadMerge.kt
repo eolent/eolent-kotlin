@@ -294,21 +294,25 @@ internal class LoadMerges(
         }
     }
 
-    // What is merged stays merged, whatever the file says now.
+    // What is merged stays merged, whatever the file says now. Page by page: the merged rows are as many as the old
+    // data has duplicates.
     private fun stayMerged(
         entity: String,
         prefix: String,
     ) {
-        context.unitOfWork.run {
-            val already = context.store.mergedRows(entity).filter { it.legacyId.startsWith(prefix) }
+        var after = ""
+        do {
+            val page = context.unitOfWork.run { context.store.mergedPage(entity, prefix, after, request.batchSize) }
+            val already = page.filter { it.legacyId.startsWith(prefix) }
             val creators =
-                context.store
-                    .byRecords(entity, already.map { it.newId })
+                context.unitOfWork
+                    .run { context.store.byRecords(entity, already.map { it.newId }) }
                     .filter { it.state != MERGED && it.legacyId.startsWith(prefix) }
                     .groupBy { it.newId }
                     .mapValues { rows -> rows.value.minOf { it.legacyId } }
             already.forEach { row -> creators[row.newId]?.let { into[entity to row.legacyId] = it } }
-        }
+            after = page.lastOrNull()?.legacyKey ?: after
+        } while (page.size == request.batchSize)
     }
 
     /** Takes note of a row that was read; true for a merged row, which is written after the rows of its entity. */

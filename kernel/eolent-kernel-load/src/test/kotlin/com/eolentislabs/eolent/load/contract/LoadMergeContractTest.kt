@@ -77,6 +77,7 @@ class LoadMergeContractTest : LoadHarness() {
         host: Host,
         mapping: String = MERGING,
         deleteGone: Boolean = false,
+        batchSize: Int = 10,
     ): LoadResult =
         runner(host).run(
             LoadRequest(
@@ -84,6 +85,7 @@ class LoadMergeContractTest : LoadHarness() {
                 FolderLoadSource(folder),
                 TENANT_A,
                 KEY,
+                batchSize = batchSize,
                 mergeFile = mergeFile,
                 deleteGone = deleteGone,
                 confirm = { true },
@@ -171,7 +173,8 @@ class LoadMergeContractTest : LoadHarness() {
 
         // Again, and with the file gone: what is merged stays merged and writes nothing.
         Files.delete(mergeFile)
-        val again = mergingRun(host)
+        // One row a page: the merged rows of earlier runs are read page by page.
+        val again = mergingRun(host, batchSize = 1)
         assertThat(listOf(again.entries[0].unchanged, again.entries[0].updated, again.entries[0].merged)).containsExactly(2, 0, 1)
         assertThat(companies(host)).containsExactly("C1 INV-1+INV-2", "C3")
 
