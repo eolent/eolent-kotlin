@@ -17,8 +17,8 @@ import java.sql.SQLException
  */
 internal object LoadStopped {
     private const val MIGRATIONS =
-        "A database lacks a table or column that the load needs: apply the application's migrations to its database, and " +
-            "check that the mapping names columns that the old data has."
+        "A database lacks a table or column that the load needs: apply the application's migrations to its database " +
+            "(`eolent migrations apply`), and check that the mapping names columns that the old data has."
     private const val LOGIN =
         "A database refuses the login: check the user and the password of the application's database or of the old data " +
             "(EOLENT_LOAD_SOURCE)."
@@ -70,6 +70,12 @@ internal object LoadStopped {
         val name =
             failure.javaClass.simpleName + state?.let { " $it" }.orEmpty() +
                 (failure as? EolentException)?.let { " " + it.type.code }.orEmpty()
+        // A missing registration names types of the program only.
+        val missing = chain.filterIsInstance<NoSuchBeanDefinitionException>().firstOrNull()
+        if (database == null && missing != null) {
+            return "$name.\n${missing.message}\n" +
+                "The load program lacks a registration that the host has: add it to the load project."
+        }
         val advice =
             NUMBERS[database?.errorCode]
                 ?: STATES[state]

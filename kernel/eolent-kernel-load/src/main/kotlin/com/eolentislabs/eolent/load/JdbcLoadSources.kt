@@ -56,7 +56,7 @@ public sealed class JdbcLoadSource(
 
     // No cause: its message can hold the server, the user or a value. Where it was thrown goes on without it.
     private fun failed(failure: Exception): LoadFailedException {
-        val what = (failure as? SQLException)?.sqlState ?: failure.javaClass.simpleName
+        val what = (failure as? SQLException)?.sqlState?.takeIf { it.isNotEmpty() } ?: failure.javaClass.simpleName
         return LoadFailedException("The old database could not be read ($what).")
             .also { it.trace = LoadStopped.trace(failure) }
     }

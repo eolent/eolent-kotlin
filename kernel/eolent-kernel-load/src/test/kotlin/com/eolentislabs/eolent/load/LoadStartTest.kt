@@ -73,6 +73,14 @@ class LoadStartTest {
     }
 
     @Test
+    fun `a registration that is missing at a command is named`() {
+        val missing = BeanCreationException("x", NoSuchBeanDefinitionException("com.example.Clock"))
+
+        assertThat(LoadStopped.describe(missing)).contains("com.example.Clock", "lacks a registration")
+        assertThat(LoadStopped.describe(SQLException("Novakova", "42P01"))).contains("eolent migrations apply")
+    }
+
+    @Test
     fun `an old database that cannot be read still says where`() {
         val source = PostgreSqlLoadSource("jdbc:postgresql://127.0.0.1:1/old?connectTimeout=3")
 
