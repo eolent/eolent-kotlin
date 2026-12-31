@@ -218,6 +218,21 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a check that records nothing takes a pass away when it fails`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+        assertThat(check(host).verdict).isEqualTo("passed")
+
+        write("bills", bills().dropLast(1))
+        val dry = LoadCheckRequest(LoadMapping.parse(CHECKED), FolderLoadSource(folder), TENANT_A, record = false)
+        assertThat(runner(host).check(dry).verdict).isEqualTo("failed")
+
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
+    }
+
+    @Test
     fun `a moment with a space and a zone in the old database has its month`() {
         val host = host()
         write("clients", clients())
@@ -321,7 +336,7 @@ class LoadCheckContractTest : LoadHarness() {
             "Billed per month 2024-03 3487.5 3480 -7.5 false",
         )
         val html = Files.readString(written.resolve("report.html"))
-        assertThat(html).contains("NOT PASSED", "<td>-7.5</td><td>DOES NOT AGREE</td>")
+        assertThat(html).contains("NOT PASSED", "<td>-7.5</td><td>0</td><td>DOES NOT AGREE</td>")
         assertThatThrownBy { close(host, WRONG) }.isInstanceOf(LoadRefusedException::class.java)
 
         // A person accepts it: the exact amount of each group, with a reason. Another amount accepts nothing.

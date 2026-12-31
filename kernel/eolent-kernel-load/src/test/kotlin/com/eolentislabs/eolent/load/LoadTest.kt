@@ -9,7 +9,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
+import tools.jackson.core.json.JsonReadFeature
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -52,6 +54,28 @@ class LoadTest {
     @ValueSource(strings = ["minimal", "invoices"])
     fun `the valid examples of the specification are read`(name: String) {
         assertThat(LoadMapping.parse(resource("hub-spec/load-examples/valid/$name.json")).entries).isNotEmpty()
+    }
+
+    @ParameterizedTest
+    @CsvSource("plain, plain", "\"'quoted\", \"'quoted\"", "=1+1, \"'=1+1\"", "\"'=1+1\", \"''=1+1\"", "\"'\", \"'\"", quoteCharacter = '"')
+    fun `a cell held back from a spreadsheet is read back as it was`(
+        value: String,
+        written: String,
+    ) {
+        assertThat(LoadCsv.guard(value)).isEqualTo(written)
+        assertThat(LoadCsv.unguard(written)).isEqualTo(value)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["[]", """[{ "field": "name", "compare": "lowercase" }]"""])
+    fun `a merge rule that compares nothing or in an unknown way is refused`(by: String) {
+        val json = JsonMapper.builder().enable(JsonReadFeature.ALLOW_JAVA_COMMENTS).build()
+        val mapping = json.readTree(resource("hub-spec/load-examples/valid/invoices.json")) as ObjectNode
+        (mapping.get("merge").get(0) as ObjectNode).set("by", json.readTree(by))
+
+        assertThatThrownBy { LoadMapping.parse(mapping.toString()) }
+            .isInstanceOf(LoadRefusedException::class.java)
+            .hasMessageContaining("/merge/0/by")
     }
 
     @Test

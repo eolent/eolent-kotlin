@@ -83,6 +83,25 @@ internal class LoadStore(
             .list()
             .toMap()
 
+    /**
+     * The merged rows of [entity] whose legacy identifier starts with [prefix], at most [limit] of them after the key
+     * [after]. The match can be one without case, so the caller compares again.
+     */
+    fun mergedPage(
+        entity: String,
+        prefix: String,
+        after: String,
+        limit: Int,
+    ): List<MapRow> =
+        jdbc
+            .sql(
+                "$SELECT where tenant_id = ? and entity = ? and state = ? and legacy_id like ? escape '!' " +
+                    "and legacy_key > ? order by legacy_key limit $limit",
+            ).params(listOf(tenant(), entity, "merged", prefix.replace(LIKE, "!$0") + "%", after))
+            .query { rs, _ -> read(entity, rs) }
+            .list()
+            .filterNotNull()
+
     fun insertMarks(
         entity: String,
         id: UUID,
@@ -96,7 +115,10 @@ internal class LoadStore(
         }
     }
 
-    fun insert(row: MapRow) {
+    fun insert(
+        row: MapRow,
+        counted: Boolean = false,
+    ) {
         jdbc
             .sql(
                 "insert into eolent_load_map (tenant_id, entity, legacy_key, legacy_id, full_key, new_id, hash, version, " +
@@ -112,7 +134,7 @@ internal class LoadStore(
                     row.hash,
                     row.version,
                     row.state,
-                    false,
+                    counted,
                 ),
             ).update()
     }
@@ -129,16 +151,24 @@ internal class LoadStore(
             .update()
     }
 
-    /** Every row of [entity], in no particular order. */
+    /** Every row of [entity], read page by page: the map is as large as the load. */
     fun rows(
         entity: String,
         row: (MapRow) -> Unit,
     ) {
-        jdbc
-            .sql(
-                "$SELECT where tenant_id = ? and entity = ?",
-            ).params(listOf(tenant(), entity))
-            .query { rs -> row(read(entity, rs)) }
+        var after = ""
+        while (true) {
+            val page =
+                jdbc
+                    .sql("$SELECT where tenant_id = ? and entity = ? and legacy_key > ? order by legacy_key limit $PAGE")
+                    .params(listOf(tenant(), entity, after))
+                    .query { rs, _ -> read(entity, rs) }
+                    .list()
+                    .filterNotNull()
+            page.forEach(row)
+            if (page.size < PAGE) return
+            after = page.last().legacyKey
+        }
     }
 
     /** The rows of [entity] that stand for one of the records [ids]. */
@@ -165,6 +195,35 @@ internal class LoadStore(
             .query { rs, _ -> read(entity, rs) }
             .list()
             .filterNotNull()
+
+    fun insertTombstone(
+        entity: String,
+        key: String,
+    ) {
+        jdbc
+            .sql("insert into eolent_load_tombstone (tenant_id, entity, legacy_key) values (?, ?, ?)")
+            .params(listOf(tenant(), entity, key))
+            .update()
+    }
+
+    /** The records of [ids] that other rows were merged into. */
+    fun held(
+        entity: String,
+        ids: Collection<UUID>,
+    ): Set<UUID> =
+        ids
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { wanted ->
+                jdbc
+                    .sql(
+                        "select new_id from eolent_load_map where tenant_id = ? and entity = ? and state = ? " +
+                            "and new_id in (${wanted.joinToString { "?" }})",
+                    ).params(listOf(tenant(), entity, "merged") + wanted.map { vendor.uuid(it) })
+                    .query { rs, _ -> checkNotNull(vendor.uuid(rs, "new_id")) }
+                    .list()
+            }.filterNotNull()
+            .toSet()
 
     /** The keys of [keys] whose record was erased. */
     fun tombstones(
@@ -372,6 +431,10 @@ internal class LoadStore(
 
     private companion object {
         const val CHUNK = 1000
+
+        // What `like` reads as more than itself, and the escape.
+        val LIKE = Regex("[!%_]")
+        const val PAGE = 5000
         const val SELECT = "select legacy_key, legacy_id, full_key, new_id, hash, version, state from eolent_load_map"
     }
 }

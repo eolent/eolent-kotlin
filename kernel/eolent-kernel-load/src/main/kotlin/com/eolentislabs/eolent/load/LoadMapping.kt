@@ -22,6 +22,7 @@ public class LoadMapping private constructor(
     internal val users: MappingUsers?,
     internal val series: List<MappingSeries>,
     internal val checks: List<MappingCheck>,
+    internal val merge: List<MappingMerge>,
     /** The SHA-256 of the text of the mapping. */
     internal val fingerprint: String,
 ) {
@@ -59,9 +60,16 @@ public class LoadMapping private constructor(
                 timeZone = root.get("timeZone").asString(),
                 secretColumns = root.strings("secretColumns"),
                 entries = root.items("entities").map(::entry),
-                parts = listOf("merge", "files", "history").filter { root.get(it) != null }.toSet(),
+                parts = listOf("files", "history").filter { root.get(it) != null }.toSet(),
                 users = root.get("users")?.let(::users),
                 checks = root.items("checks").map(::check),
+                merge =
+                    root.items("merge").map { rule ->
+                        MappingMerge(
+                            rule.get("entity").asString(),
+                            rule.items("by").map { MappingMergeBy(it.get("field").asString(), it.text("compare")) },
+                        )
+                    },
                 fingerprint = LegacyIds.sha256(json),
                 series =
                     root.items("series").map { one ->
@@ -234,4 +242,14 @@ internal class MappingCheck(
     val field: String?,
     val targetBy: String?,
     val expected: String?,
+)
+
+internal class MappingMerge(
+    val entity: String,
+    val by: List<MappingMergeBy>,
+)
+
+internal class MappingMergeBy(
+    val field: String,
+    val compare: String?,
 )

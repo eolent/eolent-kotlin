@@ -26,7 +26,26 @@ internal class LoadPlan(
 ) {
     companion object {
         private val SECRET_ENDINGS = listOf("password", "secret", "token", "apikey", "privatekey")
-        private val NOT_BUILT = listOf("merge", "files", "history")
+        private val NOT_BUILT = listOf("files", "history")
+
+        private fun checkMerges(
+            mapping: LoadMapping,
+            entries: List<PlanEntry>,
+            problems: MutableList<String>,
+        ) {
+            for (merge in mapping.merge) {
+                val where = "merge of ${merge.entity}"
+                val matched = entries.filter { it.entity == merge.entity }
+                if (matched.isEmpty()) {
+                    problems += "$where: no entry writes it"
+                } else {
+                    merge.by
+                        .filter { by -> matched.none { entry -> entry.fields.any { it.name == by.field } } }
+                        .forEach { problems += "$where: no entry maps \"${it.field}\"" }
+                }
+                if (mapping.merge.count { it.entity == merge.entity } > 1) problems += "$where: it has two rules"
+            }
+        }
 
         private fun checkChecks(
             mapping: LoadMapping,
@@ -81,6 +100,7 @@ internal class LoadPlan(
                 .forEach { (entity, name) -> problems += "$entity: two entries have the name \"$name\" in legacy identifiers" }
             entries.forEach { it.resolve(mapping, entries, transforms, scaleOf, problems) }
             checkChecks(mapping, entries, holds, problems)
+            checkMerges(mapping, entries, problems)
             val series = PlanSeries.read(mapping, entries, seriesKeys, problems)
             val ordered = if (problems.isEmpty()) ordered(entries, problems) else emptyList()
             if (problems.isNotEmpty()) throw LoadRefusedException(problems)

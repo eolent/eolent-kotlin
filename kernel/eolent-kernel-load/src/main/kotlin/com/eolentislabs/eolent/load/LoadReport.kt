@@ -92,7 +92,11 @@ public data class LoadReportCounts(
     val goneLeftOut: Int,
 )
 
-/** One group of one check. The numbers are decimals written as text; the difference is new minus old. */
+/**
+ * One group of one check. The numbers are decimals written as text; the difference is new minus old. [merged] is the
+ * part of the difference that comes from merged rows: the old amounts of rows that have no record of their own, with a
+ * minus.
+ */
 public data class LoadReportSum(
     val check: String,
     val group: String?,
@@ -102,6 +106,7 @@ public data class LoadReportSum(
     val accepted: Boolean,
     val reason: String?,
     val expected: String?,
+    val merged: String = "0",
 )
 
 /** A row that was not loaded. */
