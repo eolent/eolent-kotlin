@@ -204,8 +204,12 @@ internal class LoadRecords(
 
         override fun onPostUpdate(event: PostUpdateEvent) {
             val scope = LoadScope.current ?: return
-            val version = event.persister.versionMapping ?: return
             val id = event.id as? UUID ?: return
+            // A create may give the record its owner after the insert: what was saved says it as it is now.
+            scope.saved
+                ?.takeIf { it.type == event.entity.javaClass }
+                ?.let { scope.inserted(id, SavedRecord(it.type, it.version, isUnowned(event.entity))) }
+            val version = event.persister.versionMapping ?: return
             val at = version.versionAttribute.stateArrayPosition
             val from = event.oldState?.get(at)?.toString() ?: return
             val to = event.state[at]?.toString() ?: return

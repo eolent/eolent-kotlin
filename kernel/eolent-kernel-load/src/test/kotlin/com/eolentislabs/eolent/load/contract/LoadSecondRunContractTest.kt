@@ -237,6 +237,34 @@ class LoadSecondRunContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a record that a later row of its batch changed follows its old row`() {
+        val host = host()
+        write("clients", listOf(person(1), person(2)))
+        write("deals", emptyList())
+        run(host, mapping = PEOPLE)
+        write("clients", listOf(person(1, "new-1"), person(2, "new-2")))
+        val (first, second) = listOf(1, 2).map { idOf("Sales.Customer", "oldshop:clients:$it") }
+        host.switches.alsoChanges = { id -> first.takeIf { id == second } }
+
+        val result = run(host, mapping = PEOPLE)
+
+        assertThat(counts(result.entries[0])).containsExactly(2, 0, 2, 0, 0, 0, 0)
+        assertThat(behind(host)).isEmpty()
+    }
+
+    @Test
+    fun `a record that its create gives an owner afterwards has no mark of a missing one`() {
+        val host = host()
+        host.switches.adoptedBy = UUID.randomUUID()
+        write("projects", listOf(old(1, "one")))
+
+        val result = run(host, mapping = PROJECTS)
+
+        assertThat(result.marked).isEmpty()
+        assertThat(marks(host)).isEmpty()
+    }
+
+    @Test
     fun `fields of later are filled in a second pass also in a circle`() {
         val host = host()
         write("clients", listOf(person(1, referrer = 2), person(2, referrer = 1), person(3, referrer = 99)))

@@ -768,7 +768,7 @@ internal class LoadRun(
                         }
                     if (!alone) made?.let(written::add)
                     // Only of an item that is kept.
-                    written.changed(scope.changed)
+                    written.changed(scope.changed, work.known, made)
                 } catch (
                     @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
                 ) {
@@ -797,8 +797,21 @@ internal class LoadRun(
             marks += created.marks
         }
 
-        fun changed(versions: Map<UUID, RecordChange>) {
-            versions.forEach { (id, change) -> changes[id] = RecordChange(changes[id]?.from ?: change.from, change.to) }
+        // The map row of the item's own record was written with its version of now: nothing is left to follow for it,
+        // and what a later row does to it starts from that version.
+        fun changed(
+            versions: Map<UUID, RecordChange>,
+            known: MapRow?,
+            made: Created?,
+        ) {
+            val own = known?.newId ?: made?.map?.newId
+            versions.forEach { (id, change) ->
+                if (id == own) {
+                    changes.remove(id)
+                } else {
+                    changes[id] = RecordChange(changes[id]?.from ?: change.from, change.to)
+                }
+            }
         }
     }
 

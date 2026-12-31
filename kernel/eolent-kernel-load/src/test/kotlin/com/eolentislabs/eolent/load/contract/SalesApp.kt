@@ -204,6 +204,12 @@ class Switches {
     var beforeUpdate: ((UUID) -> Unit)? = null
     var beforeDelete: ((UUID) -> Unit)? = null
 
+    /** Who the create of a project gives it to, in a second save. */
+    var adoptedBy: UUID? = null
+
+    /** The record that the update of another one changes too, or null. */
+    var alsoChanges: ((UUID) -> UUID?)? = null
+
     /** Called inside the delete of a project, after its row is gone from the transaction. */
     var afterDelete: ((UUID) -> Unit)? = null
 }
@@ -283,6 +289,9 @@ open class SalesUseCases(
             customer.note = request.note
             customer.referredById = request.referredById
             customer.sellerId = request.sellerId
+            switches.alsoChanges?.invoke(id)?.let { other ->
+                checkNotNull(em.find(Customer::class.java, other)).invoiceTotal += BigDecimal.ONE
+            }
             audit.recordChange(outbox, "sales", "Customer", AuditKind.UPDATE, id.toString())
         }
     }
@@ -301,12 +310,18 @@ open class SalesUseCases(
             audit.recordChange(outbox, "sales", "Deal", AuditKind.DELETE, id.toString())
         }
 
-    fun createProject(request: CreateProject): UUID =
-        unitOfWork.run { _ ->
-            val id = ids.next()
-            em.persist(Project(id, request.title))
-            id
+    fun createProject(request: CreateProject): UUID {
+        val id =
+            unitOfWork.run { _ ->
+                val id = ids.next()
+                em.persist(Project(id, request.title))
+                id
+            }
+        switches.adoptedBy?.let { owner ->
+            unitOfWork.run { _ -> checkNotNull(em.find(Project::class.java, id)).ownerUserId = owner }
         }
+        return id
+    }
 
     fun updateProject(
         id: UUID,
