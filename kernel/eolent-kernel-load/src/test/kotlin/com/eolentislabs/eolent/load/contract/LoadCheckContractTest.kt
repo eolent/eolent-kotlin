@@ -465,6 +465,23 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a new value of a sum that is not a number is counted apart and not as zero alone`() {
+        val host = host()
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host)
+        val text =
+            CHECKED.replace(
+                """"columns": ["net", "tax"], "target": { "entity": "Sales.Invoice", "field": "total" }""",
+                """"columns": ["id"], "target": { "entity": "Sales.Invoice", "field": "number" }""",
+            )
+
+        // Without "by" the report names no group, so the second line is the count of the unreadable values.
+        assertThat(differences(check(host, text)).filter { it.startsWith("Amounts billed ") })
+            .containsExactly("Amounts billed  1 0 -1 false", "Amounts billed  0 1 1 false")
+    }
+
+    @Test
     fun `rows left out by where are a difference until the check says only`() {
         val host = host()
         write("clients", clients(2))
