@@ -29,11 +29,12 @@ class LoadPlanUniqueTest {
             Triple(0.1, 0.1f, Float::class.java),
             Triple(id.toString().uppercase(), id, UUID::class.java),
             Triple(byteArrayOf(1, 2, 3), byteArrayOf(1, 2, 3), ByteArray::class.java),
-            Triple(" text ", "text", String::class.java),
         ).forEach { (old, held, type) ->
             assertThat(PlanUnique.canonical(old, type)).`as`("$old").isEqualTo(PlanUnique.canonical(held, type))
         }
         assertThat(PlanUnique.canonical("007", String::class.java)).isEqualTo("007")
+        // To an index these are two values.
+        assertThat(PlanUnique.canonical(" text ", String::class.java)).isEqualTo(" text ")
     }
 
     @Test
@@ -70,5 +71,13 @@ class LoadPlanUniqueTest {
             assertThat(rules).containsExactly(declared)
             assertThat(declared in liveOnly).`as`("$indexes").isEqualTo(leftOut)
         }
+    }
+
+    @Test
+    fun `a quoted name of a table keeps its case`() {
+        assertThat(LoadIndexes.tableName("shop.\"SalesTag\"", mysql = false)).isEqualTo("SalesTag")
+        assertThat(LoadIndexes.tableName("SalesTag", mysql = false)).isEqualTo("salestag")
+        assertThat(LoadIndexes.tableName("`SalesTag`", mysql = true)).isEqualTo("SalesTag")
+        assertThat(LoadIndexes.tableName("SalesTag", mysql = true)).isEqualTo("SalesTag")
     }
 }

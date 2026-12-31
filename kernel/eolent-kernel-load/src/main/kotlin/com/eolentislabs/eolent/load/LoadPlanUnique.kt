@@ -47,6 +47,7 @@ private class Rule(
     val types: List<Class<*>>,
     private val ignoreCase: List<Boolean>,
     private val ignoreAccents: List<Boolean>,
+    private val ignoreTrailing: List<Boolean>,
 ) {
     val claimed = LinkedHashMap<String, MutableList<Holder>>()
 
@@ -55,6 +56,7 @@ private class Rule(
         val compared =
             parts.mapIndexed { i, part ->
                 var form = declared.compare(part)
+                if (ignoreTrailing[i]) form = form.trimEnd(' ')
                 if (ignoreAccents[i]) form = MARKS.replace(Normalizer.normalize(form, Normalizer.Form.NFD), "")
                 if (ignoreCase[i]) form.uppercase(Locale.ROOT) else form
             }
@@ -177,6 +179,7 @@ internal class PlanUnique private constructor(
                             types,
                             declaration.fields.map { it in table.ignoreCase },
                             declaration.fields.map { it in table.ignoreAccents },
+                            declaration.fields.map { it in table.ignoreTrailing },
                         )
                     if (held) {
                         records.holders(type, declaration.fields, withDeleted = declaration !in liveOnly) { id, values ->
@@ -214,7 +217,8 @@ internal class PlanUnique private constructor(
             value: Any,
             type: Class<*>,
         ): String {
-            val text = written(value).trim()
+            // Not trimmed: what the run writes is trimmed already, and to an index ' x' and 'x' are two values.
+            val text = written(value)
             return typed(text, type) ?: text
         }
 

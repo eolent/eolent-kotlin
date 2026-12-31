@@ -18,6 +18,8 @@ internal class TableUniques(
     /** The properties whose columns are compared without case, and without accents. */
     val ignoreCase: Set<String>,
     val ignoreAccents: Set<String>,
+    /** The properties whose columns are compared without the spaces at the end. */
+    val ignoreTrailing: Set<String>,
 )
 
 /**
@@ -36,8 +38,8 @@ internal object LoadIndexes {
         connection: Connection,
     ): TableUniques {
         val properties = properties(persister)
-        val table = plain(persister.tableName.substringAfterLast('.'))
         val mysql = connection.metaData.databaseProductName.startsWith("MySQL", ignoreCase = true)
+        val table = tableName(persister.tableName, mysql)
         val collations = if (mysql) collations(connection, table) else emptyMap()
         val schema = if (mysql) null else connection.schema
         val indexes =
@@ -49,6 +51,7 @@ internal object LoadIndexes {
                 .keys
                 .mapNotNull(properties::get)
                 .toSet()
+        val padded = if (mysql) padded(connection, table) else fixedWidth(connection, schema, table)
         return TableUniques(
             indexes.mapNotNull { (columns, deletedLeftOut) ->
                 val named = columns.mapNotNull(properties::get)
@@ -57,6 +60,7 @@ internal object LoadIndexes {
             },
             comparing("_ci"),
             comparing("_ai_ci"),
+            padded.mapNotNull(properties::get).toSet(),
         )
     }
 
@@ -75,6 +79,47 @@ internal object LoadIndexes {
         }
         return leftOut
     }
+
+    /** The name under which the database keeps a table: unquoted, PostgreSQL folds it to lower case. */
+    fun tableName(
+        mapped: String,
+        mysql: Boolean,
+    ): String {
+        val last = mapped.substringAfterLast('.')
+        val name = last.trim('"', '`')
+        return if (mysql || name != last) name else name.lowercase()
+    }
+
+    // MySQL: the columns whose collation pads with spaces when it compares.
+    private fun padded(
+        connection: Connection,
+        table: String,
+    ): List<String> =
+        connection
+            .prepareStatement(
+                "select c.column_name from information_schema.columns c join information_schema.collations o " +
+                    "on o.collation_name = c.collation_name " +
+                    "where c.table_schema = database() and c.table_name = ? and o.pad_attribute = 'PAD SPACE'",
+            ).use { statement ->
+                statement.setString(1, table)
+                statement.executeQuery().use { found ->
+                    buildList { while (found.next()) add(plain(found.getString(1))) }
+                }
+            }
+
+    // PostgreSQL: a column of a fixed width is read back padded, and compared without the padding.
+    private fun fixedWidth(
+        connection: Connection,
+        schema: String?,
+        table: String,
+    ): List<String> =
+        connection.metaData.getColumns(connection.catalog, schema, table, null).use { found ->
+            buildList {
+                while (found.next()) {
+                    if (found.getString("TYPE_NAME") == "bpchar") add(plain(found.getString("COLUMN_NAME")))
+                }
+            }
+        }
 
     // The property of each column that has one of its own.
     private fun properties(persister: AbstractEntityPersister): Map<String, String> =
