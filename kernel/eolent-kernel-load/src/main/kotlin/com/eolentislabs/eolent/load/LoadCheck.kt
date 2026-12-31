@@ -183,6 +183,7 @@ internal class LoadChecker(
         val type = entries.first().writer.recordType
         val property = check.targetBy?.let { name -> type.memberProperties.first { it.name == name } }
         val enumeration = (property?.returnType?.classifier as? kotlin.reflect.KClass<*>)?.java?.isEnum == true
+        // The new side of an enum is the name of its value; the old database often writes it in another case.
         val order: Comparator<String> = if (enumeration) String.CASE_INSENSITIVE_ORDER else naturalOrder()
         val old = TreeMap<String, BigDecimal>(order)
         val now = TreeMap<String, BigDecimal>(order)
@@ -252,6 +253,8 @@ internal class LoadChecker(
         value: Any?,
     ): String = if (check.by.orEmpty().startsWith("month(")) month(plan.timeZone, value) else groupText(value)
 
+    // The old side is its own query of the table (spec section 12.2): the entry's `where` does not apply to it, so that a
+    // condition that leaves out too much shows as a difference. The check's `only` says which old rows it counts.
     private fun old(
         snapshot: LoadSnapshot,
         check: MappingCheck,
