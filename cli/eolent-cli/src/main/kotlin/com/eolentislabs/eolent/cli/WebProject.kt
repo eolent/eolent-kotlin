@@ -25,6 +25,7 @@ private fun putFields(
                 .put("required", field.required)
         if (field.type == FieldType.STRING) node.put("length", field.length)
         if (field.long) node.put("long", true)
+        if (field.numbered) node.put("readOnly", true)
         field.reference?.let { node.put("reference", it) }
         if (field.values.isNotEmpty()) {
             val values = node.putArray("values")
@@ -126,7 +127,7 @@ internal object EntityDefinitions {
         // into the create and edit forms. The API still answers it.
         // The owner's property (--owned) is left out too: the definition's `owner` block below says it, and the screens take
         // it from there.
-        val written = fields.filter { !it.server && !it.owner }
+        val written = fields.filter { (!it.server || it.numbered) && !it.owner }
         putFields(definition, written)
         putGroups(definition, written)
         code.owned?.let { putOwner(definition, it) }
@@ -329,6 +330,7 @@ internal class WebTool(
         val what =
             when {
                 long != null -> "${long.name} is a long text, and the screens of @eolent/web $version would give the list a column of it"
+                fields.any { it.numbered } -> "--number is shown read-only, which the screens of @eolent/web $version do not do"
                 fields.any { it.group != null } -> "group= puts fields into sections of the form, which @eolent/web $version does not do"
                 else -> return null
             }
@@ -546,7 +548,7 @@ internal const val FIRST_PROXY_WEB: String = "0.2.0-alpha.7"
 /** The first @eolent/web with `collection-action`, the button of an action on the whole collection. */
 internal const val FIRST_COLLECTION_ACTION_WEB: String = "0.2.0-alpha.14"
 
-/** The first @eolent/web that keeps a long text out of the list and shows the groups of a definition. */
+/** The first @eolent/web that keeps a long text out of the list, shows the groups of a definition and a read-only field. */
 internal const val FIRST_LONG_TEXT_WEB: String = "0.2.0-alpha.21"
 
 /** The first @eolent/web with `soft-delete`. */

@@ -21,8 +21,11 @@ class Memory{{Entity}}Store : {{Entity}}Store {
 {{/Soft}}
     override fun find(id: UUID): {{Entity}}? = rows.firstOrNull { it.id == id }
 
-    override fun add({{entity}}: {{Entity}}) {
-        rows += {{entity}}
+{{#Numbered}}    private var taken = 0L
+
+{{/Numbered}}    override fun add({{entity}}: {{Entity}}) {
+{{#Numbered}}        {{entity}}.{{numberName}} = (++taken).toString().padStart(6, '0')
+{{/Numbered}}        rows += {{entity}}
     }
 
     override fun update({{entity}}: {{Entity}}) {
