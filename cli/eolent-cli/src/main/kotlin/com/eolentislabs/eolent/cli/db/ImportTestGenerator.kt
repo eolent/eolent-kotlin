@@ -103,19 +103,23 @@ internal class ImportTestGenerator(
             |        private fun read(
             |            path: String,
             |            bearer: String = token,
+            |            vararg values: Any,
             |        ): Pair<Int, Map<*, *>> {
             |            val answer =
             |                client
             |                    .get()
-            |                    .uri(path)
+            |                    .uri(path, *values)
             |                    .header("Authorization", "Bearer ${'$'}bearer")
             |                    .exchange()
             |                    .returnResult(Map::class.java)
             |            return answer.status.value() to assertNotNull(answer.responseBody)
             |        }
             |
-            |        private fun page(path: String): List<Map<*, *>> {
-            |            val (status, body) = read(path)
+            |        private fun page(
+            |            path: String,
+            |            vararg values: Any,
+            |        ): List<Map<*, *>> {
+            |            val (status, body) = read(path, token, *values)
             |            assertEquals(200, status)
             |            return (body["items"] as List<*>).map { it as Map<*, *> }
             |        }
@@ -330,8 +334,10 @@ internal class ImportTestGenerator(
         |
         |        @Test
         |        fun `$entity list is filtered by ${filter.wire}`() {
-        |            val record = page("$path").firstOrNull { it["${filter.wire}"] != null } ?: return
-        |            val found = page("$path?filter[${filter.wire}]=${'$'}{record["${filter.wire}"]}")
+        |            // A comma separates the values of a filter.
+        |            val record = page("$path").firstOrNull { it["${filter.wire}"]?.toString()?.contains(',') == false } ?: return
+        |            // The value goes in as a variable of the address, so that what it holds is encoded.
+        |            val found = page("$path?filter[${filter.wire}]={value}", record["${filter.wire}"]!!)
         |            assertTrue(found.any { it["id"] == record["id"] })
         |            assertTrue(found.all { it["${filter.wire}"] == record["${filter.wire}"] })
         |        }

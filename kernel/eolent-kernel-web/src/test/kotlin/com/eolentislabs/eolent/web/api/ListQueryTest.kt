@@ -95,6 +95,21 @@ class ListQueryTest {
     }
 
     @Test
+    fun `a position too long for a cursor is a 400 for sort, and 500 characters of any script fit`() {
+        val cursors = ListCursors(ListCursors.randomKey(), clock, Duration.ofHours(1))
+        val request = parse()
+        val tenant = UUID.randomUUID()
+        val id = UUID.randomUUID().toString()
+        listOf("\u00E9", "\u4E00", "\uD83D\uDE00").forEach { cursors.encode(listOf(it.repeat(500), id), request, tenant) }
+
+        // A control character takes six bytes, and a text of an imported table has no bound.
+        listOf("\u0001".repeat(500), "x".repeat(5000)).forEach {
+            val refused = assertFailsWith<ValidationException> { cursors.encode(listOf(it, id), request, tenant) }
+            assertEquals(listOf("sort"), refused.items.map { item -> (item.location as ProblemLocation.Parameter).name })
+        }
+    }
+
+    @Test
     fun `a long search does not make a long cursor`() {
         val cursors = ListCursors(ListCursors.randomKey(), clock, Duration.ofHours(1))
         val request = parse("q" to "x".repeat(10_000))
