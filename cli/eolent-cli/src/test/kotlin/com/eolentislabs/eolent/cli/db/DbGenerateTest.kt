@@ -424,14 +424,19 @@ class DbGenerateTest {
     }
 
     @Test
-    fun `a report answered before the question about a shown key generates as it did, and so does one with the question open`() {
+    fun `a report answered before the question about a shown key generates with the key on the server`() {
         answer()
         change { report -> report.tables.forEach { it.key?.shown = null } }
-        assertEquals(0, generate(), output)
-        val order = "modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt"
-        assertTrue("val number" !in read(order), output)
 
-        // What the next import adds to such a report: the question, not answered.
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        assertNoNumber()
+    }
+
+    @Test
+    fun `an open question about a shown key does not stop the generator`() {
+        // What the next import adds to a report that was answered before: the question, not answered.
+        answer()
         change { report ->
             report.tables
                 .single { it.table == "orders" }
@@ -439,7 +444,13 @@ class DbGenerateTest {
                 .shown = ReportShownKey()
         }
 
-        assertEquals(0, generate(), output)
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        assertNoNumber()
+    }
+
+    private fun assertNoNumber() {
+        val order = "modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt"
         assertTrue("val number" !in read(order), output)
     }
 
