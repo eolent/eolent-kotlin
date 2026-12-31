@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.load.contract
 
 import com.eolentislabs.eolent.kernel.access.RecordScopes
+import com.eolentislabs.eolent.kernel.loading.LoadErasure
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.load.FolderLoadSource
@@ -10,6 +11,7 @@ import com.eolentislabs.eolent.load.LoadCheckSum
 import com.eolentislabs.eolent.load.LoadCloseRequest
 import com.eolentislabs.eolent.load.LoadFailedException
 import com.eolentislabs.eolent.load.LoadMapping
+import com.eolentislabs.eolent.load.LoadRecords
 import com.eolentislabs.eolent.load.LoadRefusedException
 import com.eolentislabs.eolent.load.LoadReport
 import com.eolentislabs.eolent.load.LoadRequest
@@ -192,6 +194,59 @@ class LoadCheckContractTest : LoadHarness() {
 
         assertThat(check(host, report = null).verdict).isEqualTo("passed")
         assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("no check")
+    }
+
+    @Test
+    fun `a moment with a space and a zone in the old database has its month`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+        write("bills", listOf(oneBill().also { it["issued"] = "2024-03-05 10:00:00+02:00" }))
+
+        val months = check(host).sums.filter { it.check == "Billed per month" }
+
+        assertThat(months.map { it.group }).containsExactly("2024-03")
+    }
+
+    @Test
+    fun `an erasure makes the next check differ, since the old row is still there`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+        assertThat(check(host).verdict).isEqualTo("passed")
+        val erased =
+            host
+                .sql("select new_id from eolent_load_map where entity = 'Sales.Customer' and legacy_id = 'oldshop:clients:4'") {
+                    host.uuid(it.getObject(1))
+                }.single()
+        inSystem(host) { host.context.getBean(LoadErasure::class.java).forget("Sales.Customer", erased) }
+
+        val report = check(host)
+
+        assertThat(report.verdict).isEqualTo("failed")
+        assertThat(differences(report).filter { it.startsWith("Customers ") }).containsExactly("Customers  25 24 -1 false")
+    }
+
+    @Test
+    fun `the records of a check are read page by page, without the deleted ones`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+        val gone =
+            host
+                .sql("select new_id from eolent_load_map where entity = 'Sales.Customer' and legacy_id = 'oldshop:clients:4'") {
+                    host.uuid(it.getObject(1))
+                }.single()
+        inSystem(host) { host.entities.remove(host.entities.find(Customer::class.java, gone)) }
+        val pages = mutableListOf<List<UUID>>()
+
+        inSystem(host) { LoadRecords(host.entities).pages(Customer::class, 5) { page -> pages += page.map { it.first } } }
+
+        assertThat(pages.map { it.size }).containsExactly(5, 5, 5, 5, 4)
+        assertThat(pages.flatten()).doesNotHaveDuplicates().doesNotContain(gone)
     }
 
     @Test
@@ -386,7 +441,7 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
-    fun `rows that where leaves out are a difference until the check says only`() {
+    fun `rows left out by where are a difference until the check says only`() {
         val host = host()
         write("clients", clients(2))
         write("bills", listOf(oneBill()))

@@ -106,8 +106,9 @@ public class LoadRunner internal constructor(
     /**
      * Compares the old data with the new (section 12) and gives the report. There is no tolerance: the check passes only
      * when every difference of every check, every rejected row and every conflict of the last run is zero or has its line
-     * among the accepted ones. It writes no record. Refused when the mapping does not fit, no run has finished, or the
-     * accepted differences cannot be read.
+     * among the accepted ones. It writes no record of the application and no row of the load map; it notes its verdict
+     * in the state of the load, which `close` reads ([LoadCheckRequest.reportFolder] says when). Refused when the mapping
+     * does not fit, no run has finished, or the accepted differences cannot be read.
      */
     public fun check(request: LoadCheckRequest): LoadReport =
         inTenant(request.tenantId, { build(request.mapping) to LoadAccepted.parse(request.accepted) }) { (plan, accepted) ->
