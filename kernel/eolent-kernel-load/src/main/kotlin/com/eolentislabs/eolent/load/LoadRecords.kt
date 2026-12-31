@@ -98,17 +98,28 @@ internal class LoadRecords(
         }
     }
 
+    /** The class of the values of [property]. */
+    fun propertyType(
+        type: KClass<*>,
+        property: String,
+    ): Class<*> =
+        factory.jpaMetamodel
+            .entity(type.java)
+            .getAttribute(property)
+            .javaType
+
     /** The unique indexes of the table of [type]. */
-    fun uniqueIndexes(type: KClass<*>): List<UniqueIndex> {
-        val persister = persister(type) as? AbstractEntityPersister ?: return emptyList()
+    fun uniques(type: KClass<*>): TableUniques {
+        val persister = persister(type) as? AbstractEntityPersister ?: return TableUniques(emptyList(), emptySet(), emptySet())
         val read = ReturningWork { connection: Connection -> LoadIndexes.read(persister, connection) }
         return em.unwrap(Session::class.java).doReturningWork(read)
     }
 
-    /** The values of [properties] of every record that holds all of them, the deleted ones included. */
+    /** The values of [properties] of every record that holds all of them, with [withDeleted] the deleted ones too. */
     fun holders(
         type: KClass<*>,
         properties: List<String>,
+        withDeleted: Boolean,
         row: (UUID, List<Any>) -> Unit,
     ) {
         val id = checkNotNull(persister(type)).identifierPropertyName
@@ -118,14 +129,17 @@ internal class LoadRecords(
         val present = properties.joinToString(" and ") { "e.$it is not null" }
         var after: UUID? = null
         while (true) {
-            val page =
-                SoftDeleteViews.including(em) {
-                    val next = if (after == null) "" else " and e.$id > :after"
-                    val query =
-                        em.createQuery("select e.$id, $selected from $entity e where $present$next order by e.$id", Array<Any?>::class.java)
-                    after?.let { query.setParameter("after", it) }
-                    query.setMaxResults(PAGE).resultList
-                }
+            fun read(): List<Array<Any?>> {
+                val next = if (after == null) "" else " and e.$id > :after"
+                val query =
+                    em.createQuery(
+                        "select e.$id, $selected from $entity e where $present$next order by e.$id",
+                        Array<Any?>::class.java,
+                    )
+                after?.let { query.setParameter("after", it) }
+                return query.setMaxResults(PAGE).resultList
+            }
+            val page = if (withDeleted) SoftDeleteViews.including(em) { read() } else read()
             page.forEach { found -> row(found[0] as UUID, found.drop(1).map { it!! }) }
             if (page.size < PAGE) return
             after = page.last()[0] as UUID

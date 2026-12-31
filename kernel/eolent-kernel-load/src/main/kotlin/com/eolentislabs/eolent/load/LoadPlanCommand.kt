@@ -178,12 +178,7 @@ internal class LoadLook(
                     val wanted = LegacyIds.short(into[entity to target] ?: target)
                     wanted to made.getValue(entity)[wanted]
                 }
-            var onlyBehind = false
-            val later = references(entry, row) { onlyBehind = true }
-            row.rejection = row.rejection ?: tried(entry, row)
-            if (row.rejection == null && legacyId != null) {
-                unique.claim(values, legacyId)?.let { (code, field) -> row.rejection = LoadRowException(code, field) }
-            }
+            val (later, onlyBehind) = judge(entry, row, unique, values)
             val rejection = row.rejection
             if (rejection != null) {
                 refused += rows
@@ -201,12 +196,34 @@ internal class LoadLook(
         return LoadPlanEntry(entry.entity, entry.mapping.name, counts.read, counts.leftOut, merged, refused, behind)
     }
 
+    // Sets the rejection of the row, and says whether it has one only because a row that it refers to is refused.
+    private fun judge(
+        entry: PlanEntry,
+        row: PreparedRow,
+        unique: PlanUnique,
+        values: List<String?>,
+    ): Pair<List<Waiting>, Boolean> {
+        // A cause that the row has by itself, and a reference to a row that is refused.
+        var otherCause = row.rejection != null
+        var behindRow = false
+        val later = references(entry, row) { refusedOne -> if (refusedOne) behindRow = true else otherCause = true }
+        val own = tried(entry, row)
+        val legacyId = row.legacyId
+        // Only because of that row: nothing else would refuse this one.
+        val onlyBehind = behindRow && !otherCause && own == null && legacyId != null && !unique.taken(values, legacyId)
+        row.rejection = row.rejection ?: own
+        if (row.rejection == null && legacyId != null) {
+            unique.claim(values, legacyId)?.let { (code, field) -> row.rejection = LoadRowException(code, field) }
+        }
+        return later to onlyBehind
+    }
+
     // Rejects a reference that no row would have a record for, and answers those of "later", which are counted when all
     // rows are read: the run fills them after every record is written, so a row further down is found too.
     private fun references(
         entry: PlanEntry,
         row: PreparedRow,
-        referredIsRefused: () -> Unit,
+        missing: (Boolean) -> Unit,
     ): List<Waiting> {
         val later = mutableListOf<Waiting>()
         for ((field, target) in row.references) {
@@ -216,7 +233,7 @@ internal class LoadLook(
             if (field.name in entry.mapping.later) {
                 later += Waiting(entry.entity, field.name, entity, wanted)
             } else {
-                if (row.rejection == null && wanted in refusedRows.getValue(entity)) referredIsRefused()
+                missing(wanted in refusedRows.getValue(entity))
                 row.rejection = row.rejection ?: LoadRowException(Codes.UNKNOWN_VALUE, field.name)
             }
         }

@@ -53,7 +53,18 @@ An agent passes `--confirm` or `--confirm-changes` only with the consent of the 
 
 ## Unique values
 
-`plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected because the row they refer to is. It reads the unique indexes of the tables and `LoadWriter.unique`, where a writer declares what its module checks in code. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.
+`plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected only because the row they refer to is. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.
+
+The rules it knows are the unique indexes of the database over columns of fields that a mapping sets, and the rules that a writer declares for what a module checks in its code:
+
+```kotlin
+LoadWriter(
+    // ...
+    unique = listOf(LoadUniqueRule(listOf("taxNumber"), "Parties.Company.TaxNumberExists") { it.replace(" ", "").uppercase() }),
+)
+```
+
+An index with a condition is read only when the condition is made of "is not null" and "not deleted" (`is_deleted = false`) parts joined by AND; one that leaves deleted records out is compared with the records that are not deleted. Texts are compared as the columns compare them: on MySQL without case, and without accents, where the collation of the column says so.
 
 ## A create can run twice
 
@@ -78,7 +89,7 @@ Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,
 
 - The first run waits for the database: every record is created by the application's own create, one row at a time. A batch is written without a savepoint per row and the load's own tables once per batch, so an invoice of this test application costs about 3 round trips (its create's own statements). A run with nothing changed does not read record by record.
 - Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
-- What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read, and `check` the merged rows of an entity it compares.
+- What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read and, for each unique rule, the values with the rows that hold them, and `check` the merged rows of an entity it compares.
 
 ## Nobody writes during a check
 
