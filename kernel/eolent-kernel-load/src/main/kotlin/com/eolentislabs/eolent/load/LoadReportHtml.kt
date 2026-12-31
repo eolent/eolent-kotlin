@@ -19,7 +19,7 @@ internal object LoadReportHtml {
             "no-owner" to "nobody owns the record",
             "unresolved" to "it refers to something that is not there, so the field is empty",
             "kept" to "it was changed in the new application, which keeps its version",
-            "gone" to "the old row is no longer there; the record was kept",
+            "gone" to "the old row is no longer there, or the entry now leaves it out; the record was kept",
             "deleted" to "the record was deleted in the new application and stays so",
             "erased" to "the record was erased and is not loaded again",
             "not-updatable" to "the old row changed, but this record cannot be changed by a load",
@@ -84,10 +84,11 @@ internal object LoadReportHtml {
             page,
             "Rows",
             listOf("Records", "Old table", "Read", "New", "Updated", "Unchanged", "Kept", "Merged", "Not loaded", "Left out") +
-                listOf("Deleted here", "Erased"),
+                listOf("Deleted here", "Erased", "Old row not there", "Old row left out"),
             report.counts.map { c ->
                 listOf(c.entity, c.table) +
-                    listOf(c.read, c.created, c.updated, c.unchanged, c.kept, c.merged, c.rejected, c.leftOut, c.deleted, c.erased)
+                    listOf(c.read, c.created, c.updated, c.unchanged, c.kept, c.merged, c.rejected, c.leftOut, c.deleted)
+                        .plus(listOf(c.erased, c.goneAbsent, c.goneLeftOut))
                         .map(Int::toString)
             },
         )
