@@ -96,11 +96,12 @@ internal class LoadRecords(
 
     /**
      * Every record of the tenant that is not deleted, a page at a time: the answer of one query is held in memory, and a
-     * load has as many records as the old system had rows. A record is let go after its page. Call it inside a unit of
-     * work.
+     * load has as many records as the old system had rows. The session is cleared after each page, so call it inside a
+     * unit of work that only reads.
      */
     fun pages(
         type: KClass<*>,
+        size: Int = PAGE,
         page: (List<Pair<UUID, Any>>) -> Unit,
     ) {
         val id = checkNotNull(persister(type)).identifierPropertyName
@@ -110,12 +111,12 @@ internal class LoadRecords(
             val next = if (after == null) "" else " where e.$id > :after"
             val query = em.createQuery("select e from $entity e$next order by e.$id", Any::class.java)
             after?.let { query.setParameter("after", it) }
-            val records = query.setMaxResults(PAGE).resultList
+            val records = query.setMaxResults(size).resultList
             if (records.isEmpty()) return
             val found = records.map { (factory.persistenceUnitUtil.getIdentifier(it) as UUID) to it }
             page(found)
-            records.forEach(em::detach)
-            if (records.size < PAGE) return
+            em.clear()
+            if (records.size < size) return
             after = found.last().first
         }
     }

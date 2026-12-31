@@ -116,8 +116,9 @@ public class LoadRunner internal constructor(
     /**
      * Compares the old data with the new (section 12) and gives the report. There is no tolerance: the check passes only
      * when every difference of every check, every rejected row and every conflict of the last run is zero or has its line
-     * among the accepted ones. It writes no record. Refused when the mapping does not fit, no run has finished, or the
-     * accepted differences cannot be read.
+     * among the accepted ones. It writes no record of the application and no row of the load map; it notes its verdict
+     * in the state of the load, which `close` reads ([LoadCheckRequest.reportFolder] says when). Refused when the mapping
+     * does not fit, no run has finished, or the accepted differences cannot be read.
      */
     public fun check(request: LoadCheckRequest): LoadReport =
         inTenant(request.tenantId, { build(request.mapping) to LoadAccepted.parse(request.accepted) }) { (plan, accepted) ->
@@ -328,6 +329,9 @@ internal class LoadRun(
 
     // The keys of the rows each entry read and keeps: what is in the map and not here is gone.
     val seen = HashMap<PlanEntry, HashSet<UUID>>()
+
+    // The keys of the rows each entry read and leaves out: a record that is gone and has one of them still has its old row.
+    val leftOutKeys = HashMap<PlanEntry, HashSet<UUID>>()
     private var confirmed = LoadConfirmation(0, 0)
     private var overwritten = 0
     val merges = LoadMerges(this)
@@ -371,7 +375,7 @@ internal class LoadRun(
             }
             val second = LoadSecondRun(this)
             plan.entries.filter { it.mapping.later.isNotEmpty() }.forEach { second.later(snapshot, it) }
-            val deletedGone = second.gone(confirmed.deleted)
+            val deletedGone = second.gone(confirmed.deleted, results)
             // What the last passes wrote is in the read models too.
             plan.entries
                 .filter { it.mapping.later.isNotEmpty() || deletedGone > 0 }
@@ -417,6 +421,8 @@ internal class LoadRun(
                     it.leftOut,
                     it.deleted,
                     it.erased,
+                    it.goneAbsent,
+                    it.goneLeftOut,
                 )
             }
         val outcome =
@@ -426,15 +432,17 @@ internal class LoadRun(
 
     /**
      * The rows of the entry that it keeps, prepared, each with how many rows have its key; rows with one key follow each
-     * other. With [counted] the rows read and left out are counted there.
+     * other. With [counted] the rows read and left out are counted there;
+     * [leftOut] gets the map keys of the rows left out.
      */
     fun readRows(
         snapshot: LoadSnapshot,
         entry: PlanEntry,
         counted: LoadEntryResult?,
+        leftOut: MutableSet<UUID>? = null,
         block: (PreparedRow, Int) -> Unit,
     ) {
-        rowsOf(snapshot, plan, request.mapping.source, entry, users, counted) { row, rows ->
+        rowsOf(snapshot, plan, request.mapping.source, entry, users, counted, leftOut) { row, rows ->
             stopIfInterrupted()
             block(row, rows)
         }
@@ -447,7 +455,8 @@ internal class LoadRun(
     ) {
         val batch = mutableListOf<PreparedRow>()
         val keys = seen.getOrPut(entry) { HashSet() }
-        readRows(snapshot, entry, result) { row, rows ->
+        val leftOut = leftOutKeys.getOrPut(entry) { HashSet() }
+        readRows(snapshot, entry, result, leftOut) { row, rows ->
             notice(entry, row)
             row.legacyKey?.let { keys.add(LegacyIds.shortOfKey(it)) }
             // Written after the rows of the entity, when its survivor has its record.
@@ -936,7 +945,8 @@ internal class LoadRun(
 
 /**
  * The rows of an entry that it keeps, prepared, each with how many rows have its key; rows with one key follow each
- * other. With [counted] the rows read and left out are counted there.
+ * other. With [counted] the rows read and left out are counted there; [leftOut] gets the short map keys of the rows left
+ * out.
  */
 internal fun rowsOf(
     snapshot: LoadSnapshot,
@@ -945,6 +955,7 @@ internal fun rowsOf(
     entry: PlanEntry,
     users: Map<String, UUID?>,
     counted: LoadEntryResult?,
+    leftOut: MutableSet<UUID>? = null,
     block: (PreparedRow, Int) -> Unit,
 ) {
     var previous: PreparedRow? = null
@@ -953,6 +964,7 @@ internal fun rowsOf(
         counted?.let { it.read++ }
         if (!LoadValues.keeps(entry, values)) {
             counted?.let { it.leftOut++ }
+            leftOut?.let { keys -> shortKey(source, entry, values)?.let(keys::add) }
             return@read
         }
         val prepared = LoadValues.prepare(plan, source, entry, values, users)
@@ -966,6 +978,27 @@ internal fun rowsOf(
     }
     previous?.let { block(it, rows) }
 }
+
+// The short key of a row in the load map; null when the row has no usable key, so that no record was made from it.
+private fun shortKey(
+    source: String,
+    entry: PlanEntry,
+    values: List<Any?>,
+): UUID? =
+    try {
+        LoadValues.key(values.take(entry.read.keyLength))?.let {
+            LegacyIds.short(LegacyIds.of(source, entry.mapping.name, it).value)
+        }
+    } catch (
+        @Suppress("SwallowedException") unusable: LoadRowException,
+    ) {
+        null
+    } catch (
+        // A type that cannot be a key: a row that is left out stops nothing.
+        @Suppress("SwallowedException") unusable: LoadRefusedException,
+    ) {
+        null
+    }
 
 internal fun bind(
     entry: PlanEntry,

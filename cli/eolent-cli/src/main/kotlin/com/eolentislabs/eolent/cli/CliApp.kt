@@ -522,7 +522,6 @@ internal data class Args(
                 "--secret",
                 "--timeout",
                 "--source",
-                "--describe",
             )
 
         fun parse(words: List<String>): Args {

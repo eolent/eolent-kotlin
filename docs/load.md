@@ -6,7 +6,7 @@ The load is a program of its own, the Gradle project `loader/`, on the applicati
 
 ## Start
 
-1. Describe the old database: `eolent db import` writes `import/<Module>.import.json` where the command line has it; without a report, write a description file that names tables, entities and columns.
+1. Describe the old database: `eolent db import` writes `import/<Module>.import.json` where the command line has it; without a report, write a description file that names tables, entities and columns. `load add` refuses `--describe` where there is a report.
 2. `eolent load add [--source <name>] [--describe <names.json>]` makes `loader/`, `load/mapping.json` and the load key in `load/load-key.env`.
 3. Read `load/gaps.md`: every table, column and required field the command could not fill in. Finish the mapping by hand; add the writers that are missing to `loader/.../LoadWriters.kt`.
 
@@ -41,11 +41,11 @@ A MySQL source needs the MySQL driver, which no Eolent artifact brings: add `run
 |---|---|
 | `eolent load plan` | Reads and transforms everything, writes nothing, and says what would be rejected, marked, merged and left out, which entities have no `"import"` in their manifest, and whether the source user can write. |
 | `eolent load duplicates` | Writes `load/merge.csv`: groups of duplicates by the mapping's `merge` rules. A person confirms them in the file. |
-| `eolent load run` | Loads. `--overwrite <Module.Entity>` and `--delete-gone` change or delete what a second run would otherwise keep; without a terminal they also need `--confirm-changes`. |
-| `eolent load check` | Compares old and new, and writes `load/report/report.html` and `report.json`. A difference fails until it is accepted in `load/accepted.json` with its amount and a reason. |
+| `eolent load run` | Loads. `--overwrite <Module.Entity>` and `--delete-gone` change or delete what a second run would otherwise keep; without a terminal they also need `--confirm-changes`. A record is gone when no old row that the mapping reads and keeps has its key: a row that `where` now leaves out counts too, so check the list of `gone` records of a run before you add `--delete-gone`, above all after you narrowed a `where`. The confirmation and the report count the two cases apart: an old row that is no longer there, and one that is there but left out. |
+| `eolent load check` | Compares old and new, and writes `load/report/report.html` and `report.json`. A difference fails until it is accepted in `load/accepted.json` with its amount and a reason. The old side of a check reads its table itself: an entry's `where` does not apply to it, so say with the check's `only` which old rows it counts. |
 | `eolent load close` | Ends the load after a passed check; asks for a yes, or `--confirm`. A later run needs `--reopen`. |
 
-Each takes `--json`; `--dry-run` writes nothing (`run --dry-run` is a plan; a dry check does not count for a close). The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
+Each takes `--json`; `--dry-run` writes nothing, with one exception: a `check --dry-run` that fails takes the pass of an earlier check away. (`run --dry-run` is a plan; a dry check does not count for a close.) The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
 
 A run that stops goes on when it is started again. When a commit fails and the database did not say that it refused it (a lost connection, a server that shuts down), the load does not write that batch again, because it may have arrived: the run stops, and the next one finds what did.
 
@@ -74,7 +74,7 @@ Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,
 
 - The first run waits for the database: every record is created by the application's own create, one row at a time. A batch is written without a savepoint per row and the load's own tables once per batch, so an invoice of this test application costs about 3 round trips (its create's own statements). A run with nothing changed does not read record by record.
 - Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
-- What does grow: `duplicates` keeps the rows of the entities that have a merge rule, and the report and `check` keep the rows that were marked or rejected.
+- What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read, and `check` the merged rows of an entity it compares.
 
 ## Nobody writes during a check
 

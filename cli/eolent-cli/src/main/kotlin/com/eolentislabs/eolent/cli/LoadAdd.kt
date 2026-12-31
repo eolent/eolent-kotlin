@@ -76,6 +76,13 @@ internal class LoadAdd(
             }
         val described =
             args.option("describe")?.let { OldDatabase.ofDescription(mapper.readTree(Files.readString(workingDirectory.resolve(it)))) }
+        // With reports the mapping is made from them: a description given here would be dropped without a word.
+        if (reports.isNotEmpty() && args.option("describe") != null) {
+            throw IOException(
+                "import/ holds the reports of `eolent db import`, which the mapping is made from: --describe is only for " +
+                    "an application without them. Give the file to `eolent db import --describe`, or leave it out.",
+            )
+        }
         return if (reports.isNotEmpty()) {
             reports.map { OldDatabase.ofReport(mapper.readTree(Files.readString(it))) } to false
         } else {

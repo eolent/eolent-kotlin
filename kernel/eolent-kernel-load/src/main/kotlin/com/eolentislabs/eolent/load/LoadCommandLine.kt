@@ -21,6 +21,8 @@ public class LoadTerminal(
     public val interactive: Boolean = System.console()?.isTerminal == true,
     /** Reads an environment variable. */
     public val variable: (String) -> String? = System::getenv,
+    /** Where a question goes when the answer is JSON, so that [output] holds the answer only. */
+    public val questions: Appendable = System.err,
 )
 
 private class Command(
@@ -95,7 +97,7 @@ public object LoadCommandLine {
                 if (command.asJson) {
                     json(command, answer.ok, "result", answer.result)
                 } else {
-                    answer.text.trimEnd() + if (command.dryRun) "\nDry run: nothing was changed." else ""
+                    answer.text.trimEnd() + dryRunNote(command, answer.ok)
                 },
             )
             if (answer.ok) DONE else NOT_DONE
@@ -107,6 +109,17 @@ public object LoadCommandLine {
             failed(command, terminal, file)
         }
     }
+
+    // A failed check takes a pass away, dry run or not.
+    private fun dryRunNote(
+        command: Command,
+        ok: Boolean,
+    ): String =
+        when {
+            !command.dryRun -> ""
+            command.name == "check" && !ok -> "\nDry run: no report was written, and a pass of an earlier check no longer counts."
+            else -> "\nDry run: nothing was changed."
+        }
 
     private fun failed(
         command: Command,
@@ -251,7 +264,7 @@ public object LoadCommandLine {
                             confirmed(
                                 "confirm-changes" in command.flags,
                                 "The run would overwrite ${counts.overwritten} records that were changed in the application " +
-                                    "and delete ${counts.deleted}.",
+                                    "and delete ${counts.deleted}${counts.cases()}.",
                             )
                         },
                     ),
@@ -306,14 +319,15 @@ public object LoadCommandLine {
             what: String,
         ): Boolean {
             if (given) return true
+            val asked = if (command.asJson) terminal.questions else terminal.output
             if (!terminal.interactive) {
-                terminal.line(
+                asked.append(
                     "$what There is no terminal to ask at: pass the option that confirms it, and only with the consent of " +
-                        "the owner of the data.",
+                        "the owner of the data.\n",
                 )
                 return false
             }
-            terminal.output.append("$what Type yes to go on: ")
+            asked.append("$what Type yes to go on: ")
             return terminal.input()?.trim() == "yes"
         }
     }
