@@ -146,7 +146,7 @@ public object LoadCommandLine {
     }
 
     /**
-     * What a load program says when it cannot start, before any command runs: the message of the first cause of an error
+     * What a load program says when it cannot start, before any command runs: the message of the root cause of an error
      * about the program's settings and registrations; of any other, such as one of the database, only its type, the
      * database's code and what to do. Where it was thrown only with `--verbose`, without any message.
      */
@@ -155,14 +155,7 @@ public object LoadCommandLine {
         args: Array<String>,
         terminal: LoadTerminal = LoadTerminal(),
     ): Int {
-        val first = LoadStopped.causes(failure).last()
-        val error =
-            "The load program could not start: " +
-                if (LoadStopped.isOfSetup(failure)) {
-                    first.message ?: first.javaClass.simpleName
-                } else {
-                    LoadStopped.describe(failure)
-                }
+        val error = "The load program could not start: " + LoadStopped.start(failure)
         val trace = if ("--verbose" in args) LoadStopped.trace(failure) else null
         terminal.line(
             if ("--json" in args) {

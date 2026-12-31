@@ -7,8 +7,10 @@ import org.springframework.boot.context.properties.bind.BindException
 import org.springframework.boot.context.properties.bind.validation.BindValidationException
 import org.springframework.dao.DataAccessException
 import org.springframework.util.PlaceholderResolutionException
-import java.io.IOException
+import org.springframework.validation.FieldError
+import java.io.FileNotFoundException
 import java.net.SocketException
+import java.nio.file.FileSystemException
 import java.sql.SQLException
 
 /**
@@ -17,8 +19,8 @@ import java.sql.SQLException
  */
 internal object LoadStopped {
     private const val MIGRATIONS =
-        "A database lacks a table or column that the load needs: apply the application's migrations to its database, and " +
-            "check that the mapping names columns that the old data has."
+        "A database lacks a table or column that the load needs: apply the application's migrations to its database " +
+            "(`eolent migrations apply`), and check that the mapping names columns that the old data has."
     private const val LOGIN =
         "A database refuses the login: check the user and the password of the application's database or of the old data " +
             "(EOLENT_LOAD_SOURCE)."
@@ -70,6 +72,12 @@ internal object LoadStopped {
         val name =
             failure.javaClass.simpleName + state?.let { " $it" }.orEmpty() +
                 (failure as? EolentException)?.let { " " + it.type.code }.orEmpty()
+        // A missing registration names types of the program only.
+        val missing = chain.filterIsInstance<NoSuchBeanDefinitionException>().firstOrNull()
+        if (database == null && missing != null) {
+            return "$name.\n${missing.message}\n" +
+                "The load program lacks a registration that the host has: add it to the load project."
+        }
         val advice =
             NUMBERS[database?.errorCode]
                 ?: STATES[state]
@@ -79,38 +87,59 @@ internal object LoadStopped {
     }
 
     /**
-     * Whether the failure of a start is known to be about the program's settings and registrations, whose message holds
-     * no value of a record. Any other, and one with a database behind it, can repeat one: Hibernate names the key of a
-     * record in an [IllegalStateException], a number that cannot be read is named in an [IllegalArgumentException].
+     * What a start that failed says: of a failure that is known to be about the setup, what its root cause says; of a
+     * setting that cannot be bound, its name and never its value; of any other, what [describe] says.
+     */
+    fun start(failure: Throwable): String =
+        when {
+            !isOfSetup(failure) -> unbound(failure) ?: describe(failure)
+            else -> said(causes(failure).last())
+        }
+
+    /**
+     * Whether the message of the failure's root cause is known to hold no value: the root is judged by its own type,
+     * whatever wraps it. Hibernate names the key of a record in an [IllegalStateException], a number that cannot be
+     * read is named in an [IllegalArgumentException], a binding that does not validate lists the rejected values, and
+     * a check of a setting can repeat what was set.
      */
     fun isOfSetup(failure: Throwable): Boolean {
         val chain = causes(failure)
         if (chain.any { it is SQLException || it is DataAccessException || it is PersistenceException }) return false
-        // A property that cannot be bound, whatever says why.
-        if (chain.any { it is BindException }) return true
-        return when (val first = chain.last()) {
-            is LoadRefusedException, is IOException, is NoSuchBeanDefinitionException,
-            is PlaceholderResolutionException, is BindValidationException,
+        return when (val root = chain.last()) {
+            is LoadRefusedException, is FileSystemException, is FileNotFoundException,
+            is NoSuchBeanDefinitionException, is PlaceholderResolutionException,
             -> true
 
-            is IllegalStateException, is IllegalArgumentException -> isSaidByTheSetup(first)
+            // With no cause it names the property and the type that it was to be.
+            is BindException -> root.cause == null
+
+            is IllegalStateException, is IllegalArgumentException -> root.message?.startsWith("Set ") == true
 
             else -> false
         }
     }
 
-    // A program's own "Set ..." messages, and the checks of the platform's configuration.
-    private fun isSaidByTheSetup(failure: Throwable): Boolean {
-        val thrownBy =
-            failure.stackTrace
-                .firstOrNull()
-                ?.className
-                .orEmpty()
-        return failure.message?.startsWith("Set ") == true ||
-            (thrownBy.startsWith(PLATFORM) && "Configuration" in thrownBy)
-    }
+    // The message of a placeholder holds the whole text around it, which can hold a password.
+    private fun said(root: Throwable): String =
+        if (root is PlaceholderResolutionException) {
+            "Could not resolve the placeholder '${root.placeholder}'."
+        } else {
+            root.message ?: root.javaClass.simpleName
+        }
 
-    private const val PLATFORM = "com.eolentislabs.eolent."
+    private fun unbound(failure: Throwable): String? {
+        val chain = causes(failure)
+        val bind = chain.filterIsInstance<BindException>().lastOrNull() ?: return null
+        val fields =
+            chain
+                .filterIsInstance<BindValidationException>()
+                .flatMap { it.validationErrors.allErrors }
+                .filterIsInstance<FieldError>()
+                .map { it.field }
+                .distinct()
+        return "${failure.javaClass.simpleName}.\nThe settings under '${bind.name}' could not be bound" +
+            (if (fields.isEmpty()) "" else " (${fields.joinToString()})") + ": check their values."
+    }
 
     /** Where it and every cause were thrown: types and stacks, never a message, which can repeat a value. */
     fun trace(failure: Throwable): String =
