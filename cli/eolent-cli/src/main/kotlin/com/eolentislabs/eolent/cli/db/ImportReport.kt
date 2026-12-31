@@ -56,6 +56,10 @@ internal class ReportEntity(
     var writing: ReportWriting = ReportWriting(),
     var delete: Boolean = false,
     var displayField: String? = null,
+    /** What the list can be sorted by besides the order of the key, `createdAt` and `updatedAt` among them: the owner's to change. */
+    var sortBy: List<String>? = null,
+    /** The properties the list can be filtered by besides `id`: the owner's to change. */
+    var filterBy: List<String>? = null,
     var note: String? = null,
 ) {
     fun allTables(): List<String> = listOf(root) + requiredParts + optionalParts.map { it.table }
@@ -97,6 +101,8 @@ internal class ReportTable(
     var triggers: List<String>? = null,
     var checks: List<String>? = null,
     var unique: List<List<String>>? = null,
+    /** The columns that lead an index. */
+    var indexed: List<String>? = null,
     var columns: MutableList<ReportColumn> = mutableListOf(),
 )
 

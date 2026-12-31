@@ -25,6 +25,8 @@ internal data class PlanInput(
  */
 @Suppress("TooManyFunctions", "LargeClass") // The rules as eolent-dotnet has them, so that a change of one is found in the same place.
 internal object ImportPlanner {
+    // The uses of a column that the API shows as a value of the record.
+    private val SHOWN = setOf("field", "readOnly")
     private val NEXTVAL = Regex("""nextval\('([^']+)'""")
     private const val IDENTIFIER = AdoptionMarks.IDENTIFIER
     private const val VERSION = AdoptionMarks.VERSION
@@ -190,7 +192,10 @@ internal object ImportPlanner {
             entry.adoption = adoption(schema, table, table.name in parents, report.module)
         }
 
-        report.entities.forEach { it.displayField = displayField(report, it) }
+        report.entities.forEach { entity ->
+            entity.displayField = displayField(report, entity)
+            lists(report, entity)
+        }
         return report
     }
 
@@ -211,6 +216,7 @@ internal object ImportPlanner {
                 engine = table.engine,
                 triggers = table.triggers.takeIf { it.isNotEmpty() }?.toList(),
                 checks = table.checks.takeIf { it.isNotEmpty() }?.map { it.definition },
+                indexed = table.leadingColumns.sorted().takeIf { it.isNotEmpty() },
                 unique = uniques.takeIf { it.isNotEmpty() },
             )
         val reason =
@@ -655,6 +661,57 @@ internal object ImportPlanner {
         return maintained?.let { "reuse:" + it.name } ?: "add"
     }
 
+    // What the lists sort and filter by until the owner says otherwise: what a row is named by and when it was made; the
+    // references and the codes.
+    private fun lists(
+        report: ImportReport,
+        entity: ReportEntity,
+    ) {
+        val required = (listOf(entity.root) + entity.requiredParts).flatMap { report.table(it)?.columns.orEmpty() }
+        val all = required + entity.optionalParts.flatMap { report.table(it.table)?.columns.orEmpty() }
+        val sort =
+            required
+                .filter { !it.nullable && it.use in SHOWN && it.property == entity.displayField && it.codes == null }
+                .mapNotNull { it.property }
+                .toMutableList()
+        if (required.any { !it.nullable && it.timestamp?.role == "createdAt" }) sort += "createdAt"
+        entity.sortBy = sort
+        entity.filterBy =
+            all
+                .filter { (it.use == "reference" && !unreachable(it, report.entities)) || (it.codes != null && it.use in SHOWN) }
+                .mapNotNull { it.property }
+    }
+
+    // Whether [column] refers to a table of this module that no entity covers: the module has no property for it.
+    private fun unreachable(
+        column: ReportColumn,
+        entities: List<ReportEntity>,
+    ): Boolean = column.references?.let { to -> to.module == null && entities.none { to.table in it.allTables() } } == true
+
+    // Said by the import, so that --generate does not stop on it: a reference to a table without an entity is either no
+    // property of the module, or the report has already left its column out as one to a table that is not imported.
+    private fun unreachableFilters(report: ImportReport): List<String> {
+        val entities = report.usable()
+        return entities.flatMap { entity ->
+            val columns = entity.allTables().flatMap { report.table(it)?.columns.orEmpty() }
+            entity.filterBy
+                .orEmpty()
+                .filter { name ->
+                    columns.any { it.property == name && unreachable(it, entities) } ||
+                        columns.any { it.use == "skip" && it.reason?.startsWith("foreign key to ") == true && named(it) == name }
+                }.map { "${entity.name}: filterBy names $it, which refers to a table without an entity: take it out" }
+        }
+    }
+
+    // The property a reference column that was left out would have had.
+    private fun named(column: ReportColumn): String = Naming.camel(Naming.words(column.column))
+
+    private fun pickList(
+        previous: List<String>?,
+        auto: List<String>?,
+        now: List<String>?,
+    ): List<String>? = if (previous == null || previous == auto) now else previous
+
     fun displayField(
         report: ImportReport,
         entity: ReportEntity,
@@ -704,7 +761,10 @@ internal object ImportPlanner {
                     entity.plural = table.plural ?: table.entity?.let(Naming::plural) ?: entity.plural
                 }
         }
-        report.entities.forEach { it.displayField = displayField(report, it) }
+        report.entities.forEach { entity ->
+            entity.displayField = displayField(report, entity)
+            lists(report, entity)
+        }
     }
 
     // A names file of `load add` writes <Module>.<table> where two modules have a table of one name. Null for another
@@ -985,6 +1045,8 @@ internal object ImportPlanner {
                 entity.name = pick(entity.name, proposed.name, described.name)
                 entity.plural = pick(entity.plural, proposed.plural, described.plural)
                 entity.displayField = pick(entity.displayField, proposed.displayField, described.displayField)
+                entity.sortBy = pickList(entity.sortBy, proposed.sortBy, described.sortBy)
+                entity.filterBy = pickList(entity.filterBy, proposed.filterBy, described.filterBy)
                 entity.optionalParts.forEach { part ->
                     val before = described.optionalParts.find { it.table == part.table }
                     part.chosenBy = part.chosenBy ?: before?.chosenBy
@@ -1037,6 +1099,7 @@ internal object ImportPlanner {
         problems += entityProblems(report)
         problems += keyCycles(report, auto, schema)
         problems += hiddenRows(report, schema)
+        problems += unreachableFilters(report)
         notes(report, schema)
         problems +=
             report.entities

@@ -150,6 +150,18 @@ internal object ToolSpecs {
                                         "that names a row; the --field form server.",
                                     "boolean",
                                 ),
+                            "sortable" to
+                                optional(
+                                    "True: the list can be sorted by the field, with an index. Required fields only; not a " +
+                                        "text or a secret; the --sortable option.",
+                                    "boolean",
+                                ),
+                            "filterable" to
+                                optional(
+                                    "True: the list can be filtered by the field, with an index. Not a text or a secret; a " +
+                                        "reference is filterable without it; the --filterable option.",
+                                    "boolean",
+                                ),
                         ),
                     "required" to listOf("name", "type"),
                 ),

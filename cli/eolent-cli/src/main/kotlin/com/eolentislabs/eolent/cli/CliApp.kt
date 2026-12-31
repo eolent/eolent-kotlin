@@ -291,13 +291,13 @@ class CliApp internal constructor(
                          --tenancy single (the default) makes the application of one organisation: one built-in
                          tenant, no tenants module and no host operators; multi makes a platform for many tenants.
 
-              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--ui] [--import|--no-import] [operations]
+              module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--number <Field>] [--ui] [--owned person|department] [--import|--no-import] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--number <Field>] [--ui] [--owned person|department] [--import|--no-import] [operations]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
-                         A field is name:type[:required|:server|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
+                         A field is name:type[:required|:server|:sortable|:filterable|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
                          :group=Title], type one of string, text (long text: 20000 characters, or a length up to 40000, a
                          textarea, not in the items of a list, never the name of a row), int, long, decimal, bool, date, datetime, guid, secret (a value that is
                          written and never read back; its name ends in Password, Secret, Token, ApiKey or PrivateKey,
@@ -328,6 +328,13 @@ class CliApp internal constructor(
                          application's own code. For the screens of an entity made before the web project, run the
                          same entity add again with --ui: a file that is already the same is skipped, and a file changed by
                          hand stops the command before it writes anything.
+                         A list is read newest first; it sorts by createdAt and by the field that names a row, and filters
+                         by id, each reference and each field of values. sortable (or --sortable <field>) adds a sort by a
+                         required field that is no bool, guid, secret or long text, and filterable (or --filterable
+                         <field>) a filter: a date, time or number takes gte, gt, lte and lt too. Each gets an index,
+                         so a text of more than 500 characters is neither.
+                         q finds a part of the name of a row and composes with both; no index serves it, so it reads the
+                         tenant's rows.
                          server (or --server <field>, repeatable) marks a field only the module writes (a status, a
                          supplier's reference, the last error): in the answer, in no request, sample body or form; a new
                          row starts at its default. --key <field> is the natural key the other side names a row by (a
@@ -511,6 +518,8 @@ internal data class Args(
                 "--key",
                 "--key-within",
                 "--server",
+                "--sortable",
+                "--filterable",
                 "--request",
                 "--response",
                 "--owned",

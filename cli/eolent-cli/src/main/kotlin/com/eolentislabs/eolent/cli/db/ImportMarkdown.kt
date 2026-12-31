@@ -24,6 +24,7 @@ internal object ImportMarkdown {
             if (!forLoad) {
                 unreachable(report)
                 entities(report)
+                lists(report)
             }
             tables(report, forLoad)
             if (!forLoad) {
@@ -112,6 +113,49 @@ internal object ImportMarkdown {
         }
         line()
     }
+
+    private fun StringBuilder.lists(report: ImportReport) {
+        line("## Lists")
+        line()
+        line(
+            "What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, " +
+                "`createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.",
+        )
+        line()
+        line("| Entity | Sorted by | Filtered by |")
+        line("|---|---|---|")
+        report.entities.forEach {
+            line("| ${it.name} | ${cell(it.sortBy.orEmpty().joinToString())} | ${cell(it.filterBy.orEmpty().joinToString())} |")
+        }
+        val unindexed = unindexed(report)
+        if (unindexed.isNotEmpty()) {
+            line()
+            line(
+                "No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent " +
+                    "adds no index to a table of another application; add one yourself where the table is large:",
+            )
+            line()
+            unindexed.forEach { line("- $it") }
+        }
+        line()
+    }
+
+    // The columns behind sortBy and filterBy that no index starts with: of each name, the first such column.
+    private fun unindexed(report: ImportReport): List<String> =
+        report.entities
+            .flatMap { entity ->
+                val tables = listOf(entity.root) + entity.requiredParts + entity.optionalParts.map { it.table }
+                (entity.sortBy.orEmpty() + entity.filterBy.orEmpty()).flatMap { name ->
+                    tables
+                        .mapNotNull { report.table(it) }
+                        .flatMap { table ->
+                            table.columns
+                                .filter { it.property == name || it.timestamp?.role == name }
+                                .filter { table.indexed?.contains(it.column) != true }
+                                .map { "${table.table}.${it.column} (${entity.name})" }
+                        }.take(1)
+                }
+            }.distinct()
 
     private fun StringBuilder.tables(
         report: ImportReport,

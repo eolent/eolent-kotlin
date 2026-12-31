@@ -12,6 +12,9 @@ import java.util.Locale
 import kotlin.io.path.name
 import kotlin.io.path.readText
 
+// The shortest naming field that takes the names of the generated test of a paged search.
+private const val PAGED_NAME = 6
+
 /** The application in the current folder, from the eolent.json that `eolent new` wrote. */
 internal data class Application(
     val root: Path,
@@ -381,7 +384,7 @@ internal class EntityAdd(
 
     // The fields with --server, --owned and --number applied, and the key; or the problem of the first step that failed.
     private fun fieldsAndKey(): EntityKeys.Read {
-        val parsed = fields()
+        val parsed = queriedFields()
         val ownedProblem = if (parsed.second == null) ownedProblem(parsed.first) else null
         val read =
             when {
@@ -506,18 +509,20 @@ internal class EntityAdd(
             ReferenceTests(ReferredEntity(entity, plural, fields, code.key?.field?.name, owned), module.pkg, operations.create) {
                 DefinitionReader.referred(module, manifest, it)
             }
+        val list = ListSpec(fields, code.name, code.key, lookup)
         val values =
             module.values() + names(module, entity, plural, code.route) + code.values() + operations.values() + tests.values() +
                 KeyErrors.values(
                     module,
                     plural,
                     code.key,
-                ) + Lookups.values(rows) + ("PositionSize" to "${code.name.positionSize(lookup)}") +
+                ) + Lookups.values(rows) +
+                list.values(tableOf(module, entity)) +
                 deletedValues(operations.softDelete) +
                 ownedValues(module, plural, tests) + listItemValues(entity, fields, operations.softDelete)
         val isolation = Isolation.flags(isolationSeeded, operations)
         val lookupIsolation = setOfNotNull("LookupIsolation".takeIf { lookup && "Isolation" in isolation })
-        plan.template("entity", TemplateEngine(values, flags(code, fields) + tests.flags() + isolation + lookupIsolation))
+        plan.template("entity", TemplateEngine(values, flags(code, fields) + list.flags() + tests.flags() + isolation + lookupIsolation))
         Manifests.addEntity(manifest, module, entity, plural, code.route, operations, code.secrets.map { it.name }, owned)
         val keyTaken = code.key?.takeIf { operations.create || operations.update }?.let { KeyErrors(module, entity, plural, it) }
         keyTaken?.let { Manifests.addError(manifest, it.code, it.description) }
@@ -641,6 +646,13 @@ internal class EntityAdd(
         return fixed + ("TestCreateBody" to body.joinToString())
     }
 
+    // The fields, marked with what --sortable and --filterable name.
+    private fun queriedFields(): Pair<List<EntityField>, String?> {
+        val (read, problem) = fields()
+        if (problem != null) return read to problem
+        return FieldQueries.markQueried(read, args.options("sortable"), args.options("filterable"))
+    }
+
     /** The fields of `--field`, or a lookup's own (`--lookup`, which takes no `--field`; `--row` needs it). */
     private fun fields(): Pair<List<EntityField>, String?> =
         when {
@@ -668,9 +680,13 @@ internal class EntityAdd(
         fields: List<EntityField>,
     ): Set<String> {
         val references = code.references.isNotEmpty()
-        return keyFlags(code) + ownedFlags() + code.name.flags(lookup, operations.create) +
+        val paged =
+            operations.create && !lookup && code.key == null && code.name.free && (code.name.text?.length ?: 0) >= PAGED_NAME
+        return keyFlags(code) + ownedFlags() + code.name.flags(operations.create) +
             setOfNotNull(
                 "Lookup".takeIf { lookup },
+                // The generated test names three rows alike and reads them a page at a time.
+                "PagedSearch".takeIf { paged },
                 "Secrets".takeIf { code.secrets.isNotEmpty() },
                 // The controller declares a class of its own that needs the types of the fields.
                 "OwnTypes".takeIf { code.secrets.isNotEmpty() || fields.any { it.long } },
@@ -684,12 +700,11 @@ internal class EntityAdd(
                 "CreateDefault".takeIf { code.clientFields.any { it.default != null } && operations.create },
                 // Also set by RowName, for an entity whose test searches.
                 "AssertTrue".takeIf {
-                    (code.clientValueFields.isNotEmpty() || code.key != null) && (operations.create || operations.update)
+                    paged || ((code.clientValueFields.isNotEmpty() || code.key != null) && (operations.create || operations.update))
                 },
                 "Remove".takeIf { code.key != null || operations.delete },
                 "RemoveHard".takeIf { (code.key != null || operations.delete) && !operations.softDelete },
                 "RemoveSoft".takeIf { (code.key != null || operations.delete) && operations.softDelete },
-                "DisplayIndexed".takeIf { code.displayIndexed },
                 "Numbered".takeIf { code.numberField != null },
             ) + operations.flags()
     }
@@ -770,7 +785,7 @@ internal class EntityAdd(
             steps = plan.steps + imported.steps + steps,
             error = error,
             next =
-                next + ui,
+                next + ui + tool.next,
         )
     }
 

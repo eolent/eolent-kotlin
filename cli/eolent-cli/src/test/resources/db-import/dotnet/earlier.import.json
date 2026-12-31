@@ -44,7 +44,12 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "fullName"
+      "displayField": "fullName",
+      "sortBy": [
+        "fullName",
+        "createdAt"
+      ],
+      "filterBy": []
     },
     {
       "name": "Order",
@@ -58,7 +63,12 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": null
+      "displayField": null,
+      "sortBy": [],
+      "filterBy": [
+        "customerId",
+        "status"
+      ]
     },
     {
       "name": "PartyCompany",
@@ -75,6 +85,12 @@
       },
       "delete": false,
       "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "kind"
+      ],
       "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
     },
     {
@@ -92,6 +108,12 @@
       },
       "delete": false,
       "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "kind"
+      ],
       "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
     },
     {
@@ -109,6 +131,12 @@
       },
       "delete": false,
       "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "kind"
+      ],
       "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
     },
     {
@@ -126,6 +154,12 @@
       },
       "delete": false,
       "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "kind"
+      ],
       "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
     },
     {
@@ -142,6 +176,12 @@
       },
       "delete": false,
       "displayField": "name",
+      "sortBy": [
+        "name"
+      ],
+      "filterBy": [
+        "kind"
+      ],
       "note": "every row of the root, read-only, for references to the record itself"
     }
   ],
@@ -157,6 +197,10 @@
         [
           "name"
         ]
+      ],
+      "indexed": [
+        "category_id",
+        "name"
       ],
       "columns": []
     },
@@ -181,6 +225,10 @@
         [
           "email"
         ]
+      ],
+      "indexed": [
+        "customer_id",
+        "email"
       ],
       "columns": [
         {
@@ -243,6 +291,9 @@
       "checks": [
         "CHECK ((quantity > 0))"
       ],
+      "indexed": [
+        "order_id"
+      ],
       "columns": []
     },
     {
@@ -264,6 +315,9 @@
       },
       "checks": [
         "CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'paid'::character varying, 'shipped'::character varying])::text[])))"
+      ],
+      "indexed": [
+        "order_id"
       ],
       "columns": [
         {
@@ -344,6 +398,9 @@
         "version": "xmin"
       },
       "rowsWithoutPart": 1,
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -425,6 +482,9 @@
       "checks": [
         "CHECK (((registration_no)::text !~~ 'VOID-%'::text))"
       ],
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -466,6 +526,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -521,6 +584,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -556,6 +622,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_id"
+      ],
       "columns": [
         {
           "column": "party_id",
@@ -602,6 +671,10 @@
         [
           "sku"
         ]
+      ],
+      "indexed": [
+        "product_id",
+        "sku"
       ],
       "columns": []
     }

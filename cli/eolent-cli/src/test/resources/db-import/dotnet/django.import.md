@@ -30,6 +30,31 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Vendor (Vendors) | directory_party + directory_vendor; directory_individual when partyType = IN; directory_organisation when partyType = OR | off | off | title |  |
 | Party (Parties) | directory_party | never | off | title | every row of the root, read-only, for references to the record itself |
 
+## Lists
+
+What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.
+
+| Entity | Sorted by | Filtered by |
+|---|---|---|
+| Address | street | partyId |
+| Client | title, createdAt | partyType |
+| Vendor | title, createdAt | partyType |
+| Party | title, createdAt | partyType |
+
+No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
+
+- directory_address.street (Address)
+- directory_address.party_id_id (Address)
+- directory_party.title (Client)
+- directory_party.date_created (Client)
+- directory_party.party_type (Client)
+- directory_party.title (Vendor)
+- directory_party.date_created (Vendor)
+- directory_party.party_type (Vendor)
+- directory_party.title (Party)
+- directory_party.date_created (Party)
+- directory_party.party_type (Party)
+
 ## Tables
 
 ### auth_user

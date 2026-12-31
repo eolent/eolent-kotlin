@@ -144,6 +144,7 @@ class MySqlDbImportTest {
         assertEquals(listOf("phone", "tablet"), report.column("app_devices", "kind").codes!!.map { it.value })
         assertEquals("app_accounts", report.column("app_devices", "account_id").references!!.table)
         assertEquals("MyISAM", report.table("app_messages")!!.engine)
+        assertTrue("id" in report.table("app_accounts")!!.indexed.orEmpty())
         assertEquals("no primary key", report.table("app_visits")!!.reason)
         assertEquals("a view", report.table("app_active")!!.reason)
         assertEquals(listOf("Tag", "Account", "Device", "Message", "Tag2"), report.entities.map { it.name })

@@ -70,13 +70,12 @@ class Memory{{Entity}}Store : {{Entity}}Store {
 
     override fun count(query: {{Entity}}Query): Long = matching(query).size.toLong()
 {{MemoryKey}}{{MemoryReferences}}
-    // The filters by {{MemoryFilterDoc}} and the search, oldest first; the sort and the position are left to a test on a real database.
+    // The filter by id and the search, oldest first; the other filters, the sort and the position are left to a test on a real database.
     private fun matching(query: {{Entity}}Query): List<{{Entity}}> {
         val search = query.search?.takeIf { it.isNotBlank() }
 {{#Soft}}        return (if (query.deleted) deleted else rows)
 {{/Soft}}{{^Soft}}        return rows
-{{/Soft}}{{#TextName}}            .filter { query.{{display}}s.isEmpty() || it.{{display}} in query.{{display}}s }
-{{/TextName}}            .filter { query.ids.isEmpty() || it.id in query.ids }
+{{/Soft}}            .filter { query.ids.isEmpty() || it.id in query.ids }
             .filter { search == null || {{MemorySearch}} }
             .sortedBy { it.createdAt }
     }

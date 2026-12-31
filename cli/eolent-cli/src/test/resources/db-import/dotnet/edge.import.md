@@ -27,6 +27,25 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Member (Members) | tbl_members | off | off | sku |  |
 | ÄPfel (ÄPfels) | tbl_Äpfel | off | off |  |  |
 
+## Lists
+
+What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.
+
+| Entity | Sorted by | Filtered by |
+|---|---|---|
+| Check |  | kind |
+| Marked |  |  |
+| Member |  | appleId, codeId |
+| ÄPfel |  | grÖßE, c |
+
+No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
+
+- tbl_check.kind (Check)
+- tbl_members.member_apple (Member)
+- tbl_members.member_code (Member)
+- tbl_Äpfel.Größe (ÄPfel)
+- tbl_Äpfel.c (ÄPfel)
+
 ## Tables
 
 ### a_cycle

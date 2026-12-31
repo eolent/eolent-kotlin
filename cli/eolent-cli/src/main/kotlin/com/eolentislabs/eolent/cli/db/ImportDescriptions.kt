@@ -148,16 +148,18 @@ internal class ImportDescriptions(
         node
             .put("create", entity.writable)
             .put("update", entity.writable)
-            // Another application writes the tables too (hub spec/api-conventions.md section 8), and the list filters by
-            // id alone, so no section of these records goes under a record they refer to.
+            // Another application writes the tables too (hub spec/api-conventions.md section 8).
             .put("externalChanges", true)
-            .put("listFilters", false)
+        // The screens put a section of these records under a record they refer to, which filters the list by that reference.
+        if (entity.references.any { reference -> entity.filters.none { it.reference == reference } }) node.put("listFilters", false)
         if (entity.created == null) node.put("createdAt", false)
         node
             .put("delete", false)
             .put("deletePermission", "Delete")
         val references = node.putObject("references")
         entity.references.forEach { references.set(it.property.name, target(it)) }
+        // The list takes q together with its filters and sorts: its screen has a search box, and a picker reads its pages.
+        node.put("search", true)
         return EntityDefinitions.text(node)
     }
 
