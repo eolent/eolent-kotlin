@@ -68,13 +68,30 @@ internal class LoadChecker(
 ) {
     private val source = request.mapping.source
 
-    fun check(): LoadReport {
-        val report = compare()
-        val folder = request.reportFolder ?: return report
-        Files.createDirectories(folder)
-        LoadFiles.write(folder.resolve("report.json"), report.toJson())
-        LoadFiles.write(folder.resolve("report.html"), LoadReportHtml.write(report))
-        return report
+    fun check(): LoadReport = compare()
+
+    // A pass is recorded only when its report is written: close reads it, and a report that nobody has is no check. The
+    // run counts as not passed while the files are written.
+    private fun publish(
+        report: LoadReport,
+        run: Int,
+    ) {
+        record(run, false)
+        request.reportFolder?.let { folder ->
+            Files.createDirectories(folder)
+            LoadFiles.write(folder.resolve("report.json"), report.toJson())
+            LoadFiles.write(folder.resolve("report.html"), LoadReportHtml.write(report))
+        }
+        if (report.verdict == "passed") record(run, true)
+    }
+
+    private fun record(
+        run: Int,
+        passed: Boolean,
+    ) {
+        if (request.record) {
+            context.unitOfWork.run { context.store.checked(source, run, request.mapping.fingerprint, passed) }
+        }
     }
 
     private fun compare(): LoadReport {
@@ -122,9 +139,7 @@ internal class LoadChecker(
                     unloaded = unloaded.filterValues { it > 0 }.map { LoadReportUnloaded(it.key, it.value) },
                     samples = samples(snapshot),
                 )
-            if (request.record) {
-                context.unitOfWork.run { context.store.checked(source, state.run, request.mapping.fingerprint, passed) }
-            }
+            publish(report, state.run)
             report
         }
     }
