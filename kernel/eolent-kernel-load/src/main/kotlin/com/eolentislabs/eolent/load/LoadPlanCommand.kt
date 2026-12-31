@@ -27,7 +27,10 @@ public data class LoadPlanEntry(
     val leftOut: Int,
     val merged: Int,
     val rejected: Int,
-    /** How many of the rejected rows are rejected only because a row that they refer to is. */
+    /**
+     * How many of the rejected rows are rejected only because a row that they refer to is. A reference to a row of the
+     * same entity that comes further down in the old data is not counted: that row has not been judged yet.
+     */
     val forReferred: Int = 0,
 )
 
