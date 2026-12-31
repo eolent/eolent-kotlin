@@ -86,7 +86,9 @@ internal class LoadPlan(
                     "$where: \"${mapping.source}:${entry.name}:\" is longer than ${LegacyIds.MAX_PREFIX_LENGTH} characters; " +
                     "give the entry a shorter alias"
             }
-            if (entry.later.isNotEmpty()) problems += "$where: \"later\" is not built yet"
+            if (entry.later.isNotEmpty() && writer.update == null) {
+                problems += "$where: \"later\" fills fields after the record is written, so the writer needs an update"
+            }
             return PlanEntry(entry, writer, entry.target)
         }
 

@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.data
 
 import org.flywaydb.core.Flyway
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver
+import java.sql.SQLException
 import javax.sql.DataSource
 
 /**
@@ -33,6 +34,24 @@ public class EolentSchema(
         }
     }
 
+    /**
+     * For a host whose migrations run as a step of their own (`eolent.data.migrate=false`): fails when the table that every
+     * delete needs is missing, so the start says what is wrong and not a later delete.
+     */
+    internal fun requireMarkTable() {
+        try {
+            dataSource.connection.use { connection ->
+                connection.createStatement().use { it.executeQuery("select 1 from eolent_load_mark where 1 = 0").close() }
+            }
+        } catch (missing: SQLException) {
+            if (missing.sqlState !in NO_SUCH_TABLE) throw missing
+            error(
+                "The table eolent_load_mark is missing: the migrations of the kernel's tables of this version have not run. " +
+                    "Run them before the host starts (--eolent.data.migrate-only=true), or leave eolent.data.migrate on.",
+            )
+        }
+    }
+
     private fun migrate(
         location: String,
         historyTable: String,
@@ -51,6 +70,9 @@ public class EolentSchema(
 
     public companion object {
         public const val HISTORY_TABLE: String = "eolent_schema_history"
+
+        // PostgreSQL, MySQL.
+        private val NO_SUCH_TABLE = setOf("42P01", "42S02")
     }
 }
 

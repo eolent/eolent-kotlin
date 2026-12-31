@@ -62,6 +62,9 @@ internal class PreparedRow {
     val unmatchedUsers = mutableListOf<String>()
     var inexactTime = false
 
+    /** Whether a field of `later` waits for the second pass. */
+    var pending = false
+
     /** Every mark of the record that was written for this row, set in the transaction of its write. */
     var written: List<Pair<String, String>> = emptyList()
 }

@@ -12,6 +12,8 @@ import org.hibernate.event.service.spi.EventListenerRegistry
 import org.hibernate.event.spi.EventType
 import org.hibernate.event.spi.PostUpdateEvent
 import org.hibernate.event.spi.PostUpdateEventListener
+import org.hibernate.event.spi.PreDeleteEvent
+import org.hibernate.event.spi.PreDeleteEventListener
 import org.hibernate.event.spi.PreInsertEvent
 import org.hibernate.event.spi.PreInsertEventListener
 import org.hibernate.event.spi.PreUpdateEvent
@@ -72,8 +74,10 @@ internal class LoadRecords(
         SoftDeleteViews.including(em) {
             // Both names are of the data model, never of the mapping's text.
             em
-                .createQuery("select e.${persister.identifierPropertyName}, e.$property from $entity e", Array<Any?>::class.java)
-                .resultStream
+                .createQuery(
+                    "select e.${persister.identifierPropertyName}, e.$property from $entity e where e.$property is not null",
+                    Array<Any?>::class.java,
+                ).resultStream
                 .use { rows -> rows.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } } }
         }
     }
@@ -107,11 +111,25 @@ internal class LoadRecords(
         registry.getEventListenerGroup(EventType.PRE_INSERT).appendListener(Listener)
         registry.getEventListenerGroup(EventType.PRE_UPDATE).appendListener(Listener)
         registry.getEventListenerGroup(EventType.POST_UPDATE).appendListener(Listener)
+        registry.getEventListenerGroup(EventType.PRE_DELETE).appendListener(Listener)
     }
 
     // Inside a load only: a number with more decimal places than its column keeps would be rounded by the database
     // without a word, and the version of a record that a write changed is noted for the load map.
-    private object Listener : PreInsertEventListener, PreUpdateEventListener, PostUpdateEventListener {
+    private object Listener : PreInsertEventListener, PreUpdateEventListener, PostUpdateEventListener, PreDeleteEventListener {
+        // The version a record had when it was deleted: a change made since the load looked stays visible.
+        override fun onPreDelete(event: PreDeleteEvent): Boolean {
+            val scope = LoadScope.current ?: return false
+            val id = event.id as? UUID ?: return false
+            if (event.persister.isVersioned) {
+                event.persister
+                    .getVersion(event.entity)
+                    ?.toString()
+                    ?.let { scope.change(id, it, it) }
+            }
+            return false
+        }
+
         override fun onPreInsert(event: PreInsertEvent): Boolean {
             if (LoadScope.isActive) checkPlaces(event.persister, event.state)
             return false
