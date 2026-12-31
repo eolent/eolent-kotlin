@@ -72,8 +72,9 @@ internal class DbImport(
                 if (stops == 0) {
                     null
                 } else {
-                    "$stops change(s) of the database stop the generated code (import/$module.changes.md); the report and the " +
-                        "scripts are written. `eolent db import --module $module --generate` changes the files that nobody changed"
+                    val written = if (args.dryRun) "nothing is written (--dry-run)" else "the report and the scripts are written"
+                    "$stops change(s) of the database stop the generated code (import/$module.changes.md); $written. " +
+                        "`eolent db import --module $module --generate` changes the files that nobody changed"
                 }
             Report(COMMAND, ok = error == null, dryRun = args.dryRun, steps = steps, error = error, next = listOf(next))
         } catch (exception: ImportException) {

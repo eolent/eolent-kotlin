@@ -83,7 +83,8 @@ internal class PostgreSqlDbAdoptionTest : DbAdoptionContract() {
 
         assertTrue("nothing of the script is applied" in run.output, run.output)
         assertEquals(adopted, snapshot())
-        assertTrue("\"outcome\" : \"failed" in run.read("Shop.applied.json"))
+        // The record has the code of the refusal, not the database's words, which can quote what a row holds.
+        assertTrue("\"outcome\" : \"failed (SQL state 2BP01)\"" in run.read("Shop.applied.json"), run.read("Shop.applied.json"))
 
         execute(listOf("DROP TABLE other.links"))
         connect().use { user ->

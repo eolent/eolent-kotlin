@@ -284,7 +284,8 @@ internal class DbAdopt(
             outcome = "applied"
         } catch (exception: SQLException) {
             val message = DbConnections.scrub(exception.message.orEmpty(), database.url)
-            outcome = "failed: $message"
+            // The record is a file of the project: the database's message can quote values of rows, so only its code goes in.
+            outcome = "failed" + exception.sqlState?.let { " (SQL state $it)" }.orEmpty()
             val left =
                 if (place.together) {
                     "The transaction was rolled back: nothing of the script is applied."

@@ -296,6 +296,11 @@ internal abstract class DbAdoptionContract {
             ),
         )
 
+        val again = listOf("db", "import", "--connection", "SHOP_DB", "--module", "Shop") + driverWords + schemaWords
+        assertEquals(1, run.command(connectionString(), again + "--dry-run"), run.output)
+        assertTrue("nothing is written (--dry-run)" in run.output, run.output)
+        assertTrue(!run.path("Shop.changes.md").exists())
+
         repeat(2) {
             assertEquals(
                 1,

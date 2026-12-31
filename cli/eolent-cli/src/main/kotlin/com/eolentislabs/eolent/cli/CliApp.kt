@@ -75,13 +75,17 @@ class CliApp internal constructor(
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
 
-    private fun dbImport(
+    // eolent db import | eolent db import --generate | eolent db adopt
+    private fun database(
+        words: String,
         args: Args,
         workingDirectory: Path,
-    ): Report {
-        if (!args.flag("generate")) return DbImport(args, workingDirectory, hosting).run()
-        return DbGenerate(args, workingDirectory, WebTool(runner, webEnvironment)).run()
-    }
+    ): Report =
+        when {
+            words == "db adopt" -> DbAdopt(args, workingDirectory, hosting).run()
+            args.flag("generate") -> DbGenerate(args, workingDirectory, WebTool(runner, webEnvironment)).run()
+            else -> DbImport(args, workingDirectory, hosting).run()
+        }
 
     @Suppress("CyclomaticComplexMethod")
     private fun command(
@@ -102,12 +106,8 @@ class CliApp internal constructor(
                 NewApplication(args, workingDirectory).run()
             }
 
-            words == "db import" -> {
-                dbImport(args, workingDirectory)
-            }
-
-            words == "db adopt" -> {
-                DbAdopt(args, workingDirectory, hosting).run()
+            words == "db import" || words == "db adopt" -> {
+                database(words, args, workingDirectory)
             }
 
             words == "module add" -> {
