@@ -7,6 +7,7 @@ import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.exists
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -84,6 +85,37 @@ class PostgreSqlDbImportTest {
         assertFalse("Jana" in run.everything())
         assertFalse("example.com" in run.everything())
         assertFalse(shop in run.everything())
+    }
+
+    @Test
+    fun `for a load nothing about adopting the tables is asked or written`() {
+        val shop = shop()
+        import(shop, "--schema", "shop", "--for-load")
+        assertFalse(run.path("Shop.adopt.postgresql.sql").exists())
+        assertFalse(run.path("Shop.rollback.postgresql.sql").exists())
+        import(shop, "--schema", "shop")
+        val adopted = run.read()
+
+        import(shop, "--schema", "shop", "--for-load")
+
+        // The answers live in the JSON file, which is the same.
+        assertEquals(adopted, run.read())
+        val md = run.read("Shop.import.md")
+        assertTrue("Written by `eolent db import --for-load`" in md, md)
+        listOf(
+            "## Entities",
+            "## Left out",
+            "## Space",
+            "## Grants",
+            "## Risks",
+            "compatibility.",
+            "Identifier:",
+            "required without",
+        ).forEach {
+            assertFalse(it in md, it)
+        }
+        assertTrue("## Tables" in md && md.endsWith("|\n") && !md.endsWith("\n\n"), md)
+        assertTrue("then `eolent load add`" in run.output, run.output)
     }
 
     @Test

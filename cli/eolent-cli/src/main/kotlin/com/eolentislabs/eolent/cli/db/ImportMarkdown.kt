@@ -11,14 +11,25 @@ internal object ImportMarkdown {
 
     private val LINE_ENDINGS = Regex("\r\n|[\r\n\u000C\u0085\u2028\u2029]")
 
-    fun render(report: ImportReport): String =
+    /**
+     * [forLoad]: for a load into an application of its own (`eolent load add`), where nothing is adopted, so what only an
+     * adoption needs is left out.
+     */
+    fun render(
+        report: ImportReport,
+        forLoad: Boolean = false,
+    ): String =
         buildString {
-            header(report)
-            unreachable(report)
-            entities(report)
-            tables(report)
-            space(report)
-            rest(report)
+            header(report, forLoad)
+            if (!forLoad) {
+                unreachable(report)
+                entities(report)
+            }
+            tables(report, forLoad)
+            if (!forLoad) {
+                space(report)
+                rest(report)
+            }
         }
 
     private fun StringBuilder.line(text: String = "") {
@@ -31,20 +42,24 @@ internal object ImportMarkdown {
 
     private fun size(bytes: Long): String = BigDecimal(bytes / MEGABYTE).setScale(1, RoundingMode.HALF_UP).toPlainString() + " MB"
 
-    private fun StringBuilder.header(report: ImportReport) {
+    private fun StringBuilder.header(
+        report: ImportReport,
+        forLoad: Boolean,
+    ) {
         val django = if (report.django) ", a Django application" else ""
         val driver = report.driver?.let { " (driver `$it`)" }.orEmpty()
         line("# Import report of the module ${report.module}")
         line()
+        val command = if (forLoad) "eolent db import --for-load" else "eolent db import"
         line(
-            "${report.database} ${report.serverVersion}$driver, schema `${report.schema}`$django. Written by `eolent db import`: do not " +
+            "${report.database} ${report.serverVersion}$driver, schema `${report.schema}`$django. Written by `$command`: do not " +
                 "edit this file, edit `${report.module}.import.json` beside it; a repeated import keeps your changes. Nothing in " +
                 "the database was changed.",
         )
         line()
         line("## To answer")
         line()
-        val open = open(report)
+        val open = open(report, forLoad)
         open.forEach { line("- $it") }
         if (open.isEmpty()) line("Nothing is open.")
         line()
@@ -98,7 +113,10 @@ internal object ImportMarkdown {
         line()
     }
 
-    private fun StringBuilder.tables(report: ImportReport) {
+    private fun StringBuilder.tables(
+        report: ImportReport,
+        forLoad: Boolean,
+    ) {
         line("## Tables")
         report.tables.forEach { table ->
             line()
@@ -116,10 +134,9 @@ internal object ImportMarkdown {
                     .orEmpty()
             val triggers = table.triggers?.let { " Triggers: ${it.joinToString(", ")}." }.orEmpty()
             val engine = table.engine?.let { " Engine: $it, without transactions." }.orEmpty()
-            line(
-                "${number(table.rows)} rows$estimate, ${size(table.bytes)}. Identifier: ${table.adoption!!.identifier}. " +
-                    "Version: ${table.adoption!!.version}.$without$triggers$engine",
-            )
+            val adoption =
+                if (forLoad) "" else " Identifier: ${table.adoption!!.identifier}. Version: ${table.adoption!!.version}."
+            line("${number(table.rows)} rows$estimate, ${size(table.bytes)}.$adoption$without$triggers$engine")
             line()
             line("| Column | Type | Use | Field | Remark |")
             line("|---|---|---|---|---|")
@@ -128,11 +145,12 @@ internal object ImportMarkdown {
                 val field = column.property?.let { "$it: ${column.type.orEmpty()}" }.orEmpty()
                 line(
                     "| ${cell(column.column)} | ${cell(column.databaseType)}$nullable | ${column.use} | ${cell(field)} | " +
-                        "${cell(remarks(column).joinToString("; "))} |",
+                        "${cell(remarks(column, forLoad).joinToString("; "))} |",
                 )
             }
         }
-        line()
+        // With nothing after the tables, the file ends with the last of them, as eolent-dotnet writes it.
+        if (!forLoad) line()
     }
 
     private fun StringBuilder.space(report: ImportReport) {
@@ -172,7 +190,10 @@ internal object ImportMarkdown {
     }
 
     @Suppress("CyclomaticComplexMethod") // One function per part of the file, as eolent-dotnet has them.
-    private fun remarks(column: ReportColumn): List<String> =
+    private fun remarks(
+        column: ReportColumn,
+        forLoad: Boolean,
+    ): List<String> =
         buildList {
             column.reason?.let { add(it) }
             column.references?.let { reference ->
@@ -201,38 +222,33 @@ internal object ImportMarkdown {
                     }
                 add("${it.role}? $confirmed")
             }
-            column.required?.let { required ->
+            column.required?.takeUnless { forLoad }?.let { required ->
                 val lead = if (required.needed) "required without a default: " else "the other application may set it on every save: "
                 add(lead + (required.answer?.let { it + required.value?.let { value -> " $value" }.orEmpty() } ?: "not answered"))
             }
         }
 
-    private fun open(report: ImportReport): List<String> =
+    private fun open(
+        report: ImportReport,
+        forLoad: Boolean,
+    ): List<String> =
         buildList {
             addAll(report.problems.filterNot(ImportPlanner::isLeftOut))
-            report.compatibility.filter { it.answer == null }.forEach {
+            report.compatibility.filter { !forLoad && it.answer == null }.forEach {
                 add("`compatibility.${it.id}` (safe or breaks): ${it.question}")
             }
             report.tables.filter { it.decision == ImportReport.IMPORT }.forEach { table ->
                 table.columns.forEach { column ->
-                    column.timestamp?.takeIf { it.confirmed == null }?.let {
-                        val what = if (it.role == "createdAt") "create" else "change"
-                        add("${table.table}.${column.column}: is it the time of $what (timestamp.confirmed: true or false)?")
-                    }
-                    if (column.required?.let { it.needed && it.answer == null } == true && column.use != "key") {
-                        add(
-                            "${table.table}.${column.column}: where does its value come from on create (request, fixed, " +
-                                "timeOfCreate, timeOfChange)? Needed to switch writing on.",
-                        )
-                    }
-                    column.declaredReference?.takeIf { it.answer == null }?.let { asked ->
+                    // Both are about writing beside the other application, which a load does not do.
+                    if (!forLoad) addAll(writingQuestions(table.table, column))
+                    column.declaredReference?.takeIf { it.answer == null }?.let { declared ->
                         val missing =
-                            asked.rowsWithoutTarget
+                            declared.rowsWithoutTarget
                                 ?.takeIf { it > 0 }
                                 ?.let { " Rows that name no row of it: $it." }
                                 .orEmpty()
                         add(
-                            "${table.table}.${column.column}: does it hold the key of a row of `${asked.table}`, without a foreign " +
+                            "${table.table}.${column.column}: does it hold the key of a row of `${declared.table}`, without a foreign " +
                                 "key that says so? Answer `declaredReference.answer` with yes or no.$missing",
                         )
                     }
@@ -241,6 +257,23 @@ internal object ImportMarkdown {
                         add("${table.table}.${column.column}: name the codes ${unnamed.joinToString(", ") { it.value }}")
                     }
                 }
+            }
+        }
+
+    private fun writingQuestions(
+        table: String,
+        column: ReportColumn,
+    ): List<String> =
+        buildList {
+            column.timestamp?.takeIf { it.confirmed == null }?.let {
+                val what = if (it.role == "createdAt") "create" else "change"
+                add("$table.${column.column}: is it the time of $what (timestamp.confirmed: true or false)?")
+            }
+            if (column.required?.let { it.needed && it.answer == null } == true && column.use != "key") {
+                add(
+                    "$table.${column.column}: where does its value come from on create (request, fixed, " +
+                        "timeOfCreate, timeOfChange)? Needed to switch writing on.",
+                )
             }
         }
 }
