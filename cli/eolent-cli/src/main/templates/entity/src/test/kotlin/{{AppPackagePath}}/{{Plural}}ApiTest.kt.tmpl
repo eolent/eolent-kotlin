@@ -220,7 +220,32 @@ class {{Plural}}ApiTest
         }
 
 {{/PagedSearch}}
-{{#Update}}
+{{#Numbered}}
+        @Test
+        fun `a new {{entityWords}} takes the next number of its tenant`() {
+            val number = { id: String ->
+                val read = client.get().uri("/api/v1/{{path}}/$id").header("Authorization", "Bearer $token").exchange().returnResult(Map::class.java)
+                assertNotNull(read.responseBody)["{{numberName}}"].toString().toLong()
+            }
+            val first = number(create("{{TestFirst}}").first)
+            val created =
+                client
+                    .post()
+                    .uri("/api/v1/{{path}}")
+                    .header("Authorization", "Bearer $token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(mapOf<String, Any?>({{TestCreateBody}}))
+                    .exchange()
+                    .expectStatus()
+                    .isCreated
+                    .returnResult(Map::class.java)
+            val answer = assertNotNull(created.responseBody)
+            // The answer of the create holds the number that was saved.
+            assertEquals(first + 1, answer["{{numberName}}"].toString().toLong())
+            assertEquals(first + 1, number(answer["id"].toString()))
+        }
+
+{{/Numbered}}{{#Update}}
         @Test
         fun `a change from a stale version is refused`() {
             val (id, etag) = create("{{TestSecond}}")

@@ -44,6 +44,9 @@ application's `src/test/kotlin/`.
      Departments are the identity module's (`/api/v1/departments`). Not for a lookup; `--owned department` needs the native create.
    - Each entity gets `Memory<Entity>Store` in the application's `src/test/kotlin/`: the store as a list in memory, shared
      by the tests of the use cases; a query added to the store goes there once.
+   **A number** (order number, ticket number): add `--number <Field>` (command line only). A new record takes the next
+   number of a gap-free series of its tenant, six digits (more after 999999); the field is read-only, names the record and no request
+   holds it. It is taken at the save, so a refused create leaves no gap, and the audit entry of the create leaves it out.
 2. **The screens of an entity made before the web project existed**: run the same `entity add` again, with the same
    fields and options, plus `--ui`. A file that is already the same is skipped; if a file was changed by hand, the
    command stops before it writes anything and names the file: reconcile it, then run the command again. Then
@@ -69,7 +72,7 @@ application's `src/test/kotlin/`.
 
 `java eolent/Eolent.java import add <Module> --entity <Entity>` (the tool add_import) writes `POST /api/v1/<plural>/actions/import`:
 `<Entity>Import.kt` in the api layer says how one row is read, checked and created, `<Entity>ImportQueries.kt` how a linked
-record is found by a text. A check (`dryRun`) rolls back the database only: a create that calls another service must not be
+record is found by a text (a department by its name, `ImportReferences.department`). A check (`dryRun`) rolls back the database only: a create that calls another service must not be
 imported. Change `validateCreate` and `create` of the use cases, not the import, to check more.
 
 ## Rules that are easy to break

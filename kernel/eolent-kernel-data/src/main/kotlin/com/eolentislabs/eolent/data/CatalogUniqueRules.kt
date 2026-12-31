@@ -15,8 +15,9 @@ import javax.sql.DataSource
 
 /**
  * The unique rules as the database has them (the indexes are written by the migrations, so no mapping knows them), their
- * columns read back to the properties of the entities of the persistence unit. A table is read once, when a violation of
- * one of its rules first needs it, on a connection of its own: the failed transaction cannot answer.
+ * columns read back to the properties of the entities of the persistence unit. A table is read when a violation of one of
+ * its rules first needs it, and again when the violated rule is not among those read before (an index added since), on a
+ * connection of its own: the failed transaction cannot answer.
  */
 internal class CatalogUniqueRules(
     private val factory: () -> EntityManagerFactory?,
@@ -43,7 +44,7 @@ internal class CatalogUniqueRules(
         return try {
             val table = violation.tableName?.let(::simpleName)
             if (table != null) {
-                rulesOf(table)[constraint]
+                rulesOf(table)[constraint] ?: rulesOf(table, again = true)[constraint]
             } else {
                 // A server that names no table: the name has to be of one rule only.
                 tables.keys.mapNotNull { rulesOf(it)[constraint] }.singleOrNull()
@@ -55,8 +56,11 @@ internal class CatalogUniqueRules(
         }
     }
 
-    private fun rulesOf(table: String): Map<String, UniqueRule> {
-        known[table]?.let { return it }
+    private fun rulesOf(
+        table: String,
+        again: Boolean = false,
+    ): Map<String, UniqueRule> {
+        if (!again) known[table]?.let { return it }
         val mapped = tables[table] ?: return emptyMap()
         val source = dataSource() ?: return emptyMap()
         val columns = source.connection.use { indexes(it, table) }

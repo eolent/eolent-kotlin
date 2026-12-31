@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/eolent/eolent/main/spec/load-mapping.schema.json",
+  "title": "Eolent load mapping",
+  "description": "The mapping file of a load (spec/load.md section 3). Rules that need the application's model or several parts of the file at once are checked by the load, not by this schema.",
+  "type": "object",
+  "required": ["mappingVersion", "source", "timeZone", "entities"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "mappingVersion": { "const": "1" },
+    "source": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 31 },
+    "timeZone": { "type": "string", "minLength": 1 },
+    "secretColumns": { "type": "array", "items": { "type": "string", "pattern": "^[^.]+(\\.[^.]+)+$" }, "uniqueItems": true },
+    "entities": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/entry" } },
+    "users": {
+      "type": "object",
+      "required": ["from", "key", "email"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "#/$defs/name" },
+        "key": { "$ref": "#/$defs/column" },
+        "signInName": { "$ref": "#/$defs/column" },
+        "email": { "$ref": "#/$defs/column" },
+        "active": { "$ref": "#/$defs/column" }
+      }
+    },
+    "series": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["shape", "fields"],
+        "additionalProperties": false,
+        "properties": {
+          "shape": { "type": "string", "pattern": "\\{n\\}" },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["entity", "field"],
+              "additionalProperties": false,
+              "properties": { "entity": { "$ref": "#/$defs/entity" }, "field": { "$ref": "#/$defs/field" } }
+            }
+          }
+        }
+      }
+    },
+    "merge": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["entity", "by"],
+        "additionalProperties": false,
+        "properties": {
+          "entity": { "$ref": "#/$defs/entity" },
+          "by": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["field"],
+              "additionalProperties": false,
+              "properties": { "field": { "$ref": "#/$defs/field" }, "compare": { "enum": ["exact", "lowerCase", "lettersAndDigits"] } }
+            }
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["entity", "table", "from", "record", "path", "folder"],
+        "additionalProperties": false,
+        "properties": {
+          "entity": { "$ref": "#/$defs/entity" },
+          "table": { "$ref": "#/$defs/name" },
+          "from": { "$ref": "#/$defs/name" },
+          "record": { "$ref": "#/$defs/columns" },
+          "path": { "$ref": "#/$defs/column" },
+          "name": { "$ref": "#/$defs/column" },
+          "folder": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["entity", "table", "from", "key", "record", "at", "kind", "changes"],
+        "additionalProperties": false,
+        "properties": {
+          "entity": { "$ref": "#/$defs/entity" },
+          "table": { "$ref": "#/$defs/name" },
+          "from": { "$ref": "#/$defs/name" },
+          "key": { "$ref": "#/$defs/columns" },
+          "record": { "$ref": "#/$defs/columns" },
+          "at": { "$ref": "#/$defs/column" },
+          "user": { "$ref": "#/$defs/column" },
+          "kind": {
+            "type": "object",
+            "required": ["column", "map"],
+            "additionalProperties": false,
+            "properties": {
+              "column": { "$ref": "#/$defs/column" },
+              "map": { "type": "object", "minProperties": 1, "additionalProperties": { "enum": ["create", "update", "delete"] } }
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["field"],
+              "anyOf": [{ "type": "object", "required": ["old"], "properties": { "old": true } }, { "type": "object", "required": ["new"], "properties": { "new": true } }],
+              "additionalProperties": false,
+              "properties": {
+                "field": { "$ref": "#/$defs/field" },
+                "old": { "$ref": "#/$defs/column" },
+                "new": { "$ref": "#/$defs/column" },
+                "when": { "$ref": "#/$defs/conditions" },
+                "confirmed": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "table", "target"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["count", "sum"] },
+          "table": { "$ref": "#/$defs/name" },
+          "columns": { "$ref": "#/$defs/columns" },
+          "by": { "type": "string", "minLength": 1 },
+          "only": { "$ref": "#/$defs/condition" },
+          "map": { "$ref": "#/$defs/valueMap" },
+          "target": {
+            "type": "object",
+            "required": ["entity"],
+            "additionalProperties": false,
+            "properties": { "entity": { "$ref": "#/$defs/entity" }, "field": { "$ref": "#/$defs/field" }, "by": { "$ref": "#/$defs/field" } }
+          },
+          "expected": { "type": "string", "pattern": "^-?[0-9]+(\\.[0-9]+)?$" }
+        },
+        "if": { "type": "object", "properties": { "kind": { "const": "sum" } } },
+        "then": { "type": "object", "required": ["columns"], "properties": { "columns": true, "target": { "type": "object", "required": ["field"], "properties": { "field": true } } } }
+      }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+    "column": { "type": "string", "pattern": "^[^\\s,]+$" },
+    "columns": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/column" }, "uniqueItems": true },
+    "entity": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*\\.[A-Z][A-Za-z0-9]*$" },
+    "field": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+    "scalar": { "type": ["string", "number", "boolean"] },
+    "valueMap": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/scalar" } },
+    "condition": {
+      "type": "object",
+      "required": ["column"],
+      "additionalProperties": false,
+      "properties": {
+        "column": { "$ref": "#/$defs/column" },
+        "equals": { "$ref": "#/$defs/scalar" },
+        "in": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/scalar" } },
+        "empty": { "type": "boolean" }
+      },
+      "oneOf": [
+        { "type": "object", "required": ["equals"], "properties": { "equals": true } },
+        { "type": "object", "required": ["in"], "properties": { "in": true } },
+        { "type": "object", "required": ["empty"], "properties": { "empty": true } }
+      ]
+    },
+    "conditions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } },
+    "entry": {
+      "type": "object",
+      "required": ["target", "from", "key", "fields"],
+      "additionalProperties": false,
+      "properties": {
+        "target": { "$ref": "#/$defs/entity" },
+        "from": { "$ref": "#/$defs/name" },
+        "alias": { "$ref": "#/$defs/name" },
+        "key": { "$ref": "#/$defs/columns" },
+        "join": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["table", "column", "equals"],
+            "additionalProperties": false,
+            "properties": { "table": { "$ref": "#/$defs/name" }, "column": { "$ref": "#/$defs/column" }, "equals": { "$ref": "#/$defs/column" } }
+          }
+        },
+        "query": { "type": "string", "pattern": "^\\s*([Ss][Ee][Ll][Ee][Cc][Tt]|[Ww][Ii][Tt][Hh])\\s[^;]*$" },
+        "where": { "$ref": "#/$defs/conditions" },
+        "fields": { "type": "object", "minProperties": 1, "propertyNames": { "$ref": "#/$defs/field" }, "additionalProperties": { "$ref": "#/$defs/rule" } },
+        "later": { "type": "array", "items": { "$ref": "#/$defs/field" }, "uniqueItems": true }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "column": { "$ref": "#/$defs/column" },
+        "columns": { "$ref": "#/$defs/columns" },
+        "value": { "$ref": "#/$defs/scalar" },
+        "sum": { "$ref": "#/$defs/columns" },
+        "join": { "$ref": "#/$defs/columns" },
+        "separator": { "type": "string" },
+        "first": { "$ref": "#/$defs/columns" },
+        "ref": { "$ref": "#/$defs/entity" },
+        "table": { "$ref": "#/$defs/name" },
+        "user": { "$ref": "#/$defs/column" },
+        "map": { "$ref": "#/$defs/valueMap" },
+        "else": { "$ref": "#/$defs/scalar" },
+        "transform": { "type": "string", "minLength": 1 },
+        "default": { "$ref": "#/$defs/scalar" },
+        "round": { "type": "boolean" },
+        "keepEmpty": { "type": "boolean" }
+      },
+      "oneOf": [
+        { "type": "object", "required": ["column"], "properties": { "column": true }, "not": { "type": "object", "required": ["ref"], "properties": { "ref": true } } },
+        { "type": "object", "required": ["value"], "properties": { "value": true } },
+        { "type": "object", "required": ["sum"], "properties": { "sum": true } },
+        { "type": "object", "required": ["join"], "properties": { "join": true } },
+        { "type": "object", "required": ["first"], "properties": { "first": true } },
+        {
+          "type": "object",
+          "required": ["ref"],
+          "properties": { "ref": true },
+          "oneOf": [{ "type": "object", "required": ["column"], "properties": { "column": true } }, { "type": "object", "required": ["columns"], "properties": { "columns": true } }]
+        },
+        { "type": "object", "required": ["user"], "properties": { "user": true } }
+      ],
+      "dependentSchemas": {
+        "columns": { "type": "object", "required": ["ref"], "properties": { "ref": true } },
+        "table": { "type": "object", "required": ["ref"], "properties": { "ref": true } },
+        "separator": { "type": "object", "required": ["join"], "properties": { "join": true } },
+        "map": { "type": "object", "required": ["column"], "properties": { "column": true } },
+        "transform": { "type": "object", "required": ["column"], "properties": { "column": true } },
+        "else": { "type": "object", "required": ["map"], "properties": { "map": true } }
+      }
+    }
+  }
+}

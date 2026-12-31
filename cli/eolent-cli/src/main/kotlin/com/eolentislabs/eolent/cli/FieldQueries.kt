@@ -64,7 +64,22 @@ internal object FieldQueries {
         return "\"${field.name}\" cannot be sortable: $why"
     }
 
-    private fun filterProblem(field: EntityField): String? =
-        "\"${field.name}\" cannot be filterable: a list is not filtered by a secret or by long text"
-            .takeIf { field.type == FieldType.SECRET || field.long }
+    // A filter has an index, and an entry of an index holds only so much.
+    private fun filterProblem(field: EntityField): String? {
+        val why =
+            when {
+                field.type == FieldType.SECRET || field.long -> {
+                    "a list is not filtered by a secret or by long text"
+                }
+
+                field.type == FieldType.STRING && field.length > MAX_SORT_LENGTH -> {
+                    "a text of more than $MAX_SORT_LENGTH characters does not fit into an index"
+                }
+
+                else -> {
+                    return null
+                }
+            }
+        return "\"${field.name}\" cannot be filterable: $why"
+    }
 }

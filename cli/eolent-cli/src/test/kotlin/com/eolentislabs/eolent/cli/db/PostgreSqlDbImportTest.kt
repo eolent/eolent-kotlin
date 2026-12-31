@@ -9,6 +9,7 @@ import java.sql.DriverManager
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -287,6 +288,29 @@ class PostgreSqlDbImportTest {
         val holder = run.report().column("badges", "holder")
         assertEquals("skip", holder.use)
         assertTrue("the module Catalog has no entity over every row of that table" in holder.reason!!, holder.reason)
+    }
+
+    @Test
+    fun `a description may name a table with its module, and another module's entry is passed over`() {
+        val shop = shop()
+        // Catalog's entries name a table that both have and one that this schema does not have; the plain entry of
+        // categories gives way to Shop's.
+        folder.resolve("describe.json").toFile().writeText(
+            """{"tables": {"Shop.categories": {"entity": "Kind"}, "categories": {"entity": "Plain"},
+               "Catalog.categories": {"entity": "Nothing"}, "Catalog.no_such_table": {"entity": "Nothing"}}}""",
+        )
+
+        assertEquals(0, run.run(shop, "--module", "Catalog", "--schema", "shop", "--tables", "products"), run.output)
+        import(shop, "--schema", "shop", "--tables", "categories", "--describe", "describe.json")
+
+        val report = folder.resolve("import/Shop.import.json").toFile().readText()
+        assertContains(report, "\"Kind\"")
+        assertFalse("\"Nothing\"" in report, report)
+        assertFalse("\"Plain\"" in report, report)
+
+        folder.resolve("describe.json").toFile().writeText("""{"tables": {"Shpo.categories": {}}}""")
+        assertEquals(1, run.run(shop, "--module", "Shop", "--schema", "shop", "--describe", "describe.json"), run.output)
+        assertContains(run.output, "no import/Shpo.import.json")
     }
 
     @Test

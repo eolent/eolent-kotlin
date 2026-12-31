@@ -6,14 +6,14 @@ Settings marked **development** are for development, tests and samples: a host s
 
 ## Tokens: `eolent.jwt.*`
 
-The host verifies bearer tokens with one key source. With none set, every token is refused. An empty value counts as unset, for these and for `eolent.list.cursor-key`, except `eolent.jwt.audience`: set but empty next to `issuer-uri` or `jwk-set-uri`, it stops the start, so a forgotten audience never accepts tokens issued for another application.
+The host verifies bearer tokens with one key source. With none set, every token is refused. An empty value counts as unset, for these and for `eolent.list.cursor-key`, except `eolent.jwt.audience`: set but empty next to `issuer-uri` or `jwk-set-uri`, it stops the start, so a forgotten audience never accepts tokens issued for another application. An application that signs its users in itself sets `secret` and `audience`: [its own sign-in](own-sign-in.md).
 
 | Setting | Default | What |
 |---|---|---|
 | `eolent.jwt.issuer-uri` | none | the identity provider's issuer; its keys come from its discovery document, and a token's `iss` must equal it |
 | `eolent.jwt.jwk-set-uri` | none | the provider's key set, instead of `issuer-uri` (the issuer is then not checked) |
 | `eolent.jwt.secret` | none | a shared HS256 key of at least 32 bytes, for tokens the application signs itself (`OwnTokenIssuer`); never together with the two above |
-| `eolent.jwt.audience` | none | when set, a token must name it in `aud`. Recommended with a provider that issues tokens for other applications too |
+| `eolent.jwt.audience` | none | when set, a token must name it in `aud` (`OwnTokenIssuer` writes it). Recommended with a provider that issues tokens for other applications too |
 
 ## Tenancy: `eolent.tenancy.*`
 
@@ -66,11 +66,11 @@ no fixed tenant.
 
 | Setting | Default | What |
 |---|---|---|
-| `eolent.data.migrate` | `true` | migrate the framework's own tables (`eolent_outbox`, `eolent_idempotency`, `eolent_sequence`, `eolent_setting`) at startup, with their own Flyway history |
+| `eolent.data.migrate` | `true` | migrate the framework's own tables (`eolent_outbox`, `eolent_idempotency`, `eolent_sequence`, `eolent_setting`) at startup, with their own Flyway history; with `false` the start fails when the table of load marks (`eolent_load_mark`) is missing; other tables are not checked |
 | `eolent.data.outbox.dispatch` | `true` | run the loop that delivers committed events in this process |
 | `eolent.data.outbox.poll-interval` | `1s` | how long the loop waits for a commit before it looks for due events anyway |
 | `eolent.data.outbox.prune-interval` | `1h` | how often delivered events past their retention are removed |
-| `eolent.data.migrate-only` | `false` | start, migrate (the application's Flyway migrations, then the framework's and the modules' tables) and exit with 0 before any seed, bootstrap or request; the web server takes a free port and the outbox loop is off. The one-shot migration step of a deployment, before the host (which then runs with `spring.flyway.enabled=false` and `eolent.data.migrate=false`) |
+| `eolent.data.migrate-only` | `false` | start, migrate (the application's Flyway migrations, then the framework's and the modules' tables) and exit with 0 before any seed, bootstrap or request; the web server takes a free port, and the outbox loop and the job scheduler are off. The one-shot migration step of a deployment, before the host (which then runs with `spring.flyway.enabled=false` and `eolent.data.migrate=false`) |
 | `eolent.data.vendor` | — | `postgresql` or `mysql` when the database must not be asked; unset, the data layer reads it from a connection (the export below sets it from `spring.datasource.url`) |
 
 Each platform module migrates its own tables at startup, with a Flyway history of its own (`eolent_<module>_schema_history`).

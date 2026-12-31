@@ -287,6 +287,24 @@ class WebProjectTest {
     }
 
     @Test
+    fun `entity soft-delete names the migration also when the screens could not be changed`() {
+        app
+            .resolve("web")
+            .createDirectories()
+            .resolve("package.json")
+            .writeText("{}")
+        env["EOLENT_WEB_PACKAGE"] = "/tmp/eolent-web.tgz"
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Project", "--delete", "--hard-delete", "--ui").first)
+        webAnswer = """{"command":"soft-delete","ok":false,"dryRun":false,"steps":[],"error":"the file was edited"}"""
+
+        val (code, report) = eolent("entity", "soft-delete", "Tracker", "Project")
+
+        assertEquals(1, code)
+        assertTrue(report["error"].asString().contains("the file was edited"), report.toString())
+        assertTrue(report["next"].toString().contains("eolent migrations apply"), report.toString())
+    }
+
+    @Test
     fun `an old Node, or a failed eolent-web, is reported`() {
         app
             .resolve("web")
@@ -351,6 +369,7 @@ class WebProjectTest {
         val expected =
             listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.20")
         assertTrue(add.containsAll(expected))
+        assertTrue(report["next"].any { it.asString().startsWith("write the login, POST /api/v1/login") })
         assertEquals(1, eolent("web", "sync").first, "no web project yet")
         app
             .resolve("web")

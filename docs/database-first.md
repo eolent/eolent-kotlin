@@ -26,10 +26,13 @@ On MySQL: `CREATE USER 'reader'@'%' IDENTIFIED BY '<a password>'; GRANT SELECT, 
 
 ## 2. The application and the import
 
+**The screens need an `@eolent/web` release after `0.2.0-alpha.20`**, and `eolent web add` writes the version that your Eolent release pins. With `0.2.0-alpha.20` the screens of imported entities pass neither `npm run typecheck` nor `npm run build`: with that version leave out `eolent web add` and `--ui`, use the API, and skip section 9. `EOLENT_WEB_PACKAGE` with a newer web package is not enough, as the screens need the newer `@eolent/shell` too. Keep the folder `import/`: in a new application of a later release, `db import --module Sales --generate --ui` makes the module and its screens from the same answers.
+
 ```bash
 java /tmp/Eolent.java new Shop && cd Shop      # --database mysql for MySQL; the launcher as getting started pins it
 eolent() { java eolent/Eolent.java "$@"; }
-eolent web add --auth own                      # the web project; before the module, so that it gets screens
+# For screens, with a web kit after 0.2.0-alpha.20 only (see above); before the module, so that it gets them:
+# eolent web add --auth own
 read -rs EOLENT_DB_CONNECTION && export EOLENT_DB_CONNECTION
 # a JDBC URL, for example jdbc:postgresql://localhost:5432/shop?user=reader&password=...   (or set nothing: the command asks)
 eolent db import --module Sales --schema shop --tables customers,orders,order_lines
@@ -56,11 +59,11 @@ The [table of what you can edit](../README.md#the-adoption-script) lists all of 
 ## 4. The module and its screens
 
 ```bash
-eolent db import --module Sales --generate --ui
+eolent db import --module Sales --generate          # add --ui after `web add`, for the screens
 ./gradlew build      # needs Docker for the database tests
 ```
 
-This writes the module, its tests and its screens and registers it in the build. The screens treat the records as changed by another application only with an `@eolent/web` release after `0.2.0-alpha.20`. `GET /api/v1/me/access` is served by the identity module that every application has: nothing to add.
+This writes the module and its tests and registers it in the build. With `--ui` it also writes the screens, which need the web kit of the note in section 2. `GET /api/v1/me/access` is served by the identity module that every application has: nothing to add.
 
 The page of a record shows the records of the same module that refer to it, such as the lines of a sale. Records of another module are not listed there. So to see the orders on the customer's page, import `customers` and `orders` into one module (name both in `--tables`); a module that is made is not merged with another later.
 
@@ -113,6 +116,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
+import java.security.MessageDigest
 import java.util.UUID
 
 @RestController
@@ -125,7 +129,9 @@ class TrialLogin(
         @RequestBody request: Map<String, String>,
     ): Map<String, String> {
         val password = System.getenv("TRIAL_PASSWORD")
-        if (password.isNullOrEmpty() || request["email"] != "admin@shop.example" || request["password"] != password) {
+        // Compared in constant time: a plain == stops at the first character that differs.
+        val given = request["password"].orEmpty().toByteArray()
+        if (password.isNullOrEmpty() || !MessageDigest.isEqual(given, password.toByteArray()) || request["email"] != "admin@shop.example") {
             throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unknown e-mail or password")
         }
         val admin = Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT))
@@ -134,7 +140,7 @@ class TrialLogin(
 }
 ```
 
-Before anybody else uses the application, replace it with your own accounts, hashed passwords and a limit on attempts, or sign people in at an identity provider. (In a `multi` application leave out `tenantClaim = false`.)
+**Do not copy this class into a profile that you deploy:** one shared password gives an administrator's token. Before anybody else uses the application, replace it with your own accounts, hashed passwords and a limit on attempts, or sign people in at an identity provider. (In a `multi` application leave out `tenantClaim = false`.)
 
 ## 9. The screens
 

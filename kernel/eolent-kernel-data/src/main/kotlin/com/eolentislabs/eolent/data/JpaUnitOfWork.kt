@@ -3,9 +3,11 @@ package com.eolentislabs.eolent.data
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
+import com.eolentislabs.eolent.kernel.persistence.BatchesWithoutSavepoints
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
@@ -62,6 +64,7 @@ public data class UnitOfWorkOptions(
  * transaction runs in the tenant of the scope that calls it (Hibernate takes the tenant when the session opens). Inside
  * a batch ([runBatch]) a unit of work is a savepoint of the batch's transaction with a session of its own.
  */
+@Suppress("TooManyFunctions") // the operations of two ports
 public class JpaUnitOfWork(
     transactions: PlatformTransactionManager,
     private val entityManager: EntityManager,
@@ -78,7 +81,8 @@ public class JpaUnitOfWork(
     private val deletionHandlers: () -> List<DeletionHandler> = { emptyList() },
     /** The data source of the transaction manager, for [runBatch]; without it a batch is refused. */
     dataSource: DataSource? = null,
-) : UnitOfWork {
+) : UnitOfWork,
+    BatchesWithoutSavepoints {
     private val batches = dataSource?.let { BatchTransactions(it, transactions, entityManager, options, idempotency, signal) }
     private val readCommitted = TransactionTemplate(transactions)
     private val serializable =
@@ -159,7 +163,12 @@ public class JpaUnitOfWork(
     override fun <T> runBatch(
         keep: (T) -> Boolean,
         work: (UnitOfWorkBatch) -> T,
-    ): T = batches?.run(keep, work) ?: super.runBatch(keep, work)
+    ): T = batches?.run(keep, savepoints = true, work = work) ?: super.runBatch(keep, work)
+
+    override fun <T> runBatchWithoutSavepoints(
+        committing: () -> Unit,
+        work: (UnitOfWorkBatch) -> T,
+    ): T = batches?.run({ true }, savepoints = false, committing, work) ?: super.runBatch({ true }, work)
 
     private fun <T> attempt(
         template: TransactionTemplate,
@@ -265,6 +274,9 @@ public class JpaUnitOfWork(
         val managed: Collection<Any> = session.persistenceContextInternal.entitiesByKey.values
         val waiting = managed.filterIsInstance<RequiresNumber>().filter { it.numberSequenceKey != null }
         if (waiting.isEmpty()) return
+        check(!LoadScope.isActive) {
+            "A load assigns no number: a create takes the number of an old record from its row (hub spec/load.md section 9.5)."
+        }
         val counters = checkNotNull(sequences) { "An entity waits for a number, but the application has no sequences (JdbcSequences)." }
         for (entity in waiting.sortedBy { it.numberSequenceKey }) entity.assignNumber(counters.next(checkNotNull(entity.numberSequenceKey)))
     }

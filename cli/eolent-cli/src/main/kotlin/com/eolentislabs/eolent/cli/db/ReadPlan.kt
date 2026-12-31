@@ -32,7 +32,7 @@ internal class ReadPlan(
         val schema = reader.read()
         schema.driver = driver
         val taken = chosen ?: only?.filter { name -> schema.tables.any { it.name == name } }
-        val input = { PlanInput(module, schema, taken, previous(), description, earlier(schema)) }
+        val input = { PlanInput(module, schema, taken, previous(), description, earlier(schema), modules()) }
         // A first plan says which columns are asked about or declared; their rows without a target are then counted.
         reader.countMissingTargets(schema, DeclaredReferences.toCount(ImportPlanner.plan(input())))
         return schema to ImportPlanner.plan(input())
@@ -55,6 +55,19 @@ internal class ReadPlan(
                 MySqlSchemaReader(connection, database)
             }
         }
+
+    // The modules that have a report.
+    private fun modules(): Set<String> {
+        if (!folder.isDirectory()) return emptySet()
+        return Files.list(folder).use { all ->
+            all
+                .map { it.name }
+                .filter { it.endsWith(".import.json") }
+                .map { it.removeSuffix(".import.json") }
+                .toList()
+                .toSet()
+        }
+    }
 
     /**
      * The tables that the reports of other modules import from the same database, by their name in this schema

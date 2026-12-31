@@ -85,6 +85,9 @@ else
   sql < "$hub/conformance/fixtures/sample-shop/$database.sql" > /dev/null
 fi
 
+# Beside the sample: a record whose only text is in its part, and a row that has no part.
+sed "s/shop\./$shop/g" "$here/db-import/parts.sql" | sql > /dev/null
+
 step "A new application, with the launcher pinned to the command line of this build"
 cd "$work"
 export EOLENT_REPOSITORY="$staging"
@@ -108,9 +111,10 @@ import() {
 }
 import Catalog categories
 import Shop products,customers,orders,parties,party_customers,party_suppliers,party_persons,party_companies
+import Cards members,member_cards
 
 step "The adoption scripts, run by the database's own client"
-for module in Catalog Shop; do
+for module in Catalog Shop Cards; do
   sql < "import/$module.adopt.$database.sql" > /dev/null
   [[ ! -f "import/$module.adopt-window.$database.sql" ]] || sql < "import/$module.adopt-window.$database.sql" > /dev/null
 done
@@ -118,7 +122,7 @@ done
 step "The application's own database user, with the report's grants"
 echo "$app_user" | sql > /dev/null
 # Each module's report lists them: the second run of what both list has to pass.
-for module in Catalog Shop; do
+for module in Catalog Shop Cards; do
   jq -r '.grants[]' "import/$module.import.json" | sql > /dev/null
 done
 
@@ -135,6 +139,7 @@ done
 {
   echo "eolent.bound-tenants.catalog=$a"
   echo "eolent.bound-tenants.shop=$a"
+  echo "eolent.bound-tenants.cards=$a"
 } >> src/main/resources/application-dev.properties
 ./gradlew build -q -Peolent.repository="$staging" --max-workers=4 < /dev/null > "$work/build.log" 2>&1 || { grep -E "^e:|^w:|FAILED|What went" -A3 "$work/build.log" | head -60; exit 1; }
 
@@ -187,6 +192,8 @@ grep -q 'skipped 1$' "$work/conformance.log" || { echo "Another number of confor
 step "Two writers at once, and triggers of the other application"
 EOLENT_BASE_URL="http://localhost:$port" EOLENT_SQL_COMMAND="bash $work/shop-sql" node "$here/db-import/writes.mjs" "$database" "$owned"   || { echo "--- the application's log"; grep -E "ERROR|WARN|Exception" "$work/host.log" | tail -n 40; exit 1; }
 EOLENT_BASE_URL="http://localhost:$port" node "$here/db-import/search.mjs" \
+  || { echo "--- the application's log"; grep -E "ERROR|WARN|Exception" "$work/host.log" | tail -n 40; exit 1; }
+EOLENT_BASE_URL="http://localhost:$port" node "$here/db-import/parts.mjs" \
   || { echo "--- the application's log"; grep -E "ERROR|WARN|Exception" "$work/host.log" | tail -n 40; exit 1; }
 ! grep -q "refuse-me-42" "$work/host.log" || { echo "The database's message, with a value of the request, is in the log."; exit 1; }
 
