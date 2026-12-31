@@ -10,15 +10,19 @@ import com.eolentislabs.eolent.load.LoadConfirmation
 import com.eolentislabs.eolent.load.LoadEntryResult
 import com.eolentislabs.eolent.load.LoadFailedException
 import com.eolentislabs.eolent.load.LoadMapping
+import com.eolentislabs.eolent.load.LoadRead
 import com.eolentislabs.eolent.load.LoadRefusedException
 import com.eolentislabs.eolent.load.LoadResult
 import com.eolentislabs.eolent.load.LoadRunnerFactory
+import com.eolentislabs.eolent.load.LoadSnapshot
+import com.eolentislabs.eolent.load.LoadSource
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
+import java.time.Duration
 import java.util.UUID
 import kotlin.concurrent.thread
 
@@ -463,6 +467,34 @@ class LoadSecondRunContractTest : LoadHarness() {
         assertThat(folder.resolve("report.json").toFile().readText()).contains("\"goneAbsent\" : 1", "\"goneLeftOut\" : 1")
         assertThat(folder.resolve("report.html").toFile().readText()).contains("Old row not there", "Old row left out")
     }
+
+    @Test
+    fun `a left out row with a key of an unsupported type stops nothing`() {
+        val host = host()
+        write("projects", listOf(old(1, "one") + ("state" to "open"), old(2, "two") + ("state" to "closed")))
+        val source = oddKeys(FolderLoadSource(folder))
+
+        val first = run(host, mapping = OPEN_PROJECTS, source = source).entries.single()
+        val again = run(host, mapping = OPEN_PROJECTS, source = source, deleteGone = true, confirm = { true }).entries.single()
+
+        assertThat(listOf(first.read, first.created, first.leftOut)).containsExactly(2, 1, 1)
+        assertThat(listOf(again.read, again.unchanged, again.leftOut)).containsExactly(2, 1, 1)
+        assertThat(projects(host)).containsExactly("one")
+    }
+
+    // Gives the rows whose state is "closed" a key of a type that cannot be one.
+    private fun oddKeys(inner: LoadSource) =
+        LoadSource {
+            val snapshot = inner.open()
+            object : LoadSnapshot by snapshot {
+                override fun read(
+                    read: LoadRead,
+                    row: (List<Any?>) -> Unit,
+                ) = snapshot.read(read) { values ->
+                    row(if ("closed" in values) listOf<Any?>(Duration.ofDays(1)) + values.drop(1) else values)
+                }
+            }
+        }
 
     @Test
     fun `a change made while a record is being deleted keeps the record`() {

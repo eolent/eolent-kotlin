@@ -914,6 +914,11 @@ private fun shortKey(
         @Suppress("SwallowedException") unusable: LoadRowException,
     ) {
         null
+    } catch (
+        // A type that cannot be a key: a row that is left out stops nothing.
+        @Suppress("SwallowedException") unusable: LoadRefusedException,
+    ) {
+        null
     }
 
 internal fun bind(
