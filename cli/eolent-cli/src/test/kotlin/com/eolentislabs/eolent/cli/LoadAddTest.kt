@@ -190,6 +190,27 @@ class LoadAddTest {
     }
 
     @Test
+    fun `a reference goes to the table of its own report when another report has one of the name`() {
+        write("import/Sales.import.json", REPORT)
+        write(
+            "import/Shop.import.json",
+            """{ "formatVersion": 1, "module": "Shop", "database": "postgresql", "schema": "public",
+              "entities": [ { "name": "OrderLine", "plural": "OrderLines", "root": "orders" } ],
+              "tables": [ { "table": "orders", "decision": "import", "key": { "column": "id" },
+                "columns": [ { "column": "id", "use": "key" }, { "column": "amount", "property": "Amount" } ] } ] }""",
+        )
+
+        assertEquals(0, run("load", "add"), out.toString())
+
+        val entries = mapper.readTree(read("load/mapping.json"))["entities"]
+        val refs =
+            (0 until entries.size()).mapNotNull {
+                entries[it]["fields"]["orderId"]?.get("ref")?.asString()
+            }
+        assertEquals(listOf("Sales.Order"), refs)
+    }
+
+    @Test
     fun `a table of one name is named with its module also where it is no entity's root`() {
         val foreign = REPORT.replace("\"name\": \"Order\"", "\"name\": \"Objednavka\"")
         write("import/Sales.import.json", foreign)
