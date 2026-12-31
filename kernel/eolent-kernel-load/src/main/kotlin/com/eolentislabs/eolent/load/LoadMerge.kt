@@ -259,10 +259,8 @@ internal class LoadMerges(
         }
         val prefix = "${request.mapping.source}:"
         for (entity in entities) {
-            val map = LinkedHashMap<String, MapRow>()
-            context.unitOfWork.run {
-                context.store.rows(entity) { if (it.legacyId.startsWith(prefix)) map[it.legacyId] = it }
-            }
+            // Only the rows that the file names and those that are merged: not the whole map of the entity.
+            val map = named(entity, confirmed, prefix)
             for ((key, survivor) in confirmed.filter { it.key.first == entity }) {
                 val apart = map[key.second]
                 if (apart != null && apart.state != MERGED) {
@@ -272,17 +270,49 @@ internal class LoadMerges(
                 }
                 into[key] = survivor
             }
-            // What is merged stays merged, whatever the file says now.
-            val creators =
-                map.values
-                    .filter { it.state != MERGED }
-                    .groupBy { it.newId }
-                    .mapValues { rows -> rows.value.minOf { it.legacyId } }
-            for (row in map.values.filter { it.state == MERGED }) {
-                creators[row.newId]?.let { into[entity to row.legacyId] = it }
-            }
+            stayMerged(entity, prefix)
         }
         into.forEach { (key, survivor) -> survivors[key.first to survivor] = null }
+    }
+
+    private fun named(
+        entity: String,
+        confirmed: Map<Pair<String, String>, String>,
+        prefix: String,
+    ): Map<String, MapRow> {
+        val keys =
+            confirmed
+                .filter { it.key.first == entity }
+                .flatMap { listOf(it.key.second, it.value) }
+                .filter { it.startsWith(prefix) }
+                .map(LegacyIds::sha256)
+        return context.unitOfWork.run {
+            context.store
+                .map(entity, keys)
+                .values
+                .associateBy { it.legacyId }
+        }
+    }
+
+    // What is merged stays merged, whatever the file says now. Page by page: the merged rows are as many as the old
+    // data has duplicates.
+    private fun stayMerged(
+        entity: String,
+        prefix: String,
+    ) {
+        var after = ""
+        do {
+            val page = context.unitOfWork.run { context.store.mergedPage(entity, prefix, after, request.batchSize) }
+            val already = page.filter { it.legacyId.startsWith(prefix) }
+            val creators =
+                context.unitOfWork
+                    .run { context.store.byRecords(entity, already.map { it.newId }) }
+                    .filter { it.state != MERGED && it.legacyId.startsWith(prefix) }
+                    .groupBy { it.newId }
+                    .mapValues { rows -> rows.value.minOf { it.legacyId } }
+            already.forEach { row -> creators[row.newId]?.let { into[entity to row.legacyId] = it } }
+            after = page.lastOrNull()?.legacyKey ?: after
+        } while (page.size == request.batchSize)
     }
 
     /** Takes note of a row that was read; true for a merged row, which is written after the rows of its entity. */
@@ -306,6 +336,8 @@ internal class LoadMerges(
         for (chunk in merging.filter { it.entry.entity == entity }.chunked(request.batchSize)) {
             context.unitOfWork.run { write(entity, chunk) }
         }
+        // Written rows are not held while the other entities load.
+        merging.removeAll { it.entry.entity == entity }
     }
 
     private fun write(
