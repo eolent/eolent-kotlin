@@ -42,7 +42,7 @@ A MySQL source needs the MySQL driver, which no Eolent artifact brings: add `run
 | `eolent load plan` | Reads and transforms everything, writes nothing, and says what would be rejected, marked, merged and left out, which entities have no `"import"` in their manifest, and whether the source user can write. |
 | `eolent load duplicates` | Writes `load/merge.csv`: groups of duplicates by the mapping's `merge` rules. A person confirms them in the file. |
 | `eolent load run` | Loads. `--overwrite <Module.Entity>` and `--delete-gone` change or delete what a second run would otherwise keep; without a terminal they also need `--confirm-changes`. A record is gone when no old row that the mapping reads and keeps has its key: a row that `where` now leaves out counts too, so check the list of `gone` records of a run before you add `--delete-gone`, above all after you narrowed a `where`. The confirmation and the report count the two cases apart: an old row that is no longer there, and one that is there but left out. |
-| `eolent load check` | Compares old and new, and writes `load/report/report.html` and `report.json`. A difference fails until it is accepted in `load/accepted.json` with its amount and a reason. The old side of a check reads its table itself: an entry's `where` does not apply to it, so say with the check's `only` which old rows it counts. |
+| `eolent load check` | Compares old and new, and writes `load/report/report.html` and `report.json`. A difference fails until it is accepted in `load/accepted.json` with its amount and a reason; a rejected row with its `entity`, `legacyId` and the `code` of the rejection; a conflict with `entity` and `legacyId`. The old side of a check reads its table itself: an entry's `where` does not apply to it, so say with the check's `only` which old rows it counts. |
 | `eolent load close` | Ends the load after a passed check; asks for a yes, or `--confirm`. A later run needs `--reopen`. |
 
 Each takes `--json`; `--dry-run` writes nothing, with one exception: a `check --dry-run` that fails takes the pass of an earlier check away. (`run --dry-run` is a plan; a dry check does not count for a close.) The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
@@ -81,6 +81,10 @@ A row that refers to a record that was erased here is rejected with `Eolent.Load
 ## Personal data
 
 `load/users.csv`, `load/merge.csv` and `load/report/` hold personal data: they are readable by their owner only and `load add` puts them in `.gitignore`. The load writes no value of an old record to a log.
+
+The database also keeps legacy identifiers: in the load map, until the record is erased, and in `eolent_load_line`, with what the last run said about old rows. A rejected row has no record, so no erasure removes its line: it stays until the next run of the source, also after the load is closed, because `check` reads it.
+
+An erasure of a loaded record takes a passed check away: the check saw a record that is gone. Run `check` again before `close`; the old row is still there, so accept the difference.
 
 ## Large databases
 

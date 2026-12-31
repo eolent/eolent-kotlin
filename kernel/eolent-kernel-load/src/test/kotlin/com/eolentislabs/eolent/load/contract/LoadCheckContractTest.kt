@@ -125,7 +125,9 @@ class LoadCheckContractTest : LoadHarness() {
         entity: String,
         legacyId: String,
         reason: String,
-    ): Map<String, String> = mapOf("entity" to entity, "legacyId" to legacyId, "reason" to reason)
+        code: String? = null,
+    ): Map<String, String> =
+        listOfNotNull("entity" to entity, "legacyId" to legacyId, code?.let { "code" to it }, "reason" to reason).toMap()
 
     private fun inSystem(
         host: Host,
@@ -394,15 +396,20 @@ class LoadCheckContractTest : LoadHarness() {
         assertThat(report.verdict).isEqualTo("failed")
         assertThat(report.rejected.single().legacyId).isEqualTo("oldshop:bills:2")
         assertThat(report.conflicts.single().legacyId).isEqualTo("oldshop:clients:1")
-        val accepted =
-            check(
-                host,
-                mapping,
-                acceptance(
-                    ofRow("Sales.Invoice", "oldshop:bills:2", "typed again by hand"),
-                    ofRow("Sales.Customer", "oldshop:clients:1", "ours is right"),
-                ),
-            )
+        val code = report.rejected.single().code
+        val conflict = ofRow("Sales.Customer", "oldshop:clients:1", "ours is right")
+
+        fun bill2(code: String?) = ofRow("Sales.Invoice", "oldshop:bills:2", "typed again by hand", code)
+
+        // A rejected row is accepted only by a line with the code of its rejection.
+        for (line in listOf(bill2(null), bill2("$code.Other"))) {
+            val refused = check(host, mapping, acceptance(line, conflict))
+            assertThat(refused.verdict).isEqualTo("failed")
+            assertThat(refused.rejected.single().accepted).isFalse()
+            assertThat(refused.listed.single { it.code == "unused-acceptance" }.legacyId).isEqualTo("oldshop:bills:2")
+        }
+
+        val accepted = check(host, mapping, acceptance(bill2(code), conflict))
         assertThat(accepted.verdict).isEqualTo("passed")
         assertThat(accepted.rejected.single().accepted).isTrue()
     }
