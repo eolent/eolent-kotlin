@@ -6,10 +6,18 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.BeanCreationException
 import org.springframework.beans.factory.NoSuchBeanDefinitionException
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor
+import org.springframework.boot.context.properties.bind.Bindable
+import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.boot.context.properties.bind.validation.ValidationBindHandler
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.util.PropertyPlaceholderHelper
+import org.springframework.validation.Errors
+import org.springframework.validation.Validator
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
+import java.net.MalformedURLException
 import java.sql.SQLException
 
 /** What a load program that cannot start says (hub `spec/load.md` section 13): never a message of a database. */
@@ -56,7 +64,7 @@ class LoadStartTest {
     }
 
     @Test
-    fun `an error of the setup says the message of its first cause`() {
+    fun `an error of the setup says the message of its root cause`() {
         val ofTheSetup =
             listOf(
                 BeanCreationException("x", NoSuchBeanDefinitionException("com.example.Clock")),
@@ -70,6 +78,51 @@ class LoadStartTest {
 
             assertThat(output.toString()).contains("could not start: " + LoadStopped.causes(failure).last().message)
         }
+    }
+
+    class Form {
+        var password: String = ""
+    }
+
+    @Test
+    fun `no value of a setting is printed`() {
+        val settings = Binder(MapConfigurationPropertySource(mapOf("eolent.load.password" to "Novakova")))
+        val rejecting =
+            object : Validator {
+                override fun supports(type: Class<*>) = type == Form::class.java
+
+                override fun validate(
+                    target: Any,
+                    errors: Errors,
+                ) = errors.rejectValue("password", "short", "Novakova is too short")
+            }
+
+        fun failed(bind: () -> Unit) = BeanCreationException("x", runCatching(bind).exceptionOrNull()!!)
+
+        val number = failed { settings.bind("eolent.load.password", Int::class.java) }
+        val invalid = failed { settings.bind("eolent.load", Bindable.of(Form::class.java), ValidationBindHandler(rejecting)) }
+        val placeholder =
+            failed {
+                PropertyPlaceholderHelper("\${", "}", null, null, false)
+                    .replacePlaceholders("Novakova \${APP_PASSWORD}") { null }
+            }
+        val failures =
+            listOf(
+                number,
+                invalid,
+                IllegalStateException("eolent.load.key 'Novakova' is not valid"),
+                MalformedURLException("no protocol: Novakova"),
+                placeholder,
+            )
+        for (failure in failures) {
+            val output = StringBuilder()
+
+            LoadCommandLine.couldNotStart(failure, arrayOf("plan", "--verbose"), LoadTerminal(output = output))
+
+            assertThat(output.toString()).contains("could not start").doesNotContain("Novakova")
+        }
+        assertThat(LoadStopped.start(invalid)).contains("'eolent.load'", "(password)")
+        assertThat(LoadStopped.start(placeholder)).contains("'APP_PASSWORD'")
     }
 
     @Test
