@@ -45,7 +45,7 @@ application's `src/test/kotlin/`.
    - Each entity gets `Memory<Entity>Store` in the application's `src/test/kotlin/`: the store as a list in memory, shared
      by the tests of the use cases; a query added to the store goes there once.
    **A number** (order number, ticket number): add `--number <Field>` (command line only). A new record takes the next
-   number of a gap-free series of its tenant, six digits; the field is read-only, names the record and no request
+   number of a gap-free series of its tenant, six digits (more after 999999); the field is read-only, names the record and no request
    holds it. It is taken at the save, so a refused create leaves no gap, and the audit entry of the create leaves it out.
 2. **The screens of an entity made before the web project existed**: run the same `entity add` again, with the same
    fields and options, plus `--ui`. A file that is already the same is skipped; if a file was changed by hand, the

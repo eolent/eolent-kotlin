@@ -326,7 +326,7 @@ internal class EntityAdd(
                         module.manifest,
                     )}): eolent module add ${module.pascal} first",
                 )
-        keyIndexProblem(module, entity!!, key)?.let { return failed(it) }
+        indexProblem(module, entity!!, key, fields)?.let { return failed(it) }
         val paths = servedPaths(module, manifest, entity, plural!!)
         paths?.problem?.let { return failed(it) }
         val code = EntityCode(entity, fields, ApiRoute.of(manifest, entity, plural), key, owned)
@@ -843,17 +843,24 @@ internal class EntityAdd(
 
     // The 409 for a repeated key compares the name of the unique index with the name the database reports. PostgreSQL cuts an
     // identifier at 63 bytes (and MySQL refuses one over 64 characters), so a longer name would be reported differently and the
-    // client would get a 500 again: such a key is refused before anything is written.
-    private fun keyIndexProblem(
+    // client would get a 500 again: such a key is refused before anything is written, and so is such a number.
+    private fun indexProblem(
         module: ModuleNames,
         entity: String,
         key: EntityKey?,
+        fields: List<EntityField>,
     ): String? {
-        key ?: return null
-        val index = "ux_${tableOf(module, entity)}_${key.field.column}"
-        if (index.toByteArray().size <= MAX_INDEX_NAME) return null
-        return "the unique index of the key ($index) would be ${index.toByteArray().size} bytes long, and a database name is at most " +
-            "$MAX_INDEX_NAME: use a shorter module name, entity name or key field name"
+        val indexes = listOfNotNull(key?.let { "key" to it.field }, fields.firstOrNull { it.numbered }?.let { "number" to it })
+        return indexes.firstNotNullOfOrNull { (kind, field) ->
+            val index = "ux_${tableOf(module, entity)}_${field.column}"
+            val bytes = index.toByteArray().size
+            if (bytes <= MAX_INDEX_NAME) {
+                null
+            } else {
+                "the unique index of the $kind ($index) would be $bytes bytes long, and a database name is at most " +
+                    "$MAX_INDEX_NAME: use a shorter module name, entity name or $kind field name"
+            }
+        }
     }
 
     private fun failed(problem: String) = Report(command, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
