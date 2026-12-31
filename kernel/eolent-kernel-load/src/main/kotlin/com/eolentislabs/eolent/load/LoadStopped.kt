@@ -1,6 +1,12 @@
 package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.errors.EolentException
+import jakarta.persistence.PersistenceException
+import org.springframework.beans.BeansException
+import org.springframework.boot.context.properties.bind.validation.BindValidationException
+import org.springframework.core.convert.ConversionException
+import org.springframework.dao.DataAccessException
+import java.io.IOException
 import java.net.SocketException
 import java.sql.SQLException
 
@@ -57,9 +63,9 @@ internal object LoadStopped {
 
     /** The type, the codes and the advice. */
     fun describe(failure: Throwable): String {
-        val chain = generateSequence(failure) { it.cause.takeIf { cause -> cause !== it } }.take(DEPTH).toList()
+        val chain = causes(failure)
         val database = chain.filterIsInstance<SQLException>().firstOrNull()
-        val state = database?.sqlState
+        val state = database?.sqlState?.takeIf { it.isNotEmpty() }
         val name =
             failure.javaClass.simpleName + state?.let { " $it" }.orEmpty() +
                 (failure as? EolentException)?.let { " " + it.type.code }.orEmpty()
@@ -71,8 +77,31 @@ internal object LoadStopped {
         return "$name.\n$advice"
     }
 
-    /** Where it was thrown, without any message: a message can repeat a value. */
-    fun trace(failure: Throwable): String = failure.stackTrace.joinToString("\n") { "\tat $it" }
+    /**
+     * Whether the failure of a start is one about the program's settings and registrations: the message of its first
+     * cause holds no value of a record, unless a database stands behind it.
+     */
+    fun isOfSetup(failure: Throwable): Boolean {
+        val chain = causes(failure)
+        if (chain.any { it is SQLException || it is DataAccessException || it is PersistenceException }) return false
+        return when (chain.last()) {
+            is IllegalStateException, is IllegalArgumentException, is IOException, is LoadRefusedException,
+            is BeansException, is ConversionException, is BindValidationException,
+            -> true
+
+            else -> false
+        }
+    }
+
+    /** Where it and every cause were thrown: types and stacks, never a message, which can repeat a value. */
+    fun trace(failure: Throwable): String =
+        causes(failure).joinToString("\n") { cause ->
+            cause.javaClass.simpleName + cause.stackTrace.joinToString("") { "\n\tat $it" }
+        }
+
+    /** The failure and its causes, the first cause last. */
+    fun causes(failure: Throwable): List<Throwable> =
+        generateSequence(failure) { it.cause.takeIf { cause -> cause !== it } }.take(DEPTH).toList()
 
     private const val DEPTH = 20
 }

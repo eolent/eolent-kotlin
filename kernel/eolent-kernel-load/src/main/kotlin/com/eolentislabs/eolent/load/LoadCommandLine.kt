@@ -133,18 +133,24 @@ public object LoadCommandLine {
     }
 
     /**
-     * What a load program says when it cannot start, before any command runs: the message of the first cause, which is
-     * about the program's settings and registrations, since no old data has been read; where it was thrown only with
-     * `--verbose`.
+     * What a load program says when it cannot start, before any command runs: the message of the first cause of an error
+     * about the program's settings and registrations; of any other, such as one of the database, only its type, the
+     * database's code and what to do. Where it was thrown only with `--verbose`, without any message.
      */
     public fun couldNotStart(
         failure: Throwable,
         args: Array<String>,
         terminal: LoadTerminal = LoadTerminal(),
     ): Int {
-        val first = generateSequence(failure) { it.cause.takeIf { cause -> cause !== it } }.take(CAUSES).last()
-        val error = "The load program could not start: " + (first.message ?: first.javaClass.simpleName)
-        val trace = if ("--verbose" in args) failure.stackTraceToString() else null
+        val first = LoadStopped.causes(failure).last()
+        val error =
+            "The load program could not start: " +
+                if (LoadStopped.isOfSetup(failure)) {
+                    first.message ?: first.javaClass.simpleName
+                } else {
+                    LoadStopped.describe(failure)
+                }
+        val trace = if ("--verbose" in args) LoadStopped.trace(failure) else null
         terminal.line(
             if ("--json" in args) {
                 MAPPER.writeValueAsString(linkedMapOf("ok" to false, "error" to error, "trace" to trace))
@@ -359,5 +365,4 @@ public object LoadCommandLine {
     private const val DONE = 0
     private const val NOT_DONE = 1
     private const val WRONG_COMMAND_LINE = 2
-    private const val CAUSES = 20
 }
