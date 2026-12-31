@@ -332,6 +332,38 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a check of an unknown kind or a sum without a field is refused when the mapping is read`() {
+        assertThatThrownBy { LoadMapping.parse(CHECKED.replace(""""kind": "count"""", """"kind": "Sum"""")) }
+            .isInstanceOf(LoadRefusedException::class.java)
+            .hasMessageContaining("/checks/0/kind")
+        assertThatThrownBy { LoadMapping.parse(CHECKED.replace(""", "field": "total" } },""", " } },")) }
+            .isInstanceOf(LoadRefusedException::class.java)
+            .hasMessageContaining("field")
+    }
+
+    @Test
+    fun `rows that where leaves out are a difference until the check says only`() {
+        val host = host()
+        write("clients", clients(2))
+        write("bills", listOf(oneBill()))
+        val some =
+            CHECKED.replace(
+                """"from": "clients", """,
+                """"from": "clients", "where": [{ "column": "code", "equals": "C001" }], """,
+            )
+        run(host, mapping = some)
+
+        assertThat(differences(check(host, some)).filter { it.startsWith("Customers ") }).containsExactly("Customers  2 1 -1 false")
+
+        val only =
+            some.replace(
+                """"table": "clients", """,
+                """"table": "clients", "only": { "column": "code", "equals": "C001" }, """,
+            )
+        assertThat(differences(check(host, only)).filter { it.startsWith("Customers ") }).isEmpty()
+    }
+
+    @Test
     fun `a check that names a secret column is refused`() {
         val host = host()
         write("clients", clients(1))
