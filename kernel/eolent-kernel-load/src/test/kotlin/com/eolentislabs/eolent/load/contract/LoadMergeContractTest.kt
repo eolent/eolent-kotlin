@@ -151,6 +151,21 @@ class LoadMergeContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a merged row that cannot be loaded is rejected and listed`() {
+        val host = host()
+        writeCompanies()
+        duplicates(host)
+        confirmAll()
+        write("clients", listOf(company(1, "Acme s.r.o."), company(2, "ACME, sro") + ("code" to "C\u0000"), company(3, "Beta")))
+
+        val run = mergingRun(host)
+
+        assertThat(listOf(run.entries[0].created, run.entries[0].merged, run.entries[0].rejected)).containsExactly(2, 0, 1)
+        assertThat(run.rejected.map { "${it.legacyId} ${it.field}" }).containsExactly("$SECOND code")
+        assertThat(check(host, MERGING).rejected.map { it.legacyId }).containsExactly(SECOND)
+    }
+
+    @Test
     fun `a confirmed group becomes one record with the children of all and every key in the map`() {
         val host = host()
         writeCompanies()
