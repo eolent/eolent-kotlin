@@ -82,6 +82,33 @@ internal class LoadRecords(
         }
     }
 
+    /**
+     * Every record of the tenant that is not deleted, a page at a time: the answer of one query is held in memory, and a
+     * load has as many records as the old system had rows. The session is cleared after each page, so call it inside a
+     * unit of work that only reads.
+     */
+    fun pages(
+        type: KClass<*>,
+        size: Int = PAGE,
+        page: (List<Pair<UUID, Any>>) -> Unit,
+    ) {
+        val id = checkNotNull(persister(type)).identifierPropertyName
+        val entity = factory.jpaMetamodel.entity(type.java).name
+        var after: UUID? = null
+        while (true) {
+            val next = if (after == null) "" else " where e.$id > :after"
+            val query = em.createQuery("select e from $entity e$next order by e.$id", Any::class.java)
+            after?.let { query.setParameter("after", it) }
+            val records = query.setMaxResults(size).resultList
+            if (records.isEmpty()) return
+            val found = records.map { (factory.persistenceUnitUtil.getIdentifier(it) as UUID) to it }
+            page(found)
+            em.clear()
+            if (records.size < size) return
+            after = found.last().first
+        }
+    }
+
     /** The records with these ids, the deleted ones included. Call it inside a unit of work. */
     fun read(
         type: KClass<*>,
@@ -185,6 +212,7 @@ internal class LoadRecords(
     }
 
     private companion object {
+        const val PAGE = 10_000
         val installed: MutableSet<Any> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
     }
 }

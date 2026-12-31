@@ -161,19 +161,6 @@ internal class LoadSeriesNumbers(
         }
     }
 
-    /** Raises each series, in one transaction: a store that cannot do it says so before anything is written. */
-    fun raise(numbers: Map<String, Long>) {
-        if (numbers.isEmpty()) return
-        val admin = context.sequences ?: throw LoadRefusedException(CANNOT_RAISE)
-        try {
-            context.unitOfWork.run { numbers.forEach(admin::raise) }
-        } catch (
-            @Suppress("SwallowedException") unsupported: UnsupportedOperationException,
-        ) {
-            throw LoadRefusedException(CANNOT_RAISE)
-        }
-    }
-
     private fun legacyId(
         entry: PlanEntry,
         row: List<Any?>,
@@ -199,8 +186,24 @@ internal class LoadSeriesNumbers(
             null
         }
 
-    private companion object {
-        const val SHOWN = 10
-        const val CANNOT_RAISE = "The store of the number series of this application cannot raise a series (SequenceAdmin.raise)."
+    companion object {
+        /** Raises each series, in one transaction: a store that cannot do it says so before anything is written. */
+        fun raise(
+            context: LoadContext,
+            numbers: Map<String, Long>,
+        ) {
+            if (numbers.isEmpty()) return
+            val admin = context.sequences ?: throw LoadRefusedException(CANNOT_RAISE)
+            try {
+                context.unitOfWork.run { numbers.forEach(admin::raise) }
+            } catch (
+                @Suppress("SwallowedException") unsupported: UnsupportedOperationException,
+            ) {
+                throw LoadRefusedException(CANNOT_RAISE)
+            }
+        }
+
+        private const val SHOWN = 10
+        private const val CANNOT_RAISE = "The store of the number series of this application cannot raise a series (SequenceAdmin.raise)."
     }
 }

@@ -56,11 +56,22 @@ public class LoadRequest(
      * person here, and never answers for them.
      */
     public val confirm: ((LoadConfirmation) -> Boolean)? = null,
+    /** A run on a closed load is refused without it (section 9.5); with it the load is open again. */
+    public val reopen: Boolean = false,
 ) {
     init {
         require(batchSize >= 1) { "A batch has at least one row." }
     }
 }
+
+/** What one close closes. */
+public class LoadCloseRequest(
+    /** The mapping of the last check. */
+    public val mapping: LoadMapping,
+    public val tenantId: UUID,
+    /** Asked before anything is changed: true closes. A command line asks the person here, and never answers for them. */
+    public val confirm: () -> Boolean,
+)
 
 /**
  * Runs a load (hub `spec/load.md`). Rows are written in batches, each one transaction with their map rows, and a rejected
@@ -76,14 +87,85 @@ public class LoadRunner internal constructor(
      * a [LoadFailedException] that the run stopped, and the same request goes on. An interrupt of the thread stops the
      * run between two rows with [InterruptedException].
      */
+    public fun run(request: LoadRequest): LoadResult =
+        inTenant(request.tenantId, { plan(request) }) { plan ->
+            checkKey(request.key)
+            if (context.store.state(request.mapping.source)?.closed == true && !request.reopen) {
+                throw LoadRefusedException("This load is closed; a run needs to say that it reopens it.")
+            }
+            LoadRun(context, request, plan).execute()
+        }
+
+    /**
+     * Compares the old data with the new (section 12) and gives the report. There is no tolerance: the check passes only
+     * when every difference of every check, every rejected row and every conflict of the last run is zero or has its line
+     * among the accepted ones. It writes no record of the application and no row of the load map; it notes its verdict
+     * in the state of the load, which `close` reads ([LoadCheckRequest.reportFolder] says when). Refused when the mapping
+     * does not fit, no run has finished, or the accepted differences cannot be read.
+     */
+    public fun check(request: LoadCheckRequest): LoadReport =
+        inTenant(request.tenantId, { build(request.mapping) to LoadAccepted.parse(request.accepted) }) { (plan, accepted) ->
+            val report = LoadChecker(context, request, plan, accepted).check()
+            LOG.log(System.Logger.Level.INFO) { "Check of the load: ${report.verdict}" }
+            report
+        }
+
+    /**
+     * Closes a load (section 9.5): raises each number series above the highest old number, and refuses further runs unless
+     * they say that they reopen it. Refused unless the last check passed, with this mapping, and no run came after it, and
+     * when it is not confirmed.
+     */
     @Suppress("ThrowsCount")
-    public fun run(request: LoadRequest): LoadResult {
+    public fun close(request: LoadCloseRequest) {
+        inTenant(request.tenantId, {}) {
+            val source = request.mapping.source
+            val state = context.store.state(source)
+            val reason = whyNotClosed(state, request.mapping)
+            if (reason != null) throw LoadRefusedException("The load of \"$source\" cannot be closed: $reason.")
+            if (!request.confirm()) throw LoadRefusedException("The close was not confirmed, and nothing was changed.")
+            // The run raised them already; a series is never lowered, so this only makes up for one made or moved since.
+            val series = LoadOutcome.parse(checkNotNull(state?.outcome)).series
+            LoadSeriesNumbers.raise(context, series)
+            context.unitOfWork.run { context.store.close(source) }
+        }
+    }
+
+    private fun whyNotClosed(
+        state: StateRow?,
+        mapping: LoadMapping,
+    ): String? =
+        when {
+            state == null -> "nothing was loaded"
+            state.closed -> "it is closed already"
+            !state.finished -> "the last run did not finish"
+            state.checkedRun != state.run -> "there is no check after the last run"
+            !state.passed -> "the last check did not pass"
+            state.checkedMapping != mapping.fingerprint -> "the mapping is not the one of the last check"
+            else -> null
+        }
+
+    // What every command does around its work: the tenant, the system as the actor, one command at a time, and no
+    // exception that can repeat a value.
+    @Suppress("ThrowsCount")
+    private fun <P, T> inTenant(
+        tenantId: UUID,
+        prepare: () -> P,
+        work: (P) -> T,
+    ): T {
         check(TenantContext.currentCaller == null && !LoadScope.isActive) {
             "A load does not run for a caller: it is not part of a request (spec/load.md section 2)."
         }
         return QuietLogs.during {
             try {
-                inTenant(request)
+                val prepared = prepare()
+                checkTenant(tenantId)
+                TenantContext.inTenant(tenantId) {
+                    RecordScopes.runAsSystem {
+                        SystemComponent.run(SystemComponent("load")) {
+                            LoadLock.take(context.dataSource, context.vendor, tenantId).use { work(prepared) }
+                        }
+                    }
+                }
             } catch (refused: LoadRefusedException) {
                 throw refused
             } catch (failed: LoadFailedException) {
@@ -106,28 +188,23 @@ public class LoadRunner internal constructor(
         return LoadFailedException("The run stopped: ${failure.javaClass.simpleName}${state?.let { " $it" }.orEmpty()}.\n$trace")
     }
 
-    private fun inTenant(request: LoadRequest): LoadResult {
-        val plan = plan(request)
-        checkTenant(request.tenantId)
-        return TenantContext.inTenant(request.tenantId) {
-            RecordScopes.runAsSystem {
-                SystemComponent.run(SystemComponent("load")) {
-                    LoadLock.take(context.dataSource, context.vendor, request.tenantId).use {
-                        checkKey(request.key)
-                        LoadRun(context, request, plan).execute()
-                    }
-                }
-            }
-        }
-    }
+    private fun build(mapping: LoadMapping): LoadPlan =
+        LoadPlan.build(
+            mapping,
+            context.writers,
+            context.transforms,
+            context.modules,
+            context.series,
+            context.records::scale,
+            context.records::has,
+        )
 
     @Suppress("ThrowsCount")
     private fun plan(request: LoadRequest): LoadPlan {
         if (request.mapping.users != null && (request.usersFile == null || context.users == null)) {
             throw LoadRefusedException("The mapping has \"users\": the run needs a users file, and the load program a LoadUserDirectory.")
         }
-        val plan =
-            LoadPlan.build(request.mapping, context.writers, context.transforms, context.modules, context.series, context.records::scale)
+        val plan = build(request.mapping)
         val notHeld =
             plan.series
                 .flatMap { it.fields }
@@ -185,6 +262,7 @@ internal class LoadContext(
     val series: List<LoadSeries>,
     val sequences: SequenceAdmin?,
     val users: LoadUserDirectory?,
+    val checks: List<LoadCheck>,
 )
 
 // An exception and what caused it.
@@ -247,7 +325,9 @@ internal class LoadRun(
             confirmed = LoadSecondRun(this).confirm(snapshot)
             // Before the first record: from here on nobody types a number that a row still to come holds, also when the
             // run stops half way. A series raised too early only leaves a gap.
-            numbers.raise(highest)
+            LoadSeriesNumbers.raise(context, highest)
+            // From here on the database is written: an earlier check no longer says anything about it.
+            context.unitOfWork.run { context.store.begin(request.mapping.source) }
             plan.entries.forEachIndexed { i, entry ->
                 val result = LoadEntryResult(entry.entity, entry.mapping.name)
                 results += result
@@ -265,17 +345,52 @@ internal class LoadRun(
                 .map { it.writer.module }
                 .distinct()
                 .forEach(::rebuild)
-            LoadResult(
-                snapshot.readAt,
-                canWrite,
-                results,
-                rejected,
-                listed,
-                marked,
-                changes.map { (key, sum) -> LoadChangedValue(key.first, key.second, key.third, sum.first, sum.second) },
-                deletedGone,
-            )
+            val done =
+                LoadResult(
+                    snapshot.readAt,
+                    canWrite,
+                    results,
+                    rejected,
+                    listed,
+                    marked,
+                    changes.map { (key, sum) -> LoadChangedValue(key.first, key.second, key.third, sum.first, sum.second) },
+                    deletedGone,
+                )
+            finish(done, highest)
+            done
         }
+
+    // What the run leaves for the check and the close.
+    private fun finish(
+        result: LoadResult,
+        series: Map<String, Long>,
+    ) {
+        val lines =
+            result.rejected.map { LineRow("rejected", it.entity, it.legacyId.orEmpty(), it.field.orEmpty(), it.code) } +
+                result.listed.map { LineRow(if (it.conflict) "conflict" else "listed", it.entity, it.legacyId, "", it.code) }
+        val counts =
+            result.entries.map {
+                LoadReportCounts(
+                    it.entity,
+                    it.table,
+                    it.read,
+                    it.created,
+                    it.updated,
+                    it.unchanged,
+                    it.kept,
+                    it.merged,
+                    it.rejected,
+                    it.leftOut,
+                    it.deleted,
+                    it.erased,
+                    it.goneAbsent,
+                    it.goneLeftOut,
+                )
+            }
+        val outcome =
+            LoadOutcome(request.mapping.fingerprint, result.readAt, result.sourceUserCanWrite, counts, result.changedValues, series)
+        context.unitOfWork.run { context.store.finish(request.mapping.source, outcome.toJson(), lines) }
+    }
 
     /**
      * The rows of the entry that it keeps, prepared, each with how many rows have its key; rows with one key follow each

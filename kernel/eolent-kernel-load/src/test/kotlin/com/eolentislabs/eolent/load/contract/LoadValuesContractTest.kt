@@ -35,7 +35,7 @@ private val MARKING =
       ] }
     """.trimIndent()
 
-private val WITH_SERIES =
+internal val WITH_SERIES =
     """
     { "mappingVersion": "1", "source": "oldshop", "timeZone": "UTC",
       "series": [{ "shape": "INV-{n}", "fields": [{ "entity": "Sales.Invoice", "field": "number" }] }],
