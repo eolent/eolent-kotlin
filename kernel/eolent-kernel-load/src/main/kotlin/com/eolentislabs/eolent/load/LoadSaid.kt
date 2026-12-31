@@ -42,10 +42,14 @@ internal object LoadSaid {
                 "  $what: ${found.size} values ($named${if (found.size > ROWS_NAMED) "; ..." else ""})"
             },
         )
+        if (plan.repeated.any { !it.alreadyThere }) lines += "A run loads only the first of the old rows that share a value."
+        if (plan.repeated.any { it.alreadyThere }) {
+            lines += "Where the application holds a value already, a run refuses every old row with it."
+        }
         if (plan.repeated.isNotEmpty()) {
             lines +=
-                "A run refuses all of them but the first. Such rows are not loaded as they are: merge them (a rule in " +
-                "\"merge\", then `duplicates`, then confirm the groups), or map the field so that the values differ."
+                "Refused rows are not loaded as they are: merge old rows that are one thing (a rule in \"merge\", then " +
+                "`duplicates`, then confirm the groups), or map the field so that the values differ."
         }
         section("Would be marked", plan.marked.map { "  ${it.entity} ${it.field} ${it.code}: ${it.count}" })
         section("To look at", grouped(plan.listed.map { "${it.entity} ${it.code}" to it.legacyId }))
@@ -79,6 +83,11 @@ internal object LoadSaid {
                         "${it.unchanged} unchanged, ${it.kept} kept, ${it.merged} merged, ${it.rejected} rejected, " +
                         "${it.leftOut} left out, ${it.deleted} deleted here, ${it.erased} erased"
                 }.toMutableList()
+        result.entries.filter { it.goneAbsent + it.goneLeftOut > 0 }.forEach {
+            lines +=
+                "${it.entity} from ${it.table}, old records gone: ${it.goneAbsent} whose old row is no longer there, " +
+                "${it.goneLeftOut} whose old row is left out"
+        }
         result.unconfirmedGroups.forEach {
             lines +=
                 "Not merged, not every row is confirmed: ${it.entity} ${it.group} " +

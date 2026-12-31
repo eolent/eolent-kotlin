@@ -21,6 +21,8 @@ public class LoadTerminal(
     public val interactive: Boolean = System.console()?.isTerminal == true,
     /** Reads an environment variable. */
     public val variable: (String) -> String? = System::getenv,
+    /** Where a question goes when the answer is JSON, so that [output] holds the answer only. */
+    public val questions: Appendable = System.err,
 )
 
 private class Command(
@@ -95,7 +97,7 @@ public object LoadCommandLine {
                 if (command.asJson) {
                     json(command, answer.ok, "result", answer.result)
                 } else {
-                    answer.text.trimEnd() + if (command.dryRun) "\nDry run: nothing was changed." else ""
+                    answer.text.trimEnd() + dryRunNote(command, answer.ok)
                 },
             )
             if (answer.ok) DONE else NOT_DONE
@@ -107,6 +109,17 @@ public object LoadCommandLine {
             failed(command, terminal, failure)
         }
     }
+
+    // A failed check takes a pass away, dry run or not.
+    private fun dryRunNote(
+        command: Command,
+        ok: Boolean,
+    ): String =
+        when {
+            !command.dryRun -> ""
+            command.name == "check" && !ok -> "\nDry run: no report was written, and a pass of an earlier check no longer counts."
+            else -> "\nDry run: nothing was changed."
+        }
 
     private fun failed(
         command: Command,
@@ -133,18 +146,24 @@ public object LoadCommandLine {
     }
 
     /**
-     * What a load program says when it cannot start, before any command runs: the message of the first cause, which is
-     * about the program's settings and registrations, since no old data has been read; where it was thrown only with
-     * `--verbose`.
+     * What a load program says when it cannot start, before any command runs: the message of the first cause of an error
+     * about the program's settings and registrations; of any other, such as one of the database, only its type, the
+     * database's code and what to do. Where it was thrown only with `--verbose`, without any message.
      */
     public fun couldNotStart(
         failure: Throwable,
         args: Array<String>,
         terminal: LoadTerminal = LoadTerminal(),
     ): Int {
-        val first = generateSequence(failure) { it.cause.takeIf { cause -> cause !== it } }.take(CAUSES).last()
-        val error = "The load program could not start: " + (first.message ?: first.javaClass.simpleName)
-        val trace = if ("--verbose" in args) failure.stackTraceToString() else null
+        val first = LoadStopped.causes(failure).last()
+        val error =
+            "The load program could not start: " +
+                if (LoadStopped.isOfSetup(failure)) {
+                    first.message ?: first.javaClass.simpleName
+                } else {
+                    LoadStopped.describe(failure)
+                }
+        val trace = if ("--verbose" in args) LoadStopped.trace(failure) else null
         terminal.line(
             if ("--json" in args) {
                 MAPPER.writeValueAsString(linkedMapOf("ok" to false, "error" to error, "trace" to trace))
@@ -289,7 +308,7 @@ public object LoadCommandLine {
                             confirmed(
                                 "confirm-changes" in command.flags,
                                 "The run would overwrite ${counts.overwritten} records that were changed in the application " +
-                                    "and delete ${counts.deleted}.",
+                                    "and delete ${counts.deleted}${counts.cases()}.",
                             )
                         },
                     ),
@@ -344,14 +363,15 @@ public object LoadCommandLine {
             what: String,
         ): Boolean {
             if (given) return true
+            val asked = if (command.asJson) terminal.questions else terminal.output
             if (!terminal.interactive) {
-                terminal.line(
+                asked.append(
                     "$what There is no terminal to ask at: pass the option that confirms it, and only with the consent of " +
-                        "the owner of the data.",
+                        "the owner of the data.\n",
                 )
                 return false
             }
-            terminal.output.append("$what Type yes to go on: ")
+            asked.append("$what Type yes to go on: ")
             return terminal.input()?.trim() == "yes"
         }
     }
@@ -359,5 +379,4 @@ public object LoadCommandLine {
     private const val DONE = 0
     private const val NOT_DONE = 1
     private const val WRONG_COMMAND_LINE = 2
-    private const val CAUSES = 20
 }

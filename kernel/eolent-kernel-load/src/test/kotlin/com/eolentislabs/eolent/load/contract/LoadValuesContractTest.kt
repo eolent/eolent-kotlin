@@ -198,6 +198,20 @@ class LoadValuesContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a failure that a create caught, of no database, has the batch written row by row`() {
+        val host = host()
+        write("clients", clients(5))
+        write("bills", emptyList())
+        host.switches.failedCheckFor = "C005"
+
+        val result = run(host)
+
+        assertThat(result.rejected).isEmpty()
+        assertThat(host.customers()).hasSize(5)
+        assertThat(host.switches.creates).isEqualTo(10)
+    }
+
+    @Test
     fun `a series goes on after the highest old number and is never lowered`() {
         val host = host()
         write("clients", clients(1))

@@ -38,7 +38,8 @@ class LoadStartContractTest {
 
         assertEquals(1, code)
         assertContains(out.toString(), "Error: The load program could not start: ")
-        assertFalse("Exception" in out.toString(), out.toString())
+        assertContains(out.toString(), "A database refuses the login")
+        assertFalse("\tat " in out.toString(), out.toString())
         assertFalse("UnsatisfiedDependencyException" in err.toString(), err.toString())
         assertFalse("Unable to start web server" in err.toString(), err.toString())
     }

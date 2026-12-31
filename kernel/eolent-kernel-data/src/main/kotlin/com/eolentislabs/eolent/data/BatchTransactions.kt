@@ -163,6 +163,7 @@ internal class BatchTransactions(
     fun <T> run(
         keep: (T) -> Boolean,
         savepoints: Boolean,
+        sending: () -> Unit = {},
         work: (UnitOfWorkBatch) -> T,
     ): T {
         check(current() == null && !TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -177,7 +178,7 @@ internal class BatchTransactions(
         while (true) {
             var last: OpenBatch? = null
             try {
-                return once(OpenBatchKind(serializable, savepoints), keep, { work(items) }) { batch, committed ->
+                return once(OpenBatchKind(serializable, savepoints), keep, { work(items) }, sending) { batch, committed ->
                     last = batch
                     ended(batch, committed)
                 }
@@ -236,6 +237,7 @@ internal class BatchTransactions(
         kind: OpenBatchKind,
         keep: (T) -> Boolean,
         work: () -> T,
+        sending: () -> Unit,
         ended: (OpenBatch, committed: Boolean) -> Unit,
     ): T =
         dataSource.connection.use { connection ->
@@ -256,6 +258,7 @@ internal class BatchTransactions(
                 batch.failed?.let { throw BatchNeedsSavepoints(it) }
                 if (keep(result)) {
                     batch.execute("RELEASE SAVEPOINT $start")
+                    sending()
                     committing = true
                     try {
                         translated("COMMIT") { connection.commit() }
