@@ -106,6 +106,25 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `a generated file that a person removed stays removed and gets no patch`() {
+        answer()
+        assertEquals(0, generate(), output)
+        val record = GeneratedRecord.parse(read("import/Shop.generated.json"), "record")
+        val mine = record.files.keys.single { it.endsWith("/Product.kt") && "-application" in it }
+        app.resolve(mine).toFile().delete()
+        change { report ->
+            report.tables.single { it.table == "products" }.columns +=
+                ReportColumn(column = "note", databaseType = "text", nullable = true, use = "field", property = "note", type = "string")
+        }
+
+        assertEquals(0, generate(), output)
+
+        assertFalse(app.resolve(mine).exists(), output)
+        assertTrue("it was removed after it was generated" in output, output)
+        assertFalse(app.resolve("import/Shop.patch").exists())
+    }
+
+    @Test
     fun `a module without a record of what was generated is not touched`() {
         answer()
         assertEquals(0, generate(), output)

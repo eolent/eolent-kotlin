@@ -434,8 +434,7 @@ internal class ImportGenerator(
                 "org.springframework.web.bind.annotation.PostMapping",
                 "org.springframework.web.bind.annotation.RequestBody",
                 "org.springframework.web.bind.annotation.RestController",
-                "java.util.UUID",
-            ) + if (entity.deletable) listOf("org.springframework.web.bind.annotation.DeleteMapping") else emptyList(),
+            ) + TYPE_IMPORTS + if (entity.deletable) listOf("org.springframework.web.bind.annotation.DeleteMapping") else emptyList(),
             """
             |/** The ${entity.plural} over HTTP: a list and one record, each declared in the manifest. $NOTICE */
             |@RestController

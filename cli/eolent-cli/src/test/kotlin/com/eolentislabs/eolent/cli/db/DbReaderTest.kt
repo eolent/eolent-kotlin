@@ -96,6 +96,16 @@ class DbReaderTest {
     }
 
     @Test
+    fun `a user of the database's name is taken out of the command's own words`() {
+        listOf(
+            "jdbc:postgresql://db.example.com/shop?user=shop&password=longer-secret",
+            "jdbc:mysql://shop:longer-secret@db.example.com/shop",
+        ).forEach { url ->
+            assertEquals("refused: ***", DbConnections.scrub("refused: shop", url, keepDatabase = true))
+        }
+    }
+
+    @Test
     fun `a column that says who did something is not read for codes`() {
         listOf(
             "owner",
