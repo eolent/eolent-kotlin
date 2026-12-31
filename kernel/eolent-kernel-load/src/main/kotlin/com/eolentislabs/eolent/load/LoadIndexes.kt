@@ -32,6 +32,7 @@ internal object LoadIndexes {
     private val NOT_NULL = Regex("""^\s*$COLUMN\s+IS\s+NOT\s+NULL\s*$""", RegexOption.IGNORE_CASE)
     private val NOT_DELETED = Regex("""^\s*(NOT\s+$DELETED|$DELETED\s*(=|\bIS\b)\s*(FALSE|0))\s*$""", RegexOption.IGNORE_CASE)
     private val AND = Regex("""\bAND\b""", RegexOption.IGNORE_CASE)
+    private val NO_ACCENTS = Regex("""_(ai|general|general_mysql500|unicode|unicode_520)_ci$""")
 
     fun read(
         persister: AbstractEntityPersister,
@@ -45,9 +46,9 @@ internal object LoadIndexes {
         val indexes =
             connection.metaData.getIndexInfo(connection.catalog, schema, table, true, false).use(::columns)
 
-        fun comparing(how: String): Set<String> =
+        fun comparing(how: (String) -> Boolean): Set<String> =
             collations
-                .filterValues { how in it }
+                .filterValues(how)
                 .keys
                 .mapNotNull(properties::get)
                 .toSet()
@@ -58,8 +59,8 @@ internal object LoadIndexes {
                 val whole = named.size == columns.size && persister.identifierPropertyName !in named
                 UniqueIndex(named, deletedLeftOut).takeIf { whole }
             },
-            comparing("_ci"),
-            comparing("_ai_ci"),
+            comparing { "_ci" in it },
+            comparing(::ignoresAccents),
             padded.mapNotNull(properties::get).toSet(),
         )
     }
@@ -79,6 +80,12 @@ internal object LoadIndexes {
         }
         return leftOut
     }
+
+    /**
+     * Whether a MySQL collation compares without accents. One of a language, such as `utf8mb4_czech_ci`, keeps some
+     * letters of that language apart, so its name is not read as one that does.
+     */
+    fun ignoresAccents(collation: String): Boolean = NO_ACCENTS.containsMatchIn(collation)
 
     /** The name under which the database keeps a table: unquoted, PostgreSQL folds it to lower case. */
     fun tableName(
