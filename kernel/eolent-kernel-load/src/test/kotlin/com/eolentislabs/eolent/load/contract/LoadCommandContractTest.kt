@@ -86,6 +86,13 @@ class LoadCommandContractTest : LoadHarness() {
         // A dry check counts for nothing.
         assertThat(command(host, "close", "--confirm").output).contains("no check")
         assertThat(command(host, "check").exit).isZero()
+        // A dry check that fails takes the pass away; a recorded one that passes records it again.
+        write("bills", listOf(bill, bill(2, 30)))
+        val dry = command(host, "check", "--dry-run")
+        assertThat(dry.output).contains("a pass of an earlier check no longer counts")
+        assertThat(command(host, "close", "--confirm").output).contains("did not pass")
+        write("bills", listOf(bill))
+        assertThat(command(host, "check").exit).isZero()
         assertThat(command(host, "close", "--dry-run").exit).isZero()
         assertThat(command(host, "close").output).contains("no terminal")
         assertThat(command(host, "close", typed = "no").exit).isEqualTo(1)

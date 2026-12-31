@@ -45,7 +45,7 @@ A MySQL source needs the MySQL driver, which no Eolent artifact brings: add `run
 | `eolent load check` | Compares old and new, and writes `load/report/report.html` and `report.json`. A difference fails until it is accepted in `load/accepted.json` with its amount and a reason. The old side of a check reads its table itself: an entry's `where` does not apply to it, so say with the check's `only` which old rows it counts. |
 | `eolent load close` | Ends the load after a passed check; asks for a yes, or `--confirm`. A later run needs `--reopen`. |
 
-Each takes `--json`; `--dry-run` writes nothing (`run --dry-run` is a plan; a dry check does not count for a close). The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
+Each takes `--json`; `--dry-run` writes nothing, with one exception: a `check --dry-run` that fails takes the pass of an earlier check away. (`run --dry-run` is a plan; a dry check does not count for a close.) The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
 
 An agent passes `--confirm` or `--confirm-changes` only with the consent of the person whose data it is.
 

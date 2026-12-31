@@ -95,7 +95,7 @@ public object LoadCommandLine {
                 if (command.asJson) {
                     json(command, answer.ok, "result", answer.result)
                 } else {
-                    answer.text.trimEnd() + if (command.dryRun) "\nDry run: nothing was changed." else ""
+                    answer.text.trimEnd() + dryRunNote(command, answer.ok)
                 },
             )
             if (answer.ok) DONE else NOT_DONE
@@ -107,6 +107,17 @@ public object LoadCommandLine {
             failed(command, terminal, file)
         }
     }
+
+    // A failed check takes a pass away, dry run or not.
+    private fun dryRunNote(
+        command: Command,
+        ok: Boolean,
+    ): String =
+        when {
+            !command.dryRun -> ""
+            command.name == "check" && !ok -> "\nDry run: no report was written, and a pass of an earlier check no longer counts."
+            else -> "\nDry run: nothing was changed."
+        }
 
     private fun failed(
         command: Command,
