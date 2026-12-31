@@ -197,6 +197,27 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a check that writes no report leaves an earlier pass if it passes and takes it away if it fails`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+        assertThat(check(host).verdict).isEqualTo("passed")
+
+        // A failed one takes the pass away, although it wrote nothing.
+        write("bills", bills().dropLast(1))
+        assertThat(check(host, report = null).verdict).isEqualTo("failed")
+        write("bills", bills())
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
+
+        assertThat(check(host).verdict).isEqualTo("passed")
+        // A passed one records nothing: close still goes by the check before, and by its mapping.
+        assertThat(check(host, "$CHECKED ", report = null).verdict).isEqualTo("passed")
+        assertThatThrownBy { close(host, "$CHECKED ") }.hasMessageContaining("mapping")
+        close(host)
+    }
+
+    @Test
     fun `a moment with a space and a zone in the old database has its month`() {
         val host = host()
         write("clients", clients())
@@ -222,6 +243,9 @@ class LoadCheckContractTest : LoadHarness() {
                     host.uuid(it.getObject(1))
                 }.single()
         inSystem(host) { host.context.getBean(LoadErasure::class.java).forget("Sales.Customer", erased) }
+
+        // The pass was of the data before the erasure.
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
 
         val report = check(host)
 
