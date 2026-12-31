@@ -78,7 +78,10 @@ public data class LoadReportSource(
     val readAt: Instant,
 )
 
-/** The counts of one entry; [read] is the sum of the others. */
+/**
+ * The counts of one entry; [read] is the sum of the counts before [goneAbsent]. The last two count records that are
+ * still here, or that the run deleted, whose old row is gone: not there any more, or there and left out by the entry.
+ */
 public data class LoadReportCounts(
     val entity: String,
     val table: String,
@@ -92,6 +95,8 @@ public data class LoadReportCounts(
     val leftOut: Int,
     val deleted: Int,
     val erased: Int,
+    val goneAbsent: Int,
+    val goneLeftOut: Int,
 )
 
 /**

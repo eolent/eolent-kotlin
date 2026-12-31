@@ -251,7 +251,7 @@ public object LoadCommandLine {
                             confirmed(
                                 "confirm-changes" in command.flags,
                                 "The run would overwrite ${counts.overwritten} records that were changed in the application " +
-                                    "and delete ${counts.deleted}.",
+                                    "and delete ${counts.deleted}${counts.cases()}.",
                             )
                         },
                     ),
