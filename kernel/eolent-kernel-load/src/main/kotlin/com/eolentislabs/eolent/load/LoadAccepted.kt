@@ -6,8 +6,9 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.math.BigDecimal
 
-// load/accepted.json: the differences a person has accepted, each with its exact amount or its row, and why. A line that
-// matches nothing accepts nothing and is listed.
+// load/accepted.json: the differences a person has accepted, each with its exact amount or its row, and why. A rejected
+// row is named with the code of its rejection, a conflict without one (spec/load.md section 12.2). A line that matches
+// nothing accepts nothing and is listed.
 internal class LoadAccepted private constructor(
     private val lines: List<Line>,
 ) {
@@ -17,6 +18,7 @@ internal class LoadAccepted private constructor(
         val difference: BigDecimal?,
         val entity: String?,
         val legacyId: String?,
+        val code: String?,
         val reason: String,
     ) {
         var used = false
@@ -56,7 +58,7 @@ internal class LoadAccepted private constructor(
         field: String?,
         code: String,
     ): LoadReportRow {
-        val line = row(entity, legacyId)
+        val line = row(entity, legacyId, code)
         return LoadReportRow(entity, legacyId, field, code, use(line), line?.reason)
     }
 
@@ -64,7 +66,7 @@ internal class LoadAccepted private constructor(
         entity: String,
         legacyId: String,
     ): LoadReportConflict {
-        val line = row(entity, legacyId)
+        val line = row(entity, legacyId, null)
         return LoadReportConflict(entity, legacyId, use(line), line?.reason)
     }
 
@@ -77,7 +79,13 @@ internal class LoadAccepted private constructor(
     private fun row(
         entity: String,
         legacyId: String,
-    ): Line? = if (legacyId.isEmpty()) null else lines.firstOrNull { it.entity == entity && it.legacyId == legacyId }
+        code: String?,
+    ): Line? =
+        if (legacyId.isEmpty()) {
+            null
+        } else {
+            lines.firstOrNull { it.entity == entity && it.legacyId == legacyId && it.code == code }
+        }
 
     private fun use(line: Line?): Boolean {
         line?.used = true
@@ -87,10 +95,11 @@ internal class LoadAccepted private constructor(
     companion object {
         private const val WRONG =
             """The accepted differences are an array of lines, each with a "reason" and either "check", "group" and """ +
-                """"difference", or "entity" and "legacyId""""
+                """"difference", or "entity" and "legacyId", with the "code" of a rejected row"""
         private const val AS_TEXT = "$WRONG, all as text."
         private val DECIMAL = Regex("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)")
         private val OF_CHECK = setOf("reason", "check", "group", "difference")
+        private val OF_ROW = setOf("reason", "entity", "legacyId", "code")
         private val MAPPER: JsonMapper = JsonMapper.builder().enable(JsonReadFeature.ALLOW_JAVA_COMMENTS).build()
 
         fun text(value: BigDecimal): String = if (value.signum() == 0) "0" else value.stripTrailingZeros().toPlainString()
@@ -118,7 +127,8 @@ internal class LoadAccepted private constructor(
             if (!item.isObject || item.properties().any { !it.value.isString }) refuse(AS_TEXT)
             val values = item.properties().associate { it.key to it.value.asString() }
             val ofCheck = "check" in values && "difference" in values && OF_CHECK.containsAll(values.keys)
-            val ofRow = "entity" in values && "legacyId" in values && values.size == ROW_PROPERTIES
+            val ofRow =
+                "entity" in values && "legacyId" in values && OF_ROW.containsAll(values.keys) && values["code"] != ""
             val difference = values["difference"]
             if (values["reason"].isNullOrBlank() || !(ofCheck || ofRow)) {
                 refuse("$WRONG; line ${index + 1} is not.")
@@ -130,10 +140,9 @@ internal class LoadAccepted private constructor(
                 if (ofCheck) BigDecimal(difference) else null,
                 values["entity"],
                 values["legacyId"],
+                values["code"],
                 checkNotNull(values["reason"]),
             )
         }
-
-        private const val ROW_PROPERTIES = 3
     }
 }
