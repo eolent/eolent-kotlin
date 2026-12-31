@@ -51,6 +51,10 @@ A run that stops goes on when it is started again. When a commit fails and the d
 
 An agent passes `--confirm` or `--confirm-changes` only with the consent of the person whose data it is.
 
+## When a command stops
+
+A command that stops says the type of the error, the code of the database and what to do about it. It never prints the message of the database, which can repeat a value of a record; `--verbose` adds where in the code the error was thrown. What the batches before committed stays, and the same command goes on.
+
 ## Unique values
 
 `plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected only because the row they refer to is. For each unique rule it reads the records of the entity that the application already holds once more, page by page. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.

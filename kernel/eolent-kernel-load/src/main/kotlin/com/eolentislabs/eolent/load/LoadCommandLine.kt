@@ -58,14 +58,14 @@ public object LoadCommandLine {
     private val USAGE =
         """
         plan | duplicates | run | check | close
-          [--mapping load/mapping.json] [--tenant <id>] [--folder <folder with table.json files>] [--json] [--dry-run]
+          [--mapping load/mapping.json] [--tenant <id>] [--folder <folder with table.json files>] [--json] [--dry-run] [--verbose]
           run:   [--overwrite <Module.Entity>]... [--delete-gone] [--confirm-changes] [--reopen]
           close: [--confirm]
         The old database is named by EOLENT_LOAD_SOURCE, the load key by EOLENT_LOAD_KEY (run), the tenant by --tenant or EOLENT_LOAD_TENANT.
         """.trimIndent()
 
     private val VALUED = setOf("mapping", "tenant", "folder")
-    private val SWITCHES = setOf("json", "dry-run")
+    private val SWITCHES = setOf("json", "dry-run", "verbose")
 
     private val OPTIONS =
         mapOf(
@@ -101,12 +101,12 @@ public object LoadCommandLine {
                 },
             )
             if (answer.ok) DONE else NOT_DONE
-        } catch (refused: LoadRefusedException) {
-            failed(command, terminal, refused)
-        } catch (stopped: LoadFailedException) {
-            failed(command, terminal, stopped)
-        } catch (file: IOException) {
-            failed(command, terminal, file)
+        } catch (interrupted: InterruptedException) {
+            throw interrupted
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: Exception,
+        ) {
+            failed(command, terminal, failure)
         }
     }
 
@@ -126,8 +126,45 @@ public object LoadCommandLine {
         terminal: LoadTerminal,
         failure: Exception,
     ): Int {
+        // The messages of these are written by the tool or name a file; any other can repeat a value.
+        val own = failure is LoadRefusedException || failure is LoadFailedException || failure is IOException
+        val error = if (own) failure.message.orEmpty() else "The command stopped: " + LoadStopped.describe(failure)
+        val trace =
+            when {
+                "verbose" !in command.flags -> null
+                failure is LoadFailedException -> failure.trace ?: LoadStopped.trace(failure)
+                else -> LoadStopped.trace(failure)
+            }
         terminal.line(
-            if (command.asJson) json(command, false, "error", failure.message.orEmpty()) else "Error: ${failure.message}",
+            if (command.asJson) {
+                json(command, false, "error", error, trace)
+            } else {
+                "Error: $error" + trace?.let { "\n$it" }.orEmpty()
+            },
+        )
+        return NOT_DONE
+    }
+
+    /**
+     * What a load program says when it cannot start, before any command runs: the message of the root cause of an error
+     * about the program's settings and registrations; of any other, such as one of the database, only its type, the
+     * database's code and what to do. Where it was thrown only with `--verbose`, without any message.
+     */
+    public fun couldNotStart(
+        failure: Throwable,
+        args: Array<String>,
+        terminal: LoadTerminal = LoadTerminal(),
+    ): Int {
+        val error = "The load program could not start: " + LoadStopped.start(failure)
+        val trace = if ("--verbose" in args) LoadStopped.trace(failure) else null
+        terminal.line(
+            if ("--json" in args) {
+                MAPPER.writeValueAsString(
+                    linkedMapOf<String, Any>("ok" to false, "error" to error).apply { trace?.let { put("trace", it) } },
+                )
+            } else {
+                "Error: $error" + (trace?.let { "\n$it" } ?: "\nWith --verbose the command also says where it happened.")
+            },
         )
         return NOT_DONE
     }
@@ -137,10 +174,12 @@ public object LoadCommandLine {
         ok: Boolean,
         name: String,
         value: Any,
-    ): String =
-        MAPPER.writeValueAsString(
-            linkedMapOf("command" to command.name, "ok" to ok, "dryRun" to command.dryRun, name to value),
-        )
+        trace: String? = null,
+    ): String {
+        val answer = linkedMapOf("command" to command.name, "ok" to ok, "dryRun" to command.dryRun, name to value)
+        trace?.let { answer["trace"] = it }
+        return MAPPER.writeValueAsString(answer)
+    }
 
     private fun LoadTerminal.line(text: String) {
         output.append(text).append('\n')

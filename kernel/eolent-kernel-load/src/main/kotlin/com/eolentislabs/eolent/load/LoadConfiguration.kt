@@ -74,6 +74,18 @@ public object LoadProgram {
             },
         )
 
+    private val SILENCED =
+        listOf(
+            "org.springframework.boot.SpringApplication",
+            "org.springframework.boot.diagnostics.LoggingFailureAnalysisReporter",
+            "org.hibernate.engine.jdbc.spi.SqlExceptionHelper",
+            "org.hibernate.orm.jdbc.error",
+            // The application context warns of a start that fails with the whole failure.
+            "org.springframework.context.annotation.AnnotationConfigApplicationContext",
+            "org.springframework.boot.web.server.servlet.context",
+            "org.springframework.boot.web.server.reactive.context",
+        ).associate { "logging.level.$it" to "off" }
+
     private val LOGGING = mapOf("logging.level.root" to "warn", "logging.level.com.eolentislabs.eolent.load" to "info")
 
     /**
@@ -89,16 +101,22 @@ public object LoadProgram {
     ): Int {
         val answer = System.out
         System.setOut(System.err)
+        // These say the database's own message, which can repeat a value, or the failure that is said below.
         val set =
-            LOGGING.filterKeys { System.getProperty(it) == null && System.getenv(variable(it)) == null }.onEach {
+            (LOGGING + SILENCED).filterKeys { System.getProperty(it) == null && System.getenv(variable(it)) == null }.onEach {
                 System.setProperty(it.key, it.value)
             }
         return try {
             // The words of the command are not handed to Spring: a value such as --folder would become a property.
-            application(*sources)
-                .bannerMode(Banner.Mode.OFF)
-                .run()
-                .use { LoadCommandLine.run(it, args, LoadTerminal(output = answer)) }
+            val started =
+                try {
+                    application(*sources).bannerMode(Banner.Mode.OFF).run()
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+                ) {
+                    return LoadCommandLine.couldNotStart(failure, args, LoadTerminal(output = answer))
+                }
+            started.use { LoadCommandLine.run(it, args, LoadTerminal(output = answer)) }
         } finally {
             set.keys.forEach(System::clearProperty)
             System.setOut(answer)

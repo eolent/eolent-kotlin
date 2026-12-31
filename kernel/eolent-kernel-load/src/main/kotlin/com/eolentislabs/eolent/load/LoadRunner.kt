@@ -269,13 +269,10 @@ private fun whyNotClosed(
         else -> null
     }
 
-// Neither the message nor the exception goes on: either can repeat a value. Its type and where it was thrown say
-// what happened.
-private fun stopped(failure: Exception): LoadFailedException {
-    val state = causes(failure).filterIsInstance<SQLException>().firstNotNullOfOrNull { it.sqlState }
-    val trace = failure.stackTrace.joinToString("\n") { "\tat $it" }
-    return LoadFailedException("The run stopped: ${failure.javaClass.simpleName}${state?.let { " $it" }.orEmpty()}.\n$trace")
-}
+// Neither the message nor the exception goes on: either can repeat a value. Its type and the database's code say what
+// happened.
+private fun stopped(failure: Exception): LoadFailedException =
+    LoadFailedException("The run stopped: " + LoadStopped.describe(failure)).also { it.trace = LoadStopped.trace(failure) }
 
 /** What a run works with, taken from the application. */
 internal class LoadContext(

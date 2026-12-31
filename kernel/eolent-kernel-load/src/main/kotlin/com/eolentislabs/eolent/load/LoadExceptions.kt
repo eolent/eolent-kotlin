@@ -21,7 +21,11 @@ public class LoadRefusedException private constructor(
  */
 public class LoadFailedException(
     message: String,
-) : RuntimeException(message)
+) : RuntimeException(message) {
+    /** Where it was thrown, without any message; a command shows it with `--verbose` only. */
+    public var trace: String? = null
+        internal set
+}
 
 internal object Codes {
     const val INVALID = "Eolent.Validation.Invalid"
