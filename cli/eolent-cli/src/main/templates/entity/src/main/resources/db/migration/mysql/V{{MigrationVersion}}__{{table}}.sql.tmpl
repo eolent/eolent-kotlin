@@ -13,6 +13,7 @@ create table {{table}} (
     index ix_{{table}}_deleted (tenant_id, is_deleted, deleted_at),
 {{/Soft}}    index ix_{{table}}_tenant (tenant_id, created_at, id){{#Owned}},
     index ix_{{table}}_{{ownerColumn}} (tenant_id, {{ownerColumn}}){{/Owned}}{{#DisplayIndexed}},
-    index ix_{{table}}_{{displayColumn}} (tenant_id, {{displayColumn}}){{/DisplayIndexed}}{{#Key}},
+    index ix_{{table}}_{{displayColumn}} (tenant_id, {{displayColumn}}){{/DisplayIndexed}}{{#Numbered}},
+    unique index ux_{{table}}_{{numberColumn}} (tenant_id, {{numberColumn}}){{/Numbered}}{{#Key}},
     unique index ux_{{table}}_{{keyColumn}} ({{keyColumns}}){{/Key}}
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
