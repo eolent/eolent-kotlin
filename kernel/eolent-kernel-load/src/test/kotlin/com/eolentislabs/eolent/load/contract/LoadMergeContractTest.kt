@@ -240,6 +240,36 @@ class LoadMergeContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a reference to a merged row whose survivor was erased says so`() {
+        val host = host()
+        write("clients", listOf(company(1, "Acme s.r.o.")))
+        write("bills", emptyList())
+        mergingRun(host)
+        TenantContext.inTenant(TENANT_A) {
+            RecordScopes.runAsSystem {
+                host.context.getBean(UnitOfWork::class.java).run {
+                    host.context
+                        .getBean(LoadErasure::class.java)
+                        .forget("Sales.Customer", KEY.idOf(TENANT_A, "Sales.Customer", FIRST))
+                }
+            }
+        }
+        writeCompanies()
+        duplicates(host)
+        confirmAll()
+        // The merged row is gone from the old data, so it got no tombstone of its own; a bill still names it.
+        write("clients", listOf(company(1, "Acme s.r.o."), company(3, "Beta")))
+
+        val result = mergingRun(host)
+
+        assertThat(result.rejected.map { "${it.legacyId} ${it.field} ${it.code}" })
+            .containsExactlyInAnyOrder(
+                "oldshop:bills:1 customerId Eolent.Load.ReferenceErased",
+                "oldshop:bills:2 customerId Eolent.Load.ReferenceErased",
+            )
+    }
+
+    @Test
     fun `rows that were loaded apart are not merged later and that is listed`() {
         val host = host()
         writeCompanies()

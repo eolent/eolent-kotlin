@@ -674,9 +674,16 @@ internal class LoadRun(
         rows
             .flatMap { it.references }
             .filter { target(found, it) == null }
-            .groupBy({ checkNotNull(it.first.target).entity }, { LegacyIds.sha256(it.second) })
-            .flatMap { (entity, keys) -> context.store.tombstones(entity, keys).map { entity to it } }
-            .toSet()
+            .groupBy({ checkNotNull(it.first.target).entity }, { it.second })
+            .flatMap { (entity, legacyIds) ->
+                // A merged row is erased with its survivor, also one that has no tombstone of its own.
+                val asked =
+                    legacyIds.distinct().associate {
+                        LegacyIds.sha256(it) to LegacyIds.sha256(merges.into[entity to it] ?: it)
+                    }
+                val there = context.store.tombstones(entity, asked.keys + asked.values)
+                asked.filter { (own, survivor) -> own in there || survivor in there }.keys.map { entity to it }
+            }.toSet()
 
     // A row whose reference has no record is rejected. A new record leaves the fields of "later" empty; an update fills
     // what has a target already.
