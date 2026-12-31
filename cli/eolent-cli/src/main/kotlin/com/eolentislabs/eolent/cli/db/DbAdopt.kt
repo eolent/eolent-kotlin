@@ -65,9 +65,12 @@ internal class DbAdopt(
         var url = environment.variable(variable)
         return try {
             val report = readReport(module!!)
+            // What can be told without the database is told first: the connection string is asked for only when there is
+            // something to run.
+            val script = readScript(module, report) ?: return done(null)
             if (url.isNullOrEmpty()) url = environment.readSecret("$variable (the connection string)")
             if (url.isNullOrEmpty()) throw ImportException("set the environment variable $variable to the connection string")
-            adopt(module, report, variable, url)
+            adopt(module, report, script, variable, url)
             done(null)
         } catch (refusal: Refusal) {
             done(refusal.message)
@@ -106,24 +109,45 @@ internal class DbAdopt(
         val steps: List<ScriptStep>,
     )
 
+    private class Script(
+        val kind: DbKind,
+        val name: String,
+        val written: List<ScriptStep>,
+    )
+
+    // The script of the report's database; null when it has no statement. The MySQL driver is looked for here too.
     @Suppress("ThrowsCount") // The checks of the command in their order.
-    private fun adopt(
+    private fun readScript(
         module: String,
         report: ImportReport,
-        variable: String,
-        url: String,
-    ) {
-        val kind = DbConnections.kindOf(url)
-        if (kind == null || kind.provider != report.database) {
-            throw ImportException("the connection string in $variable is not a ${report.database} JDBC URL")
-        }
+    ): Script? {
+        val kind =
+            DbKind.entries.firstOrNull { it.provider == report.database }
+                ?: throw ImportException("import/$module.import.json is of a ${report.database} database, which eolent does not adopt")
         val name = "$module.${if (rollback) "rollback" else "adopt"}.${kind.provider}.sql"
         val file = workingDirectory.resolve("import/$name")
         if (!file.exists()) throw ImportException("there is no import/$name: run eolent db import --module $module again")
         val written = AdoptionScripts.parse(file.readText())
         if (written.isEmpty()) {
             steps += ReportStep("run", "import/$name", "skipped", "it has no statement: there is nothing to do")
-            return
+            return null
+        }
+        if (kind == DbKind.MYSQL && args.option("driver") == null) DbConnections.find(workingDirectory)
+        return Script(kind, name, written)
+    }
+
+    private fun adopt(
+        module: String,
+        report: ImportReport,
+        script: Script,
+        variable: String,
+        url: String,
+    ) {
+        val kind = script.kind
+        val name = script.name
+        val written = script.written
+        if (DbConnections.kindOf(url) != kind) {
+            throw ImportException("the connection string in $variable is not a ${report.database} JDBC URL")
         }
         val database = Database(kind, url, args.option("driver")?.let { workingDirectory.resolve(it).normalize() }, variable)
         val target = database.use { match(it, kind, module, written, name) }
