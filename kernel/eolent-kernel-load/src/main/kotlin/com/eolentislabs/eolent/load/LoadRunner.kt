@@ -377,7 +377,7 @@ internal class LoadRun(
                     it.updated,
                     it.unchanged,
                     it.kept,
-                    0,
+                    it.merged,
                     it.rejected,
                     it.leftOut,
                     it.deleted,
