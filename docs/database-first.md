@@ -31,7 +31,8 @@ On MySQL: `CREATE USER 'reader'@'%' IDENTIFIED BY '<a password>'; GRANT SELECT, 
 ```bash
 java /tmp/Eolent.java new Shop && cd Shop      # --database mysql for MySQL; the launcher as getting started pins it
 eolent() { java eolent/Eolent.java "$@"; }
-eolent web add --auth own                      # the web project; before the module, so that it gets screens
+# For screens, with a web kit after 0.2.0-alpha.20 only (see above); before the module, so that it gets them:
+# eolent web add --auth own
 read -rs EOLENT_DB_CONNECTION && export EOLENT_DB_CONNECTION
 # a JDBC URL, for example jdbc:postgresql://localhost:5432/shop?user=reader&password=...   (or set nothing: the command asks)
 eolent db import --module Sales --schema shop --tables customers,orders,order_lines
@@ -48,11 +49,11 @@ Edit `import/Sales.import.json` and run the same `db import` again until nothing
 ## 4. The module and its screens
 
 ```bash
-eolent db import --module Sales --generate --ui
+eolent db import --module Sales --generate          # add --ui after `web add`, for the screens
 ./gradlew build      # needs Docker for the database tests
 ```
 
-This writes the module, its tests and its screens and registers it in the build. For the screens see the note on the web kit in section 2. `GET /api/v1/me/access` is served by the identity module that every application has: nothing to add.
+This writes the module and its tests and registers it in the build. With `--ui` it also writes the screens, which need the web kit of the note in section 2. `GET /api/v1/me/access` is served by the identity module that every application has: nothing to add.
 
 ## 5. The adoption script
 
