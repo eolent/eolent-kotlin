@@ -25,6 +25,16 @@ class LoadTest {
     )
 
     @Test
+    fun `a cell held back from a spreadsheet is read back as it was`() {
+        val cells =
+            mapOf("plain" to "plain", "'quoted" to "'quoted", "=1+1" to "'=1+1", "'=1+1" to "''=1+1", "'" to "'")
+        cells.forEach { (value, written) ->
+            assertThat(LoadCsv.guard(value)).isEqualTo(written)
+            assertThat(LoadCsv.unguard(written)).isEqualTo(value)
+        }
+    }
+
+    @Test
     fun `the pinned vectors of the specification hold`() {
         val root = JsonMapper().readTree(resource("hub-spec/load-vectors.json"))
         val key = LoadKey.fromBase64(root.get("loadKey").asString())

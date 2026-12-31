@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.loading.SavedRecord
 import jakarta.persistence.EntityManager
+import org.hibernate.Session
 import org.hibernate.engine.spi.SessionFactoryImplementor
 import org.hibernate.event.service.spi.EventListenerRegistry
 import org.hibernate.event.spi.EventType
@@ -21,11 +22,14 @@ import org.hibernate.event.spi.PreInsertEvent
 import org.hibernate.event.spi.PreInsertEventListener
 import org.hibernate.event.spi.PreUpdateEvent
 import org.hibernate.event.spi.PreUpdateEventListener
+import org.hibernate.jdbc.ReturningWork
 import org.hibernate.metamodel.mapping.AttributeMapping
 import org.hibernate.metamodel.mapping.EmbeddableValuedModelPart
 import org.hibernate.metamodel.mapping.SelectableMapping
+import org.hibernate.persister.entity.AbstractEntityPersister
 import org.hibernate.persister.entity.EntityPersister
 import java.math.BigDecimal
+import java.sql.Connection
 import java.util.Collections
 import java.util.UUID
 import java.util.WeakHashMap
@@ -89,6 +93,54 @@ internal class LoadRecords(
                     query.setMaxResults(PAGE).resultList
                 }
             page.forEach { found -> found[1]?.let { row(found[0] as UUID, it) } }
+            if (page.size < PAGE) return
+            after = page.last()[0] as UUID
+        }
+    }
+
+    /** The class of the values of [property]. */
+    fun propertyType(
+        type: KClass<*>,
+        property: String,
+    ): Class<*> =
+        factory.jpaMetamodel
+            .entity(type.java)
+            .getAttribute(property)
+            .javaType
+
+    /** The unique indexes of the table of [type]. */
+    fun uniques(type: KClass<*>): TableUniques {
+        val persister = persister(type) as? AbstractEntityPersister ?: return TableUniques(emptyList(), emptySet(), emptySet(), emptySet())
+        val read = ReturningWork { connection: Connection -> LoadIndexes.read(persister, connection) }
+        return em.unwrap(Session::class.java).doReturningWork(read)
+    }
+
+    /** The values of [properties] of every record that holds all of them, with [withDeleted] the deleted ones too. */
+    fun holders(
+        type: KClass<*>,
+        properties: List<String>,
+        withDeleted: Boolean,
+        row: (UUID, List<Any>) -> Unit,
+    ) {
+        val id = checkNotNull(persister(type)).identifierPropertyName
+        val entity = factory.jpaMetamodel.entity(type.java).name
+        // The names are of the data model, never of the mapping's text.
+        val selected = properties.joinToString { "e.$it" }
+        val present = properties.joinToString(" and ") { "e.$it is not null" }
+        var after: UUID? = null
+        while (true) {
+            fun read(): List<Array<Any?>> {
+                val next = if (after == null) "" else " and e.$id > :after"
+                val query =
+                    em.createQuery(
+                        "select e.$id, $selected from $entity e where $present$next order by e.$id",
+                        Array<Any?>::class.java,
+                    )
+                after?.let { query.setParameter("after", it) }
+                return query.setMaxResults(PAGE).resultList
+            }
+            val page = if (withDeleted) SoftDeleteViews.including(em) { read() } else read()
+            page.forEach { found -> row(found[0] as UUID, found.drop(1).map { it!! }) }
             if (page.size < PAGE) return
             after = page.last()[0] as UUID
         }

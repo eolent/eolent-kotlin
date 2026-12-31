@@ -51,6 +51,21 @@ A run that stops goes on when it is started again. When a commit fails and the d
 
 An agent passes `--confirm` or `--confirm-changes` only with the consent of the person whose data it is.
 
+## Unique values
+
+`plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected only because the row they refer to is. For each unique rule it reads the records of the entity that the application already holds once more, page by page. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.
+
+The rules it knows are the unique indexes of the database over columns of fields that a mapping sets, and the rules that a writer declares for what a module checks in its code:
+
+```kotlin
+LoadWriter(
+    // ...
+    unique = listOf(LoadUniqueRule(listOf("taxNumber"), "Parties.Company.TaxNumberExists") { it.replace(" ", "").uppercase() }),
+)
+```
+
+An index with a condition is read only when the condition is made of "is not null" and "not deleted" (`is_deleted = false`) parts joined by AND; one that leaves deleted records out is compared with the records that are not deleted. Texts are compared as the columns compare them: on MySQL without case, and without accents, where the collation of the column says so.
+
 ## A create can run twice
 
 The load writes a batch of rows in one transaction. When a row of it fails, the whole batch is rolled back and written again with each row on its own, so that the bad row is rejected alone. The application's create therefore runs again for the rows of such a batch. What it changes in the database is rolled back with the batch; what it does outside the database (a file, a call to another service, a value kept in memory) is registered to be undone with `BatchRollback`, or is left out while `LoadScope.isActive`.
@@ -74,7 +89,7 @@ Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,
 
 - The first run waits for the database: every record is created by the application's own create, one row at a time. A batch is written without a savepoint per row and the load's own tables once per batch, so an invoice of this test application costs about 3 round trips (its create's own statements). A run with nothing changed does not read record by record.
 - Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
-- What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read, and `check` the merged rows of an entity it compares.
+- What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read and, for each unique rule, the values with the rows that hold them, and `check` the merged rows of an entity it compares.
 
 ## Nobody writes during a check
 
@@ -82,4 +97,4 @@ Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,
 
 ## What only a run shows
 
-`plan` does not write, so unique values, references the database enforces and the rules of the modules show only in a run. Rehearse into a database that is thrown away.
+`plan` does not write, so the rules of the modules, references the database enforces and unique values that neither an index nor a writer declares show only in a run. Rehearse into a database that is thrown away.

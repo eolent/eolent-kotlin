@@ -77,6 +77,11 @@ public class LoadWriter<T : Any>(
      * or when it refuses, the record is kept and listed.
      */
     public val delete: ((UUID) -> Unit)? = null,
+    /**
+     * Unique values that the module checks in its code and the database does not say. The unique indexes of the database
+     * need no rule here.
+     */
+    public val unique: List<LoadUniqueRule> = emptyList(),
 ) {
     // What the request and the writer's own validation say, for a plan, which creates nothing.
     internal fun look(body: Any) {
