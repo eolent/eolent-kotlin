@@ -95,6 +95,14 @@ class LoadCommandContractTest : LoadHarness() {
         assertThat(command(host, "check").exit).isZero()
         assertThat(command(host, "close", "--dry-run").exit).isZero()
         assertThat(command(host, "close").output).contains("no terminal")
+        // With --json the output is the answer alone; the question goes elsewhere.
+        assertThat(
+            JsonMapper
+                .builder()
+                .build()
+                .readTree(command(host, "close", "--json").output)["ok"]
+                .asBoolean(),
+        ).isFalse()
         assertThat(command(host, "close", typed = "no").exit).isEqualTo(1)
         assertThat(command(host, "close", typed = "yes").exit).isZero()
         assertThat(command(host, "run").exit).isEqualTo(1)

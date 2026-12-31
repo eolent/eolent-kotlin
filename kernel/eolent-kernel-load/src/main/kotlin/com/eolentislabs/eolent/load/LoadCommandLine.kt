@@ -21,6 +21,8 @@ public class LoadTerminal(
     public val interactive: Boolean = System.console()?.isTerminal == true,
     /** Reads an environment variable. */
     public val variable: (String) -> String? = System::getenv,
+    /** Where a question goes when the answer is JSON, so that [output] holds the answer only. */
+    public val questions: Appendable = System.err,
 )
 
 private class Command(
@@ -317,14 +319,15 @@ public object LoadCommandLine {
             what: String,
         ): Boolean {
             if (given) return true
+            val asked = if (command.asJson) terminal.questions else terminal.output
             if (!terminal.interactive) {
-                terminal.line(
+                asked.append(
                     "$what There is no terminal to ask at: pass the option that confirms it, and only with the consent of " +
-                        "the owner of the data.",
+                        "the owner of the data.\n",
                 )
                 return false
             }
-            terminal.output.append("$what Type yes to go on: ")
+            asked.append("$what Type yes to go on: ")
             return terminal.input()?.trim() == "yes"
         }
     }

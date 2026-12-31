@@ -219,6 +219,17 @@ class LoadAddTest {
     }
 
     @Test
+    fun `a description is refused where there are reports`() {
+        write("import/Sales.import.json", REPORT)
+        write("names.json", """{ "tables": {} }""")
+
+        assertEquals(1, run("load", "add", "--describe", "names.json"))
+
+        assertTrue("--describe is only for" in out.toString(), out.toString())
+        assertFalse(Files.exists(root.resolve("load/mapping.json")))
+    }
+
+    @Test
     fun `an entity the load cannot use is named with the reason`() {
         write("import/Sales.import.json", REPORT)
         entity("OrderLine", "OrderLines", """{"name":"amount","type":"decimal","required":true}""", create = "")
