@@ -427,6 +427,30 @@ class LoadSecondRunContractTest : LoadHarness() {
     }
 
     @Test
+    fun `an absent old row and a left out one are counted apart`() {
+        val host = host()
+        val rows = listOf(1 to "one", 2 to "two", 3 to "three").map { (id, title) -> old(id, title) + ("state" to "open") }
+        write("projects", rows)
+        run(host, mapping = OPEN_PROJECTS)
+        write("projects", listOf(rows[0], rows[1] + ("state" to "closed")))
+
+        val listedOnly = run(host, mapping = OPEN_PROJECTS)
+        assertThat(listedOnly.entries.single().let { it.goneAbsent to it.goneLeftOut }).isEqualTo(1 to 1)
+
+        var asked: LoadConfirmation? = null
+        val result =
+            run(host, mapping = OPEN_PROJECTS, deleteGone = true, confirm = {
+                asked = it
+                true
+            })
+
+        assertThat(asked).isEqualTo(LoadConfirmation(0, 2, 1))
+        assertThat(result.deletedGone).isEqualTo(2)
+        assertThat(result.entries.single().let { it.goneAbsent to it.goneLeftOut }).isEqualTo(1 to 1)
+        assertThat(projects(host)).containsExactly("one")
+    }
+
+    @Test
     fun `a change made while a record is being deleted keeps the record`() {
         val host = host()
         write("projects", listOf(old(1, "one"), old(2, "two")))
