@@ -21,7 +21,7 @@ public data class LoadResult(
     /** How many values of the records this run wrote were changed by the rules of values (section 12.1). */
     val changedValues: List<LoadChangedValue>,
     /** The records deleted because their old row is gone ([LoadRequest.deleteGone]). */
-    val deletedGone: Int,
+    val deletedGone: Int = 0,
     /** The groups of the merge file that are not merged because some of their rows are not confirmed. */
     val unconfirmedGroups: List<LoadUnconfirmedGroup> = emptyList(),
 )
