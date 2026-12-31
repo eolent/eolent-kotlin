@@ -183,6 +183,22 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a check whose report cannot be written does not count as passed`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+        // A file where the folder of the report would be.
+        val taken = folder.resolve("taken").also { Files.writeString(it, "x") }
+
+        assertThatThrownBy { check(host, report = taken) }.isInstanceOf(Exception::class.java)
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
+
+        assertThat(check(host, report = folder.resolve("report")).verdict).isEqualTo("passed")
+        close(host)
+    }
+
+    @Test
     fun `a mapping made wrong on purpose fails the check with the sum that shows it`() {
         val host = host()
         write("clients", clients())
