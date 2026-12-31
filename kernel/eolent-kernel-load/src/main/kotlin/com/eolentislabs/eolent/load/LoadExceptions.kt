@@ -32,4 +32,7 @@ internal object Codes {
     const val REQUIRED = "Eolent.Validation.Required"
     const val DUPLICATE = "Eolent.Validation.Duplicate"
     const val UNKNOWN_VALUE = "Eolent.Validation.UnknownValue"
+
+    // The reference names an old row whose record was erased here: the mapping is right, and there is nothing to point to.
+    const val REFERENCE_ERASED = "Eolent.Load.ReferenceErased"
 }

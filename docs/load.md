@@ -6,8 +6,8 @@ The load is a program of its own, the Gradle project `loader/`, on the applicati
 
 ## Start
 
-1. Describe the old database: `eolent db import` writes `import/<Module>.import.json` where the command line has it; without a report, write a description file that names tables, entities and columns. `load add` refuses `--describe` where there is a report.
-2. `eolent load add [--source <name>] [--describe <names.json>]` makes `loader/`, `load/mapping.json` and the load key in `load/load-key.env`.
+1. Describe the old database: `eolent db import` writes `import/<Module>.import.json` where the command line has it; without a report, write a description file that names tables, entities and columns.
+2. `eolent load add [--source <name>] [--describe <names.json>]` makes `loader/`, `load/mapping.json` and the load key in `load/load-key.env`. With a report, a names file says which entity and field a table or column is, before what the report reads. A table is named as it is, or `<Module>.<table>` where the reports of two modules have a table of one name. A name that is no table or column of the reports is listed in what `load add` answers. When no table has the name of an entity of the application, `load add` writes nothing but a proposal, `load/names.json`: the names as the tool reads them and `"?"` where you decide. Fill it in and run `load add --describe load/names.json`; what stays `"?"` is not loaded. A proposal that you delete is not made again: `load/added.txt` remembers it.
 3. Read `load/gaps.md`: every table, column and required field the command could not fill in. Finish the mapping by hand; add the writers that are missing to `loader/.../LoadWriters.kt`.
 
 The tables of a load (`eolent_load_*`) come with the kernel's migrations. An application that applies its migrations apart from its start applies them first, as for every new version.
@@ -73,6 +73,10 @@ An index with a condition is read only when the condition is made of "is not nul
 ## A create can run twice
 
 The load writes a batch of rows in one transaction. When a row of it fails, the whole batch is rolled back and written again with each row on its own, so that the bad row is rejected alone. The application's create therefore runs again for the rows of such a batch. What it changes in the database is rolled back with the batch; what it does outside the database (a file, a call to another service, a value kept in memory) is registered to be undone with `BatchRollback`, or is left out while `LoadScope.isActive`.
+
+## Erased records
+
+A row that refers to a record that was erased here is rejected with `Eolent.Load.ReferenceErased` and the name of the field, also when the record had been merged into the erased one. It tells an erasure apart from a reference that the mapping gets wrong (`Eolent.Validation.UnknownValue`).
 
 ## Personal data
 

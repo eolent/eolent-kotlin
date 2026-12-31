@@ -202,6 +202,33 @@ class LoadSecondRunContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a row that refers to an erased record says so`() {
+        val host = host()
+        write("clients", clients(3))
+        write("bills", emptyList())
+        run(host)
+        change(host) {
+            host.context
+                .getBean(
+                    LoadErasure::class.java,
+                ).forget("Sales.Customer", KEY.idOf(TENANT_A, "Sales.Customer", "oldshop:clients:2"))
+        }
+        val bills = bills(3)
+        bills[0]["client_id"] = 2
+        bills[1]["client_id"] = 99
+        bills[2]["client_id"] = 1
+        write("bills", bills)
+
+        val result = run(host)
+
+        assertThat(result.rejected.map { "${it.legacyId} ${it.field} ${it.code}" })
+            .containsExactlyInAnyOrder(
+                "oldshop:bills:1 customerId Eolent.Load.ReferenceErased",
+                "oldshop:bills:2 customerId Eolent.Validation.UnknownValue",
+            )
+    }
+
+    @Test
     fun `a change made while the run is at work is not overwritten`() {
         val host = host()
         write("clients", listOf(person(1), person(2)))

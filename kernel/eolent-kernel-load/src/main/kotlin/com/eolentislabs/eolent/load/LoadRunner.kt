@@ -666,6 +666,25 @@ internal class LoadRun(
         return ids
     }
 
+    // Of the references without a record, those whose old row has a tombstone (section 9.3).
+    private fun erased(
+        rows: List<PreparedRow>,
+        found: Map<Pair<String, String>, UUID>,
+    ): Set<Pair<String, String>> =
+        rows
+            .flatMap { it.references }
+            .filter { target(found, it) == null }
+            .groupBy({ checkNotNull(it.first.target).entity }, { it.second })
+            .flatMap { (entity, legacyIds) ->
+                // A merged row is erased with its survivor, also one that has no tombstone of its own.
+                val asked =
+                    legacyIds.distinct().associate {
+                        LegacyIds.sha256(it) to LegacyIds.sha256(merges.into[entity to it] ?: it)
+                    }
+                val there = context.store.tombstones(entity, asked.keys + asked.values)
+                asked.filter { (own, survivor) -> own in there || survivor in there }.keys.map { entity to it }
+            }.toSet()
+
     // A row whose reference has no record is rejected. A new record leaves the fields of "later" empty; an update fills
     // what has a target already.
     @Suppress("CyclomaticComplexMethod")
@@ -676,6 +695,7 @@ internal class LoadRun(
     ): List<Work> {
         val later = entry.mapping.later
         val ids = targets(work.map { it.row })
+        val erased = erased(work.map { it.row }, ids)
         return work.filter { one ->
             val row = one.row
             for (name in later) {
@@ -685,7 +705,7 @@ internal class LoadRun(
                 }
                 if (one.known == null) row.values[name] = null
             }
-            var missing: String? = null
+            var missing: Pair<PlanField, String>? = null
             for (reference in row.references) {
                 val name = reference.first.name
                 val waits = name in later
@@ -694,10 +714,14 @@ internal class LoadRun(
                 when {
                     id != null -> row.values[name] = id
                     waits -> row.values[name] = null
-                    else -> missing = name
+                    else -> missing = reference
                 }
             }
-            if (missing != null) reject(entry, result, row, LoadRowException(Codes.UNKNOWN_VALUE, missing))
+            missing?.let { (field, legacyId) ->
+                val key = checkNotNull(field.target).entity to LegacyIds.sha256(legacyId)
+                val code = if (key in erased) Codes.REFERENCE_ERASED else Codes.UNKNOWN_VALUE
+                reject(entry, result, row, LoadRowException(code, field.name))
+            }
             missing == null
         }
     }

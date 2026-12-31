@@ -34,6 +34,14 @@ internal class LoadAdd(
                 else -> null
             }
         if (problem != null) return Report(USAGE, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
+        return load(app, source)
+    }
+
+    @Suppress("ReturnCount")
+    private fun load(
+        app: Application,
+        source: String,
+    ): Report {
         val databases =
             try {
                 databases(app)
@@ -52,7 +60,21 @@ internal class LoadAdd(
         }
         val (entities, unreadable) = LoadEntities(app).read()
         if (entities.isEmpty()) return failed(noEntity(unreadable))
-        val draft = LoadDrafting(source, entities, unreadable, databases.second).draft(databases.first)
+        val drafted = LoadDrafting(source, entities, unreadable, databases.second).draft(databases.first)
+        val draft = drafted.copy(gaps = databases.third + drafted.gaps)
+        // Tables whose names say no entity of the application: a person says which is which, in a file proposed to them.
+        // A proposal that the person removed is not made again.
+        val proposal =
+            namesProposal(databases.first, entities).takeIf {
+                args.option("describe") == null && !databases.second &&
+                    (Files.exists(app.root.resolve(NAMES)) || NAMES_PROPOSED !in recorded(app.root))
+            }
+        if (draft.writers.isEmpty() && proposal != null) {
+            // Nothing but the file to fill in: no table has the name of an entity, so there is nothing to load yet.
+            keep(app.root, NAMES, proposal)
+            noteProposed(app.root, args.dryRun)?.let(steps::add)
+            return answer(args.dryRun, steps, draft.gaps, FILL_IN)
+        }
         if (draft.writers.isEmpty()) {
             return failed(
                 "no table of the description matches an entity of the application: name the entities in the description file " +
@@ -60,11 +82,19 @@ internal class LoadAdd(
             )
         }
         write(app, draft)
-        return report(draft.gaps)
+        // After a step that failed nothing is written, and there is nothing to fill in yet.
+        if (failure == null) {
+            proposal?.let {
+                keep(app.root, NAMES, it)
+                noteProposed(app.root, args.dryRun)?.let(steps::add)
+            }
+        }
+        return report(draft.gaps, databases.third, partly = proposal != null)
     }
 
-    // The reports of `eolent db import`, or the description file alone; true when only names are known.
-    private fun databases(app: Application): Pair<List<OldDatabase>, Boolean> {
+    // The reports of `eolent db import`, or the description file alone; true when only names are known. The last are the
+    // names of a names file that the reports do not have.
+    private fun databases(app: Application): Triple<List<OldDatabase>, Boolean, List<String>> {
         val folder = app.root.resolve("import")
         val reports =
             if (Files.isDirectory(folder)) {
@@ -74,19 +104,14 @@ internal class LoadAdd(
             } else {
                 emptyList()
             }
-        val described =
-            args.option("describe")?.let { OldDatabase.ofDescription(mapper.readTree(Files.readString(workingDirectory.resolve(it)))) }
-        // With reports the mapping is made from them: a description given here would be dropped without a word.
-        if (reports.isNotEmpty() && args.option("describe") != null) {
-            throw IOException(
-                "import/ holds the reports of `eolent db import`, which the mapping is made from: --describe is only for " +
-                    "an application without them. Give the file to `eolent db import --describe`, or leave it out.",
-            )
-        }
+        val names = args.option("describe")?.let { mapper.readTree(Files.readString(workingDirectory.resolve(it))) }
         return if (reports.isNotEmpty()) {
-            reports.map { OldDatabase.ofReport(mapper.readTree(Files.readString(it))) } to false
+            val read = reports.map { OldDatabase.ofReport(mapper.readTree(Files.readString(it))) }
+            val named = names?.let { said -> read.map { OldDatabase.named(it, said) } } ?: read
+            Triple(named, false, names?.let { unmatchedNames(read, it) }.orEmpty())
         } else {
-            listOfNotNull(described) to true
+            // With a description file alone, every name in it is a table of the old database.
+            Triple(listOfNotNull(names?.let(OldDatabase::ofDescription)), true, emptyList())
         }
     }
 
@@ -129,7 +154,7 @@ internal class LoadAdd(
             Files.createDirectories(file.parent)
             Files.writeString(file, text)
         }
-        steps += ReportStep("edit", path, done())
+        steps += ReportStep("edit", path, done(args.dryRun))
     }
 
     // Answers what writes the change; the check is made at once.
@@ -149,7 +174,7 @@ internal class LoadAdd(
         val same = changed == Files.readString(file)
         return {
             if (!same && !args.dryRun) Files.writeString(file, changed)
-            steps += ReportStep("edit", path, if (same) "skipped" else done(), why)
+            steps += ReportStep("edit", path, if (same) "skipped" else done(args.dryRun), why)
         }
     }
 
@@ -164,7 +189,7 @@ internal class LoadAdd(
             ReportStep(
                 "edit",
                 path,
-                if (there) "skipped" else done(),
+                if (there) "skipped" else done(args.dryRun),
                 "keeps the files of a load that hold personal data or the key out of version control",
             )
     }
@@ -185,31 +210,30 @@ internal class LoadAdd(
             val key = ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes)
             Files.writeString(file, "EOLENT_LOAD_KEY=${Base64.getEncoder().encodeToString(key)}\n")
         }
-        steps += ReportStep("edit", path, done(), "a new load key")
+        steps += ReportStep("edit", path, done(args.dryRun), "a new load key")
     }
 
-    private fun done(): String = if (args.dryRun) "planned" else "done"
-
-    private fun report(gaps: List<String>): Report {
+    private fun report(
+        gaps: List<String>,
+        unused: List<String>,
+        partly: Boolean,
+    ): Report {
         failure?.let { return failed(it) }
+        val named =
+            "Some tables have names of no entity: fill each \"?\" in $NAMES, delete load/mapping.json if you have not " +
+                "changed it, and run `eolent load add --describe $NAMES`"
         val next =
-            listOf(
-                "Read load/gaps.md (${gaps.size}) and finish load/mapping.json and its checks",
-                "Set the variables: DB_URL, DB_USER, DB_PASSWORD (the application's database, started as the application is), " +
-                    "EOLENT_LOAD_SOURCE (the old one, a user that only reads), and for a run " +
-                    "`set -a; . load/load-key.env; set +a` (keep a copy of the key outside the repository)",
-                "Then `eolent load plan`",
-            )
-        val data = gaps.mapIndexed { i, gap -> "gap${i + 1}" to gap }.toMap()
-        return Report(
-            COMMAND,
-            ok = true,
-            dryRun = args.dryRun,
-            steps = steps,
-            error = null,
-            next = next,
-            data = data.takeIf { it.isNotEmpty() },
-        )
+            // Said here too: a gaps.md that exists is kept, and the text answer does not list the gaps.
+            unused +
+                listOfNotNull(
+                    named.takeIf { partly },
+                    "Read load/gaps.md (${gaps.size}) and finish load/mapping.json and its checks",
+                    "Set the variables: DB_URL, DB_USER, DB_PASSWORD (the application's database, started as the application is), " +
+                        "EOLENT_LOAD_SOURCE (the old one, a user that only reads), and for a run " +
+                        "`set -a; . load/load-key.env; set +a` (keep a copy of the key outside the repository)",
+                    "Then `eolent load plan`",
+                )
+        return answer(args.dryRun, steps, gaps, next)
     }
 
     private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = steps, error = problem)
@@ -230,6 +254,61 @@ internal class LoadAdd(
         val SOURCE_NAME = Regex("^[a-z][a-z0-9-]{0,30}$")
     }
 }
+
+private fun recorded(root: Path): List<String> {
+    val file = root.resolve(RECORD)
+    if (!Files.exists(file)) return emptyList()
+    return Files.readAllLines(file).filter { it.isNotEmpty() && !it.startsWith("#") }
+}
+
+// Notes that the names file was proposed, so that one the person removes stays removed.
+private fun noteProposed(
+    root: Path,
+    dryRun: Boolean,
+): ReportStep? {
+    val lines = recorded(root)
+    if (NAMES_PROPOSED in lines) return null
+    val file = root.resolve(RECORD)
+    if (!dryRun) {
+        Files.createDirectories(file.parent)
+        Files.writeString(file, RECORD_HEAD + (lines + NAMES_PROPOSED).sorted().joinToString("") { "$it\n" })
+    }
+    return ReportStep("edit", RECORD, done(dryRun), "what the load project got")
+}
+
+private fun done(dryRun: Boolean): String = if (dryRun) "planned" else "done"
+
+private fun answer(
+    dryRun: Boolean,
+    steps: List<ReportStep>,
+    gaps: List<String>,
+    next: List<String>,
+): Report {
+    val data = gaps.mapIndexed { i, gap -> "gap${i + 1}" to gap }.toMap()
+    return Report(
+        "load add",
+        ok = true,
+        dryRun = dryRun,
+        steps = steps,
+        error = null,
+        next = next,
+        data = data.takeIf { it.isNotEmpty() },
+    )
+}
+
+private const val NAMES = "load/names.json"
+private const val RECORD = "load/added.txt"
+private const val NAMES_PROPOSED = "names file"
+private const val RECORD_HEAD =
+    "# What `eolent load add` has put into the load project and listed in gaps.md. A line here is not added again: " +
+        "delete it to have it added.\n"
+
+private val FILL_IN =
+    listOf(
+        "No table has the name of an entity of the application, so nothing else is written: in $NAMES fill each " +
+            "\"?\" with your entity and its field (what stays \"?\" is not loaded)",
+        "Then `eolent load add --describe $NAMES`",
+    )
 
 private fun gapsFile(gaps: List<String>): String =
     "# What `eolent load add` could not fill in\n\n" +
