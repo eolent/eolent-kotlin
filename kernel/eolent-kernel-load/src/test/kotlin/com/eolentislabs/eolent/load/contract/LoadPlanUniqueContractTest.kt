@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.load.LoadPlanRequest
 import com.eolentislabs.eolent.load.LoadRunnerFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assumptions.assumeFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 
 /** A plan names the rows that a unique rule will refuse (hub `spec/load.md` section 1). */
@@ -70,6 +71,24 @@ class LoadPlanUniqueContractTest : LoadHarness() {
         val result = run(host)
 
         assertThat(plan.repeated.size).isEqualTo(if (LoadDatabase.isMySql) 1 else 0)
+        assertThat(result.rejected.map { it.legacyId }.toSet()).isEqualTo(plan.rejected.map { it.legacyId }.toSet())
+    }
+
+    @Test
+    fun `a plan ignores accents where the collation of the column does`() {
+        // PostgreSQL's collations compare byte by byte here.
+        assumeTrue(LoadDatabase.isMySql)
+        val host = host()
+        host.execute("alter table sales_customer modify code varchar(20) collate utf8mb4_general_ci not null")
+        val rows = clients()
+        rows[1]["code"] = "Č001"
+        write("clients", rows)
+        write("bills", bills())
+
+        val plan = plan(host)
+        val result = run(host)
+
+        assertThat(plan.repeated).hasSize(1)
         assertThat(result.rejected.map { it.legacyId }.toSet()).isEqualTo(plan.rejected.map { it.legacyId }.toSet())
     }
 
