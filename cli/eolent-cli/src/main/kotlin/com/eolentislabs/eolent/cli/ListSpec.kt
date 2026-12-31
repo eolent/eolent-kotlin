@@ -26,23 +26,23 @@ internal class ListSpec(
     // The filters besides the id, the references and the owner: those are written with the references.
     private val values: List<EntityField> = fields.filter { it.reference == null && !it.owner && (it.values.isNotEmpty() || it.filterable) }
 
-    // A unique index of the key alone serves it already.
-    private val unique: EntityField? = key?.takeIf { it.within == null }?.field
+    // A unique index of the key alone, or of a number (unique in its tenant), serves it already.
+    private val unique: Set<EntityField> = setOfNotNull(key?.takeIf { it.within == null }?.field) + fields.filter { it.numbered }
 
     // The column that names a row keeps an index for the search and the pickers, also when it cannot be sorted by; a
     // longer one than an index entry takes is left without.
     private val displayIndex: List<String>? =
-        name.text?.takeIf { it.length <= DISPLAY_INDEX_MAX && it != unique }?.let {
+        name.text?.takeIf { it.length <= DISPLAY_INDEX_MAX && it !in unique }?.let {
             if (it in sorts) listOf(it.column, "id") else listOf(it.column)
         }
 
     private fun indexes(table: String): List<Pair<String, String>> {
         val columns = mutableListOf<List<String>>()
         displayIndex?.let { columns += it }
-        sorts.filter { it != name.text && it != unique }.forEach { columns += listOf(it.column, "id") }
+        sorts.filter { it != name.text && it !in unique }.forEach { columns += listOf(it.column, "id") }
         // A reference is filtered by; a filter asked for is too, unless the index of its sort serves it.
         fields
-            .filter { !it.owner && (it.reference != null || (it.filterable && it !in sorts)) && it != unique }
+            .filter { !it.owner && (it.reference != null || (it.filterable && it !in sorts)) && it !in unique }
             .forEach { if (it != name.text) columns += listOf(it.column) }
         return columns.map { indexName(table, it.first()) to (listOf("tenant_id") + it).joinToString() }
     }
