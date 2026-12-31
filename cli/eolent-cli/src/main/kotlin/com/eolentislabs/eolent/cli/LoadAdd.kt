@@ -60,7 +60,8 @@ internal class LoadAdd(
         }
         val (entities, unreadable) = LoadEntities(app).read()
         if (entities.isEmpty()) return failed(noEntity(unreadable))
-        val draft = LoadDrafting(source, entities, unreadable, databases.second).draft(databases.first)
+        val drafted = LoadDrafting(source, entities, unreadable, databases.second).draft(databases.first)
+        val draft = drafted.copy(gaps = databases.third + drafted.gaps)
         // Tables whose names say no entity of the application: a person says which is which, in a file proposed to them.
         // A proposal that the person removed is not made again.
         val proposal =
@@ -88,11 +89,12 @@ internal class LoadAdd(
                 noteProposed(app.root, args.dryRun)?.let(steps::add)
             }
         }
-        return report(draft.gaps, partly = proposal != null)
+        return report(draft.gaps, databases.third, partly = proposal != null)
     }
 
-    // The reports of `eolent db import`, or the description file alone; true when only names are known.
-    private fun databases(app: Application): Pair<List<OldDatabase>, Boolean> {
+    // The reports of `eolent db import`, or the description file alone; true when only names are known. The last are the
+    // names of a names file that the reports do not have.
+    private fun databases(app: Application): Triple<List<OldDatabase>, Boolean, List<String>> {
         val folder = app.root.resolve("import")
         val reports =
             if (Files.isDirectory(folder)) {
@@ -104,12 +106,12 @@ internal class LoadAdd(
             }
         val names = args.option("describe")?.let { mapper.readTree(Files.readString(workingDirectory.resolve(it))) }
         return if (reports.isNotEmpty()) {
-            reports.map { path ->
-                val report = OldDatabase.ofReport(mapper.readTree(Files.readString(path)))
-                names?.let { OldDatabase.named(report, it) } ?: report
-            } to false
+            val read = reports.map { OldDatabase.ofReport(mapper.readTree(Files.readString(it))) }
+            val named = names?.let { said -> read.map { OldDatabase.named(it, said) } } ?: read
+            Triple(named, false, names?.let { unmatchedNames(read, it) }.orEmpty())
         } else {
-            listOfNotNull(names?.let(OldDatabase::ofDescription)) to true
+            // With a description file alone, every name in it is a table of the old database.
+            Triple(listOfNotNull(names?.let(OldDatabase::ofDescription)), true, emptyList())
         }
     }
 
@@ -213,6 +215,7 @@ internal class LoadAdd(
 
     private fun report(
         gaps: List<String>,
+        unused: List<String>,
         partly: Boolean,
     ): Report {
         failure?.let { return failed(it) }
@@ -220,14 +223,16 @@ internal class LoadAdd(
             "Some tables have names of no entity: fill each \"?\" in $NAMES, delete load/mapping.json if you have not " +
                 "changed it, and run `eolent load add --describe $NAMES`"
         val next =
-            listOfNotNull(
-                named.takeIf { partly },
-                "Read load/gaps.md (${gaps.size}) and finish load/mapping.json and its checks",
-                "Set the variables: DB_URL, DB_USER, DB_PASSWORD (the application's database, started as the application is), " +
-                    "EOLENT_LOAD_SOURCE (the old one, a user that only reads), and for a run " +
-                    "`set -a; . load/load-key.env; set +a` (keep a copy of the key outside the repository)",
-                "Then `eolent load plan`",
-            )
+            // Said here too: a gaps.md that exists is kept, and the text answer does not list the gaps.
+            unused +
+                listOfNotNull(
+                    named.takeIf { partly },
+                    "Read load/gaps.md (${gaps.size}) and finish load/mapping.json and its checks",
+                    "Set the variables: DB_URL, DB_USER, DB_PASSWORD (the application's database, started as the application is), " +
+                        "EOLENT_LOAD_SOURCE (the old one, a user that only reads), and for a run " +
+                        "`set -a; . load/load-key.env; set +a` (keep a copy of the key outside the repository)",
+                    "Then `eolent load plan`",
+                )
         return answer(args.dryRun, steps, gaps, next)
     }
 

@@ -9,6 +9,7 @@ import java.sql.DriverManager
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -287,6 +288,20 @@ class PostgreSqlDbImportTest {
         val holder = run.report().column("badges", "holder")
         assertEquals("skip", holder.use)
         assertTrue("the module Catalog has no entity over every row of that table" in holder.reason!!, holder.reason)
+    }
+
+    @Test
+    fun `a description may name a table with its module, and another module's entry is passed over`() {
+        val shop = shop()
+        folder.resolve("describe.json").toFile().writeText(
+            """{"tables": {"Shop.categories": {"entity": "Kind"}, "Other.categories": {"entity": "Nothing"}}}""",
+        )
+
+        import(shop, "--schema", "shop", "--tables", "categories", "--describe", "describe.json")
+
+        val report = folder.resolve("import/Shop.import.json").toFile().readText()
+        assertContains(report, "\"Kind\"")
+        assertFalse("\"Nothing\"" in report, report)
     }
 
     @Test

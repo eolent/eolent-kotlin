@@ -677,7 +677,12 @@ internal object ImportPlanner {
         report: ImportReport,
         description: ImportDescription,
     ) {
-        description.tables.forEach { (name, table) ->
+        description.tables.forEach { (key, table) ->
+            // A names file of `load add` writes `<Module>.<table>` where two modules have a table of one name.
+            val qualified = key.takeIf { report.table(it) == null }?.substringAfter('.', "").orEmpty()
+            val ofTable = qualified.isNotEmpty() && report.table(qualified) != null
+            if (ofTable && key.substringBefore('.') != report.module) return@forEach
+            val name = if (ofTable) qualified else key
             val entry =
                 report.table(name)
                     ?: throw ImportException("the description names the table \"$name\", which the schema does not have")

@@ -10,6 +10,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.Base64
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -17,6 +18,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val REPORT = """
@@ -154,6 +156,37 @@ class LoadAddTest {
 
         val mapping = mapper.readTree(read("load/mapping.json"))
         assertEquals(listOf("Sales.Order"), ids(mapping["entities"], "target"))
+    }
+
+    @Test
+    fun `tables of one name in two modules are named and decided apart`() {
+        val foreign = REPORT.replace("\"name\": \"Order\"", "\"name\": \"Objednavka\"")
+        write("import/Sales.import.json", foreign)
+        write("import/Shop.import.json", foreign.replace("\"module\": \"Sales\"", "\"module\": \"Shop\""))
+
+        assertEquals(0, run("load", "add", "--source", "oldshop"), out.toString())
+
+        val tables = mapper.readTree(read("load/names.json"))["tables"]
+        assertEquals("?", tables["Sales.orders"]["entity"].asString())
+        assertEquals("?", tables["Shop.orders"]["entity"].asString())
+        assertNull(tables["orders"])
+        root.resolve("load/mapping.json").deleteIfExists()
+        write(
+            "names.json",
+            """{"tables": {
+               "Shop.orders": {"entity": "Order", "columns": {"number": {"property": "number"}, "nope": {"property": "x"}}},
+               "Gone.orders": {"entity": "Order"}, "invoices": {"entity": "Order"}}}""",
+        )
+        out.reset()
+
+        assertEquals(0, run("load", "add", "--source", "oldshop", "--describe", "names.json"), out.toString())
+
+        val entries = mapper.readTree(read("load/mapping.json"))["entities"]
+        assertEquals(1, ids(entries, "target").count { it == "Sales.Order" })
+        val said = out.toString()
+        assertTrue("no table invoices" in said, said)
+        assertTrue("no table Gone.orders" in said, said)
+        assertTrue("Shop.orders has no column nope" in said, said)
     }
 
     @Test

@@ -97,7 +97,10 @@ internal data class OldDatabase(
         /** What a proposed names file says where a person decides; left as it is, it says nothing. */
         const val UNKNOWN = "?"
 
-        /** A names file over a report: what it says of a table or a column goes before what the report reads. */
+        /**
+         * A names file over a report: what it says of a table or a column goes before what the report reads. A key is a
+         * table's name, or `<Module>.<table>` where the reports of two modules have a table of one name.
+         */
         fun named(
             report: OldDatabase,
             names: JsonNode,
@@ -106,7 +109,7 @@ internal data class OldDatabase(
             val entities = report.entities.associateBy { it.root }.toMutableMap()
             val tables =
                 report.tables.map { table ->
-                    val about = described[table.name] ?: return@map table
+                    val about = described["${report.module}.${table.name}"] ?: described[table.name] ?: return@map table
                     text(about, "entity")?.let { name ->
                         entities[table.name] = entities[table.name]?.copy(name = name) ?: OldEntity(name, table.name, hasParts = false)
                     }
@@ -529,12 +532,18 @@ internal fun namesProposal(
                     val table = database.tables.firstOrNull { it.name == entity.root && it.imported }
                     table?.let { Triple(database, entity, it) }
                 }
-            }.distinctBy { it.third.name }
+            }.distinctBy { it.first.module to it.third.name }
+    // Table names are unique in a schema only: a name that two modules have is written with its module.
+    val shared =
+        roots
+            .groupBy { it.third.name }
+            .filterValues { it.size > 1 }
+            .keys
     for ((database, entity, table) in roots) {
         val matches = app.filter { sameName(it.name, entity.name) }
         val target = matches.firstOrNull { it.module.pascal == database.module } ?: matches.singleOrNull()
         open = open || target == null
-        val about = tables.putObject(table.name)
+        val about = tables.putObject(if (table.name in shared) "${database.module}.${table.name}" else table.name)
         about.put("entity", target?.name ?: OldDatabase.UNKNOWN)
         about.put("readAs", entity.name)
         proposedColumns(about.putObject("columns"), table, target)
@@ -553,6 +562,28 @@ internal fun namesProposal(
         .build()
         .writeValueAsString(proposal) + "\n"
 }
+
+/** What a names file says of no table and no column of the reports, each as a gap. */
+internal fun unmatchedNames(
+    databases: List<OldDatabase>,
+    names: JsonNode,
+): List<String> =
+    names["tables"]?.properties().orEmpty().flatMap { (key, about) ->
+        val tables =
+            databases.flatMap { database ->
+                database.tables.filter { key == it.name || key == "${database.module}.${it.name}" }
+            }
+        if (tables.isEmpty()) {
+            listOf("names file: the reports have no table $key, so what it says of it is not used.")
+        } else {
+            val columns = tables.flatMapTo(HashSet()) { table -> table.columns.map { it.name } }
+            about["columns"]
+                ?.properties()
+                .orEmpty()
+                .filterNot { it.key in columns }
+                .map { "names file: the table $key has no column ${it.key} in the reports, so it is not used." }
+        }
+    }
 
 private fun proposedColumns(
     columns: ObjectNode,
