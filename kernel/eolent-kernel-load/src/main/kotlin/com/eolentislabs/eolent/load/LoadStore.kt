@@ -136,11 +136,35 @@ internal class LoadStore(
     ) {
         jdbc
             .sql(
-                "select legacy_key, legacy_id, full_key, new_id, hash, version, state from eolent_load_map " +
-                    "where tenant_id = ? and entity = ?",
+                "$SELECT where tenant_id = ? and entity = ?",
             ).params(listOf(tenant(), entity))
             .query { rs -> row(read(entity, rs)) }
     }
+
+    /** The rows of [entity] that stand for one of the records [ids]. */
+    fun byRecords(
+        entity: String,
+        ids: Collection<UUID>,
+    ): List<MapRow> =
+        ids
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { wanted ->
+                jdbc
+                    .sql("$SELECT where tenant_id = ? and entity = ? and new_id in (${wanted.joinToString { "?" }})")
+                    .params(listOf(tenant(), entity) + wanted.map { vendor.uuid(it) })
+                    .query { rs, _ -> read(entity, rs) }
+                    .list()
+            }.filterNotNull()
+
+    /** The rows that were merged into another. */
+    fun mergedRows(entity: String): List<MapRow> =
+        jdbc
+            .sql("$SELECT where tenant_id = ? and entity = ? and state = ?")
+            .params(listOf(tenant(), entity, "merged"))
+            .query { rs, _ -> read(entity, rs) }
+            .list()
+            .filterNotNull()
 
     /** The keys of [keys] whose record was erased. */
     fun tombstones(
@@ -348,6 +372,7 @@ internal class LoadStore(
 
     private companion object {
         const val CHUNK = 1000
+        const val SELECT = "select legacy_key, legacy_id, full_key, new_id, hash, version, state from eolent_load_map"
     }
 }
 
