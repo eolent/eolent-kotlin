@@ -64,6 +64,8 @@ internal class LoadOutcome(
                 number("leftOut"),
                 number("deleted"),
                 number("erased"),
+                number("goneAbsent"),
+                number("goneLeftOut"),
             )
         }
     }

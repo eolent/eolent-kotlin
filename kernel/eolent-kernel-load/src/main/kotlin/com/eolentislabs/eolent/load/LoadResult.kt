@@ -32,9 +32,21 @@ public data class LoadConfirmation(
     val overwritten: Int,
     /** The records that the run would delete. */
     val deleted: Int,
+    /** Those of [deleted] whose old row is still there and that the entry now leaves out; the old rows of the others are gone. */
+    val deletedLeftOut: Int = 0,
 ) {
     /** Whether the run would change none. */
     public val isEmpty: Boolean get() = overwritten == 0 && deleted == 0
+
+    // The two ways an old record is gone, told apart where a person is asked: a change of `where` is easy to make by
+    // mistake.
+    internal fun cases(): String =
+        if (deleted == 0) {
+            ""
+        } else {
+            " (${deleted - deletedLeftOut} whose old row is no longer there, $deletedLeftOut whose old row is there but the " +
+                "entry leaves it out)"
+        }
 }
 
 /** A record written with a mark. */
@@ -60,7 +72,7 @@ public data class LoadChangedValue(
     val difference: BigDecimal,
 )
 
-/** The counts of one entry. [read] is the sum of the others. */
+/** The counts of one entry. [read] is the sum of the counts before [goneAbsent]. */
 public class LoadEntryResult internal constructor(
     /** The entity, `Module.Entity`. */
     public val entity: String,
@@ -105,6 +117,14 @@ public class LoadEntryResult internal constructor(
 
     /** The rows that the conditions of the entry leave out. */
     public var leftOut: Int = 0
+        internal set
+
+    /** The records still here whose old row is no longer there, deleted by this run or kept. */
+    public var goneAbsent: Int = 0
+        internal set
+
+    /** The records still here whose old row is there and that the entry leaves out, deleted by this run or kept. */
+    public var goneLeftOut: Int = 0
         internal set
 }
 

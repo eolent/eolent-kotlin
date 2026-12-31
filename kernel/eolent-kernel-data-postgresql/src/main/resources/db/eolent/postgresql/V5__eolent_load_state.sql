@@ -13,7 +13,9 @@ create table eolent_load_state (
     primary key (tenant_id, source)
 );
 
--- What the last run said about an old row. The legacy identifier can be personal data; an erasure removes the line.
+-- What the last run said about an old row; the next run of the source replaces these lines. The legacy identifier can be
+-- personal data. An erasure removes the lines of the record it erases. A row that has no record, such as a rejected one,
+-- is not reached by any erasure: its line stays until the next run, also after close, because check reads it.
 create table eolent_load_line (
     tenant_id uuid not null,
     source varchar(100) not null,

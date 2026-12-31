@@ -77,6 +77,7 @@ class LoadMergeContractTest : LoadHarness() {
         host: Host,
         mapping: String = MERGING,
         deleteGone: Boolean = false,
+        batchSize: Int = 10,
     ): LoadResult =
         runner(host).run(
             LoadRequest(
@@ -84,6 +85,7 @@ class LoadMergeContractTest : LoadHarness() {
                 FolderLoadSource(folder),
                 TENANT_A,
                 KEY,
+                batchSize = batchSize,
                 mergeFile = mergeFile,
                 deleteGone = deleteGone,
                 confirm = { true },
@@ -149,6 +151,21 @@ class LoadMergeContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a merged row that cannot be loaded is rejected and listed`() {
+        val host = host()
+        writeCompanies()
+        duplicates(host)
+        confirmAll()
+        write("clients", listOf(company(1, "Acme s.r.o."), company(2, "ACME, sro") + ("code" to "C\u0000"), company(3, "Beta")))
+
+        val run = mergingRun(host)
+
+        assertThat(listOf(run.entries[0].created, run.entries[0].merged, run.entries[0].rejected)).containsExactly(2, 0, 1)
+        assertThat(run.rejected.map { "${it.legacyId} ${it.field}" }).containsExactly("$SECOND code")
+        assertThat(check(host, MERGING).rejected.map { it.legacyId }).containsExactly(SECOND)
+    }
+
+    @Test
     fun `a confirmed group becomes one record with the children of all and every key in the map`() {
         val host = host()
         writeCompanies()
@@ -171,7 +188,8 @@ class LoadMergeContractTest : LoadHarness() {
 
         // Again, and with the file gone: what is merged stays merged and writes nothing.
         Files.delete(mergeFile)
-        val again = mergingRun(host)
+        // One row a page: the merged rows of earlier runs are read page by page.
+        val again = mergingRun(host, batchSize = 1)
         assertThat(listOf(again.entries[0].unchanged, again.entries[0].updated, again.entries[0].merged)).containsExactly(2, 0, 1)
         assertThat(companies(host)).containsExactly("C1 INV-1+INV-2", "C3")
 

@@ -79,6 +79,11 @@ internal object LoadSaid {
                         "${it.unchanged} unchanged, ${it.kept} kept, ${it.merged} merged, ${it.rejected} rejected, " +
                         "${it.leftOut} left out, ${it.deleted} deleted here, ${it.erased} erased"
                 }.toMutableList()
+        result.entries.filter { it.goneAbsent + it.goneLeftOut > 0 }.forEach {
+            lines +=
+                "${it.entity} from ${it.table}, old records gone: ${it.goneAbsent} whose old row is no longer there, " +
+                "${it.goneLeftOut} whose old row is left out"
+        }
         result.unconfirmedGroups.forEach {
             lines +=
                 "Not merged, not every row is confirmed: ${it.entity} ${it.group} " +
