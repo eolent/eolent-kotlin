@@ -225,7 +225,10 @@ internal class PostgreSqlSchemaReader(
             JOIN pg_catalog.pg_class c ON c.oid = i.indrelid
             JOIN pg_catalog.pg_class x ON x.oid = i.indexrelid
             """.trimIndent()
-        const val WHOLE = "i.indpred IS NULL AND i.indexprs IS NULL"
+
+        // A hash, GIN, GiST or BRIN index gives a list no order; a unique index is always a B-tree.
+        const val WHOLE =
+            "i.indpred IS NULL AND i.indexprs IS NULL AND x.relam = (SELECT oid FROM pg_catalog.pg_am WHERE amname = 'btree')"
         const val VALID = 3
         const val UNIQUE_COLUMNS = 4
         const val IS_UNIQUE = 5
