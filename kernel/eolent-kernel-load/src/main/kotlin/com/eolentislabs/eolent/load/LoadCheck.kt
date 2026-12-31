@@ -14,6 +14,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.TreeMap
 import java.util.UUID
+import kotlin.reflect.KClass
+import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.jvm.isAccessible
 
@@ -234,8 +236,8 @@ internal class LoadChecker(
             plan.entries
                 .first { it.entity == check.entity && it.mapping.from == check.table }
                 .writer.recordType
-        val property = check.targetBy?.let { name -> type.memberProperties.first { it.name == name } }
-        val enumeration = (property?.returnType?.classifier as? kotlin.reflect.KClass<*>)?.java?.isEnum == true
+        val property = check.targetBy?.let { properties(type).getValue(it) }
+        val enumeration = (property?.returnType?.classifier as? KClass<*>)?.java?.isEnum == true
         return if (enumeration) String.CASE_INSENSITIVE_ORDER else naturalOrder()
     }
 
@@ -307,8 +309,13 @@ internal class LoadChecker(
         now: TreeMap<String, BigDecimal>,
     ) {
         val group = check.targetBy?.let { groupOf(check, read(record, it)) }.orEmpty()
-        val amount =
-            if (check.kind == SUM) amount(read(record, checkNotNull(check.field))) ?: BigDecimal.ZERO else rows.toBigDecimal()
+        var amount = rows.toBigDecimal()
+        if (check.kind == SUM) {
+            val part = amount(read(record, checkNotNull(check.field)))
+            // Counted apart, as on the old side.
+            if (part == null) now.merge(UNREADABLE, BigDecimal.ONE, BigDecimal::add)
+            amount = part ?: BigDecimal.ZERO
+        }
         now.merge(group, amount, BigDecimal::add)
     }
 
@@ -369,7 +376,7 @@ internal class LoadChecker(
         for (name in check.columns) {
             val part = amount(value(name))
             // Counted apart, so that it is seen and judged.
-            if (part == null) old.merge("(unreadable values)", BigDecimal.ONE, BigDecimal::add) else total += part
+            if (part == null) old.merge(UNREADABLE, BigDecimal.ONE, BigDecimal::add) else total += part
         }
         return total
     }
@@ -436,10 +443,15 @@ internal class LoadChecker(
         record: Any,
         name: String,
     ): Any? {
-        val property = record::class.memberProperties.firstOrNull { it.name == name } ?: return null
-        property.isAccessible = true
+        val property = properties(record::class)[name] ?: return null
         return property.getter.call(record)
     }
+
+    // Looked up once for each class, not for every value that is read.
+    private val properties = HashMap<KClass<*>, Map<String, KProperty1<out Any, *>>>()
+
+    private fun properties(type: KClass<*>): Map<String, KProperty1<out Any, *>> =
+        properties.getOrPut(type) { type.memberProperties.onEach { it.isAccessible = true }.associateBy { it.name } }
 
     private fun amount(value: Any?): BigDecimal? =
         when (value) {
@@ -504,6 +516,7 @@ internal class LoadChecker(
     private companion object {
         const val MERGED = "merged"
         const val SUM = "sum"
+        const val UNREADABLE = "(unreadable values)"
         const val DATE_LENGTH = 10
         val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
         val SHOWN: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx")
