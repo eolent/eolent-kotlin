@@ -2,7 +2,6 @@ package com.eolentislabs.eolent.load
 
 import java.math.BigDecimal
 import java.math.BigInteger
-import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import java.time.LocalDate
@@ -31,7 +30,10 @@ public class LoadCheckRequest(
      * such file.
      */
     public val accepted: String? = null,
-    /** The folder that gets `report.html` and `report.json`; null writes no file. The files hold personal data. */
+    /**
+     * The folder that gets `report.html` and `report.json`; null writes no file, and then a pass is not recorded. The
+     * files hold personal data.
+     */
     public val reportFolder: Path? = null,
     /** The version of the application, for the report. */
     public val applicationVersion: String? = null,
@@ -68,19 +70,21 @@ internal class LoadChecker(
 
     fun check(): LoadReport = compare()
 
-    // A pass is recorded only when its report is written: close reads it, and a report that nobody has is no check. The
-    // run counts as not passed while the files are written.
+    // A pass is recorded only when its report is written: close reads it, and a report that nobody has is no check. A
+    // check that passed and writes no file leaves the record as it was; one that failed takes a pass away, file or not.
+    // The run counts as not passed while the files are written.
     private fun publish(
         report: LoadReport,
         run: Int,
     ) {
-        record(run, false)
-        request.reportFolder?.let { folder ->
-            Files.createDirectories(folder)
-            LoadFiles.write(folder.resolve("report.json"), report.toJson())
-            LoadFiles.write(folder.resolve("report.html"), LoadReportHtml.write(report))
-        }
-        if (report.verdict == "passed") record(run, true)
+        val folder = request.reportFolder
+        val passed = report.verdict == "passed"
+        if (folder != null || !passed) record(run, false)
+        if (folder == null) return
+        LoadFiles.folder(folder)
+        LoadFiles.write(folder.resolve("report.json"), report.toJson())
+        LoadFiles.write(folder.resolve("report.html"), LoadReportHtml.write(report))
+        if (passed) record(run, true)
     }
 
     private fun record(
