@@ -107,6 +107,30 @@ class ImportPlannerTest {
     }
 
     @Test
+    fun `the time of a create is a column where there is no other date, and the time of a change never is`() {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables +=
+            table(
+                "orders",
+                "id" to "int4",
+                "name" to "varchar",
+                "total" to "numeric",
+                "created_at" to "timestamptz",
+                "updated_at" to "timestamptz",
+            )
+        val report = ImportPlanner.plan(PlanInput("Sales", schema, null, null, null, emptyMap()))
+        val stamps = report.table("orders")!!.columns.mapNotNull { it.timestamp }
+        assertEquals(listOf("createdAt", "updatedAt"), stamps.map { it.role })
+
+        // Before the owner answers, and after a yes to both.
+        for (answer in listOf(null, true)) {
+            stamps.forEach { it.confirmed = answer }
+
+            assertEquals(listOf("total", "createdAt"), ImportListColumns.of(report, report.order()), answer.toString())
+        }
+    }
+
+    @Test
     fun `a search takes the codes and numbers of the list and never a number of a person`() {
         val people =
             table(

@@ -287,6 +287,26 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `a report answered before the question about a shown key generates as it did, and so does one with the question open`() {
+        answer()
+        change { report -> report.tables.forEach { it.key?.shown = null } }
+        assertEquals(0, generate(), output)
+        val order = "modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt"
+        assertTrue("val number" !in read(order), output)
+
+        // What the next import adds to such a report: the question, not answered.
+        change { report ->
+            report.tables
+                .single { it.table == "orders" }
+                .key!!
+                .shown = ReportShownKey()
+        }
+
+        assertEquals(0, generate(), output)
+        assertTrue("val number" !in read(order), output)
+    }
+
+    @Test
     fun `a key that people use is a read-only number that names the record and is searched`() {
         answer()
         change { report ->
