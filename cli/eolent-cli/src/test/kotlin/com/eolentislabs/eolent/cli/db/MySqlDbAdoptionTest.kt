@@ -47,9 +47,12 @@ internal class MySqlDbAdoptionTest : DbAdoptionContract() {
     }
 
     override fun import(vararg words: String) {
-        val connection = server("shop") + "&user=root&password=${container.password}"
-        assertEquals(0, run.run(connection, "--module", "Shop", "--driver", driver.toString(), *words), run.output)
+        assertEquals(0, run.run(connectionString(), "--module", "Shop", "--driver", driver.toString(), *words), run.output)
     }
+
+    override fun connectionString(): String = server("shop") + "&user=root&password=${container.password}"
+
+    override val driverWords get() = listOf("--driver", driver.toString())
 
     override fun connect(): Connection = open("shop")
 

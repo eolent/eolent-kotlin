@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.cli.db
 
 import com.eolentislabs.eolent.cli.CliApp
+import com.eolentislabs.eolent.cli.ProcessRunner
 import com.eolentislabs.eolent.cli.ToolRunner
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
@@ -54,6 +55,69 @@ class DbGenerateTest {
         put("import/$module.import.json", ReportJson.write(report))
     }
 
+    private fun generate(): Int {
+        val bytes = ByteArrayOutputStream()
+        val stream = PrintStream(bytes, true, Charsets.UTF_8)
+        val exit = CliApp(stream, stream, ProcessRunner).run(listOf("db", "import", "--module", "Shop", "--generate"), app)
+        output = bytes.toString(Charsets.UTF_8)
+        return exit
+    }
+
+    private fun texts(): Map<String, String> =
+        app
+            .toFile()
+            .walk()
+            .filter { it.isFile }
+            .associate { it.relativeTo(app.toFile()).invariantSeparatorsPath to it.readText() }
+
+    @Test
+    fun `a second run writes what changed and leaves a file that a person changed`() {
+        answer()
+        assertEquals(0, generate(), output)
+        val record = GeneratedRecord.parse(read("import/Shop.generated.json"), "record")
+        assertTrue(record.files.values.all { it.generated == it.written })
+        val before = texts()
+
+        assertEquals(0, generate(), output)
+        assertEquals(before, texts(), output)
+        assertTrue("nothing that is generated changed" in output, output)
+
+        val mine = record.files.keys.single { it.endsWith("/Product.kt") && "-application" in it }
+        val changed = "// kept by hand\n" + read(mine)
+        put(mine, changed)
+        change { report ->
+            report.tables.single { it.table == "products" }.columns +=
+                ReportColumn(column = "note", databaseType = "text", nullable = true, use = "field", property = "note", type = "string")
+        }
+
+        assertEquals(0, generate(), output)
+
+        assertEquals(changed, read(mine))
+        assertTrue("by hand" in output && mine in output, output)
+        val patch = read("import/Shop.patch")
+        assertTrue(patch.startsWith("--- a/$mine\n+++ b/$mine\n@@ "), patch)
+        assertTrue("note" in patch && "kept by hand" !in patch, patch)
+        assertTrue(texts().any { (path, text) -> path.endsWith("Product.json") && "\"note\"" in text })
+
+        // The same report again: nothing is said twice or written over.
+        assertEquals(0, generate(), output)
+        assertEquals(changed, read(mine))
+        assertFalse(app.resolve("import/Shop.2.patch").exists())
+    }
+
+    @Test
+    fun `a module without a record of what was generated is not touched`() {
+        answer()
+        assertEquals(0, generate(), output)
+        app.resolve("import/Shop.generated.json").toFile().delete()
+        val before = texts()
+
+        assertEquals(1, generate(), output)
+
+        assertEquals(before, texts())
+        assertTrue("nothing of it is changed" in output, output)
+    }
+
     private fun answer() =
         change { report ->
             report.compatibility.forEach { it.answer = "safe" }
@@ -86,7 +150,7 @@ class DbGenerateTest {
     }
 
     @Test
-    fun `it writes a read-only module with hyphenated paths, and never writes it again`() {
+    fun `it writes a read-only module with hyphenated paths, and never writes over it`() {
         answer()
         assertEquals(0, generate("--module", "Shop"), output)
         assertTrue("\"/api/v1/party-customers/{partyCustomerId}\"" in manifest)
@@ -102,6 +166,9 @@ class DbGenerateTest {
         assertTrue(app.resolve("src/test/kotlin/com/example/tickets/ShopImportTest.kt").exists())
         assertTrue("eolent.bound-tenants.shop" in output, output)
 
+        assertEquals(0, generate("--module", "Shop"), output)
+        assertTrue("nothing that is generated changed" in output, output)
+        app.resolve("import/Shop.generated.json").toFile().delete()
         assertEquals(1, generate("--module", "Shop"))
         assertTrue("never rewritten" in output, output)
     }
@@ -136,20 +203,55 @@ class DbGenerateTest {
     }
 
     @Test
-    fun `delete and a key that cannot be had keep writing off`() {
+    fun `a key that cannot be had keeps writing off`() {
         answer()
         switchWritingOn()
         change { report ->
-            report.entities.single { it.name == "Product" }.delete = true
             report.tables
                 .single { it.table == "products" }
                 .key!!
                 .generated = false
         }
         assertEquals(1, generate("--module", "Shop"))
-        assertTrue("delete is not generated yet" in output, output)
         assertTrue("a key that the database does not give" in output, output)
         assertFalse(app.resolve("modules").exists())
+    }
+
+    @Test
+    fun `delete switched on in the report removes the parts first and needs writing`() {
+        answer()
+        change { report -> report.entities.single { it.name == "Product" }.delete = true }
+        assertEquals(1, generate("--module", "Shop"))
+        assertTrue("Product: delete needs writing to be switched on" in output, output)
+
+        switchWritingOn()
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        assertTrue("\"shopProductsDelete\"" in manifest, manifest)
+        val writer = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaProductWriter.kt")
+        assertTrue("override fun delete(key:" in writer && "em.remove(" in writer, writer)
+        val controller = read(api("kotlin/com/example/tickets/shop/api/ProductsController.kt"))
+        assertTrue("@DeleteMapping" in controller, controller)
+        assertTrue(
+            "\"delete\" : true" in read("modules/shop/entities/Product.json") ||
+                "\"delete\": true" in read("modules/shop/entities/Product.json"),
+        )
+    }
+
+    @Test
+    fun `the total counts the same rows as the list, over every part of a record`() {
+        answer()
+        assertEquals(0, generate("--module", "Shop"), output)
+        val store =
+            read(
+                "modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/" +
+                    "JpaPartyCustomerStore.kt",
+            )
+        val joined = Regex("""from (ShopPartiesRow r join .*?)\$\{where""")
+        val queries = joined.findAll(store).map { it.groupValues[1] }.toList()
+        // The list and the count.
+        assertEquals(2, queries.size, store)
+        assertEquals(queries[0], queries[1])
     }
 
     @Test
@@ -212,6 +314,38 @@ class DbGenerateTest {
         assertEquals(0, generate("--module", "Shop"), output)
 
         assertFalse(app.resolve("src/test/kotlin/com/example/tickets/ShopWriteTest.kt").exists())
+    }
+
+    @Test
+    fun `a name of a code that is not one word is refused before a file is written`() {
+        answer()
+        change { report ->
+            val coded = report.tables.flatMap { it.columns }.first { !it.codes.isNullOrEmpty() && it.use != "skip" }
+            coded.codes!!.first().name = "Natural person"
+        }
+
+        assertEquals(1, generate("--module", "Shop"), output)
+
+        assertTrue("is \"Natural person\", and a name is one PascalCase word" in output, output)
+        assertFalse(app.resolve("modules").exists())
+    }
+
+    @Test
+    fun `a second run names the screens that show what a definition was`() {
+        answer()
+        assertEquals(0, generate("--module", "Shop"), output)
+        put("web/package.json", "{}")
+
+        assertEquals(0, generate("--module", "Shop", "--ui", "--dry-run"), output)
+        assertFalse("are left as they are" in output, output)
+
+        change { report ->
+            report.tables.single { it.table == "products" }.columns +=
+                ReportColumn(column = "note", databaseType = "text", nullable = true, use = "field", property = "note", type = "string")
+        }
+        assertEquals(0, generate("--module", "Shop", "--ui", "--dry-run"), output)
+
+        assertTrue("The screens of Product are left as they are" in output, output)
     }
 
     @Test

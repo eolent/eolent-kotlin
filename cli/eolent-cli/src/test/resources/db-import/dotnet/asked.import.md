@@ -16,10 +16,10 @@ postgresql 18.7, schema `shop`. Written by `eolent db import`: do not edit this 
 - labels.category_id: does it hold the key of a row of `categories`, without a foreign key that says so? Answer `declaredReference.answer` with yes or no. Rows that name no row of it: 1.
 - orders.order_id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
 - orders.customer_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- orders.status: name the codes new, paid, shipped
+- orders.status: name the codes new, paid, shipped (each name one PascalCase word, as SaoPaulo)
 - parties.name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - parties.kind: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- parties.kind: name the codes C, P
+- parties.kind: name the codes C, P (each name one PascalCase word, as SaoPaulo)
 - parties.registered_on: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - party_companies.registration_no: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - party_customers.credit_limit: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.

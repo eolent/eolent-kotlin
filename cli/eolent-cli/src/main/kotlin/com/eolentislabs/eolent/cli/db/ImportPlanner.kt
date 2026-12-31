@@ -14,6 +14,8 @@ internal data class PlanInput(
     val previous: ImportReport?,
     val description: ImportDescription?,
     val earlier: Map<String, EarlierTable>,
+    /** The modules that have a report, which a description may name before a table. */
+    val modules: Set<String> = emptySet(),
 )
 
 /**
@@ -145,7 +147,7 @@ internal object ImportPlanner {
     fun plan(input: PlanInput): ImportReport {
         val plain = stillChosen(input).copy(description = null, previous = null)
         val now = propose(plain)
-        input.description?.let { describe(now, it) }
+        input.description?.let { describe(now, it, input.modules) }
         // The merge changes what it is given, and reads an untouched proposal beside it.
         val auto = propose(plain)
         val result = input.previous?.let { merge(it, auto, now, input) } ?: now
@@ -750,8 +752,12 @@ internal object ImportPlanner {
     private fun describe(
         report: ImportReport,
         description: ImportDescription,
+        modules: Set<String>,
     ) {
-        description.tables.forEach { (name, table) ->
+        description.tables.forEach { (key, table) ->
+            val name = describedTable(report, key, modules) ?: return@forEach
+            // As in `load add`: a name with the module goes before a plain one.
+            if (name == key && "${report.module}.$key" in description.tables.keys) return@forEach
             val entry =
                 report.table(name)
                     ?: throw ImportException("the description names the table \"$name\", which the schema does not have")
@@ -776,6 +782,24 @@ internal object ImportPlanner {
             entity.displayField = displayField(report, entity)
             lists(report, entity)
         }
+    }
+
+    // A names file of `load add` writes <Module>.<table> where two modules have a table of one name. Null for another
+    // module's entry, which is passed over whether or not this schema has its table; a module that has no report is a
+    // mistake, and is said.
+    private fun describedTable(
+        report: ImportReport,
+        key: String,
+        modules: Set<String>,
+    ): String? {
+        if (report.table(key) != null || key.indexOf('.') <= 0) return key
+        val module = key.substringBefore('.')
+        if (module == report.module) return key.substringAfter('.')
+        if (module in modules) return null
+        throw ImportException(
+            "the description names \"$key\": there is no table of that name, and no import/$module.import.json of a " +
+                "module $module",
+        )
     }
 
     private fun describePart(
@@ -892,7 +916,7 @@ internal object ImportPlanner {
 
     private fun automatic(reason: String?): Boolean = reason != null && AUTOMATIC_REASONS.any(reason::startsWith)
 
-    @Suppress("ComplexCondition") // The rules as eolent-dotnet has them, so that a change of one is found in the same place.
+    @Suppress("ComplexCondition", "CyclomaticComplexMethod") // The rules as eolent-dotnet has them, in the same places.
     private fun mergeTable(
         was: ReportTable,
         proposed: ReportTable,
@@ -924,9 +948,13 @@ internal object ImportPlanner {
             val before = was.columns.find { it.column == column.column }
             val suggested = proposed.columns.find { it.column == column.column }
             if (before != null && suggested != null) {
-                refuse(table.table, before, suggested, was.key, column.column in generated)
+                // A column that the database has in another form now: an answer about the old one is not forced on it, and
+                // does not stop the import.
+                val another =
+                    before.databaseType != column.databaseType || before.nullable != column.nullable || before.default != column.default
+                if (!another) refuse(table.table, before, suggested, was.key, column.column in generated)
                 column.declaredReference = before.declaredReference
-                mergeColumn(before, suggested, column)
+                mergeColumn(before, suggested, column, another)
             }
         }
     }
@@ -961,11 +989,14 @@ internal object ImportPlanner {
         before: ReportColumn,
         suggested: ReportColumn,
         column: ReportColumn,
+        another: Boolean,
     ) {
+        val retyped = before.type != suggested.type
         // What the owner may change: leaving a column out, and making a field read-only or writable.
         val editable = setOf(FIELD, READ_ONLY)
         val leftOut = before.use == SKIP && suggested.use != SKIP && !automatic(before.reason)
-        if (leftOut || (before.use != suggested.use && before.use in editable && suggested.use in editable)) {
+        val chosenUse = before.use != suggested.use && before.use in editable && suggested.use in editable
+        if (leftOut || (chosenUse && !(another && suggested.use == READ_ONLY))) {
             column.use = before.use
             column.reason = before.reason
             column.property = before.property ?: column.property
@@ -979,7 +1010,7 @@ internal object ImportPlanner {
 
         before.codes
             .orEmpty()
-            .filter { it.name != null }
+            .filter { it.name != null && !retyped }
             .forEach { code(column, it.value).name = it.name }
 
         val proposed = column.timestamp
@@ -987,7 +1018,7 @@ internal object ImportPlanner {
         if (proposed != null && answered != null) {
             proposed.role = answered.role
             proposed.confirmed = answered.confirmed
-        } else if (answered?.confirmed == true) {
+        } else if (answered?.confirmed == true && !retyped) {
             column.timestamp = answered
         }
 
@@ -1009,6 +1040,35 @@ internal object ImportPlanner {
                 "${entity.root}:${entity.requiredParts.joinToString(",")}:" +
                     "${entity.optionalParts.joinToString(",") { it.table }}:${entity.rootOnly}"
             }.sorted()
+
+    // A list that the owner keeps, with those of the arrived references that the proposal of now lists.
+    private fun withArrived(
+        kept: List<String>?,
+        described: List<String>?,
+        arrived: List<String>,
+    ): List<String>? = kept?.let { list -> list + arrived.filter { described?.contains(it) == true && it !in list } }
+
+    // The references that this run brings: their table was not imported, or the column was no reference. A list that
+    // the owner keeps could not name them before, and a screen shows the records of another only where the list takes
+    // every reference.
+    private fun arrived(
+        previous: ImportReport,
+        now: ImportReport,
+        entity: ReportEntity,
+    ): List<String> =
+        entity.allTables().flatMap { table ->
+            now.table(table)?.columns.orEmpty().mapNotNull { column ->
+                val reference = column.references
+                if (column.use != "reference" || reference == null || reference.module != null) return@mapNotNull null
+                val before = previous.table(table)?.columns?.find { it.column == column.column }
+                val held = before?.use == "reference" && previous.table(reference.table)?.decision == IMPORT
+                // A table that the owner keeps without an entity has none still: the list could not name it.
+                val nameable =
+                    previous.table(reference.table)?.decision != IMPORT ||
+                        previous.entities.any { reference.table in it.allTables() }
+                column.property.takeIf { !held && nameable }
+            }
+        }
 
     private fun mergeEntities(
         previous: ImportReport,
@@ -1042,6 +1102,7 @@ internal object ImportPlanner {
                 entity.displayField = pick(entity.displayField, proposed.displayField, described.displayField)
                 entity.sortBy = pickList(entity.sortBy, proposed.sortBy, described.sortBy)
                 entity.filterBy = pickList(entity.filterBy, proposed.filterBy, described.filterBy)
+                entity.filterBy = withArrived(entity.filterBy, described.filterBy, arrived(previous, now, entity))
                 entity.optionalParts.forEach { part ->
                     val before = described.optionalParts.find { it.table == part.table }
                     part.chosenBy = part.chosenBy ?: before?.chosenBy
@@ -1050,11 +1111,42 @@ internal object ImportPlanner {
             }
         }
 
+        entities.forEach { entity ->
+            forget(previous, now, entity, auto.entities.find { same(it, entity) }?.displayField)
+        }
+
         val added =
             now.entities.filter { entity ->
                 entity.allTables().any { it !in known } && entities.none { same(it, entity) }
             }
         now.entities = (entities + added).toMutableList()
+    }
+
+    // The lists of an entity name properties: one whose column the database no longer has is taken out of them, or the
+    // report could not be generated from.
+    private fun forget(
+        previous: ImportReport,
+        now: ImportReport,
+        entity: ReportEntity,
+        display: String?,
+    ) {
+        // A table that is gone takes its entity out as a whole; its lists stay for when it is back.
+        if (entity.allTables().any { now.table(it) == null }) return
+
+        fun properties(report: ImportReport) =
+            entity
+                .allTables()
+                .flatMap { report.table(it)?.columns.orEmpty() }
+                .mapNotNull { it.property }
+                .toSet()
+
+        val gone = properties(previous) - properties(now)
+        if (gone.isEmpty()) return
+        entity.sortBy = entity.sortBy?.filter { it !in gone }
+        entity.filterBy = entity.filterBy?.filter { it !in gone }
+        entity.searchBy = entity.searchBy?.filter { it !in gone }
+        entity.columns = entity.columns?.filter { it !in gone }
+        if (entity.displayField in gone) entity.displayField = display
     }
 
     /** What follows from the answers: entities that lost a table, what stands against writing, the space, the grants and the risks. */

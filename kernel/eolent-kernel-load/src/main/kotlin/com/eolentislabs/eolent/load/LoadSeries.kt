@@ -1,7 +1,11 @@
 package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
+import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
+import org.springframework.aop.support.AopUtils
 import java.util.UUID
+import kotlin.reflect.full.allSuperclasses
+import kotlin.reflect.full.declaredMemberFunctions
 
 /**
  * Says which gap-free series the numbers of a field belong to, for a field that a series of a mapping names (hub
@@ -82,18 +86,15 @@ internal class PlanSeries(
 /** The numbers of the old records: that none would be held twice, and what each series must be raised to (section 9.5). */
 internal class LoadSeriesNumbers(
     private val context: LoadContext,
-    private val request: LoadRequest,
+    private val source: String,
+    private val tenantId: UUID,
+    private val key: LoadKey,
     private val plan: LoadPlan,
     private val users: Map<String, UUID?>,
+    private val merged: Map<Pair<String, String>, String>,
 ) {
     private val highest = LinkedHashMap<String, Long>()
     private val twice = mutableListOf<UUID>()
-
-    // Which old row holds a number.
-    private data class Holder(
-        val entity: String,
-        val legacyId: String,
-    )
 
     /** Reads before anything is written: the highest number of each series key; lists the numbers without the shape. */
     fun check(
@@ -101,7 +102,8 @@ internal class LoadSeriesNumbers(
         listed: MutableList<LoadListed>,
     ): Map<String, Long> {
         for (series in plan.series) {
-            val old = HashMap<Pair<Int?, Long>, Holder>()
+            // Which old row holds each number, by the short form of its entity and legacy identifier.
+            val old = HashMap<Pair<Int?, Long>, UUID>()
             for ((entry, fields) in series.fields.groupBy { it.entry }) {
                 var previous: String? = null
                 snapshot.read(entry.read) { row ->
@@ -109,11 +111,13 @@ internal class LoadSeriesNumbers(
                     if (legacyId == null || legacyId == previous) return@read
                     previous = legacyId
                     val kept = LoadValues.keeps(entry, row)
+                    // A merged row writes no record, so it holds no number.
+                    val holds = kept && (entry.entity to legacyId) !in merged
                     for (text in fields.mapNotNull { textOf(entry, it.field, row) }) {
                         // Every row raises the series; only a row the entry keeps holds a number or is listed.
                         val number = note(series, text)
                         if (kept && number == null) listed += LoadListed(entry.entity, legacyId, "outside-series")
-                        if (kept && number != null) hold(old, number, Holder(entry.entity, legacyId))
+                        if (holds && number != null) hold(old, number, entry.entity, legacyId)
                     }
                 }
             }
@@ -134,43 +138,49 @@ internal class LoadSeriesNumbers(
         text: String,
     ): Pair<Int?, Long>? = series.parse(text)?.also { highest.merge(series.keyOf(it.first), it.second, ::maxOf) }
 
+    private fun holder(
+        entity: String,
+        legacyId: String,
+    ): UUID = LegacyIds.short(entity + "\n" + legacyId)
+
     // One old row may hold its number in two fields of the series.
     private fun hold(
-        old: HashMap<Pair<Int?, Long>, Holder>,
+        old: HashMap<Pair<Int?, Long>, UUID>,
         number: Pair<Int?, Long>,
-        holder: Holder,
+        entity: String,
+        legacyId: String,
     ) {
+        val holder = holder(entity, legacyId)
         val other = old.putIfAbsent(number, holder)
-        if (other != null && other != holder) twice += request.key.idOf(request.tenantId, holder.entity, holder.legacyId)
+        if (other != null && other != holder) twice += key.idOf(tenantId, entity, legacyId)
     }
 
     // A record that is here already, typed by a person or loaded from another old row, holds its number.
     private fun checkRecords(
         series: PlanSeries,
-        old: Map<Pair<Int?, Long>, Holder>,
+        old: Map<Pair<Int?, Long>, UUID>,
     ) {
         for (field in series.fields.distinctBy { it.entry.entity to it.field.name }) {
             val entity = field.entry.entity
             context.unitOfWork.run {
-                val loaded = context.store.loadedFrom(entity)
+                val same = mutableListOf<Pair<UUID, UUID>>()
+
+                // Whose old row a record with the number of an old row is: it holds that number rightly when it is the same row.
+                fun look() {
+                    val loaded = context.store.loadedFrom(entity, same.map { it.first })
+                    same.forEach { (id, holder) ->
+                        val from = loaded[id]
+                        if (from == null || holder(entity, from) != holder) twice += id
+                    }
+                    same.clear()
+                }
                 context.records.values(field.entry.writer.recordType, field.field.name) { id, value ->
                     val holder = series.parse(LegacyIds.text(value) ?: return@values)?.let(old::get) ?: return@values
-                    if (holder.entity != entity || loaded[id] != holder.legacyId) twice += id
+                    same += id to holder
+                    if (same.size == LOOKED) look()
                 }
+                look()
             }
-        }
-    }
-
-    /** Raises each series, in one transaction: a store that cannot do it says so before anything is written. */
-    fun raise(numbers: Map<String, Long>) {
-        if (numbers.isEmpty()) return
-        val admin = context.sequences ?: throw LoadRefusedException(CANNOT_RAISE)
-        try {
-            context.unitOfWork.run { numbers.forEach(admin::raise) }
-        } catch (
-            @Suppress("SwallowedException") unsupported: UnsupportedOperationException,
-        ) {
-            throw LoadRefusedException(CANNOT_RAISE)
         }
     }
 
@@ -179,7 +189,7 @@ internal class LoadSeriesNumbers(
         row: List<Any?>,
     ): String? =
         try {
-            LoadValues.key(row.take(entry.read.keyLength))?.let { LegacyIds.of(request.mapping.source, entry.mapping.name, it).value }
+            LoadValues.key(row.take(entry.read.keyLength))?.let { LegacyIds.of(source, entry.mapping.name, it).value }
         } catch (
             @Suppress("SwallowedException") bad: LoadRowException,
         ) {
@@ -199,8 +209,43 @@ internal class LoadSeriesNumbers(
             null
         }
 
-    private companion object {
-        const val SHOWN = 10
-        const val CANNOT_RAISE = "The store of the number series of this application cannot raise a series (SequenceAdmin.raise)."
+    companion object {
+        /**
+         * Why a run would be refused when it raises, found without writing: the store leaves `raise` as the interface has
+         * it, which only throws. Null when there is no such reason.
+         */
+        fun whyNotRaised(
+            context: LoadContext,
+            numbers: Map<String, Long>,
+        ): String? {
+            if (numbers.isEmpty()) return null
+            val type = context.sequences?.let { AopUtils.getTargetClass(it).kotlin }
+            val raises =
+                type != null &&
+                    (listOf(type) + type.allSuperclasses)
+                        .filter { it != SequenceAdmin::class }
+                        .any { one -> one.declaredMemberFunctions.any { it.name == "raise" } }
+            return if (raises) null else CANNOT_RAISE
+        }
+
+        /** Raises each series, in one transaction: a store that cannot do it says so before anything is written. */
+        fun raise(
+            context: LoadContext,
+            numbers: Map<String, Long>,
+        ) {
+            if (numbers.isEmpty()) return
+            val admin = context.sequences ?: throw LoadRefusedException(CANNOT_RAISE)
+            try {
+                context.unitOfWork.run { numbers.forEach(admin::raise) }
+            } catch (
+                @Suppress("SwallowedException") unsupported: UnsupportedOperationException,
+            ) {
+                throw LoadRefusedException(CANNOT_RAISE)
+            }
+        }
+
+        private const val SHOWN = 10
+        private const val LOOKED = 500
+        private const val CANNOT_RAISE = "The store of the number series of this application cannot raise a series (SequenceAdmin.raise)."
     }
 }
