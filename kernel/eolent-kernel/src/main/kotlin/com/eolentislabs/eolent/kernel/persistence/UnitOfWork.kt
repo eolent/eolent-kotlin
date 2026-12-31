@@ -63,6 +63,10 @@ public interface BatchesWithoutSavepoints {
     /**
      * Runs [work] in one transaction and commits it. When [work] fails, or a unit of work or item in it failed and [work]
      * went on, everything is rolled back and this call fails. What the database checks only at the commit fails it there.
+     * [committing] is called just before the commit is sent: a failure without that call committed nothing.
      */
-    public fun <T> runBatchWithoutSavepoints(work: (UnitOfWorkBatch) -> T): T
+    public fun <T> runBatchWithoutSavepoints(
+        committing: () -> Unit,
+        work: (UnitOfWorkBatch) -> T,
+    ): T
 }

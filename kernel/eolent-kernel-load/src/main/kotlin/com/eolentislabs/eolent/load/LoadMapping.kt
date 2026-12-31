@@ -229,6 +229,7 @@ internal class MappingSeries(
     val fields: List<Pair<String, String>>,
 )
 
+// `expected` is a total measured earlier. It is information: the report shows it and no check judges it (section 12.2).
 internal class MappingCheck(
     val id: String,
     val kind: String,

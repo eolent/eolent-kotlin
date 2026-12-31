@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.load.LoadPlanReport
 import com.eolentislabs.eolent.load.LoadPlanRequest
 import com.eolentislabs.eolent.load.LoadRunnerFactory
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
 
 /** A plan names the rows that a unique rule will refuse (hub `spec/load.md` section 1). */
@@ -70,6 +71,39 @@ class LoadPlanUniqueContractTest : LoadHarness() {
 
         assertThat(plan.repeated.size).isEqualTo(if (LoadDatabase.isMySql) 1 else 0)
         assertThat(result.rejected.map { it.legacyId }.toSet()).isEqualTo(plan.rejected.map { it.legacyId }.toSet())
+    }
+
+    @Test
+    fun `a row is behind another only when nothing else would refuse it`() {
+        val host = host()
+        val rows = clients(5)
+        rows[1]["code"] = "C001"
+        write("clients", rows)
+        val bills = bills(6)
+        // This one refers to a refused row and lacks a number too.
+        bills[5]["no"] = null
+        write("bills", bills)
+
+        val invoices = plan(host).entries.single { it.entity == "Sales.Invoice" }
+
+        assertThat(invoices.rejected).isEqualTo(2)
+        assertThat(invoices.forReferred).isEqualTo(1)
+    }
+
+    @Test
+    fun `a deleted record holds no value where the index leaves it out`() {
+        // MySQL has no index with a condition.
+        assumeFalse(LoadDatabase.isMySql)
+        val host = host()
+        host.execute("alter table sales_customer drop constraint uq_sales_customer_code")
+        host.execute("create unique index live_code on sales_customer (tenant_id, code) where not is_deleted")
+        TenantContext.inTenant(TENANT_A) { host.sales.createCustomer(CreateCustomer("C001", "Typed by hand")) }
+        host.execute("update sales_customer set is_deleted = true")
+        write("clients", clients(1))
+        write("bills", emptyList())
+
+        assertThat(plan(host).repeated).isEmpty()
+        assertThat(run(host).rejected).isEmpty()
     }
 
     private fun plan(host: Host): LoadPlanReport =

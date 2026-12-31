@@ -92,6 +92,8 @@ public object LoadProgram {
      * The whole program: starts [application] with [sources], runs the command line [args] and ends it. Returns the exit
      * code. Standard output holds the answer of the command only; what the application logs or prints goes to standard
      * error, at `warn` unless the person says otherwise (`-Dlogging.level.root`, `LOGGING_LEVEL_ROOT`).
+     *
+     * For the `main` of a load program only: it redirects the standard output of the whole process while it runs.
      */
     public fun run(
         args: Array<String>,

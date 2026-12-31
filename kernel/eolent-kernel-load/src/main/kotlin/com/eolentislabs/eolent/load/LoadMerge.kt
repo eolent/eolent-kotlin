@@ -294,21 +294,25 @@ internal class LoadMerges(
         }
     }
 
-    // What is merged stays merged, whatever the file says now.
+    // What is merged stays merged, whatever the file says now. Page by page: the merged rows are as many as the old
+    // data has duplicates.
     private fun stayMerged(
         entity: String,
         prefix: String,
     ) {
-        context.unitOfWork.run {
-            val already = context.store.mergedRows(entity).filter { it.legacyId.startsWith(prefix) }
+        var after = ""
+        do {
+            val page = context.unitOfWork.run { context.store.mergedPage(entity, prefix, after, request.batchSize) }
+            val already = page.filter { it.legacyId.startsWith(prefix) }
             val creators =
-                context.store
-                    .byRecords(entity, already.map { it.newId })
+                context.unitOfWork
+                    .run { context.store.byRecords(entity, already.map { it.newId }) }
                     .filter { it.state != MERGED && it.legacyId.startsWith(prefix) }
                     .groupBy { it.newId }
                     .mapValues { rows -> rows.value.minOf { it.legacyId } }
             already.forEach { row -> creators[row.newId]?.let { into[entity to row.legacyId] = it } }
-        }
+            after = page.lastOrNull()?.legacyKey ?: after
+        } while (page.size == request.batchSize)
     }
 
     /** Takes note of a row that was read; true for a merged row, which is written after the rows of its entity. */
@@ -319,7 +323,8 @@ internal class LoadMerges(
         rows: Int,
     ): Boolean {
         val key = entry.entity to (row.legacyId ?: return false)
-        if (rows == 1 && key in into) {
+        // A row that cannot be loaded is rejected as any other, not merged.
+        if (rows == 1 && key in into && row.rejection == null) {
             merging += Merging(entry, row, result)
             return true
         }
@@ -332,6 +337,8 @@ internal class LoadMerges(
         for (chunk in merging.filter { it.entry.entity == entity }.chunked(request.batchSize)) {
             context.unitOfWork.run { write(entity, chunk) }
         }
+        // Written rows are not held while the other entities load.
+        merging.removeAll { it.entry.entity == entity }
     }
 
     private fun write(

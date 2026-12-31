@@ -115,7 +115,9 @@ class LoadAddTest {
         val runner =
             ToolRunner { command, _ ->
                 commands += command
-                ToolResult(if (command.first().contains("/bin/")) exit else 0, "answer\n", "")
+                // The path has the separators of the machine.
+                val program = command.first().replace('\\', '/')
+                ToolResult(if ("/bin/" in program) exit else 0, "answer\n", "")
             }
         val stream = PrintStream(out, true)
         return CliApp(stream, stream, runner, webEnvironment = emptyMap()).run(words.toList(), root)
@@ -214,6 +216,17 @@ class LoadAddTest {
         val gaps = read("load/gaps.md")
         assertTrue("\"id\" is assumed" in gaps, gaps)
         assertTrue("Sales.Order.placedOn has no column and the create requires it" in gaps, gaps)
+    }
+
+    @Test
+    fun `a description is refused where there are reports`() {
+        write("import/Sales.import.json", REPORT)
+        write("names.json", """{ "tables": {} }""")
+
+        assertEquals(1, run("load", "add", "--describe", "names.json"))
+
+        assertTrue("--describe is only for" in out.toString(), out.toString())
+        assertFalse(Files.exists(root.resolve("load/mapping.json")))
     }
 
     @Test
