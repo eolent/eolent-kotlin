@@ -54,10 +54,11 @@ public sealed class JdbcLoadSource(
     // schema.table, or a table of the search path.
     internal fun table(name: String): String = name.split('.').joinToString(".", transform = ::quote)
 
-    // No cause: its message can hold the server, the user or a value.
+    // No cause: its message can hold the server, the user or a value. Where it was thrown goes on without it.
     private fun failed(failure: Exception): LoadFailedException {
         val what = (failure as? SQLException)?.sqlState ?: failure.javaClass.simpleName
         return LoadFailedException("The old database could not be read ($what).")
+            .also { it.trace = LoadStopped.trace(failure) }
     }
 
     private fun <T> reading(work: () -> T): T =

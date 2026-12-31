@@ -132,7 +132,7 @@ public object LoadCommandLine {
         val trace =
             when {
                 "verbose" !in command.flags -> null
-                failure is LoadFailedException -> failure.trace
+                failure is LoadFailedException -> failure.trace ?: LoadStopped.trace(failure)
                 else -> LoadStopped.trace(failure)
             }
         terminal.line(

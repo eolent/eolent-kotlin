@@ -1,8 +1,10 @@
 package com.eolentislabs.eolent.load
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.BeanCreationException
+import org.springframework.beans.factory.NoSuchBeanDefinitionException
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -34,7 +36,10 @@ class LoadStartTest {
             listOf(
                 database,
                 BeanCreationException("Novakova", IllegalStateException("A failure: Novakova", database)),
-                NumberFormatException("Novakova").let { RuntimeException("Novakova", UnsupportedOperationException(it.message)) },
+                RuntimeException("Novakova", UnsupportedOperationException("Novakova")),
+                // As Hibernate and the standard library name a key or a value, with no database behind.
+                BeanCreationException("x", IllegalStateException("Multiple representations of the record [Customer#Novakova]")),
+                NumberFormatException("For input string: \"Novakova\""),
             )
         for (failure in ofTheDatabase) {
             for (args in listOf(arrayOf("run"), arrayOf("run", "--verbose"), arrayOf("run", "--json", "--verbose"))) {
@@ -48,6 +53,31 @@ class LoadStartTest {
                 assertThat("\tat " in output || "\\tat " in output).isEqualTo(args.size > 1)
             }
         }
+    }
+
+    @Test
+    fun `an error of the setup says the message of its first cause`() {
+        val ofTheSetup =
+            listOf(
+                BeanCreationException("x", NoSuchBeanDefinitionException("com.example.Clock")),
+                IllegalStateException("Set APP_CONNECTION to the database."),
+                LoadRefusedException("There is no mapping load.json."),
+            )
+        for (failure in ofTheSetup) {
+            val output = StringBuilder()
+
+            LoadCommandLine.couldNotStart(failure, arrayOf("plan"), LoadTerminal(output = output))
+
+            assertThat(output.toString()).contains("could not start: " + LoadStopped.causes(failure).last().message)
+        }
+    }
+
+    @Test
+    fun `an old database that cannot be read still says where`() {
+        val source = PostgreSqlLoadSource("jdbc:postgresql://127.0.0.1:1/old?connectTimeout=3")
+
+        assertThatThrownBy { source.open() }
+            .isInstanceOfSatisfying(LoadFailedException::class.java) { assertThat(it.trace).contains("\tat ") }
     }
 
     @Test

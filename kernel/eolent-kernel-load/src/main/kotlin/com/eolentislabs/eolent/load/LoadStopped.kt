@@ -2,10 +2,11 @@ package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.errors.EolentException
 import jakarta.persistence.PersistenceException
-import org.springframework.beans.BeansException
+import org.springframework.beans.factory.NoSuchBeanDefinitionException
+import org.springframework.boot.context.properties.bind.BindException
 import org.springframework.boot.context.properties.bind.validation.BindValidationException
-import org.springframework.core.convert.ConversionException
 import org.springframework.dao.DataAccessException
+import org.springframework.util.PlaceholderResolutionException
 import java.io.IOException
 import java.net.SocketException
 import java.sql.SQLException
@@ -78,20 +79,38 @@ internal object LoadStopped {
     }
 
     /**
-     * Whether the failure of a start is one about the program's settings and registrations: the message of its first
-     * cause holds no value of a record, unless a database stands behind it.
+     * Whether the failure of a start is known to be about the program's settings and registrations, whose message holds
+     * no value of a record. Any other, and one with a database behind it, can repeat one: Hibernate names the key of a
+     * record in an [IllegalStateException], a number that cannot be read is named in an [IllegalArgumentException].
      */
     fun isOfSetup(failure: Throwable): Boolean {
         val chain = causes(failure)
         if (chain.any { it is SQLException || it is DataAccessException || it is PersistenceException }) return false
-        return when (chain.last()) {
-            is IllegalStateException, is IllegalArgumentException, is IOException, is LoadRefusedException,
-            is BeansException, is ConversionException, is BindValidationException,
+        // A property that cannot be bound, whatever says why.
+        if (chain.any { it is BindException }) return true
+        return when (val first = chain.last()) {
+            is LoadRefusedException, is IOException, is NoSuchBeanDefinitionException,
+            is PlaceholderResolutionException, is BindValidationException,
             -> true
+
+            is IllegalStateException, is IllegalArgumentException -> isSaidByTheSetup(first)
 
             else -> false
         }
     }
+
+    // A program's own "Set ..." messages, and the checks of the platform's configuration.
+    private fun isSaidByTheSetup(failure: Throwable): Boolean {
+        val thrownBy =
+            failure.stackTrace
+                .firstOrNull()
+                ?.className
+                .orEmpty()
+        return failure.message?.startsWith("Set ") == true ||
+            (thrownBy.startsWith(PLATFORM) && "Configuration" in thrownBy)
+    }
+
+    private const val PLATFORM = "com.eolentislabs.eolent."
 
     /** Where it and every cause were thrown: types and stacks, never a message, which can repeat a value. */
     fun trace(failure: Throwable): String =
