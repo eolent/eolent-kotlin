@@ -119,7 +119,12 @@ internal data class OldDatabase(
                         columns =
                             table.columns.map { column ->
                                 val said = about["columns"]?.get(column.name) ?: return@map column
-                                val codes = said["codes"]?.properties().orEmpty().map { it.key to it.value.asString() }
+                                // A code left as "?" keeps the name that the report has for it, and its value.
+                                val codes =
+                                    said["codes"]?.properties().orEmpty().map { (value, name) ->
+                                        val reported = column.codes.firstOrNull { it.first == value }?.second
+                                        value to (name.asString().takeIf { it != UNKNOWN } ?: reported)
+                                    }
                                 column.copy(
                                     property = text(said, "property") ?: column.property,
                                     codes = codes.ifEmpty { column.codes },
@@ -153,7 +158,10 @@ internal data class OldDatabase(
                                     references = null,
                                     referencedModule = null,
                                     type = null,
-                                    codes = about["codes"]?.properties().orEmpty().map { it.key to it.value.asString() },
+                                    codes =
+                                        about["codes"]?.properties().orEmpty().map {
+                                            it.key to it.value.asString().takeIf { name -> name != UNKNOWN }
+                                        },
                                 )
                             },
                     )
@@ -553,10 +561,13 @@ internal fun namesProposal(
                     table?.let { Triple(database, entity, it) }
                 }
             }.distinctBy { it.first.module to it.third.name }
-    // Table names are unique in a schema only: a name that two modules have is written with its module.
+    // Table names are unique in a schema only: a name that two modules import is written with its module, also where one
+    // of the tables is not the root of an entity, since a plain name is of every table of that name.
     val shared =
-        roots
-            .groupBy { it.third.name }
+        databases
+            .flatMap { database -> database.tables.filter { it.imported }.map { it.name to database.module } }
+            .distinct()
+            .groupBy { it.first }
             .filterValues { it.size > 1 }
             .keys
     for ((database, entity, table) in roots) {
