@@ -68,7 +68,7 @@ Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,
 
 - The first run waits for the database, not for the tool: every record is created by the application's own create, one row at a time, in about a dozen statements each in this test application. Of its 41 minutes the program used the processor for 5. It loaded about 90 rows a second here; an idle machine will be faster (not measured).
 - Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
-- What does grow: `duplicates` keeps the rows of the entities that have a merge rule, and the report and `check` keep the rows that were marked or rejected.
+- What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read, and `check` the merged rows of an entity it compares.
 
 ## Nobody writes during a check
 
