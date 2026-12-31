@@ -67,7 +67,7 @@ internal class DbImport(
             if (url.isNullOrEmpty()) url = environment.readSecret("$variable (the connection string)")
             if (url.isNullOrEmpty()) throw ImportException("set the environment variable $variable to the connection string")
             val report = import(module!!, variable, url, provider)
-            val next = nextStep(args.dryRun, module, report)
+            val next = afterImport(module, report)
             val error =
                 if (stops == 0) {
                     null
@@ -90,6 +90,16 @@ internal class DbImport(
             failed("the MySQL driver could not be loaded (${exception.javaClass.simpleName})")
         }
     }
+
+    private fun afterImport(
+        module: String,
+        report: ImportReport,
+    ): String =
+        if (args.flag("for-load") && !args.dryRun) {
+            "answer what is open in import/$module.import.md (edit import/$module.import.json), then `eolent load add`"
+        } else {
+            nextStep(args.dryRun, module, report)
+        }
 
     // What changed: against the report the code was generated from when there is one, so that a stop is not forgotten by
     // the next import; else against the earlier report. The number of stops.
@@ -160,10 +170,13 @@ internal class DbImport(
             } ?: throw ImportException(notUnderstood(variable, provider))
 
         ReferenceEnforcement.mark(report, found)
-        stops = changes(module, previous?.let { before }, report)
+        val forLoad = args.flag("for-load")
+        // What stops the generated code is not asked of a load, which generates none over these tables.
+        if (!forLoad) stops = changes(module, previous?.let { before }, report)
         write(file, ReportJson.write(report))
-        write(folder.resolve("$module.import.md"), ImportMarkdown.render(report))
-        writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
+        write(folder.resolve("$module.import.md"), ImportMarkdown.render(report, forLoad))
+        // A load writes into the application's own tables: nothing is adopted, so there is no script.
+        if (!forLoad) writeScripts(folder, module, kind, AdoptionScripts.generate(report, found))
         return report
     }
 
@@ -218,7 +231,18 @@ internal class DbImport(
         val PASCAL = Regex("^[A-Z][A-Za-z0-9]*$")
         val VARIABLE = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
         val ALLOWED =
-            setOf("--module", "--provider", "--schema", "--connection", "--tables", "--describe", "--driver", "--json", "--dry-run")
+            setOf(
+                "--module",
+                "--provider",
+                "--schema",
+                "--connection",
+                "--tables",
+                "--describe",
+                "--driver",
+                "--for-load",
+                "--json",
+                "--dry-run",
+            )
     }
 }
 
