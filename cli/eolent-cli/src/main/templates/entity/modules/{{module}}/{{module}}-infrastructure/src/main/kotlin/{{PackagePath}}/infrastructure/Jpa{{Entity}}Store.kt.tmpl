@@ -11,7 +11,8 @@ import com.eolentislabs.eolent.data.SoftDeleteTarget
 import com.eolentislabs.eolent.data.SoftDeleteViews
 import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.kernel.outbox.Outbox
-{{/Soft}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+{{/Soft}}{{#Numbered}}import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
+{{/Numbered}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 {{#ValueFilters}}import com.eolentislabs.eolent.kernel.persistence.ValueFilter
 {{/ValueFilters}}import {{Package}}.application.{{Entity}}Query
 import {{Package}}.application.{{Entity}}Store
@@ -22,7 +23,8 @@ import jakarta.persistence.Column
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.Table
-import jakarta.persistence.Version
+{{#Numbered}}import jakarta.persistence.Transient
+{{/Numbered}}import jakarta.persistence.Version
 {{#Secrets}}
 import org.hibernate.annotations.DynamicUpdate
 {{/Secrets}}
@@ -57,7 +59,8 @@ open class {{Entity}}Row(
     @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
 ) : {{RowBase}}(){{#Soft}},
-    SoftDeletable{{/Soft}} {
+    SoftDeletable{{/Soft}}{{#Numbered}},
+    RequiresNumber{{/Numbered}} {
 {{#Owned}}    // What a caller who is not the owner may change or delete (the base class checks it when the row is saved).
     override val writeAllPermission: String get() = "{{WriteAll}}"
 
@@ -66,7 +69,20 @@ open class {{Entity}}Row(
     @field:Column(name = "lock_version", nullable = false)
     open var lockVersion: Long = 0
 
-{{#Soft}}    // Who deleted the row and when; false and empty while it is live.
+{{#Numbered}}    /** The new record that waits for its number, so that it gets it too. */
+    @field:Transient
+    open var numbering: {{Entity}}? = null
+
+    override val numberSequenceKey: String?
+        get() = {{Entity}}.NUMBER_SERIES.takeIf { numbering != null && {{numberName}} == null }
+
+    override fun assignNumber(counter: Long) {
+        val taken = counter.toString().padStart(6, '0')
+        {{numberName}} = taken
+        numbering?.{{numberName}} = taken
+    }
+
+{{/Numbered}}{{#Soft}}    // Who deleted the row and when; false and empty while it is live.
     @field:Embedded
     override var deletion: SoftDeletion = SoftDeletion()
 
@@ -91,7 +107,7 @@ class Jpa{{Entity}}Store(
 {{/ShortName}}    override fun find(id: UUID): {{Entity}}? = em.find({{Entity}}Row::class.java, id)?.to{{Entity}}()
 
     override fun add({{entity}}: {{Entity}}) {
-        em.persist({{Entity}}Row({{entity}}.id, {{RowArguments}}, {{entity}}.version, {{entity}}.createdAt, {{entity}}.updatedAt){{RowOwnerInit}})
+        em.persist({{Entity}}Row({{entity}}.id, {{RowArguments}}, {{entity}}.version, {{entity}}.createdAt, {{entity}}.updatedAt){{RowOwnerInit}}{{RowNumberInit}})
     }
 
     override fun update({{entity}}: {{Entity}}) {

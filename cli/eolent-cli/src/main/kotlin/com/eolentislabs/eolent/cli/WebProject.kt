@@ -25,6 +25,7 @@ private fun putFields(
                 .put("required", field.required)
         if (field.type == FieldType.STRING) node.put("length", field.length)
         if (field.long) node.put("long", true)
+        if (field.numbered) node.put("readOnly", true)
         field.reference?.let { node.put("reference", it) }
         if (field.values.isNotEmpty()) {
             val values = node.putArray("values")
@@ -126,7 +127,7 @@ internal object EntityDefinitions {
         // into the create and edit forms. The API still answers it.
         // The owner's property (--owned) is left out too: the definition's `owner` block below says it, and the screens take
         // it from there.
-        val written = fields.filter { !it.server && !it.owner }
+        val written = fields.filter { (!it.server || it.numbered) && !it.owner }
         putFields(definition, written)
         putGroups(definition, written)
         code.owned?.let { putOwner(definition, it) }
@@ -231,6 +232,12 @@ internal fun interface ToolRunner {
         command: List<String>,
         folder: Path,
     ): ToolResult
+
+    /** A program that takes as long as it takes, such as a load: it is not stopped after a time. */
+    fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = run(command, folder)
 }
 
 internal object ProcessRunner : ToolRunner {
@@ -242,6 +249,17 @@ internal object ProcessRunner : ToolRunner {
     override fun run(
         command: List<String>,
         folder: Path,
+    ): ToolResult = start(command, folder, TIMEOUT_MINUTES)
+
+    override fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = start(command, folder, Long.MAX_VALUE)
+
+    private fun start(
+        command: List<String>,
+        folder: Path,
+        minutes: Long,
     ): ToolResult {
         val process =
             runCatching {
@@ -264,7 +282,7 @@ internal object ProcessRunner : ToolRunner {
                 Thread.ofVirtual().start { stdout.append(process.inputStream.bufferedReader().readText()) },
                 Thread.ofVirtual().start { stderr.append(process.errorStream.bufferedReader().readText()) },
             )
-        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+        if (!process.waitFor(minutes, TimeUnit.MINUTES)) {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
             readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
@@ -331,6 +349,7 @@ internal class WebTool(
         val what =
             when {
                 long != null -> "${long.name} is a long text, and the screens of @eolent/web $version would give the list a column of it"
+                fields.any { it.numbered } -> "--number is shown read-only, which the screens of @eolent/web $version do not do"
                 fields.any { it.group != null } -> "group= puts fields into sections of the form, which @eolent/web $version does not do"
                 else -> return null
             }
@@ -479,9 +498,12 @@ internal class WebCommand(
         val login =
             listOf(
                 "write the login, POST /api/v1/login, in your application: your accounts and passwords, so it is yours to write. " +
-                    "$WEB/README.md says what the form sends and expects. In development it can answer a token of OwnTokenIssuer for a " +
-                    "user's principal id (eolent.identity.sign-in.principal-id-issuers); " +
-                    "a production host does not start with that setting",
+                    "$WEB/README.md says what the form sends and expects. It answers a token of OwnTokenIssuer with the account's " +
+                    "e-mail, and says it is verified only when it is: an invited person is bound by that address. " +
+                    "The token's subject is the account's id, never one given to another account; " +
+                    "with tenancy multi it carries tenant_id (without it a token is a host operator's). " +
+                    "Do not set eolent.identity.sign-in.principal-id-issuers. " +
+                    "How: https://github.com/eolent/eolent-kotlin/blob/main/docs/own-sign-in.md",
             ).takeIf { auth == "own" }.orEmpty()
         val next =
             listOf(
@@ -556,7 +578,7 @@ internal const val FIRST_PROXY_WEB: String = "0.2.0-alpha.7"
 /** The first @eolent/web with `collection-action`, the button of an action on the whole collection. */
 internal const val FIRST_COLLECTION_ACTION_WEB: String = "0.2.0-alpha.14"
 
-/** The first @eolent/web that keeps a long text out of the list and shows the groups of a definition. */
+/** The first @eolent/web that keeps a long text out of the list, shows the groups of a definition and a read-only field. */
 internal const val FIRST_LONG_TEXT_WEB: String = "0.2.0-alpha.21"
 
 /** The first @eolent/web with `soft-delete`. */

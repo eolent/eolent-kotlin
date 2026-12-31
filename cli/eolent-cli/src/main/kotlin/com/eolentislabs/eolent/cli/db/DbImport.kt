@@ -138,6 +138,7 @@ internal class DbImport(
                         before?.let { ReportJson.read(it, file.toString()) },
                         description,
                         earlier(folder, module, read),
+                        modules(folder),
                     )
                 }
             } ?: throw ImportException(notUnderstood(variable, provider))
@@ -288,3 +289,16 @@ private fun nextStep(
                 "import/$module.import.md is needed only to switch writing on, to name codes or to show a key as a number"
         }
     }
+
+// The modules that have a report.
+private fun modules(folder: Path): Set<String> {
+    if (!folder.isDirectory()) return emptySet()
+    return Files.list(folder).use { all ->
+        all
+            .map { it.name }
+            .filter { it.endsWith(".import.json") }
+            .map { it.removeSuffix(".import.json") }
+            .toList()
+            .toSet()
+    }
+}
