@@ -53,7 +53,7 @@ An agent passes `--confirm` or `--confirm-changes` only with the consent of the 
 
 ## Unique values
 
-`plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected only because the row they refer to is. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.
+`plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected only because the row they refer to is. For each unique rule it reads the records of the entity that the application already holds once more, page by page. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.
 
 The rules it knows are the unique indexes of the database over columns of fields that a mapping sets, and the rules that a writer declares for what a module checks in its code:
 
