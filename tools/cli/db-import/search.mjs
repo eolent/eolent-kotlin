@@ -25,7 +25,7 @@ const short = order.id.slice(-8);
 if (shown) {
   const numbers = orders.map((item) => item.number);
   // The key has 64 bits, so the number is a string of its digits; the list is still sorted as numbers.
-  assert.ok(numbers.length > 1 && numbers.every((number) => typeof number === 'string' && /^-?[0-9]+$/.test(number)), JSON.stringify(numbers));
+  assert.ok(numbers.length > 1 && numbers.every((number) => typeof number === 'string' && /^(0|-?[1-9][0-9]*)$/.test(number)), JSON.stringify(numbers));
   assert.deepEqual(await ids(`q=${order.number}`), [order.id]);
   assert.deepEqual(await ids(`q=${order.number}0`), []);
   assert.deepEqual(await ids(`q=${short}`), []);

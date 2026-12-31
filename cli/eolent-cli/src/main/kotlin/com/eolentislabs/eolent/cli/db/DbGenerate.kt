@@ -355,6 +355,7 @@ internal class DbGenerate(
         if (model.entities.any { entity -> entity.number?.column?.asText == true }) {
             // The record says in the description that the number is a string of digits.
             append(
+                target,
                 "modules/${names.kebab}/${names.kebab}-application/build.gradle.kts",
                 "the annotation of a 64-bit number",
             ) { text ->

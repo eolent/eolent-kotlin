@@ -927,7 +927,7 @@ internal class ImportGenerator(
 
     companion object {
         // The number of a 64-bit key in the description: the digits, with a sign when it is negative.
-        private const val DIGITS = "\"^-?[0-9]+\$\""
+        private const val DIGITS = "\"^(0|-?[1-9][0-9]*)\$\""
 
         // The shortest part of a short id that a search takes.
         const val SHORT_ID_PART = 4

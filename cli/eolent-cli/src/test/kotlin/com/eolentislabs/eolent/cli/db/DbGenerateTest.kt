@@ -425,7 +425,7 @@ class DbGenerateTest {
         val controller = read("modules/shop/shop-api/src/main/kotlin/com/example/tickets/shop/api/OrdersController.kt")
         assertTrue("ListFilter(\"number\"" in controller && "\"number\"" in controller.substringAfter("sortable = ["), controller)
         val record = read("modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt")
-        assertTrue("val number: String," in record && "constraints.Pattern(regexp = \"^-?[0-9]+\$\")" in record, record)
+        assertTrue("val number: String," in record && "constraints.Pattern(regexp = \"^(0|-?[1-9][0-9]*)\$\")" in record, record)
         val number = definition.substringAfter("\"name\" : \"number\"").substringBefore("}")
         // The screens show and export it as the 64-bit number it is; only the API's answer holds it as a string.
         assertTrue("\"type\" : \"long\"" in number, definition)
