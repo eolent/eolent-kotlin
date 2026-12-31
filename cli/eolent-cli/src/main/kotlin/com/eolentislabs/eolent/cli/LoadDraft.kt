@@ -598,23 +598,39 @@ internal fun namesProposal(
 internal fun unmatchedNames(
     databases: List<OldDatabase>,
     names: JsonNode,
-): List<String> =
-    names["tables"]?.properties().orEmpty().flatMap { (key, about) ->
-        val tables =
-            databases.flatMap { database ->
-                database.tables.filter { key == it.name || key == "${database.module}.${it.name}" }
-            }
-        if (tables.isEmpty()) {
-            listOf("names file: the reports have no table $key, so what it says of it is not used.")
-        } else {
-            val columns = tables.flatMapTo(HashSet()) { table -> table.columns.map { it.name } }
-            about["columns"]
-                ?.properties()
-                .orEmpty()
-                .filterNot { it.key in columns }
-                .map { "names file: the table $key has no column ${it.key} in the reports, so it is not used." }
+): List<String> = names["tables"]?.properties().orEmpty().flatMap { (key, about) -> unmatched(databases, names, key, about) }
+
+// The key is applied to these tables: a plain name is of each module's table of that name, unless the file names that
+// one with its module.
+private fun unmatched(
+    databases: List<OldDatabase>,
+    names: JsonNode,
+    key: String,
+    about: JsonNode,
+): List<String> {
+    val tables =
+        databases.flatMap { database ->
+            database.tables
+                .filter {
+                    val qualified = "${database.module}.${it.name}"
+                    key == qualified || (key == it.name && names["tables"]?.get(qualified) == null)
+                }.map { database.module to it }
         }
+    if (tables.isEmpty()) {
+        val known = databases.any { database -> database.tables.any { it.name == key } }
+        return if (known) emptyList() else listOf("names file: the reports have no table $key, so what it says of it is not used.")
     }
+    // A table that a report skips has no columns to speak of where another report imports it.
+    val read = tables.filter { it.second.imported }.ifEmpty { tables }
+    return read.flatMap { (module, table) ->
+        val where = if (read.size > 1) "the report of $module" else "the reports"
+        about["columns"]
+            ?.properties()
+            .orEmpty()
+            .filterNot { said -> table.columns.any { it.name == said.key } }
+            .map { "names file: the table $key has no column ${it.key} in $where, so it is not used." }
+    }
+}
 
 private fun proposedColumns(
     columns: ObjectNode,

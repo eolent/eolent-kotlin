@@ -682,6 +682,8 @@ internal object ImportPlanner {
     ) {
         description.tables.forEach { (key, table) ->
             val name = describedTable(report, key, modules) ?: return@forEach
+            // As in `load add`: a name with the module goes before a plain one.
+            if (name == key && "${report.module}.$key" in description.tables.keys) return@forEach
             val entry =
                 report.table(name)
                     ?: throw ImportException("the description names the table \"$name\", which the schema does not have")
@@ -706,7 +708,8 @@ internal object ImportPlanner {
     }
 
     // A names file of `load add` writes <Module>.<table> where two modules have a table of one name. Null for another
-    // module's entry, which is passed over; a module that has no report is a mistake, and is said.
+    // module's entry, which is passed over whether or not this schema has its table; a module that has no report is a
+    // mistake, and is said.
     private fun describedTable(
         report: ImportReport,
         key: String,
