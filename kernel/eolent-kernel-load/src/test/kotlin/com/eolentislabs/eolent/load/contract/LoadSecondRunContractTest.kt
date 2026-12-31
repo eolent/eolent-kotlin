@@ -4,11 +4,15 @@ import com.eolentislabs.eolent.kernel.access.RecordScopes
 import com.eolentislabs.eolent.kernel.loading.LoadErasure
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.load.FolderLoadSource
+import com.eolentislabs.eolent.load.LoadCheckRequest
 import com.eolentislabs.eolent.load.LoadConfirmation
 import com.eolentislabs.eolent.load.LoadEntryResult
 import com.eolentislabs.eolent.load.LoadFailedException
+import com.eolentislabs.eolent.load.LoadMapping
 import com.eolentislabs.eolent.load.LoadRefusedException
 import com.eolentislabs.eolent.load.LoadResult
+import com.eolentislabs.eolent.load.LoadRunnerFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -448,6 +452,16 @@ class LoadSecondRunContractTest : LoadHarness() {
         assertThat(result.deletedGone).isEqualTo(2)
         assertThat(result.entries.single().let { it.goneAbsent to it.goneLeftOut }).isEqualTo(1 to 1)
         assertThat(projects(host)).containsExactly("one")
+
+        // The check, a command of its own, reads the counts of the run again.
+        val folder = Files.createTempDirectory("report")
+        val report =
+            host.context.getBean(LoadRunnerFactory::class.java).runner().check(
+                LoadCheckRequest(LoadMapping.parse(OPEN_PROJECTS), FolderLoadSource(this.folder), TENANT_A, null, folder, "1.2.3"),
+            )
+        assertThat(report.counts.single().let { it.goneAbsent to it.goneLeftOut }).isEqualTo(1 to 1)
+        assertThat(folder.resolve("report.json").toFile().readText()).contains("\"goneAbsent\" : 1", "\"goneLeftOut\" : 1")
+        assertThat(folder.resolve("report.html").toFile().readText()).contains("Old row not there", "Old row left out")
     }
 
     @Test

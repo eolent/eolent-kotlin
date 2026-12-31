@@ -382,6 +382,8 @@ internal class LoadRun(
                     it.leftOut,
                     it.deleted,
                     it.erased,
+                    it.goneAbsent,
+                    it.goneLeftOut,
                 )
             }
         val outcome =
