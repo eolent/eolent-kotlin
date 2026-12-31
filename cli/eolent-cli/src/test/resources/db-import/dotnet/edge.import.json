@@ -78,7 +78,7 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "sku",
+      "displayField": null,
       "sortBy": [],
       "filterBy": [
         "appleId",

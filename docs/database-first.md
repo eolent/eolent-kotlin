@@ -55,6 +55,8 @@ eolent db import --module Sales --generate          # add --ui after `web add`, 
 
 This writes the module and its tests and registers it in the build. With `--ui` it also writes the screens, which need the web kit of the note in section 2. `GET /api/v1/me/access` is served by the identity module that every application has: nothing to add.
 
+The page of a record shows the records of the same module that refer to it, such as the lines of a sale. Records of another module are not listed there, so import into one module what is to be seen together.
+
 ## 5. The adoption script
 
 `import/Sales.adopt.postgresql.sql` adds the columns `eolent_id` (and on MySQL `eolent_version`) that the API needs. Read it, back up the database, try it on a copy with the other application's own tests, then run it as the owner of the tables, outside a transaction:

@@ -726,8 +726,8 @@ internal object ImportPlanner {
                 ?: columns.find { it.property == "title" }
                 ?: columns.find { it.property == "code" }
                 ?: columns.find { it.property!!.endsWith("Name") }
+                // Not a column that may be empty: a line with an empty remark could not be opened.
                 ?: columns.find { !it.nullable }
-                ?: columns.firstOrNull()
         return named?.property
     }
 

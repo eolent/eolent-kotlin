@@ -24,7 +24,7 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 |---|---|---|---|---|---|
 | Check (Checks) | tbl_check | off | off |  |  |
 | Marked (Markeds) | tbl_marked | off | off |  |  |
-| Member (Members) | tbl_members | off | off | sku |  |
+| Member (Members) | tbl_members | off | off |  |  |
 | ÄPfel (ÄPfels) | tbl_Äpfel | off | off |  |  |
 
 ## Lists
