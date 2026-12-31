@@ -12,6 +12,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 import java.math.BigDecimal
@@ -175,6 +177,38 @@ class LoadValuesContractTest : LoadHarness() {
         val line = LineNumber(UUID.randomUUID())
         inSystem(host) { host.entities.persist(line) }
         return checkNotNull(line.number)
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["C005"])
+    fun `a create that goes on after a failed save is written again row by row`(failsFor: String?) {
+        val host = host()
+        write("clients", clients(5))
+        write("bills", emptyList())
+        host.switches.failedSaveFor = failsFor
+
+        val result = run(host)
+
+        assertThat(result.rejected).isEmpty()
+        assertThat(host.customers()).hasSize(5)
+        // The batch without savepoints is given up: every row of it is created a second time. The failure is in the last
+        // row, so nothing after it would show it.
+        assertThat(host.switches.creates).isEqualTo(if (failsFor == null) 5 else 10)
+    }
+
+    @Test
+    fun `a failure that a create caught, of no database, has the batch written row by row`() {
+        val host = host()
+        write("clients", clients(5))
+        write("bills", emptyList())
+        host.switches.failedCheckFor = "C005"
+
+        val result = run(host)
+
+        assertThat(result.rejected).isEmpty()
+        assertThat(host.customers()).hasSize(5)
+        assertThat(host.switches.creates).isEqualTo(10)
     }
 
     @Test

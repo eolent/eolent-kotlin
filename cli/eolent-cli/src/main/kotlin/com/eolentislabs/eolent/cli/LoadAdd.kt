@@ -308,7 +308,8 @@ internal class LoadEntities(
             val type = field["type"]?.asString()?.takeIf { it in LoadProject.TYPES } ?: return null
             val defaulted = field["default"] != null
             val required = field["required"]?.asBoolean() == true && !defaulted
-            LoadField(name, type, required, defaulted, field["reference"]?.asString())
+            val values = field["values"]?.let { all -> (0 until all.size()).map { all[it].asString() } }.orEmpty()
+            LoadField(name, type, required, defaulted, field["reference"]?.asString(), values)
         }
     }
 

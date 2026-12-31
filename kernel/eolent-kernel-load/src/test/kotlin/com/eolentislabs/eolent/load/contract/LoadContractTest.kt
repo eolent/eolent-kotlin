@@ -106,6 +106,32 @@ class LoadContractTest : LoadHarness() {
         assertThat(stopped.counted("Sales.Invoice")).isEqualTo(INVOICES)
     }
 
+    // A connection that is gone, and a server that shuts down: neither says that it did not commit.
+    @ParameterizedTest
+    @ValueSource(strings = ["08006", "57P01"])
+    fun `a batch whose commit arrived before its answer was lost is not written again`(state: String) {
+        val whole = host()
+        val cut = host(extra = listOf(LosingCommits::class.java))
+        writeSample()
+        run(whole)
+        var creates = 0
+        // The commit of the second batch.
+        cut.switches.before = { _ -> if (++creates == 11) LostAnswer.armed.set(true) }
+        LostAnswer.lost.set(0)
+        LostAnswer.state = state
+
+        assertThatThrownBy { run(cut) }.isInstanceOf(LoadFailedException::class.java)
+
+        assertThat(LostAnswer.lost.get()).isEqualTo(1)
+        cut.switches.before = null
+        val result = run(cut)
+        assertThat(result.rejected).isEmpty()
+        assertThat(result.entries.first().created).isEqualTo(CUSTOMERS - 20)
+        assertThat(cut.state()).isEqualTo(whole.state())
+        assertThat(cut.counted("Sales.Customer")).isEqualTo(CUSTOMERS)
+        assertThat(cut.counted("Sales.Invoice")).isEqualTo(INVOICES)
+    }
+
     @Test
     fun `a cancelled run goes on and an emptied database gets the same ids`() {
         val host = host()

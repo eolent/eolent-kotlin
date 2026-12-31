@@ -9,11 +9,14 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.events.SystemComponent
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
+import com.eolentislabs.eolent.kernel.loading.RecordChange
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
+import com.eolentislabs.eolent.kernel.persistence.BatchesWithoutSavepoints
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWorkBatch
 import com.eolentislabs.eolent.kernel.tenancy.TenancyMode
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -707,33 +710,115 @@ internal class LoadRun(
         reference: Pair<PlanField, String>,
     ): UUID? = ids[checkNotNull(reference.first.target).entity to LegacyIds.sha256(reference.second)]
 
-    // One batch: one transaction with the records and their map rows, each row in a savepoint of its own, so a bad row
-    // is rejected alone. Answers the rows that were not written: why, or null for a record that a person changed
-    // meanwhile.
+    // One batch: one transaction with the records and their map rows. It is first written without a savepoint per row,
+    // which takes far fewer round trips; when anything in it fails, all of it is rolled back and written again row by row,
+    // so a bad row is rejected alone. Answers the rows that were not written: why, or null for a record that a person
+    // changed meanwhile.
     private fun writeRows(
         entry: PlanEntry,
         rows: List<Work>,
-    ): Map<PreparedRow, LoadRowException?> =
-        context.unitOfWork.runBatch({ true }) { batch ->
-            // Inside the work: a batch that the database makes repeat starts again from nothing.
-            LoadScope.run { scope ->
-                val failed = HashMap<PreparedRow, LoadRowException?>()
-                batch.item {
-                    if (context.store.fingerprint() == null) context.store.storeFingerprint(request.key.fingerprint)
+    ): Map<PreparedRow, LoadRowException?> {
+        val fast = context.unitOfWork as? BatchesWithoutSavepoints
+        if (fast != null) {
+            // Set when the commit of an attempt is sent: only a failure from there on may have left the rows written.
+            var committing = false
+            try {
+                return fast.runBatchWithoutSavepoints({ committing = true }) { batch ->
+                    committing = false
+                    writeBatch(batch, entry, rows, alone = false)
                 }
-                for (work in rows) {
-                    stopIfInterrupted()
-                    try {
-                        batch.item { if (work.known == null) create(scope, entry, work.row) else update(scope, entry, work) }
-                    } catch (
-                        @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
-                    ) {
-                        failed[work.row] = if (work.known != null && isConflict(failure)) null else rejection(failure) ?: throw failure
-                    }
-                }
-                failed
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+            ) {
+                // Whatever failed, the second pass finds the row or fails with what stops the run. A commit that failed
+                // without the database saying no may have arrived: its rows would be refused for their own keys, so
+                // nothing is written again; the next run finds what arrived in the map.
+                if (failure is LoadRefusedException || (committing && !commitRefused(failure))) throw failure
+                LOG.log(System.Logger.Level.INFO) { "Load of ${entry.entity}: a batch is written again row by row" }
             }
         }
+        return context.unitOfWork.runBatch({ true }) { writeBatch(it, entry, rows, alone = true) }
+    }
+
+    // Inside the work of a batch: one that the database makes repeat starts again from nothing.
+    private fun writeBatch(
+        batch: UnitOfWorkBatch,
+        entry: PlanEntry,
+        rows: List<Work>,
+        alone: Boolean,
+    ): Map<PreparedRow, LoadRowException?> =
+        LoadScope.run { scope ->
+            val failed = HashMap<PreparedRow, LoadRowException?>()
+            val written = Written()
+            batch.item {
+                if (context.store.fingerprint() == null) context.store.storeFingerprint(request.key.fingerprint)
+            }
+            for (work in rows) {
+                stopIfInterrupted()
+                try {
+                    val made =
+                        batch.item {
+                            if (work.known != null) {
+                                update(scope, entry, work)
+                                null
+                            } else {
+                                // Alone, the map row and the marks belong to the savepoint of their record.
+                                create(scope, entry, work.row).also { if (alone) save(Written().apply { add(it) }) }
+                            }
+                        }
+                    if (!alone) made?.let(written::add)
+                    // Only of an item that is kept.
+                    written.changed(scope.changed, work.known, made)
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+                ) {
+                    if (!alone) throw failure
+                    failed[work.row] = if (work.known != null && isConflict(failure)) null else rejection(failure) ?: throw failure
+                }
+            }
+            batch.item { save(written) }
+            failed
+        }
+
+    private fun save(written: Written) {
+        context.store.insertAll(written.map)
+        context.store.insertAllMarks(written.marks)
+        context.store.follow(written.changes)
+    }
+
+    // What the rows of a batch leave for the load's own tables.
+    private class Written {
+        val map = mutableListOf<MapRow>()
+        val marks = mutableListOf<MarkRow>()
+        val changes = LinkedHashMap<UUID, RecordChange>()
+
+        fun add(created: Created) {
+            map += created.map
+            marks += created.marks
+        }
+
+        // The map row of the item's own record was written with its version of now: nothing is left to follow for it,
+        // and what a later row does to it starts from that version.
+        fun changed(
+            versions: Map<UUID, RecordChange>,
+            known: MapRow?,
+            made: Created?,
+        ) {
+            val own = known?.newId ?: made?.map?.newId
+            versions.forEach { (id, change) ->
+                if (id == own) {
+                    changes.remove(id)
+                } else {
+                    changes[id] = RecordChange(changes[id]?.from ?: change.from, change.to)
+                }
+            }
+        }
+    }
+
+    private class Created(
+        val map: MapRow,
+        val marks: List<MarkRow>,
+    )
 
     private fun record(
         entry: PlanEntry,
@@ -749,21 +834,32 @@ internal class LoadRun(
         scope: LoadScope,
         entry: PlanEntry,
         row: PreparedRow,
-    ) {
+    ): Created {
         val legacyId = checkNotNull(row.legacyId)
         val id = idOf(entry, legacyId)
         val body = bind(entry, row)
-        scope.item(id, further = { request.key.idOf(request.tenantId, entry.entity, legacyId, it) }) {
+        return scope.item(id, further = { request.key.idOf(request.tenantId, entry.entity, legacyId, it) }) {
             val target = record(entry, id, legacyId)
             val created = entry.writer.createFrom(body, target)
-            val state = records(entry, listOf(created))[created]
+            // What the save said of the record; a create that writes it past Hibernate is read back.
+            val saved =
+                scope.saved?.takeIf {
+                    entry.writer.recordType.java
+                        .isAssignableFrom(it.type)
+                }
+            val state =
+                saved?.let { RecordState(it.version, deleted = false, unowned = it.unowned) }
+                    ?: records(entry, listOf(created))[created]
             if (created != id || state == null) {
                 throw LoadRefusedException(
                     "The create of ${entry.entity} does not take the id of its record from the load: it must take it from " +
                         "IdGenerator before any other, or set the id it is given.",
                 )
             }
-            context.store.insert(
+            // The marks of the values, of the module's rules and of a missing owner.
+            val owner = if (state.unowned) listOf("no-owner" to "") else emptyList()
+            row.written = (row.marks + target.marks + owner).distinct()
+            Created(
                 MapRow(
                     entry.entity,
                     checkNotNull(row.legacyKey),
@@ -774,12 +870,8 @@ internal class LoadRun(
                     state.version,
                     if (row.pending) "pending" else "created",
                 ),
+                row.written.map { (code, field) -> MarkRow(entry.entity, id, code, field) },
             )
-            // The marks of the values, of the module's rules and of a missing owner.
-            val owner = if (state.unowned) listOf("no-owner" to "") else emptyList()
-            row.written = (row.marks + target.marks + owner).distinct()
-            context.store.insertMarks(entry.entity, id, row.written)
-            follow(scope)
         }
     }
 
@@ -798,7 +890,6 @@ internal class LoadRun(
             row.written = (row.marks + record.marks + owner).distinct()
             context.store.deleteMarks(entry.entity, id, keep = if (rootWritten) null else "no-owner")
             context.store.insertMarks(entry.entity, id, row.written)
-            follow(scope)
             val state = if (row.pending) "pending" else "created"
             context.store.updated(entry.entity, checkNotNull(row.legacyKey), row.hash, version, state)
         }
@@ -977,6 +1068,14 @@ internal fun rejection(failure: RuntimeException): LoadRowException? {
         }
     }
 }
+
+// A lost serialization, an integrity rule or a trigger that raises: the database says that it did not commit.
+private fun commitRefused(failure: RuntimeException): Boolean =
+    SqlVendor.isSerializationFailure(failure) ||
+        causes(failure).filterIsInstance<SQLException>().any {
+            val state = it.sqlState.orEmpty()
+            state.startsWith("23") || state.startsWith("P0")
+        }
 
 /** Whether somebody else changed the record between the look of the run and its write. */
 internal fun isConflict(failure: RuntimeException): Boolean =

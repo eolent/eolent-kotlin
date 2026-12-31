@@ -187,6 +187,12 @@ class Switches {
     var before: ((String) -> Unit)? = null
     var rebuilt = 0
 
+    /** The code of a customer whose create makes a save that fails, and goes on. */
+    var failedSaveFor: String? = null
+
+    /** The code of a customer whose create runs a unit of work that fails for no reason of the database, and goes on. */
+    var failedCheckFor: String? = null
+
     /** Called inside the rebuild of the customers. */
     var rebuilding: (() -> Unit)? = null
     var creates = 0
@@ -197,6 +203,12 @@ class Switches {
     /** Called with the id of the record before an update and before a delete. */
     var beforeUpdate: ((UUID) -> Unit)? = null
     var beforeDelete: ((UUID) -> Unit)? = null
+
+    /** Who the create of a project gives it to, in a second save. */
+    var adoptedBy: UUID? = null
+
+    /** The record that the update of another one changes too, or null. */
+    var alsoChanges: ((UUID) -> UUID?)? = null
 
     /** Called inside the delete of a project, after its row is gone from the transaction. */
     var afterDelete: ((UUID) -> Unit)? = null
@@ -218,6 +230,27 @@ open class SalesUseCases(
 
     /** What an ordinary create does: a record, an event, an e-mail, a job run, an event written on its own and a log line. */
     fun createCustomer(request: CreateCustomer): UUID {
+        if (switches.failedSaveFor == request.code) {
+            // A second row of the load key: the save fails, and the create goes on as if nothing had happened.
+            try {
+                unitOfWork.run { _ ->
+                    em.createNativeQuery("insert into eolent_load_key (id, fingerprint) values (1, 'again')").executeUpdate()
+                }
+            } catch (
+                @Suppress("TooGenericExceptionCaught") refused: RuntimeException,
+            ) {
+                System.getLogger("sales").log(System.Logger.Level.DEBUG, "The second key is refused", refused)
+            }
+        }
+        if (switches.failedCheckFor == request.code) {
+            try {
+                unitOfWork.run { _ -> error("Not allowed here") }
+            } catch (
+                @Suppress("TooGenericExceptionCaught") refused: RuntimeException,
+            ) {
+                System.getLogger("sales").log(System.Logger.Level.DEBUG, "The check is refused", refused)
+            }
+        }
         val id =
             unitOfWork.run { outbox ->
                 switches.before?.invoke(request.code)
@@ -256,6 +289,9 @@ open class SalesUseCases(
             customer.note = request.note
             customer.referredById = request.referredById
             customer.sellerId = request.sellerId
+            switches.alsoChanges?.invoke(id)?.let { other ->
+                checkNotNull(em.find(Customer::class.java, other)).invoiceTotal += BigDecimal.ONE
+            }
             audit.recordChange(outbox, "sales", "Customer", AuditKind.UPDATE, id.toString())
         }
     }
@@ -274,12 +310,18 @@ open class SalesUseCases(
             audit.recordChange(outbox, "sales", "Deal", AuditKind.DELETE, id.toString())
         }
 
-    fun createProject(request: CreateProject): UUID =
-        unitOfWork.run { _ ->
-            val id = ids.next()
-            em.persist(Project(id, request.title))
-            id
+    fun createProject(request: CreateProject): UUID {
+        val id =
+            unitOfWork.run { _ ->
+                val id = ids.next()
+                em.persist(Project(id, request.title))
+                id
+            }
+        switches.adoptedBy?.let { owner ->
+            unitOfWork.run { _ -> checkNotNull(em.find(Project::class.java, id)).ownerUserId = owner }
         }
+        return id
+    }
 
     fun updateProject(
         id: UUID,

@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.data.SqlVendor
+import com.eolentislabs.eolent.kernel.loading.RecordChange
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.sql.ResultSet
@@ -138,6 +139,47 @@ internal class LoadStore(
         }
     }
 
+    /** The map rows of a batch in as few statements as they fit. */
+    fun insertAll(rows: List<MapRow>) {
+        rows.chunked(INSERTED).forEach { wanted ->
+            jdbc
+                .sql(
+                    "insert into eolent_load_map (tenant_id, entity, legacy_key, legacy_id, full_key, new_id, hash, version, " +
+                        "state, counted) values ${wanted.joinToString { "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" }}",
+                ).params(wanted.flatMap { values(it, counted = false) })
+                .update()
+        }
+    }
+
+    /** The marks of a batch, likewise; each with its entity and record. */
+    fun insertAllMarks(marks: List<MarkRow>) {
+        marks.chunked(INSERTED).forEach { wanted ->
+            jdbc
+                .sql(
+                    "insert into eolent_load_mark (tenant_id, entity, record_id, code, field) " +
+                        "values ${wanted.joinToString { "(?, ?, ?, ?, ?)" }}",
+                ).params(wanted.flatMap { listOf(tenant(), it.entity, vendor.uuid(it.id), it.code, it.field) })
+                .update()
+        }
+    }
+
+    private fun values(
+        row: MapRow,
+        counted: Boolean,
+    ): List<Any?> =
+        listOf(
+            tenant(),
+            row.entity,
+            row.legacyKey,
+            row.legacyId,
+            row.fullKey,
+            vendor.uuid(row.newId),
+            row.hash,
+            row.version,
+            row.state,
+            counted,
+        )
+
     fun insert(
         row: MapRow,
         counted: Boolean = false,
@@ -146,20 +188,8 @@ internal class LoadStore(
             .sql(
                 "insert into eolent_load_map (tenant_id, entity, legacy_key, legacy_id, full_key, new_id, hash, version, " +
                     "state, counted) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            ).params(
-                listOf(
-                    tenant(),
-                    row.entity,
-                    row.legacyKey,
-                    row.legacyId,
-                    row.fullKey,
-                    vendor.uuid(row.newId),
-                    row.hash,
-                    row.version,
-                    row.state,
-                    counted,
-                ),
-            ).update()
+            ).params(values(row, counted))
+            .update()
     }
 
     /** The map follows a write that the load made to the record [id]; a version that no longer matched stays. */
@@ -172,6 +202,21 @@ internal class LoadStore(
             .sql("update eolent_load_map set version = ? where tenant_id = ? and new_id = ? and version = ?")
             .params(listOf(to, tenant(), vendor.uuid(id), from))
             .update()
+    }
+
+    /** [follow] for every record that a batch changed, in as few statements as they fit. */
+    fun follow(changes: Map<UUID, RecordChange>) {
+        changes.entries.chunked(INSERTED).forEach { wanted ->
+            val cases = wanted.joinToString(" ") { "when new_id = ? and version = ? then ?" }
+            jdbc
+                .sql(
+                    "update eolent_load_map set version = case $cases else version end " +
+                        "where tenant_id = ? and new_id in (${wanted.joinToString { "?" }})",
+                ).params(
+                    wanted.flatMap { listOf(vendor.uuid(it.key), it.value.from, it.value.to) } +
+                        tenant() + wanted.map { vendor.uuid(it.key) },
+                ).update()
+        }
     }
 
     /** Every row of [entity], read page by page: the map is as large as the load. */
@@ -429,6 +474,7 @@ internal class LoadStore(
 
     private companion object {
         const val CHUNK = 1000
+        const val INSERTED = 200
 
         // What `like` reads as more than itself, and the escape.
         val LIKE = Regex("[!%_]")

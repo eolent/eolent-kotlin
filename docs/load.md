@@ -12,7 +12,7 @@ The load is a program of its own, the Gradle project `loader/`, on the applicati
 
 The tables of a load (`eolent_load_*`) come with the kernel's migrations. An application that applies its migrations apart from its start applies them first, as for every new version.
 
-`load add` keeps every file that exists. The generated mapping assumes the time zone UTC, maps columns to fields of the same name, turns a foreign key into a `ref`, and writes a count per entity and a sum per decimal field, by month where the record has a date. It is a first draft: the checks are what the person accepts the load by, so read them.
+`load add` keeps every file that exists. The generated mapping assumes the time zone UTC, maps columns to fields of the same name, turns a foreign key into a `ref`, and writes a count per entity and a sum per decimal field, by month where the record has a date. A column of numbers or text that goes into a field with fixed values gets a `map`, with the codes the report read, and `gaps.md` says what is left to fill in: each `"?"`. It is a first draft: the checks are what the person accepts the load by, so read them.
 
 It does not fill in users (`"users"` needs a `LoadUserDirectory` bean), number series, merge rules, joins of a record that lies over several tables, transforms, or the owner of an owned record.
 
@@ -47,7 +47,13 @@ A MySQL source needs the MySQL driver, which no Eolent artifact brings: add `run
 
 Each takes `--json`; `--dry-run` writes nothing, with one exception: a `check --dry-run` that fails takes the pass of an earlier check away. (`run --dry-run` is a plan; a dry check does not count for a close.) The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
 
+A run that stops goes on when it is started again. When a commit fails and the database did not say that it refused it (a lost connection, a server that shuts down), the load does not write that batch again, because it may have arrived: the run stops, and the next one finds what did.
+
 An agent passes `--confirm` or `--confirm-changes` only with the consent of the person whose data it is.
+
+## A create can run twice
+
+The load writes a batch of rows in one transaction. When a row of it fails, the whole batch is rolled back and written again with each row on its own, so that the bad row is rejected alone. The application's create therefore runs again for the rows of such a batch. What it changes in the database is rolled back with the batch; what it does outside the database (a file, a call to another service, a value kept in memory) is registered to be undone with `BatchRollback`, or is left out while `LoadScope.isActive`.
 
 ## Personal data
 
@@ -55,18 +61,18 @@ An agent passes `--confirm` or `--confirm-changes` only with the consent of the 
 
 ## Large databases
 
-Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,000 customers and 200,000 invoices, four fifths of them with a paid date. The machine was a laptop with 10 processor cores, heavily busy with other work (load average 50 to 120), and PostgreSQL in a container with 8 GB. Memory is the peak of the whole process, the runtime included; the heap was at most 512 MB.
+Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,000 customers and 200,000 invoices, four fifths of them with a paid date. The machine was a laptop with 10 processor cores, busy with other work (load average 30 to 90), and PostgreSQL in a container with 8 GB. The times are those of one run: do not compare them with the figures of an earlier version of this page, which were taken under another load on the machine. Memory is the peak of the whole process, the runtime included; the heap was at most 512 MB.
 
 | Command | Time | Memory (heap) |
 |---|---|---|
-| `plan` | 3.7 s | 493 MB (148 MB) |
-| `run`, the first | 41 min | 523 MB (187 MB) |
-| `run` again, nothing changed | 1 min 52 s | 482 MB (169 MB) |
-| `check` | 10 s | 480 MB (137 MB) |
-| `duplicates` | 0.4 s | 457 MB (106 MB) |
-| the counting pass of `run` with overwrite | 17 s | 463 MB (147 MB) |
+| `plan` | 9 s | 569 MB (223 MB) |
+| `run`, the first | 13 min | 550 MB (183 MB) |
+| `run` again, nothing changed | 15 s | 510 MB (152 MB) |
+| `check` | 7 s | 492 MB (137 MB) |
+| `duplicates` | 0.2 s | 485 MB (46 MB) |
+| the counting pass of `run` with overwrite | 3 s | 530 MB (173 MB) |
 
-- The first run waits for the database, not for the tool: every record is created by the application's own create, one row at a time, in about a dozen statements each in this test application. Of its 41 minutes the program used the processor for 5. It loaded about 90 rows a second here; an idle machine will be faster (not measured).
+- The first run waits for the database: every record is created by the application's own create, one row at a time. A batch is written without a savepoint per row and the load's own tables once per batch, so an invoice of this test application costs about 3 round trips (its create's own statements). A run with nothing changed does not read record by record.
 - Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
 - What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read, and `check` the merged rows of an entity it compares.
 
