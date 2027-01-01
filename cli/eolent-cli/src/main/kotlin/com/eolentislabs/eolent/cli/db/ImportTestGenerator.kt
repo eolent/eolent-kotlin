@@ -221,11 +221,14 @@ internal class ImportTestGenerator(
             entity.properties.filter { it.part.optional }.joinToString("") {
                 "\n            assertNotNull(record[\"${it.name}\"])"
             }
-        val search =
-            entity.display
-                ?.let {
-                    "\n            assertEquals(1, page(\"$path?q=${sample(it.column.source, 2)}\").size)"
-                }.orEmpty()
+        // A number that people use is searched by the number itself: the rows of the test have the keys 1, 2 and so on.
+        val asked = if (entity.number != null) "2" else entity.display?.let { sample(it.column.source, 2) }
+        val search = asked?.let { "\n            assertEquals(1, page(\"$path?q=$it\").size)" }.orEmpty()
+        val codes =
+            entity.searched.filterNot { it.part.optional }.joinToString("") {
+                val value = sample(it.column.source, 2)
+                "\n            assertTrue(page(\"$path?q=$value\").any { found -> found[\"${it.name}\"] == \"$value\" })"
+            }
         // Dates and times without a zone arrive as the columns hold them, whatever zone the test runs in.
         val values =
             entity.properties.filter { !it.part.optional }.joinToString("") {
@@ -251,7 +254,7 @@ internal class ImportTestGenerator(
             |            val (found, record) = read("$path/${'$'}{items.first()["id"]}")
             |            assertEquals(200, found)
             |            assertEquals(items.first()["id"], record["id"])$values$parts
-            |            assertEquals(1, page("$path?filter[id]=${'$'}{record["id"]}").size)$search
+            |            assertEquals(1, page("$path?filter[id]=${'$'}{record["id"]}").size)$search$codes
             |            assertEquals(404, read("$path/${'$'}{UUID.randomUUID()}").first)
             |        }
             |

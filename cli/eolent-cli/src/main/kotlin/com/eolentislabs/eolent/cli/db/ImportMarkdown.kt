@@ -107,7 +107,7 @@ internal object ImportMarkdown {
                 }
             val delete = if (entity.delete) "on" else "off"
             line(
-                "| ${entity.name} (${entity.plural}) | ${cell(tables)} | $writing | $delete | ${entity.displayField.orEmpty()} | " +
+                "| ${entity.name} (${entity.plural}) | ${cell(tables)} | $writing | $delete | ${named(report, entity)} | " +
                     "${cell(entity.note)} |",
             )
         }
@@ -118,15 +118,30 @@ internal object ImportMarkdown {
         line("## Lists")
         line()
         line(
-            "What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, " +
-                "`createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.",
+            "The columns of each list after the one that names the record (chosen for you: a code of the record, then references " +
+                "with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property " +
+                "names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier " +
+                "(`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by " +
+                "columns that they show. `q` searches the text that names a record, or its number, and the columns under " +
+                "Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, " +
+                "never a number of a person; a column with a list of values is never searched, filter by it; to change them " +
+                "write `entities[].searchBy`, a list of property names). A search for a part " +
+                "of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, " +
+                "which servers log.",
         )
         line()
-        line("| Entity | Sorted by | Filtered by |")
-        line("|---|---|---|")
+        line("| Entity | Columns | Sorted by | Filtered by | Searched |")
+        line("|---|---|---|---|---|")
         report.entities.forEach {
-            line("| ${it.name} | ${cell(it.sortBy.orEmpty().joinToString())} | ${cell(it.filterBy.orEmpty().joinToString())} |")
+            val columns = it.columns ?: ImportListColumns.of(report, it)
+            val named = named(report, it).takeIf(String::isNotEmpty)
+            val searched = (listOfNotNull(named) + ImportSearch.columns(report, it)).distinct()
+            line(
+                "| ${it.name} | ${cell(columns.joinToString())} | ${cell(it.sortBy.orEmpty().joinToString())} | " +
+                    "${cell(it.filterBy.orEmpty().joinToString())} | ${cell(searched.joinToString())} |",
+            )
         }
+        searchedInFull(report)
         val unindexed = unindexed(report)
         if (unindexed.isNotEmpty()) {
             line()
@@ -138,6 +153,18 @@ internal object ImportMarkdown {
             unindexed.forEach { line("- $it") }
         }
         line()
+    }
+
+    private fun StringBuilder.searchedInFull(report: ImportReport) {
+        val scanned = ImportSearch.readInFull(report)
+        if (scanned.isEmpty()) return
+        line()
+        line(
+            "These searched columns are in large tables and no index starts with them, so every search reads all of their table. " +
+                "Take a column out with `searchBy`, or add an index that serves a search for a part of a text:",
+        )
+        line()
+        scanned.forEach { line("- $it") }
     }
 
     // The columns behind sortBy and filterBy that no index starts with: of each name, the first such column.
@@ -272,6 +299,29 @@ internal object ImportMarkdown {
             }
         }
 
+    // What names a record of an entity: a field, else the number that people use.
+    private fun named(
+        report: ImportReport,
+        entity: ReportEntity,
+    ): String =
+        entity.displayField
+            ?: report
+                .table(entity.root)
+                ?.key
+                ?.shown
+                ?.takeIf { it.answer == "yes" }
+                ?.property
+                .orEmpty()
+
+    private fun shownKey(table: ReportTable): String? {
+        val key = table.key ?: return null
+        val shown = key.shown?.takeIf { it.answer == null } ?: return null
+        return "${table.table}.${key.column}: do people use this key as a number (an order number)? Answer `key.shown.answer` of " +
+            "the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the " +
+            "read-only property `${shown.property}`, which names the record and can be searched, sorted and filtered by. A " +
+            "running number tells whoever reads it how many records there are."
+    }
+
     private fun open(
         report: ImportReport,
         forLoad: Boolean,
@@ -282,6 +332,7 @@ internal object ImportMarkdown {
                 add("`compatibility.${it.id}` (safe or breaks): ${it.question}")
             }
             report.tables.filter { it.decision == ImportReport.IMPORT }.forEach { table ->
+                if (!forLoad) shownKey(table)?.let(::add)
                 table.columns.forEach { column ->
                     // Both are about writing beside the other application, which a load does not do.
                     if (!forLoad) addAll(writingQuestions(table.table, column))

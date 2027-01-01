@@ -198,7 +198,11 @@
         "column": "id",
         "type": "int",
         "databaseType": "integer",
-        "generated": false
+        "generated": false,
+        "shown": {
+          "answer": null,
+          "property": "number"
+        }
       },
       "adoption": {
         "identifier": "add",
@@ -281,7 +285,11 @@
         "column": "id",
         "type": "long",
         "databaseType": "bigint",
-        "generated": false
+        "generated": false,
+        "shown": {
+          "answer": null,
+          "property": "number"
+        }
       },
       "adoption": {
         "identifier": "add",
@@ -312,7 +320,11 @@
         "type": "int",
         "databaseType": "integer",
         "generated": true,
-        "fromDefault": true
+        "fromDefault": true,
+        "shown": {
+          "answer": null,
+          "property": "number"
+        }
       },
       "adoption": {
         "identifier": "present",

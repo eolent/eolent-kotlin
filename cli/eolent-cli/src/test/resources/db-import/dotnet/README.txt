@@ -22,3 +22,6 @@ different settings.
 
 The display fields (a code column does not name a record) and the questions about time columns under "To answer" are what
 commit 19a6ac83 of that repository writes.
+
+The "Lists" section and the sortBy and filterBy of entities, `key.shown`, the columns of a list and the suggested display
+fields are what commits 21a82ef6 and 5b6f05a4 (branch feat/db-import-findable) write.

@@ -1,8 +1,7 @@
 // What the hub's categories do not ask, against the application of check-db-import.sh:
 //   - two writers of one record at once: one is told 412 and nothing of the other's change is lost,
 //   - a trigger of the other application that refuses answers 409 and writes nothing, and its message stays out of sight,
-//   - a trigger that gives the key of a new row itself (identity or AUTO_INCREMENT): the key is read back,
-//   - an entity without a text field is searched by its short id, as its picker asks.
+//   - a trigger that gives the key of a new row itself (identity or AUTO_INCREMENT): the key is read back.
 // Usage: node writes.mjs <postgresql|mysql> <the schema of the shop's tables on PostgreSQL>, with EOLENT_BASE_URL, EOLENT_TOKEN_TENANT_A and EOLENT_SQL_COMMAND.
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -102,12 +101,3 @@ try {
 } finally {
   await sql(trigger[1]);
 }
-
-// An order has no text field: a record is named by the last eight digits of its id.
-const order = (await call('GET', '/api/v1/orders?limit=1')).body.items[0].id;
-for (const [asked, found] of [[order.slice(-8), [order]], [order.slice(-6).toUpperCase(), [order]], ['zzzz', []], [order.slice(-3), []]]) {
-  const answer = await call('GET', `/api/v1/orders?q=${asked}`);
-  assert.equal(answer.status, 200, answer.text);
-  assert.deepEqual(answer.body.items.map((item) => item.id), found, asked);
-}
-console.log('search: an entity without a text field is found by its short id');

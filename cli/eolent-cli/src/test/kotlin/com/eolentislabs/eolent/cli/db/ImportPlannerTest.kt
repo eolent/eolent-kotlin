@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.cli.db
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ImportPlannerTest {
@@ -57,5 +58,102 @@ class ImportPlannerTest {
 
             assertEquals(shown, report.entities.single().displayField, column)
         }
+    }
+
+    private fun table(
+        name: String,
+        vararg columns: Pair<String, String>,
+    ): DbTable {
+        val table = DbTable(name)
+        columns.forEach { (column, type) ->
+            val length = if (type == "varchar") 100 else null
+            table.columns += DbColumn(column, type, type, length = length, nullable = column in setOf("remark", "discount"))
+        }
+        table.primaryKey += "id"
+        return table
+    }
+
+    @Test
+    fun `a whole number key without a name is asked about, and the columns are chosen by what they say`() {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables += table("customers", "id" to "int4", "name" to "varchar")
+        val orders =
+            table(
+                "orders",
+                "id" to "int4",
+                "due_on" to "date",
+                "total" to "numeric",
+                "remark" to "text",
+                "discount" to "numeric",
+                "state" to "varchar",
+                "customer_id" to "int4",
+            )
+        orders.foreignKeys += DbForeignKey("fk", listOf("customer_id"), "shop", "customers", listOf("id"), true)
+        orders.column("state")!!.codes = listOf("N", "P")
+        schema.tables += orders
+
+        val report = ImportPlanner.plan(PlanInput("Sales", schema, null, null, null, emptyMap()))
+
+        assertNull(report.table("customers")!!.key!!.shown)
+        assertEquals(
+            "number",
+            report
+                .table("orders")!!
+                .key!!
+                .shown!!
+                .property,
+        )
+        assertEquals(listOf("customerId", "state", "total", "dueOn"), ImportListColumns.of(report, report.order()))
+    }
+
+    @Test
+    fun `the time of a create is a column where there is no other date, and the time of a change never is`() {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables +=
+            table(
+                "orders",
+                "id" to "int4",
+                "name" to "varchar",
+                "total" to "numeric",
+                "created_at" to "timestamptz",
+                "updated_at" to "timestamptz",
+            )
+        val report = ImportPlanner.plan(PlanInput("Sales", schema, null, null, null, emptyMap()))
+        val stamps = report.table("orders")!!.columns.mapNotNull { it.timestamp }
+        assertEquals(listOf("createdAt", "updatedAt"), stamps.map { it.role })
+
+        // Before the owner answers, and after a yes to both.
+        for (answer in listOf(null, true)) {
+            stamps.forEach { it.confirmed = answer }
+
+            assertEquals(listOf("total", "createdAt"), ImportListColumns.of(report, report.order()), answer.toString())
+        }
+    }
+
+    @Test
+    fun `a search takes the codes and numbers of the list and never a number of a person`() {
+        val people =
+            table(
+                "people",
+                "id" to "int4",
+                "name" to "varchar",
+                "codigo_interno" to "varchar",
+                "tax_number" to "varchar",
+                "sigla" to "varchar",
+                "city" to "varchar",
+                "cpf" to "varchar",
+            )
+        people.uniques += DbUnique("people_sigla", listOf("sigla"), valid = true)
+        people.uniques += DbUnique("people_cpf", listOf("cpf"), valid = true)
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables += people
+        val report = ImportPlanner.plan(PlanInput("Sales", schema, null, null, null, emptyMap()))
+        val person = report.entities.single()
+        person.columns = listOf("codigoInterno", "taxNumber", "sigla", "city", "cpf")
+
+        assertEquals(listOf("codigoInterno", "sigla"), ImportSearch.columns(report, person))
+
+        person.searchBy = listOf("city", "name")
+        assertEquals(listOf("city"), ImportSearch.columns(report, person))
     }
 }

@@ -287,6 +287,109 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `a report answered before the question about a shown key generates with the key on the server`() {
+        answer()
+        change { report -> report.tables.forEach { it.key?.shown = null } }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        assertNoNumber()
+    }
+
+    @Test
+    fun `an open question about a shown key does not stop the generator`() {
+        // What the next import adds to a report that was answered before: the question, not answered.
+        answer()
+        change { report ->
+            report.tables
+                .single { it.table == "orders" }
+                .key!!
+                .shown = ReportShownKey()
+        }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        assertNoNumber()
+    }
+
+    private fun assertNoNumber() {
+        val order = "modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt"
+        assertTrue("val number" !in read(order), output)
+    }
+
+    @Test
+    fun `a key that people use is a read-only number that names the record and is searched`() {
+        answer()
+        change { report ->
+            report.tables
+                .single { it.table == "orders" }
+                .key!!
+                .shown = ReportShownKey("yes")
+        }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        val definition = read("modules/shop/entities/Order.json")
+        assertTrue("\"display\" : \"number\"" in definition, definition)
+        val store = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaOrderStore.kt")
+        assertTrue("r.key = :number" in store && "it.number.toString()" in store, store)
+        val controller = read("modules/shop/shop-api/src/main/kotlin/com/example/tickets/shop/api/OrdersController.kt")
+        assertTrue("ListFilter(\"number\"" in controller && "\"number\"" in controller.substringAfter("sortable = ["), controller)
+    }
+
+    @Test
+    fun `a wrong answer about a shown key is named`() {
+        answer()
+        listOf(
+            ReportShownKey("maybe") to "key.shown.answer is yes, no or null",
+            ReportShownKey("yes", "status") to "key.shown.property",
+            ReportShownKey("yes", "id") to "key.shown.property",
+        ).forEach { (shown, error) ->
+            change { report ->
+                report.tables
+                    .single { it.table == "orders" }
+                    .key!!
+                    .shown = shown
+            }
+
+            assertEquals(1, generate("--module", "Shop"), output)
+            assertTrue(error in output, output)
+        }
+    }
+
+    @Test
+    fun `the owner's columns are written in their order, and an unknown one is refused`() {
+        answer()
+        change { report -> report.entities.single { it.name == "Order" }.columns = listOf("status", "customerId") }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        val definition = read("modules/shop/entities/Order.json")
+        assertTrue("\"columns\" : [ \"status\", \"customerId\" ]" in definition, definition)
+
+        app.resolve("modules").toFile().deleteRecursively()
+        change { report -> report.entities.single { it.name == "Order" }.columns = listOf("colour") }
+        assertEquals(1, generate("--module", "Shop"), output)
+        assertTrue("columns names colour" in output, output)
+    }
+
+    @Test
+    fun `a code of the list is searched with what names the record`() {
+        answer()
+        change { report -> report.entities.single { it.name == "Product" }.searchBy = listOf("sku") }
+
+        assertEquals(0, generate("--module", "Shop"), output)
+
+        val store = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaProductStore.kt")
+        assertTrue("lower(r.name) like :search escape '!' or lower(r.sku) like :search escape '!'" in store, store)
+
+        app.resolve("modules").toFile().deleteRecursively()
+        change { report -> report.entities.single { it.name == "Product" }.searchBy = listOf("colour") }
+        assertEquals(1, generate("--module", "Shop"), output)
+        assertTrue("searchBy names colour, which is not a text of it" in output, output)
+    }
+
+    @Test
     fun `the application's readiness test asks liveness afterwards`() {
         answer()
         put(

@@ -25,12 +25,12 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 
 ## Lists
 
-What each list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). `q` searches the texts of a record and reads every row to do so.
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
 
-| Entity | Sorted by | Filtered by |
-|---|---|---|
-| Category | name | parentId |
-| Product | name | categoryId |
+| Entity | Columns | Sorted by | Filtered by | Searched |
+|---|---|---|---|---|
+| Category | parentId | name | parentId | name |
+| Product | categoryId, price, addedOn, sku | name | categoryId | name, sku |
 
 No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
 

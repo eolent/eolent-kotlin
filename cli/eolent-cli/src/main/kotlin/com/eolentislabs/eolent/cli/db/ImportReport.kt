@@ -56,6 +56,13 @@ internal class ReportEntity(
     var writing: ReportWriting = ReportWriting(),
     var delete: Boolean = false,
     var displayField: String? = null,
+    /** The owner's columns of the list after the one that names the record: property names and `createdAt`; absent, they are chosen. */
+    var columns: List<String>? = null,
+    /**
+     * The owner's texts that `q` searches besides what names the record; absent, the texts of the list that are a code or a
+     * number by their name or unique alone; never one with a list of values.
+     */
+    var searchBy: List<String>? = null,
     /** What the list can be sorted by besides the order of the key, `createdAt` and `updatedAt` among them: the owner's to change. */
     var sortBy: List<String>? = null,
     /** The properties the list can be filtered by besides `id`: the owner's to change. */
@@ -113,6 +120,15 @@ internal class ReportKey(
     var generated: Boolean = false,
     /** The value the database gives is a default of the column, not an identity or AUTO_INCREMENT. */
     var fromDefault: Boolean = false,
+    /** Whether people use the key as a number; asked where the key is a whole number and no field names a record. */
+    var shown: ReportShownKey? = null,
+)
+
+internal class ReportShownKey(
+    /** `yes`, `no` or null: without an answer the key stays on the server. */
+    var answer: String? = null,
+    /** The name of the read-only property that shows the key after yes. */
+    var property: String = "number",
 )
 
 internal class ReportAdoption(
