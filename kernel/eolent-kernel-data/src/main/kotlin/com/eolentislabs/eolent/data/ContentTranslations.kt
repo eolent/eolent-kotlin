@@ -16,6 +16,7 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.jdbc.core.simple.JdbcClient
 import tools.jackson.databind.node.JsonNodeFactory
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -151,7 +152,7 @@ public class ContentTranslations(
                 "select distinct record_id from eolent_translation where tenant_id = ? and entity = ? " +
                     "and language in (${marks(offered)}) and property in (${marks(properties)}) " +
                     "and upper(value) like upper(?) escape '!'",
-            ).params(listOf(tenant(), entity) + offered + properties + pattern)
+            ).params(listOf(tenant(), entity) + offered.map(::storedTag) + properties + pattern)
             .query { rs, _ -> checkNotNull(vendor.uuid(rs, "record_id")) }
             .list()
             .filterNotNull()
@@ -268,7 +269,7 @@ public class ContentTranslations(
             val old = stored[key]
             if (old == text) continue
             val path = "/$FIELD/${escape(key.language)}/${escape(key.property)}"
-            val where = listOf(tenant(), entity, vendor.uuid(id), key.language, key.property)
+            val where = listOf(tenant(), entity, vendor.uuid(id), storedTag(key.language), key.property)
             val condition = "where tenant_id = ? and entity = ? and record_id = ? and language = ? and property = ?"
             when {
                 text == null -> {
@@ -310,7 +311,7 @@ public class ContentTranslations(
                     .sql(
                         "select record_id, language, property, value from eolent_translation " +
                             "where tenant_id = ? and entity = ? and record_id in (${marks(chunk)})$named",
-                    ).params(listOf(tenant(), entity) + chunk.map { vendor.uuid(it) } + languages.orEmpty())
+                    ).params(listOf(tenant(), entity) + chunk.map { vendor.uuid(it) } + languages.orEmpty().map(::storedTag))
                     .query { rs, _ ->
                         Row(
                             checkNotNull(vendor.uuid(rs, "record_id")),
@@ -342,6 +343,9 @@ public class ContentTranslations(
         requireNotNull(records.orderedStream().toList().firstOrNull { it.entity == entity }) {
             "No TranslatedRecords bean for $entity."
         }
+
+    // The spelling a tag is stored under, so that a tenant that changes only its case keeps its texts.
+    private fun storedTag(language: String): String = language.lowercase(Locale.ROOT)
 
     private fun tenant(): Any? = vendor.uuid(TenantContext.requireTenantId())
 

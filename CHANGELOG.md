@@ -6,7 +6,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 ## Unreleased
 
 **Added (texts in several languages, hub ADR 0054):**
-- A manifest entity lists `translatedProperties`, the module declares a `TranslatedRecords` bean and its operations call `ContentTranslations` (`docs/content-languages.md`): `translations` on a record, `?language` with `localized`, search in every offered language, audit items. The setting `Localization.ContentLanguages` and the operation `localizationContentLanguagesGet` come with the localization module. The kernel's migration `V5` adds the table `eolent_translation`.
+- A manifest entity lists `translatedProperties`, the module declares a `TranslatedRecords` bean and its operations call `ContentTranslations` (`docs/content-languages.md`): `translations` on a record, `?language` with `localized`, search in every offered language, audit items. The setting `Localization.ContentLanguages` and the operation `localizationContentLanguagesGet` come with the localization module. The kernel's migration `V7` adds the table `eolent_translation`.
 
 **Load:**
 - **An issued document of an erased party can be loaded** (spec/load.md section 9.3): a writer names such reference fields in `resolvesErased`, and `LoadRecord.refersToErased(field)` says that one was. The tombstone of a load now keeps the record the erasure left (framework migration `V6__eolent_load_erased_record`).
