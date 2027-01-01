@@ -1,0 +1,14 @@
+-- The lines of a {{parentWords}} (hub spec/lines.md). Tenant-scoped: every row carries its tenant. No cascade: the
+-- application removes the lines with their record, so that each removal is seen.
+create table {{table}} (
+    id binary(16) not null primary key,
+    tenant_id binary(16) not null,
+    {{parentColumn}} binary(16) not null,
+    position int not null,
+{{MysqlColumns}}{{#Total}}
+    amount decimal(19, 4) not null,{{/Total}}
+    index ix_{{table}}_{{parentColumn}} (tenant_id, {{parentColumn}}, position),
+{{MysqlReferenceIndexes}}    foreign key ({{parentColumn}}) references {{parentTable}} (id)
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
+{{#Total}}alter table {{parentTable}} add column {{totalColumn}} decimal(19, 4) not null default 0;
+{{/Total}}

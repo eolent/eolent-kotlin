@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.samples.conformance
 
+import com.eolentislabs.eolent.data.ContentTranslations
 import com.eolentislabs.eolent.data.TenantScopedEntity
+import com.eolentislabs.eolent.data.TranslatedRecords
 import com.eolentislabs.eolent.files.api.FileItem
 import com.eolentislabs.eolent.files.api.RecordFilesApi
 import com.eolentislabs.eolent.files.application.FileOwner
@@ -17,6 +19,8 @@ import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.web.api.ContentLanguageParameter
+import com.eolentislabs.eolent.web.api.EolentContentLanguage
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
 import com.eolentislabs.eolent.web.api.ListFilter
@@ -25,6 +29,7 @@ import com.eolentislabs.eolent.web.api.ListRequest
 import com.eolentislabs.eolent.web.api.Versions
 import com.eolentislabs.eolent.web.api.page
 import com.eolentislabs.eolent.web.security.EolentOperation
+import com.fasterxml.jackson.annotation.JsonInclude
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
@@ -55,6 +60,12 @@ data class Widget(
     val version: String,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** The texts of the other content languages; absent in a list. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val translations: Map<String, Map<String, String>>? = null,
+    /** The texts of the language a read asked for. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val localized: Map<String, String>? = null,
 )
 
 /** A widget as it is stored: tenant-scoped, with the version the API shows as its ETag and a lock for lost updates. */
@@ -78,6 +89,7 @@ open class WidgetRow(
 
 /** The widgets of the current tenant, in the database: a widget of another tenant does not exist for the caller. */
 @RestController
+@Suppress("TooManyFunctions") // The operations of the sample entity and what each shows.
 class WidgetsController(
     private val ids: IdGenerator,
     private val clock: Clock,
@@ -85,6 +97,7 @@ class WidgetsController(
     private val unitOfWork: UnitOfWork,
     private val em: EntityManager,
     private val audit: AuditTrail,
+    private val translations: ContentTranslations,
 ) {
     private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
@@ -92,8 +105,17 @@ class WidgetsController(
     @EolentOperation("widgetsWidgetsList")
     // The default order is immutable: a widget renamed while a client pages under it does not
     // move to a later page and appear twice (the hub's suite renames widgets while it pages).
-    @EolentList(sortable = ["name", "createdAt"], defaultSort = "createdAt", filters = [ListFilter("name")])
-    fun list(request: ListRequest): ListPage<Widget> {
+    @EolentList(
+        sortable = ["name", "createdAt"],
+        defaultSort = "createdAt",
+        filters = [ListFilter("name")],
+        searchable = true,
+        translated = true,
+    )
+    fun list(
+        request: ListRequest,
+        servletRequest: HttpServletRequest,
+    ): ListPage<Widget> {
         val order =
             request.sort
                 .map { key ->
@@ -103,7 +125,13 @@ class WidgetsController(
                 .then(compareBy { it.id })
         // A sample: the tenant's widgets are few, so they are read whole and ordered here.
         val all = unitOfWork.run { em.createQuery("select w from WidgetRow w", WidgetRow::class.java).resultList.map { it.toWidget() } }
-        val matching = all.filter { w -> request.equal["name"]?.contains(w.name) ?: true }.sortedWith(order)
+        // The search finds the main text and the texts of the offered languages; the order and the filters use the main one.
+        val found = request.search?.let { text -> unitOfWork.run { translations.matching(TRANSLATED, text) } }.orEmpty()
+        val matching =
+            all
+                .filter { w -> request.equal["name"]?.contains(w.name) ?: true }
+                .filter { w -> request.search?.let { w.name.contains(it, ignoreCase = true) || w.id in found } ?: true }
+                .sortedWith(order)
         // The position is the sort values of the last widget of the previous page, so the next page goes on from there
         // even when that widget has since changed or no longer matches.
         val anchor =
@@ -113,7 +141,9 @@ class WidgetsController(
         val rest = if (anchor == null) matching else matching.filter { order.compare(it, anchor) > 0 }
         val total = if (request.includeTotal) matching.size.toLong() else null
         val position = { w: Widget -> listOf(w.name, w.createdAt.toString(), w.id.toString()) }
-        return cursors.page(rest.take(request.limit), request, rest.size > request.limit, position, total)
+        val language = ContentLanguageParameter.read(servletRequest)
+        val items = unitOfWork.run { localized(rest.take(request.limit), language) }
+        return cursors.page(items, request, rest.size > request.limit, position, total)
     }
 
     @PostMapping("/api/v1/widgets")
@@ -124,7 +154,7 @@ class WidgetsController(
     ): Widget {
         val name = name(body)
         val now = now()
-        val widget = unitOfWork.run { outbox -> add(outbox, name, now) }
+        val widget = unitOfWork.run { outbox -> shownWithTexts(add(outbox, name, now, body)) }
         response.status = CREATED
         response.setHeader("Location", "/api/v1/widgets/${widget.id}")
         Versions.setETag(response, widget.version)
@@ -133,11 +163,14 @@ class WidgetsController(
 
     @GetMapping("/api/v1/widgets/{widgetId}")
     @EolentOperation("widgetsWidgetsGet")
+    @EolentContentLanguage
     fun get(
         @PathVariable widgetId: String,
+        request: HttpServletRequest,
         response: HttpServletResponse,
     ): Widget {
-        val widget = unitOfWork.run { find(widgetId).toWidget() }
+        val language = ContentLanguageParameter.read(request)
+        val widget = unitOfWork.run { localized(listOf(shownWithTexts(find(widgetId).toWidget())), language).single() }
         Versions.setETag(response, widget.version)
         return widget
     }
@@ -158,8 +191,11 @@ class WidgetsController(
                 if ("name" in patch) row.name = name(patch)
                 row.etag = UUID.randomUUID().toString()
                 row.updatedAt = now()
-                audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, row.id.toString(), AuditChanges.between(before, shown(row)))
-                row.toWidget()
+                // A change of a text alone is a change of the widget too: the version above, the audit entry and the event.
+                val texts = translations.apply(TRANSLATED, row.id, patch)
+                val changes = AuditChanges.between(before, shown(row)) + texts
+                audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, row.id.toString(), changes)
+                shownWithTexts(row.toWidget())
             }
         Versions.setETag(response, changed.version)
         return changed
@@ -201,11 +237,26 @@ class WidgetsController(
         outbox: Outbox,
         name: String,
         now: Instant = now(),
+        body: Map<String, Any?> = emptyMap(),
     ): Widget {
         val row = WidgetRow(ids.next(), name, UUID.randomUUID().toString(), now, now).also(em::persist)
-        audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), AuditChanges.between(null, shown(row)))
+        val changes = AuditChanges.between(null, shown(row)) + translations.apply(TRANSLATED, row.id, body)
+        audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), changes)
         outbox.publish("widgets.widget.created", mapOf("id" to row.id.toString(), "name" to name), row.id.toString())
         return row.toWidget()
+    }
+
+    // The widget as a read of one and the answers of the writes show it.
+    private fun shownWithTexts(widget: Widget): Widget = widget.copy(translations = translations.read(TRANSLATED, widget.id))
+
+    private fun localized(
+        widgets: List<Widget>,
+        language: String?,
+    ): List<Widget> {
+        if (language == null) return widgets
+        val names = widgets.associate { it.id to it.name }
+        val texts = translations.localize(TRANSLATED, widgets.map { it.id }, language) { mapOf("name" to names[it]) }
+        return widgets.map { it.copy(localized = texts[it.id]) }
     }
 
     private fun shown(row: WidgetRow): ObjectNode =
@@ -235,6 +286,7 @@ class WidgetsController(
     private companion object {
         const val MODULE = "widgets"
         const val ENTITY = "Widget"
+        const val TRANSLATED = "Widgets.Widget"
         const val CREATED = 201
         const val NO_CONTENT = 204
         const val MAX_NAME = 200
@@ -298,4 +350,14 @@ class WidgetFilesController(
 class WidgetFilesConfiguration {
     @Bean
     fun widgetsWithFiles(): RecordWithFiles = RecordWithFiles(WidgetRow::class.java, "Widgets.Widget") { (it as WidgetRow).id }
+}
+
+private const val MAX_TRANSLATED_NAME = 200
+
+/** The names of widgets are translated (hub `spec/content-languages.md`). */
+@org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+class WidgetTranslationsConfiguration {
+    @Bean
+    fun widgetTranslations(): TranslatedRecords =
+        TranslatedRecords("Widgets.Widget", WidgetRow::class.java, mapOf("name" to MAX_TRANSLATED_NAME)) { (it as WidgetRow).id }
 }

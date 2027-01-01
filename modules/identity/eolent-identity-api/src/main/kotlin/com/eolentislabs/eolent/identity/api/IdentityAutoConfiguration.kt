@@ -42,6 +42,7 @@ import com.eolentislabs.eolent.identity.infrastructure.JdbcRoleStore
 import com.eolentislabs.eolent.identity.infrastructure.JdbcTenantAdministratorReport
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.audit.PersonNames
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
@@ -275,6 +276,17 @@ public class IdentityUsersConfiguration {
     @ConditionalOnMissingBean
     public fun eolentPrincipalLookup(stores: IdentityStores): PrincipalLookup = PrincipalLookupService(stores)
 
+    // The names of a history (hub spec/history.md): a lookup gives no name that holds "@", so no address gets out.
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentPersonNames(
+        lookup: PrincipalLookup,
+        unitOfWork: UnitOfWork,
+    ): PersonNames =
+        PersonNames { ids ->
+            unitOfWork.run { lookup.getMany(ids) }.mapNotNull { person -> person.displayName?.let { person.id to it } }.toMap()
+        }
+
     @Bean
     @ConditionalOnMissingBean
     public fun eolentTenantAdministratorInvitations(
@@ -328,6 +340,7 @@ public class IdentityUsersConfiguration {
                             seed.administrator,
                             seed.permissions,
                             seed.disabled,
+                            seed.displayName,
                         )
                     }
                 }
@@ -603,6 +616,8 @@ public data class IdentityProperties(
         val permissions: List<String> = emptyList(),
         /** Created disabled (for the conformance suite's disabled caller); not with [administrator]. An existing user keeps its status. */
         val disabled: Boolean = false,
+        /** The user's display name, given when the seed creates the user. */
+        val displayName: String? = null,
     ) {
         init {
             // A missing value is named here: the binding reports it with the entry's index.

@@ -54,6 +54,8 @@ public annotation class EolentList(
     /** The order when the request names none, in the syntax of `sort`, for example `-createdAt`. */
     val defaultSort: String,
     val searchable: Boolean = false,
+    /** The entity has translated texts: the operation takes `language` (hub `spec/content-languages.md`). */
+    val translated: Boolean = false,
 )
 
 /** One sort key. */
@@ -167,7 +169,8 @@ public object ListQueryParser {
             single(parameters, "q", problems)?.let { q ->
                 if (spec.searchable) q else problems.add(item(PlatformErrors.Items.UNKNOWN_VALUE, "q")).let { null }
             }
-        val filters = filters(parameters, spec, problems)
+        if (spec.translated) ContentLanguageParameter.problem(parameters)?.let(problems::add)
+        val filters = filters(if (spec.translated) parameters - ContentLanguageParameter.NAME else parameters, spec, problems)
         if (problems.isNotEmpty()) throw ValidationException(problems)
         return ListRequest(limit, emptyList(), sort, filters.first, filters.second, search, includeTotal)
     }

@@ -20,6 +20,8 @@ import org.springframework.context.annotation.Bean
 import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.nio.file.Path
 import java.time.Clock
 import javax.sql.DataSource
@@ -135,7 +137,19 @@ public class EolentSettingsAutoConfiguration {
         store: SettingStore,
         clock: ObjectProvider<Clock>,
         secrets: SecretProtectorHolder,
-    ): Settings = Settings(modules, store, clock.getIfAvailable { Clock.systemUTC() }, secrets = secrets.protector)
+    ): Settings =
+        Settings(modules, store, clock.getIfAvailable { Clock.systemUTC() }, secrets = secrets.protector).also { settings ->
+            settings.afterWrite = ::afterTransaction
+        }
+
+    private fun afterTransaction(action: () -> Unit) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return
+        TransactionSynchronizationManager.registerSynchronization(
+            object : TransactionSynchronization {
+                override fun afterCompletion(status: Int) = action()
+            },
+        )
+    }
 
     private fun requireCurrent(properties: SecretsProperties): String =
         checkNotNull(properties.currentKey?.takeIf { it.isNotBlank() }) { "Name the key new secrets use: eolent.secrets.current-key." }

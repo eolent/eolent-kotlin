@@ -1,0 +1,28 @@
+package {{Package}}.api
+
+{{HistoryImports}}
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.RestController
+
+/**
+ * The history of one {{entityWords}} over HTTP (hub spec/history.md): who changed it, when and what, newest first, read
+ * from the audit log. It takes {{Module}}.{{Plural}}.ReadHistory and {{Module}}.{{Plural}}.Read; no permission of the
+ * audit log. What the caller cannot read has no history: it is not found.
+ */
+@RestController
+class {{Entity}}HistoryController(
+    private val histories: RecordHistoryEndpoints,
+{{HistoryUseCases}}
+) {
+    @GetMapping("/api/v1/{{path}}/{{{entity}}Id}/history")
+    @EolentOperation("{{operationPrefix}}History", alsoRequires = ["{{Module}}.{{Plural}}.Read"])
+    fun history(
+        @PathVariable {{entity}}Id: String,
+        query: HistoryQuery,
+        response: HttpServletResponse,
+    ): RecordHistoryPage = histories.page(history, query, response) { {{plural}}.get({{entity}}Id).id }
+
+{{HistoryDefinition}}
+}

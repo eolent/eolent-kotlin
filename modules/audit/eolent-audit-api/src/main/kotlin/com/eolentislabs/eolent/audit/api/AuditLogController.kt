@@ -140,13 +140,18 @@ public class AuditLogController(
 
     // An entry about a record of an entity with record access is shown only to a reader who also holds that entity's
     // readAll (hub ADR 0034, spec/audit.md section 6): the types of the others are left out. With no record scope bound
-    // the reader holds nothing, so nothing of those entities is shown.
+    // the reader holds nothing, so nothing of those entities is shown. Lines take the record access of their record
+    // (spec/lines.md), so their entries go with it.
     private fun hiddenResourceTypes(): Set<String> {
         val scope = RecordScopes.current
         return modules.manifests
             .flatMap { manifest ->
                 manifest.entities.mapNotNull { entity ->
-                    entity.recordAccess?.takeIf { scope?.holds(it.readAll) != true }?.let { "${manifest.pascalName}.${entity.name}" }
+                    val record =
+                        entity.linesOf?.let { of -> manifest.entities.find { "${manifest.pascalName}.${it.name}" == of } } ?: entity
+                    record.recordAccess
+                        ?.takeIf { scope?.holds(it.readAll) != true }
+                        ?.let { "${manifest.pascalName}.${entity.name}" }
                 }
             }.toSet()
     }
