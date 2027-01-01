@@ -534,7 +534,7 @@ internal object ToolSpecs {
                     "entity has the operation for one record of, all records or none. Each takes " +
                     "<Module>.<Plural>.DeleteMany or .ChangeMany and the permission of the operation for one record; " +
                     "change-many sets the properties of the update without the unique key and secrets. Writes " +
-                    "<Entity>Bulk.cs and its tests, maps it, sets bulk and the permissions in the manifest. A new entity " +
+                    "<Entity>BulkController.kt and its test, sets bulk and the permissions in the manifest. A new entity " +
                     "gets the same with bulk of add_entity. Lines have no such operations.",
                 schema(
                     mapOf(
