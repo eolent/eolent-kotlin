@@ -517,6 +517,11 @@ internal class LoadRun(
                         report(entry, row)
                     }
 
+                    row.leftOut != null -> {
+                        result.leftOut++
+                        listed += LoadListed(entry.entity, checkNotNull(row.legacyId), checkNotNull(row.leftOut))
+                    }
+
                     // No reason: a person changed the record while the run was at work.
                     failed[row] == null -> {
                         keep(entry, result, row, "kept", conflict = true)
@@ -670,7 +675,7 @@ internal class LoadRun(
     private fun erased(
         rows: List<PreparedRow>,
         found: Map<Pair<String, String>, UUID>,
-    ): Set<Pair<String, String>> =
+    ): Map<Pair<String, String>, UUID?> =
         rows
             .flatMap { it.references }
             .filter { target(found, it) == null }
@@ -681,9 +686,12 @@ internal class LoadRun(
                     legacyIds.distinct().associate {
                         LegacyIds.sha256(it) to LegacyIds.sha256(merges.into[entity to it] ?: it)
                     }
-                val there = context.store.tombstones(entity, asked.keys + asked.values)
-                asked.filter { (own, survivor) -> own in there || survivor in there }.keys.map { entity to it }
-            }.toSet()
+                val there = context.store.erasedRecords(entity, asked.keys + asked.values)
+                // What the erasure left of the row's own record, or else of its survivor's.
+                asked
+                    .filter { (own, survivor) -> own in there || survivor in there }
+                    .map { (own, survivor) -> (entity to own) to (there[own] ?: there[survivor]) }
+            }.toMap()
 
     // A row whose reference has no record is rejected. A new record leaves the fields of "later" empty; an update fills
     // what has a target already.
@@ -710,7 +718,9 @@ internal class LoadRun(
                 val name = reference.first.name
                 val waits = name in later
                 if (waits && one.known == null) continue
-                val id = target(ids, reference)
+                // An issued document names what the erasure of its party left behind, where its writer says so.
+                val left = if (name in entry.writer.resolvesErased) erased[keyOf(reference)] else null
+                val id = target(ids, reference) ?: left?.also { row.erased += name }
                 when {
                     id != null -> row.values[name] = id
                     waits -> row.values[name] = null
@@ -718,8 +728,7 @@ internal class LoadRun(
                 }
             }
             missing?.let { (field, legacyId) ->
-                val key = checkNotNull(field.target).entity to LegacyIds.sha256(legacyId)
-                val code = if (key in erased) Codes.REFERENCE_ERASED else Codes.UNKNOWN_VALUE
+                val code = if (keyOf(field to legacyId) in erased) Codes.REFERENCE_ERASED else Codes.UNKNOWN_VALUE
                 reject(entry, result, row, LoadRowException(code, field.name))
             }
             missing == null
@@ -729,7 +738,10 @@ internal class LoadRun(
     fun target(
         ids: Map<Pair<String, String>, UUID>,
         reference: Pair<PlanField, String>,
-    ): UUID? = ids[checkNotNull(reference.first.target).entity to LegacyIds.sha256(reference.second)]
+    ): UUID? = ids[keyOf(reference)]
+
+    private fun keyOf(reference: Pair<PlanField, String>): Pair<String, String> =
+        checkNotNull(reference.first.target).entity to LegacyIds.sha256(reference.second)
 
     // One batch: one transaction with the records and their map rows. It is first written without a savepoint per row,
     // which takes far fewer round trips; when anything in it fails, all of it is rolled back and written again row by row,
@@ -794,12 +806,25 @@ internal class LoadRun(
                     @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
                 ) {
                     if (!alone) throw failure
-                    failed[work.row] = if (work.known != null && isConflict(failure)) null else rejection(failure) ?: throw failure
+                    failed[work.row] = whyNotWritten(work, failure)
                 }
             }
             batch.item { save(written) }
             failed
         }
+
+    // Why a row that was written alone is not: the reason of a rejection, or null when it is no rejection (the writer
+    // left the row out, or a person changed the record). What stops the run is thrown.
+    private fun whyNotWritten(
+        work: Work,
+        failure: RuntimeException,
+    ): LoadRowException? {
+        if (failure is LeftOutException) {
+            work.row.leftOut = failure.code
+            return null
+        }
+        return if (work.known != null && isConflict(failure)) null else rejection(failure) ?: throw failure
+    }
 
     private fun save(written: Written) {
         context.store.insertAll(written.map)
@@ -845,9 +870,11 @@ internal class LoadRun(
         entry: PlanEntry,
         id: UUID,
         legacyId: String,
+        erased: Set<String>,
     ): LoadRecord =
         LoadRecord(id, legacyId).also {
             it.mayMark = entry.writer.mayMark.toSet()
+            it.erased = erased
             it.entities = entities
         }
 
@@ -860,7 +887,8 @@ internal class LoadRun(
         val id = idOf(entry, legacyId)
         val body = bind(entry, row)
         return scope.item(id, further = { request.key.idOf(request.tenantId, entry.entity, legacyId, it) }) {
-            val target = record(entry, id, legacyId)
+            // Only a create may leave a row out: the record of an update names no such code.
+            val target = record(entry, id, legacyId, row.erased).also { it.mayLeaveOut = entry.writer.mayLeaveOut.toSet() }
             val created = entry.writer.createFrom(body, target)
             // What the save said of the record; a create that writes it past Hibernate is read back.
             val saved =
@@ -936,7 +964,7 @@ internal class LoadRun(
         val further = { n: Int -> request.key.idOf(request.tenantId, entry.entity, "$legacyId\n${row.hash}", n) }
         return scope.item(id, exists = true, further = further) {
             scope.audited = audited
-            val target = record(entry, id, legacyId)
+            val target = record(entry, id, legacyId, row.erased)
             entry.writer.updateFrom(body, target)
             // What the writer left unsaved is saved here, so that its version is known.
             context.unitOfWork.run { }

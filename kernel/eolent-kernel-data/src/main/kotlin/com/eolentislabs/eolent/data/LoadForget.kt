@@ -24,8 +24,8 @@ public class JdbcLoadErasure(
         val record = vendor.uuid(recordId)
         jdbc
             .sql(
-                "insert into eolent_load_tombstone (tenant_id, entity, legacy_key) " +
-                    "select m.tenant_id, m.entity, m.legacy_key from eolent_load_map m " +
+                "insert into eolent_load_tombstone (tenant_id, entity, legacy_key, record_id) " +
+                    "select m.tenant_id, m.entity, m.legacy_key, m.new_id from eolent_load_map m " +
                     "where m.tenant_id = ? and m.entity = ? and m.new_id = ? and not exists (" +
                     "select 1 from eolent_load_tombstone t where t.tenant_id = m.tenant_id and t.entity = m.entity " +
                     "and t.legacy_key = m.legacy_key)",

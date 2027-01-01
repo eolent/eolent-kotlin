@@ -22,6 +22,10 @@ A description file alone:
 { "tables": { "customer": { "entity": "Customer", "columns": { "full_name": { "property": "Name" } } } } }
 ```
 
+## A row with nothing to write
+
+A writer can leave a row out, for an old row for which there is nothing to write: its create calls `LoadRecord.leaveOut(code)` with a code that the writer names in `LoadWriter.mayLeaveOut`. Nothing is written, the row counts as left out, the report lists it with the code, and the next run asks again.
+
 ## Variables
 
 The load program starts as the application does, with its settings and profile (`SPRING_PROFILES_ACTIVE`), and listens on no port.

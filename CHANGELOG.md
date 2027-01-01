@@ -5,6 +5,10 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Load:**
+- **An issued document of an erased party can be loaded** (spec/load.md section 9.3): a writer names such reference fields in `resolvesErased`, and `LoadRecord.refersToErased(field)` says that one was. The tombstone of a load now keeps the record the erasure left (framework migration `V6__eolent_load_erased_record`).
+- **A load writer may leave a row out** (hub `spec/load.md` section 5.4): `LoadRecord.leaveOut(code)`, with a code that the writer names in `LoadWriter.mayLeaveOut`. Nothing is written for the row, it is counted as left out and listed with the code, and a later run asks again.
+
 **`eolent db import` again, `--generate` again and `eolent db adopt`:**
 - **A repeat of `eolent db import` after the database changed** keeps the answers that still fit and lists what changed (`import/<Module>.changes.md`): tables, columns, keys, references and unique constraints, each with what it means for the generated code. A change that breaks it, such as a removed column that a generated entity uses, is a stop: the command writes its files and ends with an error.
 - **A second `--generate`** writes what is new and changed. It records what it wrote (`import/<Module>.generated.json`, with a hash of each file): a file that a person changed is never overwritten, it is named, with the difference to make by hand in `import/<Module>.patch`. A module generated before this release has no record and is not touched.
