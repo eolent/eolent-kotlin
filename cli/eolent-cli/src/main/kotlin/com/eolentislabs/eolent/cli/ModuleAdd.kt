@@ -373,7 +373,8 @@ internal class EntityAdd(
                         plural,
                         isolationSeeded,
                         module.app,
-                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + historyNext + imported.next + listOfNotNull(paths?.unchecked)
+                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + historyNext + imported.next +
+                    listOfNotNull(paths?.unchecked)
             ).distinct()
         return finished(module, entity, definitionPath, next)
     }

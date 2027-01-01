@@ -22,6 +22,7 @@ import java.util.UUID
  * idempotent, and the entry's `traceId` is the trace id of the event's `traceparent`. The audit module's manifest, which
  * declares both events, must be installed.
  */
+@Suppress("TooManyFunctions") // One function per kind of audit entry.
 public class AuditEntryFactory(
     private val events: EventEnvelopeFactory,
     private val ids: IdGenerator,
