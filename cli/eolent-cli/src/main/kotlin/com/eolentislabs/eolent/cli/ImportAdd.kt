@@ -43,10 +43,12 @@ internal class ImportAdd(
         val buttons =
             ImportButtonAdder(app.root, tool, args.dryRun)
                 .add(EntityDefinitions.path(names, entity), names.pascal, entity)
+        val again = "eolent web sync    (the import is written; this tries the screen's button again)"
         val next =
             added.next + buttons.notes +
                 listOfNotNull(
                     "eolent web sync    (the button calls the import, which the host's API description must have)".takeIf { buttons.ran },
+                    again.takeIf { buttons.error != null },
                 )
         val steps = plan.steps + added.steps + buttons.steps
         return Report(COMMAND, ok = buttons.error == null, dryRun = args.dryRun, steps = steps, error = buttons.error, next = next)

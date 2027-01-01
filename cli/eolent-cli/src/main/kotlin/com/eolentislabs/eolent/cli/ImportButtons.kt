@@ -18,7 +18,7 @@ internal data class ImportButtons(
 /**
  * Puts Import from Excel into the list screens written before their entity had an import (`eolent-web import`, which keeps
  * what was edited). Nothing runs for an entity without such a screen, or whose screen has the import's file already: a button
- * that a person took away stays away.
+ * that a person took out of the screen stays away for as long as that file is kept.
  */
 internal class ImportButtonAdder(
     private val root: Path,
