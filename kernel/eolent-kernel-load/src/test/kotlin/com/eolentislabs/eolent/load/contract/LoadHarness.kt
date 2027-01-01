@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.load.contract
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.load.FolderLoadSource
+import com.eolentislabs.eolent.load.LoadConfirmation
 import com.eolentislabs.eolent.load.LoadKey
 import com.eolentislabs.eolent.load.LoadMapping
 import com.eolentislabs.eolent.load.LoadProgram
@@ -15,6 +16,7 @@ import jakarta.persistence.EntityManagerFactory
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.orm.jpa.SharedEntityManagerCreator
 import tools.jackson.databind.JsonNode
@@ -84,6 +86,24 @@ class Host(
         block: (EntityManager) -> T,
     ): T = TenantContext.inTenant(tenant) { context.getBean(UnitOfWork::class.java).run { block(em) } }
 
+    /** A statement about one record on a connection of its own; answers how many rows it changed. */
+    fun update(
+        statement: String,
+        id: UUID,
+    ): Int = jdbc.sql(statement).params(listOf(bind(id))).update()
+
+    /** Many rows of one statement, past the run. */
+    fun insert(
+        statement: String,
+        rows: List<List<Any?>>,
+    ) {
+        JdbcTemplate(context.getBean(DataSource::class.java)).batchUpdate(statement, rows.map { it.toTypedArray() })
+    }
+
+    fun execute(statement: String) {
+        jdbc.sql(statement).update()
+    }
+
     fun count(table: String): Int = jdbc.sql("select count(*) from $table").query(Int::class.java).single()
 
     fun <T : Any> column(
@@ -137,7 +157,7 @@ class Host(
             id
         }
 
-    private fun uuid(value: Any): UUID =
+    fun uuid(value: Any): UUID =
         when (value) {
             is UUID -> {
                 value
@@ -219,11 +239,14 @@ abstract class LoadHarness {
         batchSize: Int = 10,
         source: LoadSource = FolderLoadSource(folder),
         usersFile: Path? = null,
+        overwrite: Set<String> = emptySet(),
+        deleteGone: Boolean = false,
+        confirm: ((LoadConfirmation) -> Boolean)? = null,
     ): LoadResult =
         host.context
             .getBean(LoadRunnerFactory::class.java)
             .runner()
-            .run(LoadRequest(LoadMapping.parse(mapping), source, tenant, key, batchSize, usersFile))
+            .run(LoadRequest(LoadMapping.parse(mapping), source, tenant, key, batchSize, usersFile, overwrite, deleteGone, confirm))
 
     fun clients(count: Int = CUSTOMERS): MutableList<MutableMap<String, Any?>> =
         (1..count)

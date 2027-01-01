@@ -55,6 +55,23 @@ class DbReaderTest {
     }
 
     @Test
+    fun `a short password goes also from a string that is no URL`() {
+        listOf(
+            "not a connection string;password=7x",
+            "password=\"7x",
+            "junk password=7x host=db",
+            "password = '7x';junk",
+            "postgresql://shop:7x@db.example.com/shop",
+            "jdbc:postgresql:junk?pwd=7x",
+            "jdbc:mysql:shop:7x@db",
+        ).forEach { connection ->
+            val text = DbConnections.scrub("refused: 7x, key97x", connection)
+
+            assertFalse("7x" in text, "$connection: $text")
+        }
+    }
+
+    @Test
     fun `a short host, user or database is removed as a whole word`() {
         val text = "no entry for host db, user \"al\", database s1 (db:5432): all details"
 
@@ -63,6 +80,28 @@ class DbReaderTest {
             "jdbc:mysql://al:x@db:5432/s1",
         ).forEach { connection ->
             assertEquals("no entry for host ***, user \"***\", database *** (***): all details", DbConnections.scrub(text, connection))
+        }
+    }
+
+    @Test
+    fun `the command's own words keep the name of the database, unless it is also a password`() {
+        val url = "jdbc:mysql://db.example.com/shop?user=al&password=longer-secret"
+
+        assertEquals(
+            "import/Shop.changes.md of shop at *** with ***",
+            DbConnections.scrub("import/Shop.changes.md of shop at db.example.com with longer-secret", url, keepDatabase = true),
+        )
+        val same = "jdbc:mysql://db.example.com/longer-secret?user=al&password=longer-secret"
+        assertEquals("refused: ***", DbConnections.scrub("refused: longer-secret", same, keepDatabase = true))
+    }
+
+    @Test
+    fun `a user of the database's name is taken out of the command's own words`() {
+        listOf(
+            "jdbc:postgresql://db.example.com/shop?user=shop&password=longer-secret",
+            "jdbc:mysql://shop:longer-secret@db.example.com/shop",
+        ).forEach { url ->
+            assertEquals("refused: ***", DbConnections.scrub("refused: shop", url, keepDatabase = true))
         }
     }
 
@@ -214,7 +253,7 @@ class DbReaderTest {
                     .column("flag")!!
                     .otherThanYesNo,
             )
-            assertTrue(limited.unchecked.any { it.startsWith("tickets:") && "in flag" in it }, limited.unchecked.toString())
+            assertTrue(limited.unchecked.any { it.text.startsWith("tickets:") && "in flag" in it.text }, limited.unchecked.toString())
             assertEquals(emptyMap(), limited.rowsWithoutPart)
             assertEquals(emptyMap(), limited.sharedKeys.single().seenWith)
         }

@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
+import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
 /**
@@ -25,7 +26,50 @@ internal class LoadPlan(
 ) {
     companion object {
         private val SECRET_ENDINGS = listOf("password", "secret", "token", "apikey", "privatekey")
-        private val NOT_BUILT = listOf("merge", "files", "history", "checks")
+        private val NOT_BUILT = listOf("files", "history")
+
+        private fun checkMerges(
+            mapping: LoadMapping,
+            entries: List<PlanEntry>,
+            problems: MutableList<String>,
+        ) {
+            for (merge in mapping.merge) {
+                val where = "merge of ${merge.entity}"
+                val matched = entries.filter { it.entity == merge.entity }
+                if (matched.isEmpty()) {
+                    problems += "$where: no entry writes it"
+                } else {
+                    merge.by
+                        .filter { by -> matched.none { entry -> entry.fields.any { it.name == by.field } } }
+                        .forEach { problems += "$where: no entry maps \"${it.field}\"" }
+                }
+                if (mapping.merge.count { it.entity == merge.entity } > 1) problems += "$where: it has two rules"
+            }
+        }
+
+        private fun checkChecks(
+            mapping: LoadMapping,
+            entries: List<PlanEntry>,
+            holds: (KClass<*>, String) -> Boolean,
+            problems: MutableList<String>,
+        ) {
+            for (check in mapping.checks) {
+                val where = "check \"${check.id}\""
+                val matched = entries.firstOrNull { it.entity == check.entity && it.mapping.from == check.table }
+                if (matched == null) {
+                    problems += "$where: no entry writes ${check.entity} from ${check.table}"
+                    continue
+                }
+                val type = matched.writer.recordType
+                listOfNotNull(check.field, check.targetBy)
+                    .filter { !holds(type, it) }
+                    .forEach { problems += "$where: ${type.simpleName} has no property for \"$it\"" }
+                if ((check.by == null) != (check.targetBy == null)) {
+                    problems += "$where: the groups are named on both sides, with \"by\" and \"target.by\", or on neither"
+                }
+                if (mapping.checks.count { it.id == check.id } > 1) problems += "$where: two checks have this name"
+            }
+        }
 
         fun isSecretName(name: String): Boolean {
             val plain = name.replace("_", "").replace("-", "")
@@ -40,6 +84,8 @@ internal class LoadPlan(
             seriesKeys: List<LoadSeries> = emptyList(),
             // The decimal places of the column that holds a property of a class of records; null when it has no fixed number.
             scaleOf: (KClass<*>, String) -> Int? = { _, _ -> null },
+            // Whether a class of records has a property with this name.
+            holds: (KClass<*>, String) -> Boolean = { type, name -> type.memberProperties.any { it.name == name } },
         ): LoadPlan {
             val problems = mutableListOf<String>()
             NOT_BUILT.filter { it in mapping.parts }.forEach { problems += "\"$it\" is not built yet" }
@@ -53,6 +99,8 @@ internal class LoadPlan(
                 .keys
                 .forEach { (entity, name) -> problems += "$entity: two entries have the name \"$name\" in legacy identifiers" }
             entries.forEach { it.resolve(mapping, entries, transforms, scaleOf, problems) }
+            checkChecks(mapping, entries, holds, problems)
+            checkMerges(mapping, entries, problems)
             val series = PlanSeries.read(mapping, entries, seriesKeys, problems)
             val ordered = if (problems.isEmpty()) ordered(entries, problems) else emptyList()
             if (problems.isNotEmpty()) throw LoadRefusedException(problems)
@@ -86,7 +134,9 @@ internal class LoadPlan(
                     "$where: \"${mapping.source}:${entry.name}:\" is longer than ${LegacyIds.MAX_PREFIX_LENGTH} characters; " +
                     "give the entry a shorter alias"
             }
-            if (entry.later.isNotEmpty()) problems += "$where: \"later\" is not built yet"
+            if (entry.later.isNotEmpty() && writer.update == null) {
+                problems += "$where: \"later\" fills fields after the record is written, so the writer needs an update"
+            }
             return PlanEntry(entry, writer, entry.target)
         }
 

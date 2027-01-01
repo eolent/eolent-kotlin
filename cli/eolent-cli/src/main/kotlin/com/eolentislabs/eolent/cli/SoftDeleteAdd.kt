@@ -104,7 +104,14 @@ internal class SoftDeleteAdd(
             }
         // The code is written by now, also when the screens could not be changed: the migration is said all the same.
         val steps = plan.steps + ran
-        return Report(COMMAND, ok = screensError == null, dryRun = args.dryRun, steps = steps, error = screensError, next = next)
+        return Report(
+            COMMAND,
+            ok = screensError == null,
+            dryRun = args.dryRun,
+            steps = steps,
+            error = screensError,
+            next = next + tool.next,
+        )
     }
 
     // The web screens of the entity, if the application has a web project: they say what a delete does, so they change
@@ -357,6 +364,15 @@ internal object SoftAnswer {
     const val ARGUMENTS = ", deletedAt, deletedBy"
 }
 
+// The tie of the store in [store]: the newest one when it has it, else [old].
+private fun tieOf(
+    store: Path,
+    old: String,
+): String {
+    val newest = "\"r.id ${'$'}{if (query.sort.first().descending) \"desc\" else \"asc\"}\""
+    return if (Files.isRegularFile(store) && newest in Files.readString(store)) newest else old
+}
+
 /** The text of the soft entity, as the templates of `entity add` write it. */
 internal class Code(
     private val module: ModuleNames,
@@ -374,9 +390,14 @@ internal class Code(
     private val tests = "src/test/kotlin/${module.app.pkg.replace('.', '/')}"
     private val prefix = EntityNames.camel(module.kebab) + plural
 
+    // How the store of the entity breaks ties: the way of the sort, so that its index serves the order, or by the id
+    // ascending, as a store generated before does.
+    private var tie = "\"r.id asc\""
+
     @Suppress("LongMethod")
-    fun edits(root: Path): List<FileEdit> =
-        listOf(
+    fun edits(root: Path): List<FileEdit> {
+        tie = tieOf(root.resolve("$layer-infrastructure/$sources/infrastructure/Jpa${entity}Store.kt"), tie)
+        return listOf(
             row(),
             domain(),
             port(),
@@ -387,6 +408,7 @@ internal class Code(
             memory(),
             apiTest(root),
         )
+    }
 
     private fun domain() =
         FileEdit(
@@ -486,7 +508,7 @@ internal class Code(
             """    override fun list(query: ${entity}Query): List<$entity> =
         viewOf(query) {
             val (where, parameters) = where(query, withPosition = true)
-            val order = (query.sort.map { "r.${'$'}{it.property} ${'$'}{if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
+            val order = (query.sort.map { "r.${'$'}{it.property} ${'$'}{if (it.descending) "desc" else "asc"}" } + $tie).joinToString()
             val select = em.createQuery("select r from ${entity}Row r${'$'}where order by ${'$'}order", ${entity}Row::class.java)
             parameters.forEach { (name, value) -> select.setParameter(name, value) }
             select.setMaxResults(query.limit).resultList.map { it.to$entity() }
@@ -509,7 +531,7 @@ internal class Code(
         } else {
             """    override fun list(query: ${entity}Query): List<$entity> {
         val (where, parameters) = where(query, withPosition = true)
-        val order = (query.sort.map { "r.${'$'}{it.property} ${'$'}{if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
+        val order = (query.sort.map { "r.${'$'}{it.property} ${'$'}{if (it.descending) "desc" else "asc"}" } + $tie).joinToString()
         val select = em.createQuery("select r from ${entity}Row r${'$'}where order by ${'$'}order", ${entity}Row::class.java)
         parameters.forEach { (name, value) -> select.setParameter(name, value) }
         return select.setMaxResults(query.limit).resultList.map { it.to$entity() }
