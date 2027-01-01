@@ -874,7 +874,6 @@ internal class LoadRun(
     ): LoadRecord =
         LoadRecord(id, legacyId).also {
             it.mayMark = entry.writer.mayMark.toSet()
-            it.mayLeaveOut = entry.writer.mayLeaveOut.toSet()
             it.erased = erased
             it.entities = entities
         }
@@ -888,7 +887,8 @@ internal class LoadRun(
         val id = idOf(entry, legacyId)
         val body = bind(entry, row)
         return scope.item(id, further = { request.key.idOf(request.tenantId, entry.entity, legacyId, it) }) {
-            val target = record(entry, id, legacyId, row.erased)
+            // Only a create may leave a row out: the record of an update names no such code.
+            val target = record(entry, id, legacyId, row.erased).also { it.mayLeaveOut = entry.writer.mayLeaveOut.toSet() }
             val created = entry.writer.createFrom(body, target)
             // What the save said of the record; a create that writes it past Hibernate is read back.
             val saved =
