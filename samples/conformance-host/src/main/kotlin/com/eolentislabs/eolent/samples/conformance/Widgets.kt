@@ -89,6 +89,7 @@ open class WidgetRow(
 
 /** The widgets of the current tenant, in the database: a widget of another tenant does not exist for the caller. */
 @RestController
+@Suppress("TooManyFunctions") // The operations of the sample entity and what each shows.
 class WidgetsController(
     private val ids: IdGenerator,
     private val clock: Clock,
@@ -344,10 +345,12 @@ class WidgetFilesConfiguration {
     fun widgetsWithFiles(): RecordWithFiles = RecordWithFiles(WidgetRow::class.java, "Widgets.Widget") { (it as WidgetRow).id }
 }
 
+private const val MAX_TRANSLATED_NAME = 200
+
 /** The names of widgets are translated (hub `spec/content-languages.md`). */
 @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
 class WidgetTranslationsConfiguration {
     @Bean
     fun widgetTranslations(): TranslatedRecords =
-        TranslatedRecords("Widgets.Widget", WidgetRow::class.java, mapOf("name" to 200)) { (it as WidgetRow).id }
+        TranslatedRecords("Widgets.Widget", WidgetRow::class.java, mapOf("name" to MAX_TRANSLATED_NAME)) { (it as WidgetRow).id }
 }
