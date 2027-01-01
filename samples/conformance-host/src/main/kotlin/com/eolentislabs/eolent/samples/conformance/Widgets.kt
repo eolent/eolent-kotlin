@@ -16,6 +16,7 @@ import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
@@ -57,6 +58,8 @@ import java.util.UUID
 data class Widget(
     val id: UUID,
     val name: String,
+    /** A JSON field (hub spec/api-conventions.md section 4): an object of any shape. */
+    val attributes: JsonField?,
     val version: String,
     val createdAt: Instant,
     val updatedAt: Instant,
@@ -68,12 +71,25 @@ data class Widget(
     val localized: Map<String, String>? = null,
 )
 
+/** A widget in a list: without the JSON field, which only the read of one widget returns. */
+data class WidgetListItem(
+    val id: UUID,
+    val name: String,
+    val version: String,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+    /** The texts of the language a list asked for. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val localized: Map<String, String>? = null,
+)
+
 /** A widget as it is stored: tenant-scoped, with the version the API shows as its ETag and a lock for lost updates. */
 @Entity
 @Table(name = "widget")
 open class WidgetRow(
     @field:Id open var id: UUID = UUID(0, 0),
     @field:Column(nullable = false, length = 200) open var name: String = "",
+    @field:Column open var attributes: JsonField? = null,
     @field:Column(nullable = false, length = 64) open var etag: String = "",
     @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
@@ -84,7 +100,7 @@ open class WidgetRow(
     open var lockVersion: Long = 0
 
     // Open, like every member of an entity, so Hibernate can make lazy proxies of it.
-    open fun toWidget(): Widget = Widget(id, name, etag, createdAt, updatedAt)
+    open fun toWidget(): Widget = Widget(id, name, attributes, etag, createdAt, updatedAt)
 }
 
 /** The widgets of the current tenant, in the database: a widget of another tenant does not exist for the caller. */
@@ -115,7 +131,7 @@ class WidgetsController(
     fun list(
         request: ListRequest,
         servletRequest: HttpServletRequest,
-    ): ListPage<Widget> {
+    ): ListPage<WidgetListItem> {
         val order =
             request.sort
                 .map { key ->
@@ -136,14 +152,20 @@ class WidgetsController(
         // even when that widget has since changed or no longer matches.
         val anchor =
             request.after.takeIf { it.size == POSITION }?.let { (name, createdAt, id) ->
-                Widget(UUID.fromString(id), name, "", Instant.parse(createdAt), Instant.EPOCH)
+                Widget(UUID.fromString(id), name, null, "", Instant.parse(createdAt), Instant.EPOCH)
             }
         val rest = if (anchor == null) matching else matching.filter { order.compare(it, anchor) > 0 }
         val total = if (request.includeTotal) matching.size.toLong() else null
         val position = { w: Widget -> listOf(w.name, w.createdAt.toString(), w.id.toString()) }
         val language = ContentLanguageParameter.read(servletRequest)
-        val items = unitOfWork.run { localized(rest.take(request.limit), language) }
-        return cursors.page(items, request, rest.size > request.limit, position, total)
+        val more = rest.size > request.limit
+        val shown = unitOfWork.run { localized(rest.take(request.limit), language) }
+        val page = cursors.page(shown, request, more, position, total)
+        return ListPage(
+            page.items.map { WidgetListItem(it.id, it.name, it.version, it.createdAt, it.updatedAt, it.localized) },
+            page.nextCursor,
+            page.totalCount,
+        )
     }
 
     @PostMapping("/api/v1/widgets")
@@ -153,8 +175,9 @@ class WidgetsController(
         response: HttpServletResponse,
     ): Widget {
         val name = name(body)
+        val attributes = attributes(body)
         val now = now()
-        val widget = unitOfWork.run { outbox -> shownWithTexts(add(outbox, name, now, body)) }
+        val widget = unitOfWork.run { outbox -> shownWithTexts(add(outbox, name, now, attributes, body)) }
         response.status = CREATED
         response.setHeader("Location", "/api/v1/widgets/${widget.id}")
         Versions.setETag(response, widget.version)
@@ -189,6 +212,8 @@ class WidgetsController(
                 Versions.requireIfMatch(request, row.etag)
                 val before = shown(row)
                 if ("name" in patch) row.name = name(patch)
+                // A JSON value is replaced as a whole, and null clears it (JSON Merge Patch).
+                if ("attributes" in patch) row.attributes = attributes(patch)
                 row.etag = UUID.randomUUID().toString()
                 row.updatedAt = now()
                 // A change of a text alone is a change of the widget too: the version above, the audit entry and the event.
@@ -237,9 +262,10 @@ class WidgetsController(
         outbox: Outbox,
         name: String,
         now: Instant = now(),
+        attributes: JsonField? = null,
         body: Map<String, Any?> = emptyMap(),
     ): Widget {
-        val row = WidgetRow(ids.next(), name, UUID.randomUUID().toString(), now, now).also(em::persist)
+        val row = WidgetRow(ids.next(), name, attributes, UUID.randomUUID().toString(), now, now).also(em::persist)
         val changes = AuditChanges.between(null, shown(row)) + translations.apply(TRANSLATED, row.id, body)
         audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), changes)
         outbox.publish("widgets.widget.created", mapOf("id" to row.id.toString(), "name" to name), row.id.toString())
@@ -265,9 +291,13 @@ class WidgetsController(
             .put("id", row.id.toString())
             .put("name", row.name)
             .put("createdAt", row.createdAt.toString())
+            .apply { row.attributes?.let { set("attributes", it.audited()) } }
 
     private fun find(id: String): WidgetRow =
         runCatching { UUID.fromString(id) }.getOrNull()?.let { em.find(WidgetRow::class.java, it) } ?: throw NotFoundException()
+
+    // Absent or null for none; an object of at most MAX_ATTRIBUTES characters otherwise.
+    private fun attributes(body: Map<String, Any?>): JsonField? = JsonField.read(body["attributes"], "/attributes", MAX_ATTRIBUTES)
 
     private fun name(body: Map<String, Any?>): String {
         val name = body["name"]
@@ -290,6 +320,7 @@ class WidgetsController(
         const val CREATED = 201
         const val NO_CONTENT = 204
         const val MAX_NAME = 200
+        const val MAX_ATTRIBUTES = 5000
         const val POSITION = 3
     }
 }

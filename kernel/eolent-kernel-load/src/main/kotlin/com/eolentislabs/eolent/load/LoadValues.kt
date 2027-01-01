@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.load
 
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -89,7 +90,16 @@ internal object LoadValues {
     private val WHOLE: Set<KClass<*>> = setOf(Byte::class, Short::class, Int::class, Long::class, BigInteger::class)
     private val DECIMAL: Set<KClass<*>> = setOf(BigDecimal::class, Double::class, Float::class)
     private val OTHER: Set<KClass<*>> =
-        setOf(String::class, Boolean::class, UUID::class, LocalDate::class, Instant::class, OffsetDateTime::class, ByteArray::class)
+        setOf(
+            String::class,
+            Boolean::class,
+            UUID::class,
+            LocalDate::class,
+            Instant::class,
+            OffsetDateTime::class,
+            ByteArray::class,
+            JsonField::class,
+        )
 
     fun isSupported(type: KClass<*>): Boolean = type in WHOLE || type in DECIMAL || type in OTHER || type.java.isEnum
 
@@ -111,7 +121,7 @@ internal object LoadValues {
                     condition.empty == (value == null || value == "")
                 }
 
-                value == null || value == LoadBadValue -> {
+                value == null || value == LoadBadValue || value is JsonField -> {
                     false
                 }
 
@@ -127,7 +137,7 @@ internal object LoadValues {
         val texts = ArrayList<String>(values.size)
         for (value in values) {
             if (value == null || value == "") return null
-            if (value == LoadBadValue) throw LoadRowException(Codes.INVALID)
+            if (value == LoadBadValue || value is JsonField) throw LoadRowException(Codes.INVALID)
             val text =
                 plainText(value)
                     ?: throw LoadRefusedException("A key column holds a ${value.javaClass.simpleName}, which cannot be a key.")
@@ -266,8 +276,10 @@ internal object LoadValues {
 
             else -> {
                 val value = old(checkNotNull(rule.column))
-                // What a transform answers counts, also when it is no value.
-                mapped(field, if (field.transform == null) value else field.transform.apply(value))
+                // What a transform answers counts, also when it is no value. It gets an object as its JSON text, as it
+                // gets every value of a JSON column.
+                val given = if (value is JsonField) value.text else value
+                mapped(field, if (field.transform == null) value else field.transform.apply(given))
             }
         }
     }
@@ -294,6 +306,12 @@ internal object LoadValues {
         return when {
             type == String::class -> {
                 text(value, field.name).let { it to it }
+            }
+
+            // JSON text, or an object of a folder source; a column of a JSON type is read as text. The length is the target's to check.
+            type == JsonField::class -> {
+                val json = value as? JsonField ?: parsedJson(value as? String ?: throw wrong()) ?: throw wrong()
+                json to json.text
             }
 
             type.java.isEnum -> {
@@ -332,6 +350,15 @@ internal object LoadValues {
             }
         }
     }
+
+    private fun parsedJson(text: String): JsonField? =
+        try {
+            JsonField.parse(text)
+        } catch (
+            @Suppress("SwallowedException") invalid: IllegalArgumentException,
+        ) {
+            null
+        }
 
     private fun numeric(
         field: PlanField,

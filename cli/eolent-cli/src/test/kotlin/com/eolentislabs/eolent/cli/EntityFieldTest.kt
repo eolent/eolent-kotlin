@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.cli
 
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -162,5 +163,32 @@ class EntityFieldTest {
             val message = EntityField.parseAll(listOf("name:string:required", field)).second
             assertTrue(message?.contains(expected) == true, "$field: $message")
         }
+    }
+
+    @Test
+    fun `json is an object of any shape, which no list carries and nothing names a row by`() {
+        val (fields, problem) = EntityField.parseAll(listOf("attributes:json", "meta:JSON:required:500", "name:string"))
+        assertNull(problem)
+        assertEquals(listOf("JsonField?", "JsonField", "String?"), fields.map { it.kotlinType })
+        assertEquals(listOf(20_000, 500, 100), fields.map { it.length })
+        assertEquals(listOf(true, true, false), fields.map { it.unlisted })
+        assertEquals("name", RowName("Thing", fields, null).text?.name)
+        for ((text, expected) in listOf(
+            "attributes:json:40001" to "the longest JSON field",
+            "attributes:json:values=Open" to "for a string field",
+            "attributes:json:ref=Thing" to "ref=Entity is for a guid field",
+            "attributes:json:required:sortable" to "not sorted by",
+            "attributes:json:required:filterable" to "not filtered by",
+        )) {
+            assertContains(EntityField.parse(text).second.orEmpty(), expected)
+        }
+        val code = EntityCode("Thing", fields, ApiRoute("things", "thing")).values()
+        assertContains(
+            code.getValue("CreateValues"),
+            "Fields.required(JsonField.read(body[\"meta\"], \"/meta\", Thing.MAX_META), \"meta\")",
+        )
+        assertContains(code.getValue("AuditPuts"), ".apply { replace(\"attributes\", thing.attributes?.audited()) }")
+        assertContains(code.getValue("PostgresColumns"), "attributes jsonb,")
+        assertContains(code.getValue("MysqlColumns"), "meta json not null,")
     }
 }

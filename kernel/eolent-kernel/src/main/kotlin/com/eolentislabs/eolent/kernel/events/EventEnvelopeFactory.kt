@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.kernel.events
 
 import com.eolentislabs.eolent.kernel.audit.AuditRedaction
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.manifest.ManifestEntity
@@ -9,7 +10,11 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestEvent
 import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.manifest.ModuleManifest
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import tools.jackson.core.JsonGenerator
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.SerializationContext
+import tools.jackson.databind.ValueSerializer
+import tools.jackson.databind.annotation.JsonSerialize
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
 import java.net.URI
@@ -33,6 +38,20 @@ public class InvalidEventException(
     message: String,
 ) : IllegalStateException(message)
 
+// A JSON field in the data of an event goes without its secret members; a secret anywhere else still refuses the event.
+@JsonSerialize(using = JsonFieldWithoutSecrets::class)
+private abstract class JsonFieldInEvents
+
+internal class JsonFieldWithoutSecrets : ValueSerializer<JsonField>() {
+    override fun serialize(
+        value: JsonField,
+        generator: JsonGenerator,
+        context: SerializationContext,
+    ) {
+        if (value.isAcceptable) generator.writeTree(value.audited()) else generator.writeNull()
+    }
+}
+
 /**
  * Creates envelopes that conform to hub `spec/events.md`: the type is an event an installed module declares as
  * published, the source is that module, `tenantid` follows the tenancy of the event's entity, the actor rules hold, and
@@ -51,7 +70,12 @@ public class EventEnvelopeFactory(
      */
     mapper: JsonMapper = JsonMapper.builder().build(),
 ) {
-    private val mapper: JsonMapper = mapper.rebuild().addModule(KotlinIsPropertyNames.module()).build()
+    private val mapper: JsonMapper =
+        mapper
+            .rebuild()
+            .addModule(KotlinIsPropertyNames.module())
+            .addMixIn(JsonField::class.java, JsonFieldInEvents::class.java)
+            .build()
 
     private class Publisher(
         val manifest: ModuleManifest,

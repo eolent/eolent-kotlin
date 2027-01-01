@@ -85,7 +85,7 @@ internal class ListSpec(
             FieldType.DECIMAL -> "BigDecimal(text)"
             FieldType.DATE -> "LocalDate.parse(text)"
             FieldType.DATETIME -> "Instant.parse(text)"
-            FieldType.BOOL, FieldType.GUID, FieldType.SECRET -> error("${field.name} cannot be sorted by")
+            FieldType.BOOL, FieldType.GUID, FieldType.SECRET, FieldType.JSON -> error("${field.name} cannot be sorted by")
         }
 
     private fun annotation(field: EntityField): String {
@@ -99,7 +99,7 @@ internal class ListSpec(
                 FieldType.DATE -> "DATE" to true
                 FieldType.DATETIME -> "DATE_TIME" to true
                 FieldType.GUID -> "UUID" to false
-                FieldType.SECRET -> error("${field.name} cannot be filtered by")
+                FieldType.SECRET, FieldType.JSON -> error("${field.name} cannot be filtered by")
             }
         return "ListFilter(\"${field.name}\", ListFilterType.$type" + (if (range) ", range = true)" else ")")
     }

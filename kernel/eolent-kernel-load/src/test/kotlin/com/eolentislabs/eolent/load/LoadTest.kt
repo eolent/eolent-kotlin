@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.load
 
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import org.assertj.core.api.Assertions.assertThat
@@ -22,6 +23,7 @@ class LoadTest {
     class Item(
         val name: String,
         val count: Int? = null,
+        val details: JsonField? = null,
     )
 
     @Test
@@ -209,6 +211,17 @@ class LoadTest {
         expected: String,
     ) {
         assertThat(LoadValues.moment(ZoneId.of("Europe/Prague"), old)?.instant).isEqualTo(Instant.parse(expected))
+    }
+
+    @Test
+    fun `a JSON field is read from JSON text or an object, and anything else rejects the row`() {
+        val fields = "$NAME, \"details\": { \"column\": \"d\" }"
+        val expected = JsonField.parse("""{"size":1}""")
+
+        // The columns of the row: the key, "d", then "title".
+        assertThat(prepare(fields, 1, """ { "size": 1.0 } """, "x").values["details"]).isEqualTo(expected)
+        assertThat(prepare(fields, 1, JsonField.of(mapOf("size" to 1)), "x").values["details"]).isEqualTo(expected)
+        for (old in listOf<Any>("[1]", "{", 5)) assertThat(prepare(fields, 1, old, "x").rejection).isNotNull()
     }
 
     private fun resource(name: String): String =
