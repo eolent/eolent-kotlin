@@ -540,8 +540,13 @@ internal class EntityCode(
 
     private fun notNull(field: EntityField): String = if (field.required && !field.numbered) " not null" else ""
 
-    // A create records its entry before the series gives the number, so the entry leaves it out instead of saying "".
+    // A create records its entry before the series gives the number, so the entry leaves it out instead of saying "". A
+    // JSON field goes into the change set as one value without its secret members.
     private fun auditPut(field: EntityField): String {
+        if (field.type == FieldType.JSON) {
+            val optional = if (field.required) "" else "?"
+            return "            .apply { replace(\"${field.name}\", $variable.${field.name}$optional.audited()) }"
+        }
         val put = "put(\"${field.name}\", ${auditValue(field)})"
         return if (field.numbered) {
             "            .also { if ($variable.${field.name}.isNotEmpty()) it.$put }"
@@ -618,13 +623,6 @@ internal class EntityCode(
             FieldType.GUID -> "uuid"
             else -> type.name.lowercase(Locale.ROOT)
         }
-
-    // A JSON field goes into the change set as one value without its secret members.
-    private fun auditPut(field: EntityField): String {
-        if (field.type != FieldType.JSON) return "            .put(\"${field.name}\", ${auditValue(field)})"
-        val optional = if (field.required) "" else "?"
-        return "            .apply { replace(\"${field.name}\", $variable.${field.name}$optional.audited()) }"
-    }
 
     private fun auditValue(field: EntityField): String {
         val value = "$variable.${field.name}"
