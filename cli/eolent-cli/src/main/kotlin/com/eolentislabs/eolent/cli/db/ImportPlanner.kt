@@ -1189,7 +1189,14 @@ internal object ImportPlanner {
             .groupBy { it.root }
             .filterValues { group -> group.any { it.rootOnly } }
             .keys
-            .forEach { root -> schema.rowsWithoutPart[root]?.let { report.table(root)!!.rowsWithoutPart = it } }
+            .forEach { root ->
+                // "No row without a part" counts every part of the database. With a part that is not imported, rows that have
+                // only that one are in no entity over a part, so it is not said then: the screens keep the section of the entity
+                // over the root for them.
+                val count = schema.rowsWithoutPart[root] ?: return@forEach
+                val parts = schema.sharedKeys.filter { it.parent == root }
+                if (count > 0 || parts.all { report.table(it.child)?.decision == IMPORT }) report.table(root)!!.rowsWithoutPart = count
+            }
 
         val unheld = DeclaredReferences.settle(report, input)
         ImportShownKeys.settle(report)
