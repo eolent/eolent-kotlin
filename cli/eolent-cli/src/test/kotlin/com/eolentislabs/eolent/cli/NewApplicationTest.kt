@@ -93,7 +93,7 @@ class NewApplicationTest {
         val tests =
             Files.walk(templates).use { files ->
                 files
-                    .filter { it.toString().endsWith(".kt.tmpl") && "src/test/" in it.toString() }
+                    .filter { it.toString().endsWith(".kt.tmpl") && "src/test/" in it.toString().replace('\\', '/') }
                     .filter { "@SpringBootTest" in it.readText() }
                     .toList()
             }
