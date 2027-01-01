@@ -245,6 +245,10 @@ internal object ReportJson {
             )
             put("delete", entity.delete)
             put("displayField", entity.displayField)
+            putIfThere("columns", entity.columns)
+            putIfThere("searchBy", entity.searchBy)
+            putIfThere("sortBy", entity.sortBy)
+            putIfThere("filterBy", entity.filterBy)
             putIfThere("note", entity.note)
         }
 
@@ -267,6 +271,15 @@ internal object ReportJson {
                         put("databaseType", it.databaseType)
                         put("generated", it.generated)
                         putIfThere("fromDefault", it.fromDefault)
+                        putIfThere(
+                            "shown",
+                            it.shown?.let { shown ->
+                                fields {
+                                    put("answer", shown.answer)
+                                    put("property", shown.property)
+                                }
+                            },
+                        )
                     }
                 },
             )
@@ -283,6 +296,7 @@ internal object ReportJson {
             putIfThere("triggers", table.triggers)
             putIfThere("checks", table.checks)
             putIfThere("unique", table.unique)
+            putIfThere("indexed", table.indexed)
             put("columns", table.columns.map(::tree))
         }
 
@@ -486,6 +500,10 @@ internal object ReportJson {
                 } ?: ReportWriting(),
             delete = node.boolean("delete"),
             displayField = node.textOrNull("displayField"),
+            columns = node.textsOrNull("columns"),
+            searchBy = node.textsOrNull("searchBy"),
+            sortBy = node.textsOrNull("sortBy"),
+            filterBy = node.textsOrNull("filterBy"),
             note = node.textOrNull("note"),
         )
 
@@ -507,6 +525,9 @@ internal object ReportJson {
                         it.text("databaseType"),
                         it.boolean("generated"),
                         it.boolean("fromDefault"),
+                        it.objectOrNull("shown")?.let { shown ->
+                            ReportShownKey(shown.textOrNull("answer"), shown.text("property", "number"))
+                        },
                     )
                 },
             adoption =
@@ -514,6 +535,7 @@ internal object ReportJson {
             rowsWithoutPart = node.longOrNull("rowsWithoutPart"),
             triggers = node.textsOrNull("triggers"),
             checks = node.textsOrNull("checks"),
+            indexed = node.textsOrNull("indexed"),
             unique = node.textListsOrNull("unique"),
             columns = node.list("columns", ::column),
         )

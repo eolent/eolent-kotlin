@@ -10,7 +10,7 @@
 # conformance/fixtures/sample-shop.
 # The application connects as its own database user, with what the report's "Grants" give it and no more, and has a
 # table of its own made by its own migration. postgresql-public has the shop's tables in the schema public, as most old
-# applications do.
+# applications do; it also answers that the keys stay on the server, where the other two show the order's key as its number.
 # Usage: HUB=<folder> tools/cli/check-db-import.sh postgresql|postgresql-public|mysql <staging repository>
 set -euo pipefail
 
@@ -18,7 +18,9 @@ usage="Usage: check-db-import.sh postgresql|postgresql-public|mysql <staging rep
 database=${1:-}
 # The schema of the shop's tables on PostgreSQL.
 owned=shop
-[[ "$database" != postgresql-public ]] || { database=postgresql; owned=public; }
+# Whether the owner answers that people use the order's key as a number (answer.py and search.mjs read it).
+export SHOWN_KEY=yes
+[[ "$database" != postgresql-public ]] || { database=postgresql; owned=public; SHOWN_KEY=no; }
 [[ "$database" == postgresql || "$database" == mysql ]] || { echo "$usage" >&2; exit 2; }
 [[ -f "${HUB:-}/conformance/fixtures/sample-shop/$database.sql" ]] || { echo "HUB must be a folder of the hub with conformance/fixtures/sample-shop." >&2; exit 2; }
 staging=$(cd "$2" && pwd)
@@ -189,6 +191,8 @@ grep -q 'skipped 1$' "$work/conformance.log" || { echo "Another number of confor
 
 step "Two writers at once, and triggers of the other application"
 EOLENT_BASE_URL="http://localhost:$port" EOLENT_SQL_COMMAND="bash $work/shop-sql" node "$here/db-import/writes.mjs" "$database" "$owned"   || { echo "--- the application's log"; grep -E "ERROR|WARN|Exception" "$work/host.log" | tail -n 40; exit 1; }
+EOLENT_BASE_URL="http://localhost:$port" node "$here/db-import/search.mjs" \
+  || { echo "--- the application's log"; grep -E "ERROR|WARN|Exception" "$work/host.log" | tail -n 40; exit 1; }
 EOLENT_BASE_URL="http://localhost:$port" node "$here/db-import/parts.mjs" \
   || { echo "--- the application's log"; grep -E "ERROR|WARN|Exception" "$work/host.log" | tail -n 40; exit 1; }
 ! grep -q "refuse-me-42" "$work/host.log" || { echo "The database's message, with a value of the request, is in the log."; exit 1; }

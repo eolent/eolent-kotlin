@@ -44,7 +44,11 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": null
+      "displayField": null,
+      "sortBy": [],
+      "filterBy": [
+        "kind"
+      ]
     },
     {
       "name": "Marked",
@@ -58,7 +62,9 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": null
+      "displayField": null,
+      "sortBy": [],
+      "filterBy": []
     },
     {
       "name": "Member",
@@ -72,7 +78,12 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "sku"
+      "displayField": null,
+      "sortBy": [],
+      "filterBy": [
+        "appleId",
+        "codeId"
+      ]
     },
     {
       "name": "ÄPfel",
@@ -86,7 +97,12 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": null
+      "displayField": null,
+      "sortBy": [],
+      "filterBy": [
+        "grÖßE",
+        "c"
+      ]
     }
   ],
   "tables": [
@@ -107,6 +123,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "id"
+      ],
       "columns": [
         {
           "column": "id",
@@ -134,6 +153,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "id"
+      ],
       "columns": [
         {
           "column": "id",
@@ -160,6 +182,9 @@
       "rows": 0,
       "rowsExact": true,
       "bytes": 16384,
+      "indexed": [
+        "id"
+      ],
       "columns": []
     },
     {
@@ -173,7 +198,11 @@
         "column": "id",
         "type": "int",
         "databaseType": "integer",
-        "generated": false
+        "generated": false,
+        "shown": {
+          "answer": null,
+          "property": "number"
+        }
       },
       "adoption": {
         "identifier": "add",
@@ -182,6 +211,9 @@
       "checks": [
         "CHECK ((((kind)::text = 'a'::text) OR ((kind)::text = 'b'::text)))",
         "CHECK ((x <> 'no'::bpchar))"
+      ],
+      "indexed": [
+        "id"
       ],
       "columns": [
         {
@@ -228,6 +260,9 @@
       "rows": 0,
       "rowsExact": true,
       "bytes": 8192,
+      "indexed": [
+        "a"
+      ],
       "columns": []
     },
     {
@@ -250,12 +285,19 @@
         "column": "id",
         "type": "long",
         "databaseType": "bigint",
-        "generated": false
+        "generated": false,
+        "shown": {
+          "answer": null,
+          "property": "number"
+        }
       },
       "adoption": {
         "identifier": "add",
         "version": "xmin"
       },
+      "indexed": [
+        "id"
+      ],
       "columns": [
         {
           "column": "id",
@@ -278,7 +320,11 @@
         "type": "int",
         "databaseType": "integer",
         "generated": true,
-        "fromDefault": true
+        "fromDefault": true,
+        "shown": {
+          "answer": null,
+          "property": "number"
+        }
       },
       "adoption": {
         "identifier": "present",
@@ -291,6 +337,11 @@
         [
           "member_sku"
         ]
+      ],
+      "indexed": [
+        "eolent_id",
+        "member_id",
+        "member_sku"
       ],
       "columns": [
         {
@@ -368,6 +419,9 @@
         "identifier": "key",
         "version": "xmin"
       },
+      "indexed": [
+        "id"
+      ],
       "columns": [
         {
           "column": "id",

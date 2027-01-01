@@ -79,6 +79,14 @@ internal class ImportDescriptions(
             served += Served("Create", "POST", path, "Create a ${entity.name}.", "Create")
             served += Served("Update", "PATCH", one, "Change a ${entity.name} (JSON Merge Patch).", "Update")
         }
+        if (entity.deletable) {
+            permissions
+                .addObject()
+                .put("name", "$group.Delete")
+                .put("displayName", "Delete ${entity.plural}")
+                .put("parent", group)
+            served += Served("Delete", "DELETE", one, "Delete a ${entity.name}.", "Delete")
+        }
         served.forEach {
             operations
                 .addObject()
@@ -113,6 +121,14 @@ internal class ImportDescriptions(
             texts.getOrPut("cs", ::mutableMapOf)["$code.Title"] =
                 "Jiný záznam má některou z těchto hodnot a ta musí být jedinečná; nic nebylo zapsáno"
         }
+        for (entity in module.entities.filter { ImportWriteGenerator(module, names, others, it).keepsRoot }) {
+            val code = "${module.name}.${entity.name}.PartOfAnother"
+            Manifests.addError(manifest, code, "The ${entity.name} is also a record of another entity of the module, so it is not deleted.")
+            texts.getOrPut("en", ::mutableMapOf)["$code.Title"] =
+                "This record is also a record of another kind, which deleting it would take along; nothing was written"
+            texts.getOrPut("cs", ::mutableMapOf)["$code.Title"] =
+                "Tento záznam je i záznamem jiného druhu a ten by smazání odstranilo také; nic nebylo zapsáno"
+        }
         ValueMessages.add(plan, manifest, names, "", emptyList(), texts)
     }
 
@@ -127,8 +143,10 @@ internal class ImportDescriptions(
             .put("apiPath", ApiNames.apiPath(entity.plural))
             .put("idParam", ApiNames.variable(entity.name) + "Id")
             .put("operationPrefix", EntityNames.camel(names.kebab) + entity.plural)
-        // Without a text field that names a row, the screens show its identifier.
-        if (entity.properties.none { it.type == "String" && it.column.source.codes == null }) node.put("display", "id")
+        // What the report says names a row: the screens would otherwise pick a text field of their own, also one that may be empty.
+        node.put("display", entity.display?.name ?: "id")
+        // The columns of the list after the one that names the record.
+        entity.columns.forEach(node.putArray("columns")::add)
         val fields = node.putArray("fields")
         for (property in entity.properties) {
             val source = property.column.source
@@ -148,17 +166,43 @@ internal class ImportDescriptions(
         node
             .put("create", entity.writable)
             .put("update", entity.writable)
-            // Another application writes the tables too (hub spec/api-conventions.md section 8), and the list filters by
-            // id alone, so no section of these records goes under a record they refer to.
+            // Another application writes the tables too (hub spec/api-conventions.md section 8).
             .put("externalChanges", true)
-            .put("listFilters", false)
+        // The screens put a section of these records under a record they refer to, which filters the list by that reference.
+        if (entity.references.any { reference -> entity.filters.none { it.reference == reference } }) node.put("listFilters", false)
+        // The sections of the entities that refer to one of these are put under this record too.
+        val same = sameRecordAs(entity)
+        if (same.isNotEmpty()) same.forEach(node.putArray("sameRecordAs")::add)
         if (entity.created == null) node.put("createdAt", false)
         node
-            .put("delete", false)
+            .put("delete", entity.deletable)
             .put("deletePermission", "Delete")
         val references = node.putObject("references")
         entity.references.forEach { references.set(it.property.name, target(it)) }
+        // The list takes q together with its filters and sorts: its screen has a search box, and a picker reads its pages.
+        node.put("search", true)
         return EntityDefinitions.text(node)
+    }
+
+    // The referred entities whose records include these under the same id: the same first table, and no table that these may
+    // lack. A sales order is the sale it is, so the lines of the sale are its lines.
+    private fun sameRecordAs(entity: GenEntity): List<String> {
+        val own =
+            entity.parts
+                .filterNot { it.optional }
+                .map { it.table }
+                .toSet()
+        val referred =
+            module.entities
+                .flatMap { it.references }
+                .filter { it.module == null }
+                .map { it.entity }
+                .toSet()
+        return module.entities
+            .filter { other ->
+                other != entity && other.name in referred && other.root == entity.root &&
+                    other.parts.filterNot { it.optional }.all { it.table in own }
+            }.map { it.name }
     }
 
     // What a form asks for: of a written entity, what a create cannot do without.
@@ -179,7 +223,9 @@ internal class ImportDescriptions(
         val entities = module.entities.filter { it.writable }.joinToString { it.name }
         val rest = module.entities.filterNot { it.writable }.joinToString { it.name }
         val readOnly = if (rest.isEmpty()) "" else " Read-only: $rest."
-        return "- Created and changed through the API: $entities.$readOnly Nothing is deleted. " +
+        val removed = module.entities.filter { it.deletable }.joinToString { it.name }
+        val deleted = if (removed.isEmpty()) "Nothing is deleted." else "Deleted: $removed."
+        return "- Created and changed through the API: $entities.$readOnly $deleted " +
             "**${ImportGenerator.NOTICE}** Say so on the screens you build over it.\n" +
             "- A change locks the rows of the record, then compares the version: the other application does not do so, and " +
             "what it saves from a form it opened earlier overwrites the change.\n" +

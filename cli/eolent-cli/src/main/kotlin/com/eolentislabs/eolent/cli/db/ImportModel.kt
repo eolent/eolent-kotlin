@@ -12,7 +12,15 @@ internal data class GenColumn(
     val defaulted: Boolean = false,
     /** What the generated code writes here on its own: `fixed`, `timeOfCreate`, `timeOfChange` or null. */
     val written: String? = null,
+    /** The key of the table, shown as a number because people use it (`key.shown`). */
+    val number: Boolean = false,
 ) {
+    /**
+     * The number of a 64-bit key: the API gives it as a string of its digits, because a browser cannot hold every such
+     * number. The server still compares and orders it as a number.
+     */
+    val asText: Boolean get() = number && type == "Long"
+
     /** Whether the row's property may hold nothing. */
     val optionalInRow: Boolean get() = nullable || defaulted
 }
@@ -66,6 +74,16 @@ internal data class GenReference(
     val entity: String,
 )
 
+/**
+ * A property a list is sorted or filtered by, `createdAt` and `updatedAt` among them; [reference] is set when its values are
+ * identifiers of other records.
+ */
+internal data class GenListed(
+    val wire: String,
+    val property: GenProperty,
+    val reference: GenReference?,
+)
+
 internal data class GenEntity(
     val source: ReportEntity,
     /** The schema of the entity's tables. */
@@ -76,9 +94,23 @@ internal data class GenEntity(
     val created: GenProperty?,
     val updated: GenProperty?,
     val display: GenProperty?,
+    /** What the list is sorted by besides `id`. */
+    val sorts: List<GenListed> = emptyList(),
+    /** What the list is filtered by besides `id`. */
+    val filters: List<GenListed> = emptyList(),
+    /** The columns of the list after the one that names the record, as the screens name them. */
+    val columns: List<String> = emptyList(),
+    /** The texts that `q` searches besides what names the record. */
+    val searched: List<GenProperty> = emptyList(),
 ) {
+    /** The key of the table where people use it as a number; else null. */
+    val number: GenProperty? get() = properties.firstOrNull { it.column.number }
+
     /** Whether the API creates and changes the records. */
     val writable: Boolean get() = source.writing.enabled
+
+    /** The report switched delete on for an entity that is written (hub ADR 0018, decisions 9 and 13). */
+    val deletable: Boolean get() = writable && source.delete
 
     val name: String get() = source.name
 
@@ -124,11 +156,16 @@ internal data class UnreachableReference(
  */
 @Suppress("TooManyFunctions", "ThrowsCount", "CyclomaticComplexMethod", "LoopWithTooManyJumpStatements")
 internal object ImportModel {
+    private val SORTABLE_TYPES = setOf("String", "Int", "Long", "BigDecimal", "LocalDate", "Instant")
+    private val CODE_TYPES = setOf("String", "Int", "Long")
+    private val FILTER_RESERVED = setOf("id", "searchText", "sortBy", "ascending")
     private val WRITTEN_BY_CODE = setOf("fixed", "timeOfCreate", "timeOfChange")
 
     // Names of a property of eolent-dotnet's generated class that a column may not have; kept the same here.
     private val RESERVED = setOf("Key", "Id", "Version", "CreatedAt", "UpdatedAt", "Equals", "GetHashCode", "ToString", "GetType")
     private val MEMBER_RESERVED = setOf("key", "id", "version", "createdAt", "updatedAt", "rowVersion", "equals", "hashCode", "toString")
+
+    private val CODE_NAME = Regex("^[A-Z][A-Za-z0-9]*$")
 
     /** What keeps a module from being generated, in the order of the report; empty when the report is answered. */
     fun open(report: ImportReport): List<String> {
@@ -144,13 +181,27 @@ internal object ImportModel {
                 open += "${table.table}.${column.column}: is it the time of $what (timestamp.confirmed: true or false)?"
             }
         }
+        // A name becomes a value of a field, in the API and in the screens: one PascalCase word
+        // (spec/api-conventions.md, imported entities).
+        for (table in entities.flatMap { it.allTables() }.distinct().map { report.table(it)!! }) {
+            table.columns.filter { it.use != "skip" }.forEach { column ->
+                column.codes.orEmpty().filter { it.name?.matches(CODE_NAME) == false }.forEach {
+                    open +=
+                        "${table.table}.${column.column}: the name of the code ${it.value} is \"${it.name}\", and a name is " +
+                        "one PascalCase word, as SaoPaulo: correct the report"
+                }
+            }
+        }
+        // Delete is a write: it needs the answers that switching writing on asks for.
+        entities.filter { it.delete && !it.writing.enabled }.forEach {
+            open += "${it.name}: delete needs writing to be switched on (writing.enabled)"
+        }
         for (entity in entities.filter { it.writing.enabled }) {
             ImportPlanner
                 .againstWriting(report, entity)
                 .map { "writing cannot be switched on for ${entity.name}: $it" }
                 .filter { it !in open }
                 .forEach { open += it }
-            if (entity.delete) open += "${entity.name}: delete is not generated yet; set delete to false"
             entity
                 .allTables()
                 .distinct()
@@ -199,6 +250,9 @@ internal object ImportModel {
     }
 
     fun build(report: ImportReport): GenModule {
+        ImportShownKeys.check(report)
+        // The import says it as a problem; this is for a report that was edited after it.
+        ImportPlanner.listedWithoutEntity(report).firstOrNull()?.let { throw ImportException(it) }
         val entities = report.usable()
         val wanted = entities.flatMap { it.allTables() }.distinct()
         // The key types first: a column that refers to a table of the module is read with that table's key type.
@@ -212,7 +266,7 @@ internal object ImportModel {
         }
         val tables =
             wanted.associateWith { table(report.table(it)!!, report.module, keys, it in written, it in generated) }
-        val built = entities.map { entity(it, entities, tables, report.schema) }
+        val built = entities.map { entity(it, entities, tables, report) }
         return GenModule(report, tables.values.sortedBy { it.rowClass }, built)
     }
 
@@ -303,7 +357,7 @@ internal object ImportModel {
         entity: ReportEntity,
         all: List<ReportEntity>,
         tables: Map<String, GenTable>,
-        schema: String,
+        report: ImportReport,
     ): GenEntity {
         val parts =
             listOf(GenPart(tables.getValue(entity.root), "r", false)) +
@@ -334,6 +388,7 @@ internal object ImportModel {
                 properties += property
             }
         }
+        number(entity, parts.first())?.let { properties.add(0, it) }
         properties.groupBy { it.name }.values.firstOrNull { it.size > 1 }?.let { twice ->
             throw ImportException(
                 "${entity.name} would have two properties named ${twice.first().name}: give one of the columns another property name",
@@ -344,7 +399,140 @@ internal object ImportModel {
                 it.column.source.property == entity.displayField && it.type == "String" && !it.part.optional &&
                     it.column.source.codes == null
             }
-        return GenEntity(entity, schema, parts, properties, references, created, updated, display)
+                // A number that people use names the record unless the report chose another field, or the short id.
+                ?: properties.firstOrNull {
+                    it.column.number && (entity.displayField == null || entity.displayField == it.column.source.property)
+                }
+        val built = GenEntity(entity, report.schema, parts, properties, references, created, updated, display)
+        return built.copy(
+            sorts = sorts(built),
+            filters = filters(built),
+            columns = columns(report, built),
+            searched = searched(report, built),
+        )
+    }
+
+    // The key of the root table as a read-only property, where the owner says that people use it.
+    private fun number(
+        entity: ReportEntity,
+        root: GenPart,
+    ): GenProperty? {
+        val key = root.table.source.key ?: return null
+        val shown = key.shown?.takeIf { it.answer == "yes" } ?: return null
+        val name = pascal(shown.property)
+        if (name == entity.name || name in RESERVED) {
+            throw ImportException("${root.table.source.table}: key.shown.property cannot be ${shown.property} for ${entity.name}")
+        }
+        val source =
+            ReportColumn(
+                column = key.column,
+                databaseType = key.databaseType,
+                use = "readOnly",
+                property = shown.property,
+                type = key.type,
+            )
+        val column = GenColumn(source, "key", root.table.keyType, nullable = false, number = true)
+        return GenProperty(shown.property, kotlinType(key.type, zone = null), nullable = false, omit = false, part = root, column = column)
+    }
+
+    private fun searched(
+        report: ImportReport,
+        entity: GenEntity,
+    ): List<GenProperty> =
+        ImportSearch
+            .columns(report, entity.source)
+            .map { name ->
+                entity.properties.firstOrNull {
+                    it.column.source.property == name && it.type == "String" && it.column.type == "String" && it.column.source.codes == null
+                } ?: throw ImportException(
+                    "${entity.name}: searchBy names $name, which is not a text of it: q searches texts that are no codes",
+                )
+            }.filter { it != entity.display }
+
+    // A column that is named and not shown (left out, a fixed value, a time that was not confirmed) is passed over.
+    private fun columns(
+        report: ImportReport,
+        entity: GenEntity,
+    ): List<String> {
+        val source = entity.source
+
+        fun property(name: String) = entity.properties.firstOrNull { it.column.source.property == name }
+        val known =
+            source
+                .allTables()
+                .flatMap { report.table(it)!!.columns }
+                .mapNotNull { it.property }
+                .toSet() + "createdAt"
+        source.columns?.firstOrNull { it !in known && property(it) == null }?.let {
+            throw ImportException("${entity.name}: columns names $it, which is not a property of it: correct the report")
+        }
+        return (source.columns ?: ImportListColumns.of(report, source))
+            .distinct()
+            .mapNotNull { if (it == "createdAt") it.takeIf { entity.created != null } else property(it)?.name }
+            .filter { it != entity.display?.name }
+    }
+
+    private fun listed(
+        entity: GenEntity,
+        name: String,
+        list: String,
+    ): GenListed {
+        val property =
+            when (name) {
+                "createdAt" -> entity.created
+                "updatedAt" -> entity.updated
+                else -> entity.properties.firstOrNull { it.column.source.property == name }
+            }
+                ?: throw ImportException("${entity.name}: $list names $name, which is not a property of it: correct the report")
+        val stamp = name == "createdAt" || name == "updatedAt"
+        return GenListed(if (stamp) name else property.name, property, entity.references.firstOrNull { it.property == property })
+    }
+
+    private fun sorts(entity: GenEntity): List<GenListed> {
+        val sorts =
+            (entity.source.sortBy.orEmpty() + always(entity))
+                .distinct()
+                .map { listed(entity, it, "sortBy") }
+        sorts.firstOrNull { !sortable(it) }?.let {
+            throw ImportException(
+                "${entity.name}: sortBy names ${it.wire}, which cannot be sorted by: a list is sorted by a text, a number, a date " +
+                    "or a time that every record has, not by a code or a reference",
+            )
+        }
+        return sorts
+    }
+
+    // A shown number is sorted and filtered by without being asked for.
+    private fun always(entity: GenEntity): List<String> =
+        listOfNotNull(
+            entity.number
+                ?.column
+                ?.source
+                ?.property,
+        )
+
+    private fun sortable(listed: GenListed): Boolean {
+        val property = listed.property
+        return listed.reference == null && !property.nullable && !property.part.optional && property.column.source.codes == null &&
+            property.type in SORTABLE_TYPES
+    }
+
+    private fun filters(entity: GenEntity): List<GenListed> {
+        val filters =
+            (entity.source.filterBy.orEmpty() + always(entity))
+                .distinct()
+                .map { listed(entity, it, "filterBy") }
+        filters
+            .firstOrNull {
+                it.wire in FILTER_RESERVED ||
+                    (it.reference == null && it.property.column.source.codes != null && it.property.column.type !in CODE_TYPES)
+            }?.let {
+                throw ImportException(
+                    "${entity.name}: filterBy names ${it.wire}, which cannot be filtered by: take it out, or give the column another " +
+                        "property name",
+                )
+            }
+        return filters
     }
 
     private fun property(

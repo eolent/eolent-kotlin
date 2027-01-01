@@ -140,6 +140,9 @@ internal class MySqlSchemaReader(
             if (names.size != columns.size) return@forEach
             if (index.second == "PRIMARY") table.primaryKey += names else table.uniques += DbUnique(index.second, names, valid = true)
         }
+        // The columns a list can be sorted or filtered by without reading the whole table: each one that leads an index.
+        query(LEADING_COLUMNS, schema) { it.getString(1) to it.getString(2) }
+            .forEach { (table, column) -> tables[table]?.leadingColumns?.add(column) }
 
         val links = linkedMapOf<Pair<String, String>, MutableList<List<String>>>()
         query(FOREIGN_KEYS, schema) { row ->
@@ -261,6 +264,11 @@ internal class MySqlSchemaReader(
             "SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.STATISTICS " +
                 "WHERE TABLE_SCHEMA = ? AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX"
         const val COLUMN = 3
+
+        // A full-text or spatial index serves neither an order nor an equality.
+        const val LEADING_COLUMNS =
+            "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.STATISTICS " +
+                "WHERE TABLE_SCHEMA = ? AND SEQ_IN_INDEX = 1 AND COLUMN_NAME IS NOT NULL AND INDEX_TYPE = 'BTREE'"
 
         const val FOREIGN_KEYS =
             "SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_SCHEMA, REFERENCED_TABLE_NAME, " +

@@ -23,10 +23,11 @@ internal data class GenField(
 /**
  * The write side of an imported entity whose writing is switched on (hub ADR 0018, decisions 13 to 16): create and
  * change, all the tables of a record in one transaction; a change locks the rows of the record, root first, and only
- * then compares the version. Delete is not generated.
+ * then compares the version. Delete is generated only where the report switched it on: the parts first, then the root.
  */
 @Suppress(
     "TooManyFunctions",
+    "LargeClass",
     "LongMethod",
     "CyclomaticComplexMethod",
     "StringShouldBeRawString",
@@ -72,6 +73,17 @@ internal class ImportWriteGenerator(
             .distinct()
             .mapNotNull { column -> entity.properties.firstOrNull { it.column == column && it.part.alias == "r" } }
 
+    /** The tables that another entity of the module hangs on the same root: a row there keeps the root. */
+    private val siblings: List<GenTable> =
+        module.entities
+            .filter { it != entity && it.root == entity.root }
+            .flatMap { it.parts.map { part -> part.table } }
+            .filter { table -> entity.parts.none { it.table == table } }
+            .distinct()
+
+    /** Whether a delete can be refused because the record is also another entity's. */
+    val keepsRoot: Boolean get() = entity.deletable && siblings.isNotEmpty()
+
     /** The interface of the writer, which the application layer holds. */
     fun port(): Pair<List<String>, String> =
         listOf("java.util.UUID") to
@@ -95,9 +107,41 @@ internal class ImportWriteGenerator(
             |        key: ${root.keyType},
             |        before: ${entity.name},
             |        body: Map<String, Any?>,
-            |    ): Boolean
+            |    ): Boolean${if (entity.deletable) removal() else ""}
             |}
             """.trimMargin()
+
+    private fun removal(): String =
+        "\n\n    /** Removes the locked record from all its tables, the parts before the root. */\n" +
+            "    fun delete(key: ${root.keyType})"
+
+    private fun delete(): String {
+        val lines = mutableListOf<String>()
+        for (table in siblings) {
+            lines += "// The record is also another entity's record: removing the root would take that one's with it."
+            lines += "if (em.find(${table.rowClass}::class.java, key) != null) {"
+            lines += "    throw ModuleException("
+            lines += "        ErrorType(ErrorCode.module(\"${module.name}\", \"${entity.name}\", \"PartOfAnother\"), 409),"
+            lines += "        \"The record is also a record of another kind.\","
+            lines += "    )"
+            lines += "}"
+        }
+        for (part in entity.parts.reversed()) {
+            val find = "em.find(${part.table.rowClass}::class.java, key)"
+            // One table at a time: each row goes before the one it hangs on.
+            if (part.optional) {
+                lines += "$find?.let {"
+                lines += "    em.remove(it)"
+                lines += "    em.flush()"
+                lines += "}"
+            } else {
+                lines += "em.remove($find ?: throw NotFoundException())"
+                lines += "em.flush()"
+            }
+        }
+        lines += "em.clear()"
+        return "\n\n    override fun delete(key: ${root.keyType}) {\n" + block(lines) + "\n    }"
+    }
 
     // What the writer is made of: its name and type, and what the configuration passes for it.
     private fun dependencies(): List<Triple<String, String, String>> {
@@ -135,7 +179,7 @@ internal class ImportWriteGenerator(
             | * Writes the records, all the tables of one in one transaction (hub ADR 0018, decision 13). The values the
             | * application writes on its own are those the report answered for the required columns. A unique index of the
             | * database refuses with `409 ${module.name}.$name.Duplicate`; a rule of the other application that the module
-            | * does not know refuses with `409 Eolent.RefusedByDatabase`, and either way nothing is written. Nothing is deleted.
+            | * does not know refuses with `409 Eolent.RefusedByDatabase`, and either way nothing is written.${if (entity.deletable) "" else " Nothing is deleted."}
             | */
             |class Jpa${name}Writer(
             |${constructor.joinToString("\n")}
@@ -160,7 +204,7 @@ internal class ImportWriteGenerator(
             |        )
             |    }
             |
-            |${update()}
+            |${update()}${if (entity.deletable) delete() else ""}
             |${references()}}
             """.trimMargin()
         imports +=
@@ -187,6 +231,10 @@ internal class ImportWriteGenerator(
                 "java.time.temporal.ChronoUnit",
                 "java.util.UUID",
             ) + fields.filter { coded(it.column) }.map { "${names.pkg}.application.${codesObject(it.property)}" }
+        if (keepsRoot) {
+            imports +=
+                listOf("ErrorCode", "ErrorType", "ModuleException").map { "com.eolentislabs.eolent.kernel.errors.$it" }
+        }
         return imports to body
     }
 
@@ -507,7 +555,7 @@ internal class ImportWriteGenerator(
         |        }
         |    }
         |
-        |    private fun <T> unique(work: () -> T): T =
+        |${if (entity.deletable) deleteUseCase() else ""}    private fun <T> unique(work: () -> T): T =
         |        try {
         |            work()
         |        } catch (violation: UniqueViolationException) {
@@ -522,6 +570,28 @@ internal class ImportWriteGenerator(
         |        const val ENTITY = "${entity.name}"
         |        val DUPLICATE = ErrorType(ErrorCode.module("${module.name}", "${entity.name}", "Duplicate"), 409)
         |    }
+        |
+        """.trimMargin()
+
+    private fun deleteUseCase(): String =
+        """
+        |    /** Removes a record from all its tables while its rows are locked, with one audit entry. */
+        |    fun delete(
+        |        id: String,
+        |        ifMatch: (${entity.name}) -> Unit,
+        |    ) {
+        |        val identifier = runCatching { UUID.fromString(id) }.getOrNull() ?: throw NotFoundException()
+        |        val key = unitOfWork.run { writer.key(identifier) } ?: throw NotFoundException()
+        |        unitOfWork.run { outbox ->
+        |            writer.lock(key)
+        |            val before = store.find(identifier) ?: throw NotFoundException()
+        |            ifMatch(before)
+        |            writer.delete(key)
+        |            val changes = AuditChanges.between(shown(before), null)
+        |            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.DELETE, identifier.toString(), changes)
+        |        }
+        |    }
+        |
         |
         """.trimMargin()
 
@@ -560,6 +630,30 @@ internal class ImportWriteGenerator(
             |    ): ${entity.name} {
             |        val changed = records.update($id, patch) $check$changedTag
             |        return changed
+            |    }
+            |${if (entity.deletable) deleteHandler(path, id, operation) else ""}
+            """.trimMargin()
+    }
+
+    private fun deleteHandler(
+        path: String,
+        id: String,
+        operation: String,
+    ): String {
+        val versioned = entity.versioned
+        val ifMatch = if (versioned) ", ifMatch = true" else ""
+        val request = if (versioned) "\n        request: HttpServletRequest," else ""
+        val check = if (versioned) "{ current -> Versions.requireIfMatch(request, current.version) }" else "{ }"
+        return """
+            |
+            |    @DeleteMapping("$path/{$id}")
+            |    @EolentOperation("${operation}Delete"$ifMatch)
+            |    fun delete(
+            |        @PathVariable $id: String,$request
+            |        response: HttpServletResponse,
+            |    ) {
+            |        records.delete($id) $check
+            |        response.status = HttpServletResponse.SC_NO_CONTENT
             |    }
             |
             """.trimMargin()

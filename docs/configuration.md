@@ -66,7 +66,7 @@ no fixed tenant.
 
 | Setting | Default | What |
 |---|---|---|
-| `eolent.data.migrate` | `true` | migrate the framework's own tables (`eolent_outbox`, `eolent_idempotency`, `eolent_sequence`, `eolent_setting`) at startup, with their own Flyway history |
+| `eolent.data.migrate` | `true` | migrate the framework's own tables (`eolent_outbox`, `eolent_idempotency`, `eolent_sequence`, `eolent_setting`) at startup, with their own Flyway history; with `false` the start fails when the table of load marks (`eolent_load_mark`) is missing; other tables are not checked |
 | `eolent.data.outbox.dispatch` | `true` | run the loop that delivers committed events in this process |
 | `eolent.data.outbox.poll-interval` | `1s` | how long the loop waits for a commit before it looks for due events anyway |
 | `eolent.data.outbox.prune-interval` | `1h` | how often delivered events past their retention are removed |

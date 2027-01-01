@@ -14,11 +14,12 @@ postgresql 18.7, schema `shop`. Written by `eolent db import`: do not edit this 
 - customers.created_at: is it the time of create (timestamp.confirmed: true or false)?
 - labels.category_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - labels.category_id: does it hold the key of a row of `categories`, without a foreign key that says so? Answer `declaredReference.answer` with yes or no. Rows that name no row of it: 1.
+- orders.order_id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
 - orders.customer_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- orders.status: name the codes new, paid, shipped
+- orders.status: name the codes new, paid, shipped (each name one PascalCase word, as SaoPaulo)
 - parties.name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - parties.kind: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- parties.kind: name the codes C, P
+- parties.kind: name the codes C, P (each name one PascalCase word, as SaoPaulo)
 - parties.registered_on: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - party_companies.registration_no: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - party_customers.credit_limit: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
@@ -45,6 +46,43 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | PartySupplier (PartySuppliers) | parties + party_suppliers | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C) |
 | Party (Parties) | parties | never | off | name | every row of the root, read-only, for references to the record itself |
 | Product (Products) | products | off | off | name |  |
+
+## Lists
+
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
+
+| Entity | Columns | Sorted by | Filtered by | Searched |
+|---|---|---|---|---|
+| Category | parentId | name | parentId | name |
+| Customer | createdAt, email | fullName, createdAt |  | fullName, email |
+| Label | categoryId, main |  |  | code |
+| Order | customerId, status, orderedAt |  | customerId, status |  |
+| PartyCompany | kind, registeredOn, registrationNo | name | kind | name |
+| PartyCustomer | kind, creditLimit, registeredOn, priceLevel | name | kind | name |
+| PartyPerson | kind, registeredOn, birthDate | name | kind | name |
+| PartySupplier | kind, registeredOn, paymentDays | name | kind | name |
+| Party | kind, registeredOn | name | kind | name |
+| Product | categoryId, price, addedOn, sku | name | categoryId | name, sku |
+
+No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
+
+- categories.parent_id (Category)
+- customers.full_name (Customer)
+- customers.created_at (Customer)
+- orders.customer_id (Order)
+- orders.status (Order)
+- parties.name (PartyCompany)
+- parties.kind (PartyCompany)
+- parties.name (PartyCustomer)
+- parties.kind (PartyCustomer)
+- parties.name (PartyPerson)
+- parties.kind (PartyPerson)
+- parties.name (PartySupplier)
+- parties.kind (PartySupplier)
+- parties.name (Party)
+- parties.kind (Party)
+- products.name (Product)
+- products.category_id (Product)
 
 ## Tables
 

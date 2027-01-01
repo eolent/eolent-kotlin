@@ -74,6 +74,7 @@ internal class ImportTestGenerator(
                 "kotlin.test.assertEquals",
                 "kotlin.test.assertNotNull",
                 "kotlin.test.assertNull".takeIf { "assertNull(" in text },
+                "kotlin.test.assertTrue".takeIf { "assertTrue(" in text },
             ).plus(more.filter { !it.startsWith("kotlin.test.assert") || "${it.substringAfterLast('.')}(" in text })
                 .distinct()
                 .sorted()
@@ -102,19 +103,23 @@ internal class ImportTestGenerator(
             |        private fun read(
             |            path: String,
             |            bearer: String = token,
+            |            vararg values: Any,
             |        ): Pair<Int, Map<*, *>> {
             |            val answer =
             |                client
             |                    .get()
-            |                    .uri(path)
+            |                    .uri(path, *values)
             |                    .header("Authorization", "Bearer ${'$'}bearer")
             |                    .exchange()
             |                    .returnResult(Map::class.java)
             |            return answer.status.value() to assertNotNull(answer.responseBody)
             |        }
             |
-            |        private fun page(path: String): List<Map<*, *>> {
-            |            val (status, body) = read(path)
+            |        private fun page(
+            |            path: String,
+            |            vararg values: Any,
+            |        ): List<Map<*, *>> {
+            |            val (status, body) = read(path, token, *values)
             |            assertEquals(200, status)
             |            return (body["items"] as List<*>).map { it as Map<*, *> }
             |        }
@@ -216,11 +221,14 @@ internal class ImportTestGenerator(
             entity.properties.filter { it.part.optional }.joinToString("") {
                 "\n            assertNotNull(record[\"${it.name}\"])"
             }
-        val search =
-            entity.display
-                ?.let {
-                    "\n            assertEquals(1, page(\"$path?q=${sample(it.column.source, 2)}\").size)"
-                }.orEmpty()
+        // A number that people use is searched by the number itself: the rows of the test have the keys 1, 2 and so on.
+        val asked = if (entity.number != null) "2" else entity.display?.let { sample(it.column.source, 2) }
+        val search = asked?.let { "\n            assertEquals(1, page(\"$path?q=$it\").size)" }.orEmpty()
+        val codes =
+            entity.searched.filterNot { it.part.optional }.joinToString("") {
+                val value = sample(it.column.source, 2)
+                "\n            assertTrue(page(\"$path?q=$value\").any { found -> found[\"${it.name}\"] == \"$value\" })"
+            }
         // Dates and times without a zone arrive as the columns hold them, whatever zone the test runs in.
         val values =
             entity.properties.filter { !it.part.optional }.joinToString("") {
@@ -246,12 +254,14 @@ internal class ImportTestGenerator(
             |            val (found, record) = read("$path/${'$'}{items.first()["id"]}")
             |            assertEquals(200, found)
             |            assertEquals(items.first()["id"], record["id"])$values$parts
-            |            assertEquals(1, page("$path?filter[id]=${'$'}{record["id"]}").size)$search
+            |            assertEquals(1, page("$path?filter[id]=${'$'}{record["id"]}").size)$search$codes
             |            assertEquals(404, read("$path/${'$'}{UUID.randomUUID()}").first)
             |        }
             |
             """.trimMargin(),
         )
+        entity.sorts.forEach { tests.append(sortTest(words, path, it)) }
+        entity.filters.forEach { tests.append(filterTest(words, path, it)) }
         if (entity.versioned) tests.append(versionTest(entity, path))
         entity.properties
             .filter {
@@ -289,6 +299,53 @@ internal class ImportTestGenerator(
         }
         return tests.toString()
     }
+
+    // Every order is paged one record at a time, both ways, on the database.
+    private fun sortTest(
+        entity: String,
+        path: String,
+        sort: GenListed,
+    ): String =
+        """
+        |
+        |        @Test
+        |        fun `$entity list is paged in the order of ${sort.wire}`() {
+        |            for (sort in listOf("${sort.wire}", "-${sort.wire}")) {
+        |                val seen = mutableListOf<Any?>()
+        |                var cursor: Any? = null
+        |                do {
+        |                    val next = cursor?.let { "&cursor=${'$'}it" }.orEmpty()
+        |                    val (status, body) = read("$path?sort=${'$'}sort&limit=1${'$'}next")
+        |                    assertEquals(200, status)
+        |                    (body["items"] as List<*>).forEach { seen += (it as Map<*, *>)["id"] }
+        |                    cursor = body["nextCursor"]
+        |                } while (cursor != null && seen.size <= $ROWS)
+        |                assertEquals($ROWS, seen.size)
+        |                assertEquals($ROWS, seen.distinct().size)
+        |            }
+        |        }
+        |
+        """.trimMargin()
+
+    // Every filter is asked for what a record holds, on the database.
+    private fun filterTest(
+        entity: String,
+        path: String,
+        filter: GenListed,
+    ): String =
+        """
+        |
+        |        @Test
+        |        fun `$entity list is filtered by ${filter.wire}`() {
+        |            // A comma separates the values of a filter.
+        |            val record = page("$path").firstOrNull { it["${filter.wire}"]?.toString()?.contains(',') == false } ?: return
+        |            // The value goes in as a variable of the address, so that what it holds is encoded.
+        |            val found = page("$path?filter[${filter.wire}]={value}", record["${filter.wire}"]!!)
+        |            assertTrue(found.any { it["id"] == record["id"] })
+        |            assertTrue(found.all { it["${filter.wire}"] == record["${filter.wire}"] })
+        |        }
+        |
+        """.trimMargin()
 
     private fun versionTest(
         entity: GenEntity,

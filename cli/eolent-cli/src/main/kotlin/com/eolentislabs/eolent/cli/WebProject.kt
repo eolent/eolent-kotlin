@@ -138,6 +138,8 @@ internal object EntityDefinitions {
             .put("deletePermission", operations.deletePermission)
         putSoftDelete(definition, operations)
         definition.set("references", references)
+        // The list takes `q`: its screen has a search box, and a picker reads the pages of a search.
+        definition.put("search", true)
         return definition to null
     }
 
@@ -230,6 +232,12 @@ internal fun interface ToolRunner {
         command: List<String>,
         folder: Path,
     ): ToolResult
+
+    /** A program that takes as long as it takes, such as a load: it is not stopped after a time. */
+    fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = run(command, folder)
 }
 
 internal object ProcessRunner : ToolRunner {
@@ -241,6 +249,17 @@ internal object ProcessRunner : ToolRunner {
     override fun run(
         command: List<String>,
         folder: Path,
+    ): ToolResult = start(command, folder, TIMEOUT_MINUTES)
+
+    override fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = start(command, folder, Long.MAX_VALUE)
+
+    private fun start(
+        command: List<String>,
+        folder: Path,
+        minutes: Long,
     ): ToolResult {
         val process =
             runCatching {
@@ -263,7 +282,7 @@ internal object ProcessRunner : ToolRunner {
                 Thread.ofVirtual().start { stdout.append(process.inputStream.bufferedReader().readText()) },
                 Thread.ofVirtual().start { stderr.append(process.errorStream.bufferedReader().readText()) },
             )
-        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+        if (!process.waitFor(minutes, TimeUnit.MINUTES)) {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
             readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
@@ -370,6 +389,9 @@ internal class WebTool(
         }
     }
 
+    /** The next steps of the commands run that only the tool knows: the words it could not translate. */
+    val next = mutableListOf<String>()
+
     /** Runs `eolent-web <command>` with --json: a `run` step for it, then the steps it reports, and its error. */
     fun run(
         command: String,
@@ -384,6 +406,14 @@ internal class WebTool(
                 val detail = it["detail"]?.takeIf { d -> d.isString }?.asString()
                 ReportStep(it["action"].asString(), it["target"].asString(), it["status"].asString(), detail)
             }
+        // The other next steps of the tool this command says itself.
+        next +=
+            report
+                ?.get("next")
+                ?.values()
+                .orEmpty()
+                .filter { it.isString && "toTranslate" in it.asString() }
+                .map { it.asString() }
         val error =
             when {
                 report == null -> "eolent-web $command did not answer (exit code ${result.exitCode}): ${tail(result.stderr)}"
@@ -468,9 +498,12 @@ internal class WebCommand(
         val login =
             listOf(
                 "write the login, POST /api/v1/login, in your application: your accounts and passwords, so it is yours to write. " +
-                    "$WEB/README.md says what the form sends and expects. In development it can answer a token of OwnTokenIssuer for a " +
-                    "user's principal id (eolent.identity.sign-in.principal-id-issuers); " +
-                    "a production host does not start with that setting",
+                    "$WEB/README.md says what the form sends and expects. It answers a token of OwnTokenIssuer with the account's " +
+                    "e-mail, and says it is verified only when it is: an invited person is bound by that address. " +
+                    "The token's subject is the account's id, never one given to another account; " +
+                    "with tenancy multi it carries tenant_id (without it a token is a host operator's). " +
+                    "Do not set eolent.identity.sign-in.principal-id-issuers. " +
+                    "How: https://github.com/eolent/eolent-kotlin/blob/main/docs/own-sign-in.md",
             ).takeIf { auth == "own" }.orEmpty()
         val next =
             listOf(

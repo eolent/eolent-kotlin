@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.kernel.audit
 
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.Outbox
@@ -98,6 +99,10 @@ public class AuditTrail(
         count: Int,
     ) {
         require(count >= 0) { "A load writes no fewer than no records." }
+        check(!LoadScope.isActive) {
+            "The entry of a load is recorded after its scope is closed: inside it a unit of work publishes nothing, and " +
+                "the entry would be lost."
+        }
         val (resourceType, tenantId) = audited(module, entity) ?: return
         outbox.add(factory.createLoad(resourceType, tenantId, count))
     }

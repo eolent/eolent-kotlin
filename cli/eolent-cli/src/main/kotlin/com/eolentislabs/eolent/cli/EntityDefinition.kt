@@ -72,6 +72,10 @@ internal data class EntityField(
     val long: Boolean = false,
     /** The title of the group of the field on the screens (`group=Billing address`), or null. Only the web definition reads it. */
     val group: String? = null,
+    /** Whether the list was asked to sort by it (`sortable`, `--sortable`). */
+    val sortable: Boolean = false,
+    /** Whether the list was asked to filter by it (`filterable`, `--filterable`). */
+    val filterable: Boolean = false,
 ) {
     /** The column (snake_case). */
     val column: String = EntityNames.words(name.replaceFirstChar { it.uppercase(Locale.ROOT) }).joinToString("_")
@@ -155,8 +159,8 @@ internal data class EntityField(
         ): Pair<EntityField?, String?> {
             val name = field.name
             return when (kind) {
-                "required" -> {
-                    field.copy(required = true) to null
+                "required", "server", "sortable", "filterable" -> {
+                    withFlag(field, kind) to null
                 }
 
                 "length" -> {
@@ -180,10 +184,6 @@ internal data class EntityField(
 
                 "default" -> {
                     field.copy(default = option.substringAfter('=')) to null
-                }
-
-                "server" -> {
-                    field.copy(server = true) to null
                 }
 
                 "precision" -> {
@@ -303,14 +303,16 @@ internal data class EntityField(
             for (option in parts.drop(2)) {
                 val kind =
                     kindOf(option) ?: return null to
-                        "the option \"$option\" of \"$name\" is not required, server, a length, precision=P,S, ref=Entity, values=A|B, " +
+                        "the option \"$option\" of \"$name\" is not required, server, sortable, filterable, a length, precision=P,S, " +
+                        "ref=Entity, values=A|B, " +
                         "default=A or group=Title"
                 if (!seen.add(kind)) return null to "the option $kind of \"$name\" is given twice"
                 val (changed, problem) = apply(field, kind, option, parts[1])
                 if (problem != null) return null to problem
                 field = changed!!
             }
-            return (groupProblem(field) ?: valuesProblem(field))?.let { null to it } ?: (field to null)
+            val problem = optionsProblem(field)
+            return problem?.let { null to it } ?: (field to null)
         }
 
         private fun secret(
@@ -342,6 +344,14 @@ internal data class EntityField(
                     "server"
                 }
 
+                option.equals("sortable", ignoreCase = true) -> {
+                    "sortable"
+                }
+
+                option.equals("filterable", ignoreCase = true) -> {
+                    "filterable"
+                }
+
                 option.all(Char::isDigit) && option.isNotEmpty() -> {
                     "length"
                 }
@@ -356,24 +366,38 @@ internal data class EntityField(
                     ).firstOrNull { option.startsWith("$it=", ignoreCase = true) }
                 }
             }
-
-        // Checked once every option is read: the length may come after the values.
-        private fun valuesProblem(field: EntityField): String? =
-            when {
-                field.default != null && field.default !in field.values -> {
-                    "the default of \"${field.name}\" is one of its values (values=A|B:default=A)"
-                }
-
-                field.values.any { it.length > field.length } -> {
-                    "a value of \"${field.name}\" is longer than its length ${field.length}"
-                }
-
-                else -> {
-                    null
-                }
-            }
     }
 }
+
+// What the options of a field say that does not fit together, once all of them are read.
+private fun optionsProblem(field: EntityField): String? = groupProblem(field) ?: valuesProblem(field) ?: FieldQueries.problem(field)
+
+private fun withFlag(
+    field: EntityField,
+    kind: String,
+): EntityField =
+    when (kind) {
+        "required" -> field.copy(required = true)
+        "server" -> field.copy(server = true)
+        "sortable" -> field.copy(sortable = true)
+        else -> field.copy(filterable = true)
+    }
+
+// Checked once every option is read: the length may come after the values.
+private fun valuesProblem(field: EntityField): String? =
+    when {
+        field.default != null && field.default !in field.values -> {
+            "the default of \"${field.name}\" is one of its values (values=A|B:default=A)"
+        }
+
+        field.values.any { it.length > field.length } -> {
+            "a value of \"${field.name}\" is longer than its length ${field.length}"
+        }
+
+        else -> {
+            null
+        }
+    }
 
 /** Names derived from PascalCase. */
 internal object EntityNames {
@@ -420,13 +444,6 @@ internal class EntityCode(
 
     /** The fields of fixed values. */
     val valueFields: List<EntityField> = fields.filter { it.values.isNotEmpty() }
-
-    /**
-     * Whether the naming field gets an index: a btree entry has a size limit (MySQL 3072 bytes, PostgreSQL about 2700) and
-     * utf8mb4 takes up to 4 bytes a character, so a longer naming field is left without one (`--field name:string:required:<n>`).
-     */
-    val displayIndexed: Boolean =
-        name.text?.let { !it.numbered && it.length <= DISPLAY_INDEX_MAX && !(key?.field == it && key.within == null) } == true
 
     /** The secrets of the record: protected, written and never read back. */
     val secrets: List<EntityField> = fields.filter { it.type == FieldType.SECRET }
