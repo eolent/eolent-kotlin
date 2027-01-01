@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.files.application.FilePage
 import com.eolentislabs.eolent.files.application.FilePosition
 import com.eolentislabs.eolent.files.application.FileSort
 import com.eolentislabs.eolent.files.application.FileUpload
+import com.eolentislabs.eolent.files.application.PublicImagePublications
 import com.eolentislabs.eolent.files.application.RecordFiles
 import com.eolentislabs.eolent.files.application.StoredFile
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
@@ -17,6 +18,7 @@ import com.eolentislabs.eolent.kernel.idempotency.IdempotencyKeys
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.api.ListCursors
@@ -46,10 +48,24 @@ public data class FileItem(
     val updatedAt: Instant,
     val createdBy: UUID?,
     val createdByName: String?,
+    /** The address of the published copy of a picture; absent for a file that is not published. */
+    val publicUrl: String? = null,
 ) {
     internal companion object {
-        fun of(file: StoredFile) =
-            FileItem(file.id, file.name, file.contentType, file.size, file.createdAt, file.createdAt, file.createdBy, file.createdByName)
+        fun of(
+            file: StoredFile,
+            publicUrl: String? = null,
+        ) = FileItem(
+            file.id,
+            file.name,
+            file.contentType,
+            file.size,
+            file.createdAt,
+            file.createdAt,
+            file.createdBy,
+            file.createdByName,
+            publicUrl,
+        )
     }
 }
 
@@ -65,6 +81,7 @@ public class RecordFilesApi(
     private val cursors: ListCursors,
     private val idempotency: IdempotencyStore?,
     private val json: JsonMapper,
+    private val publications: PublicImagePublications,
 ) {
     /** One page of the files of [owner]. */
     public fun list(
@@ -81,7 +98,9 @@ public class RecordFilesApi(
         val after = request.after.takeIf { it.isNotEmpty() }?.let { position(owner, it, sort) }
         // One more than the page, to know whether there is a next one.
         val found = files.list(owner, FilePage(sort, key.descending, request.limit + 1, after))
-        val items = found.take(request.limit)
+        val shown = found.take(request.limit)
+        val addresses = publications.addresses(shown)
+        val items = shown.map { FileItem.of(it, addresses[it.id]) }
         val total = if (request.includeTotal) files.count(owner).toLong() else null
         val place = { f: FileItem ->
             listOf(
@@ -94,7 +113,7 @@ public class RecordFilesApi(
                 f.id.toString(),
             )
         }
-        return cursors.page(items.map(FileItem::of), request, found.size > request.limit, place, total)
+        return cursors.page(items, request, found.size > request.limit, place, total)
     }
 
     /**
@@ -188,6 +207,48 @@ public class RecordFilesApi(
         }
     }
 
+    /**
+     * Publishes a copy of a picture of [owner] without metadata and returns the file with its address; a published file
+     * keeps its address. The controller's permission is the record's `PublishImages` with its Update.
+     */
+    public fun publish(
+        owner: FileOwner,
+        fileId: String,
+    ): FileItem {
+        val file = present(owner, parse(fileId))
+        publications.addressOf(file)?.let { return FileItem.of(file, it) }
+        val prepared = publications.prepare(file)
+        val address =
+            try {
+                unitOfWork.run { outbox ->
+                    // Removed while the copy was made: nothing to publish.
+                    present(owner, file.id)
+                    publications.publish(prepared, outbox)
+                }
+            } catch (taken: UniqueViolationException) {
+                // Two requests for the same file at once: the address that the first one made is the file's.
+                publications.discard(prepared)
+                publications.addressOf(file) ?: throw taken
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: Exception,
+            ) {
+                publications.discard(prepared)
+                throw failure
+            }
+        return FileItem.of(file, address)
+    }
+
+    /** Takes the published copy back; nothing happens for a file that is not published. */
+    public fun unpublish(
+        owner: FileOwner,
+        fileId: String,
+        response: HttpServletResponse,
+    ) {
+        val file = present(owner, parse(fileId))
+        unitOfWork.run { outbox -> publications.end(listOf(file), outbox) }
+        response.status = HttpServletResponse.SC_NO_CONTENT
+    }
+
     /** Removes a file of [owner]; `404` when the record has no such file. */
     public fun remove(
         owner: FileOwner,
@@ -198,6 +259,11 @@ public class RecordFilesApi(
         if (!unitOfWork.run { outbox -> files.remove(owner, id, outbox) }) throw NotFoundException()
         response.status = HttpServletResponse.SC_NO_CONTENT
     }
+
+    private fun present(
+        owner: FileOwner,
+        fileId: UUID,
+    ) = files.find(owner, fileId) ?: throw NotFoundException()
 
     private fun parse(id: String): UUID = runCatching { UUID.fromString(id) }.getOrNull() ?: throw NotFoundException()
 

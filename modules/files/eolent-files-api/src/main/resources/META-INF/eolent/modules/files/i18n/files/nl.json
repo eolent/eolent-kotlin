@@ -6,5 +6,9 @@
   "Files.Upload.ContentMismatch.Title": "De inhoud komt niet overeen met het type van het bestand",
   "Files.Upload.Empty.Detail": "Het bestand heeft geen inhoud.",
   "Files.Upload.TypeNotAllowed.Detail": "Dit bestandstype is niet toegestaan.",
-  "Files.Upload.ContentMismatch.Detail": "De inhoud van het bestand is niet wat de extensie aangeeft."
+  "Files.Upload.ContentMismatch.Detail": "De inhoud van het bestand is niet wat de extensie aangeeft.",
+  "Files.Public.NotAnImage.Title": "Dit is geen afbeelding die gepubliceerd kan worden",
+  "Files.Public.NotAnImage.Detail": "Alleen een JPEG- of PNG-afbeelding kan gepubliceerd worden.",
+  "Files.Public.ImageTooLarge.Title": "De afbeelding is te groot",
+  "Files.Public.ImageTooLarge.Detail": "De afbeelding heeft te veel pixels om gepubliceerd te worden."
 }

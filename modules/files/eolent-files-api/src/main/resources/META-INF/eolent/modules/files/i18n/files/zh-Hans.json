@@ -6,5 +6,9 @@
   "Files.Upload.ContentMismatch.Title": "内容与文件类型不符",
   "Files.Upload.Empty.Detail": "该文件没有内容。",
   "Files.Upload.TypeNotAllowed.Detail": "不允许此类型的文件。",
-  "Files.Upload.ContentMismatch.Detail": "文件内容与其扩展名所示不符。"
+  "Files.Upload.ContentMismatch.Detail": "文件内容与其扩展名所示不符。",
+  "Files.Public.NotAnImage.Title": "这不是可以发布的图片",
+  "Files.Public.NotAnImage.Detail": "只能发布 JPEG 或 PNG 图片。",
+  "Files.Public.ImageTooLarge.Title": "图片过大",
+  "Files.Public.ImageTooLarge.Detail": "图片的像素过多,无法发布。"
 }

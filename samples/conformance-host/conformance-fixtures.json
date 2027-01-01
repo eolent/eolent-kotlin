@@ -115,6 +115,7 @@
       "softDelete",
       "import",
       "moduleForbidden",
+      "publicImages",
       "contentLanguages",
       "lines",
       "history"
@@ -321,6 +322,14 @@
       "importer": {
         "tokenEnv": "EOLENT_TOKEN_IM_IMPORTER"
       }
+    }
+  },
+  "publicImages": {
+    "collectionPath": "/api/v1/notes",
+    "createBody": { "title": "conformance note with a picture" },
+    "maxSide": 32,
+    "principals": {
+      "noPublish": { "tokenEnv": "EOLENT_TOKEN_SD_PLAIN" }
     }
   },
   "lines": {

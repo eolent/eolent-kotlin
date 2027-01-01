@@ -120,6 +120,20 @@ class ConformanceIntegrations {
             }
         }
 
+    /** The longest side of a published picture, the `maxSide` of the fixtures' "public images". */
+    @Bean
+    fun conformancePublicImageSide(
+        settings: Settings,
+        @Value("\${EOLENT_FILES_PUBLIC_MAX_SIDE:32}") side: String,
+        @Value("\${eolent.openapi.export:}") export: String,
+    ): InitializingBean =
+        InitializingBean {
+            val pixels = side.toLongOrNull()
+            if (pixels != null && export.isBlank()) {
+                settings.set("Files.Public.MaxSide", SettingLevel.GLOBAL, ManifestValue.Integer(pixels))
+            }
+        }
+
     private companion object {
         val JSON: JsonMapper = JsonMapper.builder().build()
         const val SLOW_STEPS = 25

@@ -6,5 +6,9 @@
   "Files.Upload.ContentMismatch.Title": "Il contenuto non corrisponde al tipo del file",
   "Files.Upload.Empty.Detail": "Il file non ha contenuto.",
   "Files.Upload.TypeNotAllowed.Detail": "Questo tipo di file non è consentito.",
-  "Files.Upload.ContentMismatch.Detail": "Il contenuto del file non è quello indicato dalla sua estensione."
+  "Files.Upload.ContentMismatch.Detail": "Il contenuto del file non è quello indicato dalla sua estensione.",
+  "Files.Public.NotAnImage.Title": "Non è un’immagine che si può pubblicare",
+  "Files.Public.NotAnImage.Detail": "Si può pubblicare solo un’immagine JPEG o PNG.",
+  "Files.Public.ImageTooLarge.Title": "L’immagine è troppo grande",
+  "Files.Public.ImageTooLarge.Detail": "L’immagine ha troppi pixel per essere pubblicata."
 }
