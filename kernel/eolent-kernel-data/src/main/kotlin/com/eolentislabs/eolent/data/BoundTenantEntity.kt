@@ -82,6 +82,7 @@ public class BoundTenantGuard(
         if (module == null || provider.getObject().boundTenant(module) != tenant) {
             throw PlatformException(PlatformErrors.FORBIDDEN)
         }
+        ImportedWrites.mark()
     }
 }
 

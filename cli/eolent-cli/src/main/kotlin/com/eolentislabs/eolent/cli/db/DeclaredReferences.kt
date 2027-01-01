@@ -31,7 +31,7 @@ internal object DeclaredReferences {
     fun settle(
         report: ImportReport,
         input: PlanInput,
-    ) {
+    ): Set<Pair<String, String>> {
         val context = Context(report, input)
         report.tables.filter { it.decision == ImportReport.IMPORT }.forEach { table ->
             val found = input.schema.tables.first { it.name == table.table }
@@ -40,6 +40,7 @@ internal object DeclaredReferences {
         report.entities
             .filter { it.displayField != null && it.displayField in context.removed }
             .forEach { it.displayField = ImportPlanner.displayField(report, it) }
+        return context.unheld
     }
 
     private class Context(
@@ -49,6 +50,9 @@ internal object DeclaredReferences {
         private val schema = input.schema
         private val covered = report.usable().flatMap { it.allTables() }.toSet()
         val removed = mutableSetOf<String>()
+
+        /** The columns that are left out because no entity covers the table they refer to: table and property. */
+        val unheld = mutableSetOf<Pair<String, String>>()
 
         // What a reference to a table would say; null when nothing can refer to it.
         private fun to(name: String): ReportReference? {
@@ -109,6 +113,7 @@ internal object DeclaredReferences {
                 it.rowsWithoutTarget = schema.missingTargets[MissingTarget(table.name, column.column, it.table)]
             }
             column.references?.takeIf { column.use == "reference" && uncovered(it) }?.let {
+                column.property?.let { property -> unheld += table.name to property }
                 leaveOut(
                     column,
                     prefix,

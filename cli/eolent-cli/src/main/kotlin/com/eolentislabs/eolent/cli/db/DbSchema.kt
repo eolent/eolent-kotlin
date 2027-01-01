@@ -75,6 +75,10 @@ internal class DbTable(
     val primaryKey = mutableListOf<String>()
     val foreignKeys = mutableListOf<DbForeignKey>()
     val uniques = mutableListOf<DbUnique>()
+
+    /** The columns that lead an index of the whole table, the primary key's among them: no scan to sort or filter by them. */
+    val leadingColumns = mutableSetOf<String>()
+
     val checks = mutableListOf<DbCheck>()
     val triggers = mutableListOf<String>()
 

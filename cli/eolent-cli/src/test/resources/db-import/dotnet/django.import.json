@@ -44,7 +44,13 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "street"
+      "displayField": "street",
+      "sortBy": [
+        "street"
+      ],
+      "filterBy": [
+        "partyId"
+      ]
     },
     {
       "name": "Client",
@@ -71,7 +77,14 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "title"
+      "displayField": "title",
+      "sortBy": [
+        "title",
+        "createdAt"
+      ],
+      "filterBy": [
+        "partyType"
+      ]
     },
     {
       "name": "Vendor",
@@ -98,7 +111,14 @@
         "otherApplicationStoppedWriting": null
       },
       "delete": false,
-      "displayField": "title"
+      "displayField": "title",
+      "sortBy": [
+        "title",
+        "createdAt"
+      ],
+      "filterBy": [
+        "partyType"
+      ]
     },
     {
       "name": "Party",
@@ -114,6 +134,13 @@
       },
       "delete": false,
       "displayField": "title",
+      "sortBy": [
+        "title",
+        "createdAt"
+      ],
+      "filterBy": [
+        "partyType"
+      ],
       "note": "every row of the root, read-only, for references to the record itself"
     }
   ],
@@ -125,6 +152,9 @@
       "rows": 0,
       "rowsExact": true,
       "bytes": 8192,
+      "indexed": [
+        "id"
+      ],
       "columns": []
     },
     {
@@ -144,6 +174,9 @@
         "identifier": "add",
         "version": "xmin"
       },
+      "indexed": [
+        "id"
+      ],
       "columns": [
         {
           "column": "id",
@@ -202,6 +235,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_ptr_id"
+      ],
       "columns": [
         {
           "column": "party_ptr_id",
@@ -251,6 +287,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_id_id"
+      ],
       "columns": [
         {
           "column": "party_id_id",
@@ -286,6 +325,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_id_id"
+      ],
       "columns": [
         {
           "column": "party_id_id",
@@ -328,6 +370,9 @@
         "version": "xmin"
       },
       "rowsWithoutPart": 0,
+      "indexed": [
+        "id"
+      ],
       "columns": [
         {
           "column": "id",
@@ -434,6 +479,9 @@
         "identifier": "none",
         "version": "xmin"
       },
+      "indexed": [
+        "party_ptr_id"
+      ],
       "columns": [
         {
           "column": "party_ptr_id",
@@ -464,6 +512,9 @@
       "rows": 0,
       "rowsExact": true,
       "bytes": 8192,
+      "indexed": [
+        "id"
+      ],
       "columns": []
     },
     {
@@ -473,6 +524,9 @@
       "rows": 0,
       "rowsExact": true,
       "bytes": 16384,
+      "indexed": [
+        "id"
+      ],
       "columns": []
     },
     {
@@ -482,6 +536,9 @@
       "rows": 0,
       "rowsExact": true,
       "bytes": 16384,
+      "indexed": [
+        "session_key"
+      ],
       "columns": []
     }
   ],
@@ -504,7 +561,8 @@
     ]
   },
   "grants": [
-    "CREATE SCHEMA eolent AUTHORIZATION eolent_app;",
+    "CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;",
+    "ALTER ROLE eolent_app SET search_path = eolent;",
     "GRANT USAGE ON SCHEMA \"public\" TO eolent_app;",
     "GRANT SELECT ON \"public\".\"directory_address\" TO eolent_app;",
     "GRANT SELECT ON \"public\".\"directory_client\" TO eolent_app;",

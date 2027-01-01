@@ -98,13 +98,13 @@ jobs:
     # afterwards (no command line may be left), and on Linux eolent migrations apply, whose ./gradlew runs on JDK 25 too.
     runs-on: ${{ matrix.os }}
     # The macOS runner is often cancelled by the hosted pool (about half of the recent runs), which says nothing about the
-    # launcher: the leg still runs and shows its result, but it does not decide whether the commit is green. Linux and
-    # Windows do.
+    # launcher, and a pull request should not wait for it: the macOS leg runs on pushes to main only. There it shows its
+    # result but does not decide whether the commit is green. Linux and Windows do, on pull requests too.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     defaults:
       run:
         shell: bash
