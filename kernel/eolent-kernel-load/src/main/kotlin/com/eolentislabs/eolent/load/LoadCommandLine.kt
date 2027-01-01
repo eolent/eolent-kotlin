@@ -326,7 +326,7 @@ public object LoadCommandLine {
                     ),
                 )
             val noChecks = mapping.checks.isEmpty()
-            val uncompared = mapping.entities.map { it.target }.distinct() - mapping.checks.map { it.entity }.toSet()
+            val uncompared = mapping.entries.map { it.target }.distinct() - mapping.checks.map { it.entity }.toSet()
             // The whole report is in the files; the answer says the verdict and the numbers.
             val result =
                 linkedMapOf(

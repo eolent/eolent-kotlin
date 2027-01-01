@@ -544,7 +544,10 @@ private fun readChecked(
 ) {
     try {
         snapshot.read(read, row)
-    } catch (failed: LoadFailedException) {
+    } catch (
+        // Its message and its trace are kept, and it has no cause: a database's message can repeat values.
+        @Suppress("SwallowedException") failed: LoadFailedException,
+    ) {
         throw LoadFailedException(
             "The check \"${check.id}\", which reads the table \"${check.table}\" (not the query of an entry): ${failed.message}",
         ).also { it.trace = failed.trace }
