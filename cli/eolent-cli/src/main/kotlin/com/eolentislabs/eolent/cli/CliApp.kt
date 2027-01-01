@@ -68,10 +68,11 @@ class CliApp internal constructor(
         workingDirectory: Path,
     ): Report =
         when (words) {
-            "import add" -> ImportAdd(args, workingDirectory).run()
+            "import add" -> ImportAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "action add" -> ActionAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "job add" -> JobAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()
+            "history add" -> HistoryAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
 
@@ -116,6 +117,10 @@ class CliApp internal constructor(
 
             words == "entity soft-delete" -> {
                 SoftDeleteAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
+            }
+
+            words == "entity add" && (args.option("lines-of") != null || args.flag("lines-of")) -> {
+                LinesAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
             words == "entity add" -> {
@@ -267,7 +272,7 @@ class CliApp internal constructor(
     }
 
     companion object {
-        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add", "import add")
+        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add", "history add", "import add")
 
         private const val USAGE_ERROR = "usage"
 
@@ -299,7 +304,8 @@ class CliApp internal constructor(
               module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--number <Field>] [--ui] [--owned person|department] [--import|--no-import] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--number <Field>] [--ui] [--owned person|department] [--history] [--import|--no-import] [operations]
+              entity add <Line> --module <Module> --lines-of <Record> [--total name=a*b] [--plural <Plural>] [--field <field>]... [--ui]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:sortable|:filterable|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
@@ -321,6 +327,11 @@ class CliApp internal constructor(
                          and sortOrder (no --field), its list sorts by sortOrder, a reference to it is a select of all
                          its rows, and --row Code[=Name] (repeatable, in order) are the starting rows every new tenant
                          gets. A status the code relies on is a field of values instead.
+                         --lines-of makes the entity the lines of an entity of the same module (hub spec/lines.md): saved,
+                         read and deleted only with their record, with a preview and a list of their own. --total
+                         total=quantity*unitPrice adds an amount to each line and its sum to the record. With --ui the
+                         record's screens are written with its lines when it has no page yet; else the report says which
+                         files to delete first.
                          Operations: --delete adds DELETE (If-Match) with the <Module>.<Plural>.Delete permission, or the
                          one --delete-permission <Word> names (Moderate: <Module>.<Plural>.Moderate). The delete keeps the
                          row, hidden: it can be restored (POST .../actions/restore, Restore permission) or removed for good
@@ -351,6 +362,13 @@ class CliApp internal constructor(
                          client names the department, `departmentId`). Two permissions are added, <Module>.<Plural>.ReadAll
                          and .WriteAll, that lift the rule (the tenant administrator holds both); a row that is not visible is
                          a 404. Not for a lookup; --owned department needs the native create (the client names the department).
+
+              history add <Module> <Entity>
+                         A history on every record of an entity that exists (hub spec/history.md): GET
+                         /api/v1/<plural>/{id}/history says who changed the record and when, newest first, with the old and new
+                         values, from the audit log. It takes <Module>.<Plural>.ReadHistory and .Read. Writes the operation and
+                         its test, the permission and "history": true in the manifest and in the definition for the web
+                         project. entity add --history does the same for a new entity.
 
               import add <Module> --entity <Entity>
                          The import of an entity that exists, also one changed by hand (hub spec/import.md):
@@ -504,6 +522,7 @@ internal data class Args(
                 "--no-run-permission",
                 "--queue",
                 "--attachments",
+                "--history",
                 "--confirm-migrations",
                 "--no-wait",
                 "--include-large",
@@ -551,6 +570,8 @@ internal data class Args(
                 "--app",
                 "--set",
                 "--secret",
+                "--lines-of",
+                "--total",
                 "--timeout",
                 "--source",
             )

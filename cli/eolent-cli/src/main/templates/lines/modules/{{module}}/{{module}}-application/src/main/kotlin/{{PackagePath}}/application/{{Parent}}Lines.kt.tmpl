@@ -1,0 +1,269 @@
+package {{Package}}.application
+
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.lines.RecordLine
+import com.eolentislabs.eolent.kernel.lines.RecordLines
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import {{Package}}.domain.{{Line}}
+import {{Package}}.domain.{{Parent}}
+{{#Total}}import {{Package}}.domain.{{Parent}}Totals
+{{/Total}}import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
+import java.util.UUID
+
+/**
+ * The use cases of a {{parentWords}} with its lines (hub spec/lines.md): one request names everything that is wrong with
+ * the {{parentWords}} and with its lines, and both are saved by one unit of work, the {{parentWords}}'s.
+ */
+class {{Parent}}Lines(
+    private val {{parents}}: {{Parents}},
+    private val records: {{Parent}}Store,
+    private val store: {{Line}}Store,
+    private val unitOfWork: UnitOfWork,
+    private val audit: AuditTrail,
+    private val ids: IdGenerator,
+{{#Soft}}    /** Whether a deleted {{parentWords}} is kept (and its lines with it): false when the retention is zero days. */
+    private val keepsDeleted: () -> Boolean,
+{{/Soft}}) {
+    /** The lines of a {{parentWords}} the caller has read, in their order. */
+    fun of({{parent}}Id: UUID): List<{{Line}}> = unitOfWork.run { store.of({{parent}}Id) }
+
+    /** Creates a {{parentWords}} with its lines. [errors] holds what reading the body found; what the rules find is added. */
+    fun create(
+        body: Map<String, Any?>,
+        sent: List<Map<String, Any?>?>?,
+        errors: MutableList<ValidationItem>,
+    ): Pair<{{Parent}}, List<{{Line}}>> {
+        val set =
+            unitOfWork.run {
+                {{parents}}.createProblems(body, errors)
+                read(emptyList(), sent.orEmpty(), errors)
+            }
+        if (errors.isNotEmpty()) throw ValidationException(errors)
+        var saved = emptyList<{{Line}}>()
+        val created =
+            {{parents}}.create(body) { record, outbox ->
+                saved = set.map { it.copy({{parent}}Id = record.id) }
+                save(record, emptyList(), saved, outbox)
+            }
+        return created to saved
+    }
+
+    /**
+     * Changes a {{parentWords}} and, when the request has lines, makes them its whole set; without them they are not
+     * touched. [ifMatch] checks the version the caller read before anything changes.
+     */
+    fun update(
+        id: String,
+        patch: Map<String, Any?>,
+        sent: List<Map<String, Any?>?>?,
+        errors: MutableList<ValidationItem>,
+        ifMatch: ({{Parent}}) -> Unit,
+    ): Pair<{{Parent}}, List<{{Line}}>> {
+        var existing = emptyList<{{Line}}>()
+        var saved: List<{{Line}}>? = null
+        val changed =
+            {{parents}}.update(
+                id,
+                patch,
+                checked = { before ->
+                    {{parents}}.patchProblems(before, patch, errors)
+                    existing = store.of(before.id)
+                    saved = sent?.let { read(existing, it, errors).map { line -> line.copy({{parent}}Id = before.id) } }
+                    if (errors.isNotEmpty()) throw ValidationException(errors)
+                },
+                save = { after, outbox -> saved?.let { save(after, existing, it, outbox) } ?: after },
+                ifMatch = ifMatch,
+            )
+        return changed to (saved ?: existing)
+    }
+
+{{#Delete}}    /** Deletes a {{parentWords}}; lines that go for good with it are recorded in the audit log. */
+    fun delete(
+        id: String,
+        ifMatch: ({{Parent}}) -> Unit,
+    ) {
+        {{parents}}.delete(
+            id,
+            removed = { before, outbox ->
+{{DeleteAudit}}            },
+            ifMatch = ifMatch,
+        )
+    }
+
+{{/Delete}}{{#Total}}    /** What a save of these lines would compute, from the same function; nothing is written. A named record that the caller does not see is not found. */
+    fun preview(
+        body: Map<String, Any?>,
+        sent: List<Map<String, Any?>?>,
+        errors: MutableList<ValidationItem>,
+    ): {{Parent}}Totals.Amounts {
+        check(body, sent, errors)
+        return {{Parent}}Totals.of(sent.map { values(it.orEmpty()) })
+    }
+
+{{/Total}}{{^Total}}    /** Checks what a save of these lines would refuse to read; nothing is written. Returns how many lines there are. */
+    fun preview(
+        body: Map<String, Any?>,
+        sent: List<Map<String, Any?>?>,
+        errors: MutableList<ValidationItem>,
+    ): Int {
+        check(body, sent, errors)
+        return sent.size
+    }
+
+{{/Total}}    /** A page of [query] (one more than its limit, so the caller knows whether another page follows), and the total. */
+    fun list(
+        query: {{Line}}Query,
+        includeTotal: Boolean,
+    ): Pair<List<{{Line}}>, Long?> =
+        unitOfWork.run {
+            store.list(query.copy(limit = query.limit + 1)) to (if (includeTotal) store.count(query) else null)
+        }
+
+    // Unfinished input is not an error of a preview; what cannot be read is. A named record must be one the caller sees.
+    private fun check(
+        body: Map<String, Any?>,
+        sent: List<Map<String, Any?>?>,
+        errors: MutableList<ValidationItem>,
+    ) {
+        unitOfWork.run {
+            val found = mutableListOf<ValidationItem>()
+            {{parents}}.createProblems(body, found)
+            sent.forEachIndexed { index, line -> line?.let { parse(index, it, null, found) } }
+            errors += found.filter { it.code != PlatformErrors.Items.REQUIRED }
+        }
+        if (errors.isNotEmpty()) throw ValidationException(errors)
+        body["id"]?.let { {{parents}}.get(it.toString()) }
+    }
+
+    // The lines of the request as they will be saved: matched with the lines of the record, each read whole.
+    private fun read(
+        existing: List<{{Line}}>,
+        sent: List<Map<String, Any?>?>,
+        errors: MutableList<ValidationItem>,
+    ): List<{{Line}}> {
+        val inputs = sent.mapIndexed { index, source -> source?.let { input(index, it, errors) } }
+        val set = RecordLines.match(existing.map(::Existing), inputs, { it.id }, errors)
+        val byIndex = set.sent.associateBy { it.index }
+        return sent.mapIndexedNotNull { index, source ->
+            source?.let { parse(index, it, byIndex[index]?.line?.line, errors) }
+        }
+    }
+
+    private fun input(
+        index: Int,
+        source: Map<String, Any?>,
+        errors: MutableList<ValidationItem>,
+    ): Input {
+        val id = source["id"]
+        if (id != null && id !is String) {
+            errors += ValidationItem(PlatformErrors.Items.INVALID, ProblemLocation.Pointer(RecordLines.pointerOf(index, "id")))
+        }
+        return Input(id as? String)
+    }
+
+    // One line, or null when something of it is wrong: every wrong value of it has its item.
+    private fun parse(
+        index: Int,
+        line: Map<String, Any?>,
+        before: {{Line}}?,
+        errors: MutableList<ValidationItem>,
+    ): {{Line}}? {
+        val found = errors.size
+{{FieldReads}}
+{{#Total}}        val computed = {{Parent}}Totals.of(listOf(values(line))).amounts.single()
+        if (errors.size == found && computed == null) {
+            errors += ValidationItem(PlatformErrors.Items.OUT_OF_RANGE, ProblemLocation.Pointer(RecordLines.pointerOf(index)))
+        }
+{{/Total}}        if (errors.size != found) return null
+        return {{Line}}(
+            id = before?.id ?: ids.next(),
+            {{parent}}Id = before?.{{parent}}Id ?: UUID(0, 0),
+            position = index,
+{{FieldArguments}}
+{{#Total}}            amount = computed!!,
+{{/Total}}        )
+    }
+
+    // What reading one field refuses is reported at its place among the lines.
+    private fun <T> field(
+        index: Int,
+        errors: MutableList<ValidationItem>,
+        read: () -> T,
+    ): T? =
+        try {
+            read()
+        } catch (refused: ValidationException) {
+            refused.items.forEach { item ->
+                val pointer = (item.location as? ProblemLocation.Pointer)?.pointer.orEmpty()
+                errors += item.copy(location = ProblemLocation.Pointer(RecordLines.pointerOf(index) + pointer))
+            }
+            null
+        }
+{{#Total}}
+    private fun values(line: Map<String, Any?>): {{Parent}}Totals.Values =
+        {{Parent}}Totals.Values(
+            runCatching { {{FirstRead}} }.getOrNull(),
+            runCatching { {{SecondRead}} }.getOrNull(),
+        )
+{{/Total}}
+    // The lines saved with their record, and the record as it is stored then.
+    private fun save(
+        record: {{Parent}},
+        before: List<{{Line}}>,
+        lines: List<{{Line}}>,
+        outbox: Outbox,
+    ): {{Parent}} {
+{{#Total}}        val {{total}} = lines.fold(java.math.BigDecimal.ZERO) { sum, line -> sum.add(line.amount) }
+        if ({{total}}.abs() >= java.math.BigDecimal("1000000000000000")) {
+            throw ValidationException(listOf(ValidationItem(PlatformErrors.Items.OUT_OF_RANGE, ProblemLocation.Pointer("/lines"))))
+        }
+        store.save(record.id, lines, {{total}})
+{{/Total}}{{^Total}}        store.save(record.id, lines)
+{{/Total}}        audit(record.id, before, lines, outbox)
+        return records.find(record.id) ?: record
+    }
+
+    private fun audit(
+        {{parent}}Id: UUID,
+        before: List<{{Line}}>,
+        after: List<{{Line}}>,
+        outbox: Outbox,
+    ) = audit.recordLines(
+        outbox,
+        MODULE,
+        ENTITY,
+        {{parent}}Id.toString(),
+        before.associate { it.id to shown(it) },
+        after.associate { it.id to shown(it) },
+    )
+
+    // The change set of an audit entry of a line: its values, without its place and its {{parentWords}}.
+    private fun shown({{line}}: {{Line}}): ObjectNode =
+        JsonNodeFactory.instance
+            .objectNode()
+{{AuditPuts}}
+
+    private class Input(
+        val id: String?,
+    )
+
+    private class Existing(
+        val line: {{Line}},
+    ) : RecordLine {
+        override val id: UUID get() = line.id
+        override val recordId: UUID get() = line.{{parent}}Id
+        override var position: Int = line.position
+    }
+
+    private companion object {
+        const val MODULE = "{{moduleName}}"
+        const val ENTITY = "{{Line}}"
+    }
+}

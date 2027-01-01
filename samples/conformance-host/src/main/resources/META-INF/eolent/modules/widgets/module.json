@@ -6,6 +6,10 @@
   "description": "The conformance sample's one tenant-scoped collection.",
   "dependencies": [
     {
+      "name": "localization",
+      "versionRange": ">=0.2.0-alpha.20"
+    },
+    {
       "name": "files",
       "versionRange": ">=0.2.0-alpha.11"
     }
@@ -51,7 +55,8 @@
   ],
   "entities": [
     {
-      "name": "Widget"
+      "name": "Widget",
+      "translatedProperties": ["name"]
     }
   ],
   "operations": [

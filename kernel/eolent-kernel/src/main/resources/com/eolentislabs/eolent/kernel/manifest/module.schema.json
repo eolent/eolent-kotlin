@@ -168,7 +168,11 @@
         },
         {
           "if": { "properties": { "linesOf": { "type": "string" } }, "required": ["linesOf"] },
-          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "recordAccess": false } }
+          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "history": { "const": false }, "recordAccess": false } }
+        },
+        {
+          "if": { "properties": { "history": { "const": true } }, "required": ["history"] },
+          "then": { "properties": { "auditing": { "const": true }, "tenancy": { "enum": ["tenantScoped", "boundTenant"] } } }
         }
       ],
       "additionalProperties": false,
@@ -187,6 +191,18 @@
         },
         "import": {
           "description": "Records can be created many at a time from rows, with a check that writes nothing (spec/import.md, ADR 0041). The module must declare the entity's Import permission; an implementation refuses a manifest without it (the schema cannot enforce it).",
+          "type": "boolean",
+          "default": false
+        },
+        "translatedProperties": {
+          "description": "Text properties of the entity that may also hold a text in other languages of the tenant (spec/content-languages.md, ADR 0054). Not a secret, a sensitive or a key property; the module depends on localization (the schema cannot enforce it).",
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" }
+        },
+        "history": {
+          "description": "A person who may read a record sees its history: GET .../{id}/history (spec/history.md, ADR 0047). The entity is audited tenant data with a read by id, and the module must declare its ReadHistory permission; an implementation refuses a manifest without it (the schema cannot enforce it). Implementations that do not support it must refuse to load a manifest that sets it.",
           "type": "boolean",
           "default": false
         },

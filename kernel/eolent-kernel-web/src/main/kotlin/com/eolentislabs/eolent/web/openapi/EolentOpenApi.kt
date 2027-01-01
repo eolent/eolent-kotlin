@@ -1,12 +1,16 @@
 package com.eolentislabs.eolent.web.openapi
 
 import com.eolentislabs.eolent.kernel.tenancy.Tenancy
+import com.eolentislabs.eolent.web.api.ContentLanguageParameter
+import com.eolentislabs.eolent.web.api.EolentContentLanguage
 import com.eolentislabs.eolent.web.api.EolentImported
 import com.eolentislabs.eolent.web.api.EolentList
+import com.eolentislabs.eolent.web.api.HistoryQuery
 import com.eolentislabs.eolent.web.api.IdempotencyFilter
 import com.eolentislabs.eolent.web.api.ListFilter
 import com.eolentislabs.eolent.web.api.ListFilterType
 import com.eolentislabs.eolent.web.api.ListQueryParser
+import com.eolentislabs.eolent.web.api.RecordHistoryEndpoints
 import com.eolentislabs.eolent.web.security.OperationRegistry
 import com.eolentislabs.eolent.web.security.OperationRequirements
 import io.swagger.v3.oas.models.Components
@@ -70,8 +74,15 @@ public class EolentOperationCustomizer(
         headers(operation, requirements)
         if (handlerMethod.hasMethodAnnotation(EolentImported::class.java)) operation.addExtension("x-eolent-imported", true)
         handlerMethod.getMethodAnnotation(EolentList::class.java)?.let { list(operation, it) }
+        val translated = handlerMethod.getMethodAnnotation(EolentList::class.java)?.translated == true
+        if (translated || handlerMethod.hasMethodAnnotation(EolentContentLanguage::class.java)) {
+            query(operation, ContentLanguageParameter.NAME, StringSchema(), "A content language to answer in, as `localized`")
+        }
+        val history = handlerMethod.methodParameters.any { it.parameterType == HistoryQuery::class.java }
+        if (history) history(operation)
         json(operation)
-        problems(operation, requirements, input || handlerMethod.hasMethodAnnotation(EolentList::class.java), pathParameter)
+        val query = history || handlerMethod.hasMethodAnnotation(EolentList::class.java)
+        problems(operation, requirements, input || query, pathParameter)
         return operation
     }
 
@@ -113,6 +124,14 @@ public class EolentOperationCustomizer(
                     .schema(StringSchema()),
             )
         }
+    }
+
+    // A history has one order: the newest first, and only limit and cursor (hub spec/history.md section 3).
+    private fun history(operation: Operation) {
+        val limit = IntegerSchema().minimum(1.toBigDecimal()).maximum(ListQueryParser.MAX_LIMIT.toBigDecimal())
+        limit.setDefault(RecordHistoryEndpoints.DEFAULT_LIMIT)
+        query(operation, "limit", limit)
+        query(operation, "cursor", StringSchema())
     }
 
     private fun list(

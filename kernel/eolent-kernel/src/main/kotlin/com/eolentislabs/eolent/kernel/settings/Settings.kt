@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.kernel.settings
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.localization.ContentLanguages
 import com.eolentislabs.eolent.kernel.manifest.ManifestSetting
 import com.eolentislabs.eolent.kernel.manifest.ManifestValue
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
@@ -77,6 +78,13 @@ public class Settings(
     /** Encrypts and decrypts secret settings; without it a secret can be neither written nor read. */
     private val secrets: SecretProtector? = null,
 ) {
+    /**
+     * Called after a value was written or removed, with the action that drops it from the cache once more. A write inside
+     * a transaction is not visible to other readers until the commit, so one of them can cache the old value again in
+     * between: the data layer runs the action after the transaction.
+     */
+    public var afterWrite: (again: () -> Unit) -> Unit = {}
+
     private val declared: Map<String, ManifestSetting> = modules.manifests.flatMap { it.settings }.associateBy { it.name }
 
     /** True when an installed module declares the setting [name]. */
@@ -150,12 +158,15 @@ public class Settings(
         val setting = find(name)
         val who = context ?: current()
         checkLevel(setting, level, who)
+        if (name == ContentLanguages.SETTING && value is ManifestValue.Text && ContentLanguages.parse(value.value) == null) {
+            throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Pointer("/value"))
+        }
         val json =
             encode(setting, value)
                 ?: throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Pointer("/value"))
         val key = key(setting, level, who)
         store.set(key, json)
-        cache.invalidate(key)
+        forget(key)
     }
 
     /** Removes the value at [level], so the next level or the default applies again. The caller authorizes first, as for [set]. */
@@ -169,7 +180,7 @@ public class Settings(
         checkLevel(setting, level, who)
         val key = key(setting, level, who)
         store.remove(key)
-        cache.invalidate(key)
+        forget(key)
     }
 
     /**
@@ -224,6 +235,11 @@ public class Settings(
 
     /** The names of the declared secret settings. */
     public val secretNames: List<String> get() = declared.values.filter { it.valueType == ManifestSetting.ValueType.SECRET }.map { it.name }
+
+    private fun forget(key: SettingKey) {
+        cache.invalidate(key)
+        afterWrite { cache.invalidate(key) }
+    }
 
     private fun decode(
         setting: ManifestSetting,

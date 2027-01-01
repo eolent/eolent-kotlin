@@ -3,5 +3,7 @@ com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 com.eolentislabs.eolent.data.EolentSoftDeleteAutoConfiguration
 com.eolentislabs.eolent.data.EolentTenantSeedsAutoConfiguration
 com.eolentislabs.eolent.data.EolentSettingsAutoConfiguration
+com.eolentislabs.eolent.data.EolentTranslationsAutoConfiguration
 com.eolentislabs.eolent.data.EolentMailFallbackAutoConfiguration
+com.eolentislabs.eolent.data.EolentRecordLinesAutoConfiguration
 com.eolentislabs.eolent.data.EolentBoundTenantAutoConfiguration

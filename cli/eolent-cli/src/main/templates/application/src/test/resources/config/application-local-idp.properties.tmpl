@@ -1,0 +1,9 @@
+# Tests only. A test gets its database from its own @DynamicPropertySource ({{Name}}ApplicationTest.database). A test that
+# gives none must not reach a database that happens to run on this machine, so this address cannot be resolved: such a
+# test stops with "no-test-database-given.invalid" in its error. Keep these files, one per profile that names a database.
+{{#PostgreSql}}
+spring.datasource.url=jdbc:postgresql://no-test-database-given.invalid/{{name}}
+{{/PostgreSql}}
+{{#MySql}}
+spring.datasource.url=jdbc:mysql://no-test-database-given.invalid/{{name}}
+{{/MySql}}
