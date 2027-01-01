@@ -7,8 +7,10 @@ import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.exists
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -74,6 +76,7 @@ class PostgreSqlDbImportTest {
 
         import(shop, "--schema", "shop")
         assertAsNet("shop")
+        assertScriptsAsNet("shop")
         val first = run.read()
         import(shop, "--schema", "shop")
 
@@ -85,10 +88,42 @@ class PostgreSqlDbImportTest {
     }
 
     @Test
+    fun `for a load nothing about adopting the tables is asked or written`() {
+        val shop = shop()
+        import(shop, "--schema", "shop", "--for-load")
+        assertFalse(run.path("Shop.adopt.postgresql.sql").exists())
+        assertFalse(run.path("Shop.rollback.postgresql.sql").exists())
+        import(shop, "--schema", "shop")
+        val adopted = run.read()
+
+        import(shop, "--schema", "shop", "--for-load")
+
+        // The answers live in the JSON file, which is the same.
+        assertEquals(adopted, run.read())
+        val md = run.read("Shop.import.md")
+        assertTrue("Written by `eolent db import --for-load`" in md, md)
+        listOf(
+            "## Entities",
+            "## Left out",
+            "## Space",
+            "## Grants",
+            "## Risks",
+            "compatibility.",
+            "Identifier:",
+            "required without",
+        ).forEach {
+            assertFalse(it in md, it)
+        }
+        assertTrue("## Tables" in md && md.endsWith("|\n") && !md.endsWith("\n\n"), md)
+        assertTrue("then `eolent load add`" in run.output, run.output)
+    }
+
+    @Test
     fun `a Django schema gives the report of the NET tool`() {
         import(database("dotnet/DjangoShape.postgresql.sql"))
 
         assertAsNet("django")
+        assertScriptsAsNet("django")
     }
 
     @Test
@@ -96,6 +131,7 @@ class PostgreSqlDbImportTest {
         import(database("edge.postgresql.sql"), "--schema", "Odd Schema")
 
         assertAsNet("edge")
+        assertScriptsAsNet("edge")
     }
 
     @Test
@@ -132,6 +168,15 @@ class PostgreSqlDbImportTest {
         run.put("Shop.import.json", resource("declared.input.json"))
         import(shop)
         assertAsNet("declared")
+    }
+
+    private fun assertScriptsAsNet(name: String) {
+        listOf("adopt", "rollback").forEach {
+            // The expected scripts are of PostgreSQL 18; an older one has no uuidv7.
+            val net = resource("dotnet/$name.$it.sql")
+            val expected = if (TestDatabase.image.startsWith("postgres:17")) net.replace("uuidv7()", "gen_random_uuid()") else net
+            assertEquals(comparable(expected), comparable(run.read("Shop.$it.postgresql.sql")))
+        }
     }
 
     @Test
@@ -278,6 +323,29 @@ class PostgreSqlDbImportTest {
     }
 
     @Test
+    fun `a description may name a table with its module, and another module's entry is passed over`() {
+        val shop = shop()
+        // Catalog's entries name a table that both have and one that this schema does not have; the plain entry of
+        // categories gives way to Shop's.
+        folder.resolve("describe.json").toFile().writeText(
+            """{"tables": {"Shop.categories": {"entity": "Kind"}, "categories": {"entity": "Plain"},
+               "Catalog.categories": {"entity": "Nothing"}, "Catalog.no_such_table": {"entity": "Nothing"}}}""",
+        )
+
+        assertEquals(0, run.run(shop, "--module", "Catalog", "--schema", "shop", "--tables", "products"), run.output)
+        import(shop, "--schema", "shop", "--tables", "categories", "--describe", "describe.json")
+
+        val report = folder.resolve("import/Shop.import.json").toFile().readText()
+        assertContains(report, "\"Kind\"")
+        assertFalse("\"Nothing\"" in report, report)
+        assertFalse("\"Plain\"" in report, report)
+
+        folder.resolve("describe.json").toFile().writeText("""{"tables": {"Shpo.categories": {}}}""")
+        assertEquals(1, run.run(shop, "--module", "Shop", "--schema", "shop", "--describe", "describe.json"), run.output)
+        assertContains(run.output, "no import/Shpo.import.json")
+    }
+
+    @Test
     fun `a table described as a part stays with an entity`() {
         val shop = shop()
         listOf(listOf("party_persons"), listOf("party_companies", "party_persons")).forEach { parts ->
@@ -363,6 +431,38 @@ class PostgreSqlDbImportTest {
             assertEquals(edited, run.read())
             run.put("Shop.import.json", first)
         }
+    }
+
+    @Test
+    fun `only a B-tree index over every row makes a column one that a list can be ordered by`() {
+        val shop = shop()
+        sql(
+            shop,
+            "CREATE INDEX products_name_hash ON shop.products USING hash (name)",
+            "CREATE INDEX products_added_brin ON shop.products USING brin (added_on)",
+        )
+
+        import(shop, "--schema", "shop")
+        val before =
+            run
+                .report()
+                .table("products")!!
+                .indexed
+                .orEmpty()
+
+        assertTrue("name" !in before && "added_on" !in before, before.toString())
+
+        sql(shop, "CREATE INDEX products_name_btree ON shop.products (name)")
+        import(shop)
+
+        assertTrue(
+            "name" in
+                run
+                    .report()
+                    .table("products")!!
+                    .indexed
+                    .orEmpty(),
+        )
     }
 
     @Test

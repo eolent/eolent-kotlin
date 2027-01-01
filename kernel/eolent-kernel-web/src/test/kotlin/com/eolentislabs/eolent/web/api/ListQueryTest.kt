@@ -3,9 +3,12 @@ package com.eolentislabs.eolent.web.api
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.persistence.ValueFilter
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
@@ -56,6 +59,64 @@ class ListQueryTest {
         assertEquals(50, request.limit)
         assertEquals(listOf(ListSort("createdAt", true)), request.sort)
         assertEquals(false, request.includeTotal)
+    }
+
+    @Suppress("unused")
+    @EolentList(
+        filters = [
+            ListFilter("seats", ListFilterType.WHOLE_NUMBER, range = true),
+            ListFilter("price", ListFilterType.NUMBER, range = true),
+            ListFilter("due", ListFilterType.DATE, range = true),
+        ],
+        sortable = ["createdAt"],
+        defaultSort = "-createdAt",
+        searchable = true,
+    )
+    fun typed() = Unit
+
+    @Test
+    fun `a filter is read as the values and bounds of its type`() {
+        val typed = javaClass.getMethod("typed").getAnnotation(EolentList::class.java)
+        val request =
+            parse(
+                "filter[seats]" to "1,-2",
+                "filter[price][gte]" to "10.50",
+                "filter[price][lt]" to "20",
+                "filter[due]" to "2026-12-01",
+                list = typed,
+            )
+        assertEquals(ValueFilter(listOf(1, -2)), request.valueFilter<Int>("seats"))
+        assertEquals(ValueFilter(gte = BigDecimal("10.50"), lt = BigDecimal("20")), request.valueFilter<BigDecimal>("price"))
+        assertEquals(ValueFilter(listOf(LocalDate.parse("2026-12-01"))), request.valueFilter<LocalDate>("due"))
+        assertEquals(null, parse(list = typed).valueFilter<Int>("seats"))
+        for (bad in listOf("filter[seats]" to "3000000000", "filter[price]" to "1e3", "filter[due]" to "1.12.2026")) {
+            assertEquals(listOf(PlatformErrors.Items.INVALID to parameter(bad.first)), problems(bad, list = typed), bad.second)
+        }
+    }
+
+    @Test
+    fun `a position too long for a cursor is a 400 for sort, and 500 characters of any script fit`() {
+        val cursors = ListCursors(ListCursors.randomKey(), clock, Duration.ofHours(1))
+        val request = parse()
+        val tenant = UUID.randomUUID()
+        val id = UUID.randomUUID().toString()
+        listOf("\u00E9", "\u4E00", "\uD83D\uDE00").forEach { cursors.encode(listOf(it.repeat(500), id), request, tenant) }
+
+        // A control character takes six bytes, and a text of an imported table has no bound.
+        listOf("\u0001".repeat(500), "x".repeat(5000)).forEach {
+            val refused = assertFailsWith<ValidationException> { cursors.encode(listOf(it, id), request, tenant) }
+            assertEquals(listOf("sort"), refused.items.map { item -> (item.location as ProblemLocation.Parameter).name })
+        }
+    }
+
+    @Test
+    fun `a long search does not make a long cursor`() {
+        val cursors = ListCursors(ListCursors.randomKey(), clock, Duration.ofHours(1))
+        val request = parse("q" to "x".repeat(10_000))
+        val tenant = UUID.randomUUID()
+        val cursor = cursors.encode(listOf("2026-12-01T00:00:00Z"), request, tenant)
+        assertTrue(cursor.length < 300, cursor)
+        assertEquals(listOf("2026-12-01T00:00:00Z"), cursors.decode(cursor, request, tenant))
     }
 
     @Test

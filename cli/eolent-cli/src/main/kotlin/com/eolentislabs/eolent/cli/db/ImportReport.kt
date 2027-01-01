@@ -56,6 +56,17 @@ internal class ReportEntity(
     var writing: ReportWriting = ReportWriting(),
     var delete: Boolean = false,
     var displayField: String? = null,
+    /** The owner's columns of the list after the one that names the record: property names and `createdAt`; absent, they are chosen. */
+    var columns: List<String>? = null,
+    /**
+     * The owner's texts that `q` searches besides what names the record; absent, the texts of the list that are a code or a
+     * number by their name or unique alone; never one with a list of values.
+     */
+    var searchBy: List<String>? = null,
+    /** What the list can be sorted by besides the order of the key, `createdAt` and `updatedAt` among them: the owner's to change. */
+    var sortBy: List<String>? = null,
+    /** The properties the list can be filtered by besides `id`: the owner's to change. */
+    var filterBy: List<String>? = null,
     var note: String? = null,
 ) {
     fun allTables(): List<String> = listOf(root) + requiredParts + optionalParts.map { it.table }
@@ -97,6 +108,8 @@ internal class ReportTable(
     var triggers: List<String>? = null,
     var checks: List<String>? = null,
     var unique: List<List<String>>? = null,
+    /** The columns that lead an index. */
+    var indexed: List<String>? = null,
     var columns: MutableList<ReportColumn> = mutableListOf(),
 )
 
@@ -105,6 +118,17 @@ internal class ReportKey(
     var type: String = "",
     var databaseType: String = "",
     var generated: Boolean = false,
+    /** The value the database gives is a default of the column, not an identity or AUTO_INCREMENT. */
+    var fromDefault: Boolean = false,
+    /** Whether people use the key as a number; asked where the key is a whole number and no field names a record. */
+    var shown: ReportShownKey? = null,
+)
+
+internal class ReportShownKey(
+    /** `yes`, `no` or null: without an answer the key stays on the server. */
+    var answer: String? = null,
+    /** The name of the read-only property that shows the key after yes. */
+    var property: String = "number",
 )
 
 internal class ReportAdoption(
@@ -156,6 +180,8 @@ internal class ReportReference(
     /** Set when another module imported the table: the manifest then declares a dependency on it. */
     var module: String? = null,
     var entity: String? = null,
+    /** True when a foreign key that the database enforces holds it; without that the generated property is optional. */
+    var enforced: Boolean? = null,
 )
 
 internal class ReportCode(

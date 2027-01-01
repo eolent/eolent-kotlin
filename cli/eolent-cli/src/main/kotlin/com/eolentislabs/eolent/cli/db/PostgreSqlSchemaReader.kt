@@ -138,17 +138,23 @@ internal class PostgreSqlSchemaReader(
             val target = row.getString(++index)
             val referenced = strings(row, ++index)
             val definition = row.getString(++index)
+            val validated = row.getBoolean(++index)
             when (type) {
                 "p" -> table.primaryKey += columns
-                "f" -> table.foreignKeys += DbForeignKey(name, columns, targetSchema, target, referenced)
+                "f" -> table.foreignKeys += DbForeignKey(name, columns, targetSchema, target, referenced, validated)
                 else -> table.checks += DbCheck(name, definition, columns)
             }
         }
         // Unique rules, constraints and plain unique indexes alike; an index over an expression or a part of the rows says
         // nothing about the column itself.
-        query("$INDEXES $IN_SCHEMA AND $UNIQUE ORDER BY c.relname, x.relname", schema) {
-            it.getString(1) to DbUnique(it.getString(2), strings(it, UNIQUE_COLUMNS), it.getBoolean(VALID))
-        }.forEach { (table, unique) -> tables[table]?.uniques?.add(unique) }
+        query("$INDEXES $IN_SCHEMA AND $WHOLE ORDER BY c.relname, x.relname", schema) {
+            val index = DbUnique(it.getString(2), strings(it, UNIQUE_COLUMNS), it.getBoolean(VALID))
+            Triple(it.getString(1), index, it.getBoolean(IS_UNIQUE) to it.getBoolean(IS_PRIMARY))
+        }.forEach { (name, index, kind) ->
+            val table = tables[name] ?: return@forEach
+            if (index.valid) index.columns.firstOrNull()?.let(table.leadingColumns::add)
+            if (kind.first && !kind.second) table.uniques.add(index)
+        }
     }
 
     private fun strings(
@@ -200,7 +206,7 @@ internal class PostgreSqlSchemaReader(
               ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.o),
               fn.nspname, f.relname,
               ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.o),
-              pg_catalog.pg_get_constraintdef(k.oid)
+              pg_catalog.pg_get_constraintdef(k.oid), k.convalidated
             FROM pg_catalog.pg_constraint k
             JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
             LEFT JOIN pg_catalog.pg_class f ON f.oid = k.confrelid
@@ -213,13 +219,19 @@ internal class PostgreSqlSchemaReader(
         val INDEXES =
             """
             SELECT c.relname, x.relname, i.indisvalid,
-              ARRAY(SELECT a.attname::text FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.n WHERE u.o <= i.indnkeyatts ORDER BY u.o)
+              ARRAY(SELECT a.attname::text FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.n WHERE u.o <= i.indnkeyatts ORDER BY u.o),
+              i.indisunique, i.indisprimary
             FROM pg_catalog.pg_index i
             JOIN pg_catalog.pg_class c ON c.oid = i.indrelid
             JOIN pg_catalog.pg_class x ON x.oid = i.indexrelid
             """.trimIndent()
-        const val UNIQUE = "i.indisunique AND NOT i.indisprimary AND i.indpred IS NULL AND i.indexprs IS NULL"
+
+        // A hash, GIN, GiST or BRIN index gives a list no order; a unique index is always a B-tree.
+        const val WHOLE =
+            "i.indpred IS NULL AND i.indexprs IS NULL AND x.relam = (SELECT oid FROM pg_catalog.pg_am WHERE amname = 'btree')"
         const val VALID = 3
         const val UNIQUE_COLUMNS = 4
+        const val IS_UNIQUE = 5
+        const val IS_PRIMARY = 6
     }
 }

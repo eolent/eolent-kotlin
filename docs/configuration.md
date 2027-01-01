@@ -66,7 +66,7 @@ no fixed tenant.
 
 | Setting | Default | What |
 |---|---|---|
-| `eolent.data.migrate` | `true` | migrate the framework's own tables (`eolent_outbox`, `eolent_idempotency`, `eolent_sequence`, `eolent_setting`) at startup, with their own Flyway history |
+| `eolent.data.migrate` | `true` | migrate the framework's own tables (`eolent_outbox`, `eolent_idempotency`, `eolent_sequence`, `eolent_setting`) at startup, with their own Flyway history; with `false` the start fails when the table of load marks (`eolent_load_mark`) is missing; other tables are not checked |
 | `eolent.data.outbox.dispatch` | `true` | run the loop that delivers committed events in this process |
 | `eolent.data.outbox.poll-interval` | `1s` | how long the loop waits for a commit before it looks for due events anyway |
 | `eolent.data.outbox.prune-interval` | `1h` | how often delivered events past their retention are removed |
@@ -211,3 +211,16 @@ open class Product(
 ```
 
 The further tables of such a record are `BoundTenantEntity` classes too. In any other tenant the rows do not exist (empty lists, `404`), a write is `403`, and the permission of a `POST` on the entity's collection passes no check, the tenant administrator's included; `GET /api/v1/me/access` leaves it out there. That permission cannot be used by an operation of another kind of entity. Code that runs without a tenant (a host job, an import of the application's own) is refused as well: run it in the bound tenant, `TenantContext.inTenant(bound) { ... }`, or declare the job `boundTenant`. Native SQL and plain JDBC are outside these checks.
+
+## Tables of another application
+
+An imported entity ([hub ADR 0018](https://github.com/eolent/eolent/blob/main/docs/adr/0018-imported-entities.md)) is a `BoundTenantEntity` over a table that the other application keeps writing. No migration covers it.
+
+- The table's own key is the `@Id`. The API identifier is a second attribute, `@ImportedIdentifier` on a column with `insertable = false, updatable = false` and `@Generated(event = [EventType.INSERT])`: the database gives it and nothing writes it.
+- A date or a time without a zone that the other application wrote needs `@JdbcType(LocalDateJdbcType::class)` or `@JdbcType(LocalDateTimeJdbcType::class)` of Hibernate. Without it Hibernate converts through the JDBC time zone (UTC in Eolent) and the zone of the JVM, and the value moves; the generated row classes have it.
+- The version is one the database keeps: `xmin` on PostgreSQL, a column that changes with every update on MySQL, mapped the same way with `event = [EventType.INSERT, EventType.UPDATE]`. `RowVersions.combine` makes one version of the record from the versions of all its rows.
+- A change locks the rows first (`ImportedRows.lock`, the root before the parts), compares the version of the rows the lock returns, then writes, all in one transaction.
+- A rule of the other application's database that refuses such a write (a check, a foreign key, a trigger) answers `409 Eolent.RefusedByDatabase`, with nothing written. The database's message holds values, so it is neither answered nor logged: the log has the SQLSTATE, and on PostgreSQL the constraint and the table. Hibernate's own warning with the message is silenced (`logging.level.org.hibernate.orm.jdbc.error=ERROR`, unless the application sets it).
+- `/health/ready` answers `503` while the bound tenant does not exist and, until it has passed once, while a table or column is missing, an index is invalid (PostgreSQL) or a row has no identifier.
+
+On MySQL, a plain read in a transaction can give the state from before another application's commit (`REPEATABLE READ`), so compare and change what `lock` returns, never an entity read before; and a lock on a key that has no row locks the gap around it, where PostgreSQL locks nothing.

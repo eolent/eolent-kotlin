@@ -42,10 +42,19 @@ internal class DbImportFolder(
         put("$module.import.json", ReportJson.write(report))
     }
 
+    /** What a person at a terminal types when asked; null, as where there is no terminal. */
+    var typed: String? = null
+
     /** Runs `eolent db import` with [connection] in the environment variable SHOP_DB. */
     fun run(
         connection: String,
         vararg words: String,
+    ): Int = command(connection, listOf("db", "import", "--connection", "SHOP_DB") + words)
+
+    /** Runs any command with [connection] in the environment variable SHOP_DB. */
+    fun command(
+        connection: String,
+        line: List<String>,
     ): Int {
         val bytes = ByteArrayOutputStream()
         val stream = PrintStream(bytes, true, Charsets.UTF_8)
@@ -55,9 +64,9 @@ internal class DbImportFolder(
                 prompt = stream,
                 variable = { name -> connection.takeIf { name == "SHOP_DB" } },
                 readSecret = { null },
+                ask = { typed },
             )
-        val exit =
-            CliApp(stream, stream, ProcessRunner, hosting).run(listOf("db", "import", "--connection", "SHOP_DB") + words, root)
+        val exit = CliApp(stream, stream, ProcessRunner, hosting).run(line, root)
         output = bytes.toString(Charsets.UTF_8)
         return exit
     }

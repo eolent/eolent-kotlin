@@ -226,6 +226,24 @@ class NotesController(
         }, total)
     }
 
+    /**
+     * Test-only operation of the module 403 category: a rule of the module (four-eyes) refuses a caller who holds
+     * `Notes.Notes.Approve` and names themselves as the approver. The platform checks have passed by the time this runs.
+     */
+    @PostMapping("/api/v1/notes/actions/approve")
+    @EolentOperation("notesNotesApprove")
+    fun approve(
+        @RequestBody body: Map<String, Any?>,
+    ): Map<String, Any?> {
+        // "self" or the caller's own id names the caller; the platform checks have already passed.
+        val approver = body["approver"]
+        val caller = TenantContext.currentCaller
+        if (approver == "self" || (caller != null && approver == caller.id.toString())) {
+            throw ModuleException(APPROVER_IS_CALLER, "The approver is the caller.")
+        }
+        return mapOf("approved" to true)
+    }
+
     @PostMapping("/api/v1/notes")
     @EolentOperation("notesNotesCreate")
     fun create(
@@ -364,6 +382,7 @@ class NotesController(
         const val PURGE = "Notes.Notes.Purge"
         const val CODE_CONSTRAINT = "ux_note_code"
         val CODE_TAKEN = ErrorType(ErrorCode.module("Notes", "Notes", "CodeTaken"), 409)
+        val APPROVER_IS_CALLER = ErrorType(ErrorCode.module("Notes", "Notes", "ApproverIsCaller"), 403)
     }
 }
 

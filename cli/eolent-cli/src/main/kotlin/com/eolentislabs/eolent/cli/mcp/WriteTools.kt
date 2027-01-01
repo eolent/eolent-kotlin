@@ -37,6 +37,8 @@ internal class WriteTools(
             WebTool(runner).proxyProblem()?.let { return Results.failed(it) }
         }
         val folder = if (name == "new_application") files.root else files.appRoot ?: files.root
+        DatabaseInputs.pathProblem(name, arguments, folder)?.let { return Results.failed(it) }
+        if (name == "show_adoption") return shown(words!!, folder)
         val result = run(words!!, dryRun, folder)
         // new_application with web: the web project goes into the new application once it exists.
         if (name == "new_application" && Arguments.flag(arguments, "web") && !result.isError) {
@@ -54,7 +56,7 @@ internal class WriteTools(
         arguments: Map<String, Any?>,
     ): Pair<List<String>?, String?> {
         val text = { key: String -> Arguments.text(arguments, key) }
-        Inputs.problem(name, arguments)?.let { return null to it }
+        (Inputs.problem(name, arguments) ?: DatabaseInputs.problem(name, arguments))?.let { return null to it }
         val words =
             when (name) {
                 "new_application" -> {
@@ -103,6 +105,10 @@ internal class WriteTools(
                     listOf("deploy") + Inputs.deployWords(arguments)
                 }
 
+                "import_database", "show_adoption" -> {
+                    DatabaseInputs.words(name, arguments)
+                }
+
                 else -> {
                     plainWords(name, text("name")) ?: return null to "no tool \"$name\""
                 }
@@ -123,15 +129,27 @@ internal class WriteTools(
             else -> null
         }
 
+    // The report of db adopt, and after it what it would show a person: the statements, the server and the database.
+    private fun shown(
+        words: List<String>,
+        folder: Path,
+    ): McpSchema.CallToolResult {
+        val statements = ByteArrayOutputStream()
+        val result = run(words, false, folder, to = hosting.showingTo(PrintStream(statements, true, Charsets.UTF_8)))
+        val text = Redactor.redact(statements.toString(Charsets.UTF_8))
+        return if (text.isEmpty()) result else Results.adding(result, text)
+    }
+
     private fun run(
         words: List<String>,
         dryRun: Boolean,
         folder: Path,
         before: McpSchema.CallToolResult? = null,
+        to: HostingEnvironment = hosting,
     ): McpSchema.CallToolResult {
         val out = ByteArrayOutputStream()
         val all = words + "--json" + (if (dryRun) listOf("--dry-run") else emptyList())
-        val code = CliApp(PrintStream(out, true, Charsets.UTF_8), PrintStream(ByteArrayOutputStream()), runner, hosting).run(all, folder)
+        val code = CliApp(PrintStream(out, true, Charsets.UTF_8), PrintStream(ByteArrayOutputStream()), runner, to).run(all, folder)
         val text = Redactor.redact(out.toString(Charsets.UTF_8))
         val report =
             runCatching { AppFiles.mapper.readTree(text) }.getOrNull()
@@ -178,6 +196,7 @@ internal class WriteTools(
                 "eolent new" to "new_application",
                 "eolent login status" to "login_status",
                 "eolent deploy" to "deploy",
+                "eolent db import" to "import_database",
             )
 
         /**
@@ -452,8 +471,8 @@ internal object Inputs {
                 field[option].let { it != null && (it !is Number || it.toDouble() % 1 != 0.0) }
             }
         return when {
-            listOf("required", "server").any { option -> field[option].let { it != null && it !is Boolean } } -> {
-                "the field \"$name\": required and server are true or false"
+            listOf("required", "server", "sortable", "filterable").any { option -> field[option].let { it != null && it !is Boolean } } -> {
+                "the field \"$name\": required, server, sortable and filterable are true or false"
             }
 
             notWhole != null -> {
@@ -522,6 +541,8 @@ internal object Inputs {
                 append(field["name"]).append(':').append(field["type"])
                 if (field["required"] == true) append(":required")
                 if (field["server"] == true) append(":server")
+                if (field["sortable"] == true) append(":sortable")
+                if (field["filterable"] == true) append(":filterable")
                 (field["length"] as? Number)?.let { append(':').append(it.toInt()) }
                 val precision = field["precision"] as? Number
                 val scale = field["scale"] as? Number

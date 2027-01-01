@@ -39,3 +39,18 @@ create table sales_deal (
     owner_user_id uuid null,
     title varchar(100) not null
 );
+
+create table sales_project (
+    id uuid not null primary key,
+    tenant_id uuid not null,
+    owner_user_id uuid null,
+    title varchar(100) not null,
+    version bigint not null
+);
+
+create table sales_project_note (
+    id uuid not null primary key,
+    tenant_id uuid not null,
+    project_id uuid not null,
+    constraint fk_sales_project_note foreign key (project_id) references sales_project (id)
+);

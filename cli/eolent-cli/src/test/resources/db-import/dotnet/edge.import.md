@@ -9,9 +9,14 @@ postgresql 18.7, schema `Odd Schema`. Written by `eolent db import`: do not edit
 - `compatibility.ormDropsUnknownColumns` (safe or breaks): Does the other application's ORM compare its model with the database and drop or refuse columns it does not know (schema update, push or validate at deploy)?
 - `compatibility.copiesByPosition` (safe or breaks): Does any report, ETL job or replication copy these tables by column position or with a fixed column list?
 - `compatibility.triggers` (safe or breaks): Are there triggers on these tables that filling the new column would fire with an effect that matters?
-- tbl_check.kind: name the codes a, b
-- tbl_Äpfel.Größe: name the codes x
-- tbl_Äpfel.c: name the codes b
+- tbl_check.id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
+- tbl_check.kind: name the codes a, b (each name one PascalCase word, as SaoPaulo)
+- tbl_marked.id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
+- tbl_members.member_id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
+- tbl_Äpfel.Größe: name the codes x (each name one PascalCase word, as SaoPaulo)
+- tbl_Äpfel.c: name the codes b (each name one PascalCase word, as SaoPaulo)
+- tbl_Äpfel.createdat: is it the time of create (timestamp.confirmed: true or false)?
+- tbl_Äpfel.updated_at: is it the time of change (timestamp.confirmed: true or false)?
 - tbl_Äpfel.ie_qty_nr: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 
 ## Entities
@@ -20,10 +25,29 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 
 | Entity | Tables | Writing | Delete | Shown by | Note |
 |---|---|---|---|---|---|
-| Check (Checks) | tbl_check | off | off | kind |  |
+| Check (Checks) | tbl_check | off | off |  |  |
 | Marked (Markeds) | tbl_marked | off | off |  |  |
-| Member (Members) | tbl_members | off | off | sku |  |
-| ÄPfel (ÄPfels) | tbl_Äpfel | off | off | c |  |
+| Member (Members) | tbl_members | off | off |  |  |
+| ÄPfel (ÄPfels) | tbl_Äpfel | off | off |  |  |
+
+## Lists
+
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
+
+| Entity | Columns | Sorted by | Filtered by | Searched |
+|---|---|---|---|---|
+| Check | kind, x |  | kind |  |
+| Marked |  |  |  |  |
+| Member |  |  | appleId, codeId |  |
+| ÄPfel | grÖßE, c, amount, createdAt |  | grÖßE, c |  |
+
+No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
+
+- tbl_check.kind (Check)
+- tbl_members.member_apple (Member)
+- tbl_members.member_code (Member)
+- tbl_Äpfel.Größe (ÄPfel)
+- tbl_Äpfel.c (ÄPfel)
 
 ## Tables
 
@@ -123,10 +147,11 @@ An estimate of the disk space the fill needs beyond what the tables use now (the
 
 ## Grants
 
-Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script.
+Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script. Create it first, run these statements as a user that may grant them, then give the application that user: its own tables go into the schema `eolent`.
 
 ```sql
-CREATE SCHEMA eolent AUTHORIZATION eolent_app;
+CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;
+ALTER ROLE eolent_app SET search_path = eolent;
 GRANT USAGE ON SCHEMA "Odd Schema" TO eolent_app;
 GRANT SELECT ON "Odd Schema"."tbl_check" TO eolent_app;
 GRANT SELECT ON "Odd Schema"."tbl_marked" TO eolent_app;

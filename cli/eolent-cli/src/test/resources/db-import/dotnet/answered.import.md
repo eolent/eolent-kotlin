@@ -11,7 +11,7 @@ postgresql 18.7, schema `shop`. Written by `eolent db import`: do not edit this 
 - customers.email: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - customers.full_name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - orders.customer_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- orders.status: name the codes new, paid, shipped
+- orders.status: name the codes new, paid, shipped (each name one PascalCase word, as SaoPaulo)
 - party_suppliers.payment_days: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - products.sku: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - products.name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
@@ -31,6 +31,33 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | PartySupplier (PartySuppliers) | parties + party_suppliers; party_companies when kind = C; party_persons when kind = P | off | off | name |  |
 | Party (Parties) | parties | never | off | name | every row of the root, read-only, for references to the record itself |
 | Product (Products) | products | off | off | name |  |
+
+## Lists
+
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
+
+| Entity | Columns | Sorted by | Filtered by | Searched |
+|---|---|---|---|---|
+| Category | parentId | name | parentId | name |
+| Customer | createdAt, email | fullName, createdAt |  | fullName, email |
+| Order | customerId, orderedAt |  | customerId, status | status |
+| Buyer | kind, creditLimit, registeredOn, birthDate | name | kind | name |
+| PartySupplier | kind, registeredOn, birthDate, displayName | name | kind | name |
+| Party | kind, registeredOn, displayName | name | kind | name |
+| Product | categoryId, price, addedOn | name | categoryId | name |
+
+No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
+
+- categories.parent_id (Category)
+- customers.full_name (Customer)
+- customers.created_at (Customer)
+- orders.customer_id (Order)
+- orders.status (Order)
+- parties.kind (Buyer)
+- parties.kind (PartySupplier)
+- parties.kind (Party)
+- products.name (Product)
+- products.category_id (Product)
 
 ## Tables
 
@@ -147,10 +174,11 @@ An estimate of the disk space the fill needs beyond what the tables use now (the
 
 ## Grants
 
-Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script.
+Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script. Create it first, run these statements as a user that may grant them, then give the application that user: its own tables go into the schema `eolent`.
 
 ```sql
-CREATE SCHEMA eolent AUTHORIZATION eolent_app;
+CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;
+ALTER ROLE eolent_app SET search_path = eolent;
 GRANT USAGE ON SCHEMA "shop" TO eolent_app;
 GRANT SELECT ON "shop"."categories" TO eolent_app;
 GRANT SELECT ON "shop"."customers" TO eolent_app;

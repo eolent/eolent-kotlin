@@ -19,5 +19,10 @@ data class {{Entity}}(
     companion object {
         // The longest text of each text field (the columns are as long).
 {{DomainConstants}}
+{{#Numbered}}
+
+        /** The gap-free series of the numbers, one per tenant (hub ADR 0056). */
+        const val NUMBER_SERIES = "{{moduleName}}.{{numberSeriesEntity}}"
+{{/Numbered}}
     }
 }

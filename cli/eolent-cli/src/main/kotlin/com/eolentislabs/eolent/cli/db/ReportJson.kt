@@ -245,6 +245,10 @@ internal object ReportJson {
             )
             put("delete", entity.delete)
             put("displayField", entity.displayField)
+            putIfThere("columns", entity.columns)
+            putIfThere("searchBy", entity.searchBy)
+            putIfThere("sortBy", entity.sortBy)
+            putIfThere("filterBy", entity.filterBy)
             putIfThere("note", entity.note)
         }
 
@@ -266,6 +270,16 @@ internal object ReportJson {
                         put("type", it.type)
                         put("databaseType", it.databaseType)
                         put("generated", it.generated)
+                        putIfThere("fromDefault", it.fromDefault)
+                        putIfThere(
+                            "shown",
+                            it.shown?.let { shown ->
+                                fields {
+                                    put("answer", shown.answer)
+                                    put("property", shown.property)
+                                }
+                            },
+                        )
                     }
                 },
             )
@@ -282,6 +296,7 @@ internal object ReportJson {
             putIfThere("triggers", table.triggers)
             putIfThere("checks", table.checks)
             putIfThere("unique", table.unique)
+            putIfThere("indexed", table.indexed)
             put("columns", table.columns.map(::tree))
         }
 
@@ -313,6 +328,7 @@ internal object ReportJson {
                         put("table", it.table)
                         putIfThere("module", it.module)
                         putIfThere("entity", it.entity)
+                        putIfThere("enforced", it.enforced)
                     }
                 },
             )
@@ -484,6 +500,10 @@ internal object ReportJson {
                 } ?: ReportWriting(),
             delete = node.boolean("delete"),
             displayField = node.textOrNull("displayField"),
+            columns = node.textsOrNull("columns"),
+            searchBy = node.textsOrNull("searchBy"),
+            sortBy = node.textsOrNull("sortBy"),
+            filterBy = node.textsOrNull("filterBy"),
             note = node.textOrNull("note"),
         )
 
@@ -499,13 +519,23 @@ internal object ReportJson {
             engine = node.textOrNull("engine"),
             key =
                 node.objectOrNull("key")?.let {
-                    ReportKey(it.text("column"), it.text("type"), it.text("databaseType"), it.boolean("generated"))
+                    ReportKey(
+                        it.text("column"),
+                        it.text("type"),
+                        it.text("databaseType"),
+                        it.boolean("generated"),
+                        it.boolean("fromDefault"),
+                        it.objectOrNull("shown")?.let { shown ->
+                            ReportShownKey(shown.textOrNull("answer"), shown.text("property", "number"))
+                        },
+                    )
                 },
             adoption =
                 node.objectOrNull("adoption")?.let { ReportAdoption(it.text("identifier", "add"), it.text("version", "xmin")) },
             rowsWithoutPart = node.longOrNull("rowsWithoutPart"),
             triggers = node.textsOrNull("triggers"),
             checks = node.textsOrNull("checks"),
+            indexed = node.textsOrNull("indexed"),
             unique = node.textListsOrNull("unique"),
             columns = node.list("columns", ::column),
         )
@@ -526,7 +556,12 @@ internal object ReportJson {
             zone = node.textOrNull("zone"),
             references =
                 node.objectOrNull("references")?.let {
-                    ReportReference(it.text("table"), it.textOrNull("module"), it.textOrNull("entity"))
+                    ReportReference(
+                        it.text("table"),
+                        it.textOrNull("module"),
+                        it.textOrNull("entity"),
+                        it.booleanOrNull("enforced"),
+                    )
                 },
             declaredReference =
                 node.objectOrNull("declaredReference")?.let {

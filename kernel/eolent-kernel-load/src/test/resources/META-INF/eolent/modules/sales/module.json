@@ -3,13 +3,16 @@
   "name": "sales",
   "version": "0.1.0",
   "permissions": [
+    { "name": "Sales.Projects.ReadAll", "description": "Read all projects." },
+    { "name": "Sales.Projects.WriteAll", "description": "Change all projects." },
     { "name": "Sales.Deals.ReadAll", "description": "Read all deals." },
     { "name": "Sales.Deals.WriteAll", "description": "Change all deals." }
   ],
   "entities": [
     { "name": "Customer", "softDelete": true, "sensitiveProperties": ["note"] },
     { "name": "Invoice" },
-    { "name": "Deal", "recordAccess": { "rule": "person", "readAll": "Sales.Deals.ReadAll", "writeAll": "Sales.Deals.WriteAll" } }
+    { "name": "Deal", "recordAccess": { "rule": "person", "readAll": "Sales.Deals.ReadAll", "writeAll": "Sales.Deals.WriteAll" } },
+    { "name": "Project", "recordAccess": { "rule": "person", "readAll": "Sales.Projects.ReadAll", "writeAll": "Sales.Projects.WriteAll" } }
   ],
   "events": [{ "name": "sales.customer.created", "direction": "publishes", "entity": "Customer" }],
   "jobs": [{ "name": "Sales.Customers.Sync", "tenancy": "perTenant" }]

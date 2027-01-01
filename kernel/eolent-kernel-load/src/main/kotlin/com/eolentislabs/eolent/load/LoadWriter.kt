@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -12,6 +13,8 @@ public class LoadRecord(
     public val legacyId: String,
 ) {
     internal var mayMark: Set<String> = emptySet()
+    internal var mayLeaveOut: Set<String> = emptySet()
+    internal var erased: Set<String> = emptySet()
     internal var entities: Set<String> = emptySet()
     internal val marks = mutableListOf<Pair<String, String>>()
 
@@ -30,6 +33,24 @@ public class LoadRecord(
     }
 
     /**
+     * Leaves the row out: nothing is written, the row is counted as left out and listed with [code], and a later run asks
+     * again (hub `spec/load.md` section 5.4). For an old row for which there is nothing to write. It does not return. Only
+     * a code that the writer names in [LoadWriter.mayLeaveOut], in a create, leaves the row out: else the row is rejected
+     * with that code.
+     */
+    public fun leaveOut(code: String): Nothing {
+        require(code.isNotEmpty()) { "A row is left out by a code." }
+        if (code !in mayLeaveOut) throw LoadRowException(code)
+        throw LeftOutException(code)
+    }
+
+    /**
+     * Whether the reference of [field] names a record that was erased here, and was resolved to what the erasure left
+     * behind ([LoadWriter.resolvesErased], hub `spec/load.md` section 9.3).
+     */
+    public fun refersToErased(field: String): Boolean = field in erased
+
+    /**
      * Whether the mapping of this load fills [entity], as a mapping names it (`Module.Entity`). A writer asks it where
      * what is true of its record depends on what else the old system gives.
      */
@@ -41,7 +62,7 @@ public class LoadRecord(
 
 /**
  * How a load writes one entity; a load program declares each as a bean. A module without a loading operation is loaded by
- * its ordinary create (hub `spec/load.md` section 5.3).
+ * its ordinary create (hub `spec/load.md` section 5.4).
  */
 public class LoadWriter<T : Any>(
     /** The manifest name of the module (`sales`). */
@@ -66,14 +87,53 @@ public class LoadWriter<T : Any>(
      * for an ordinary create, which refuses every row that breaks a rule.
      */
     public val mayMark: List<String> = emptyList(),
+    /**
+     * The ordinary update use case, for a record that the load made and whose old row changed (section 9.2). It applies the
+     * rules and marks like the create. Without it a changed row is listed as `not-updatable`.
+     */
+    public val update: ((T, LoadRecord) -> Unit)? = null,
+    /**
+     * The entity's ordinary delete, used for a record whose old row is gone, only with [LoadRequest.deleteGone]. Without it,
+     * or when it refuses, the record is kept and listed.
+     */
+    public val delete: ((UUID) -> Unit)? = null,
+    /**
+     * Unique values that the module checks in its code and the database does not say. The unique indexes of the database
+     * need no rule here.
+     */
+    public val unique: List<LoadUniqueRule> = emptyList(),
+    /** The codes of its module by which this writer's create may leave a row out ([LoadRecord.leaveOut]). */
+    public val mayLeaveOut: List<String> = emptyList(),
+    /**
+     * The reference fields of an issued document that resolve to what an erasure left of the record they name (hub
+     * `spec/load.md` section 9.3): the document exists as one issued before the erasure does. Any other reference to an
+     * erased record rejects the row.
+     */
+    public val resolvesErased: List<String> = emptyList(),
 ) {
+    // What the request and the writer's own validation say, for a plan, which creates nothing.
+    internal fun look(body: Any) {
+        @Suppress("UNCHECKED_CAST")
+        validate?.invoke(body as T)
+    }
+
+    internal fun updateFrom(
+        body: Any,
+        record: LoadRecord,
+    ) {
+        @Suppress("UNCHECKED_CAST")
+        val typed = body as T
+        validate?.let { LoadScope.ordinaryIds { it(typed) } }
+        checkNotNull(update).invoke(typed, record)
+    }
+
     internal fun createFrom(
         body: Any,
         record: LoadRecord,
     ): UUID {
         @Suppress("UNCHECKED_CAST")
         val typed = body as T
-        validate?.invoke(typed)
+        validate?.let { LoadScope.ordinaryIds { it(typed) } }
         return create(typed, record)
     }
 }

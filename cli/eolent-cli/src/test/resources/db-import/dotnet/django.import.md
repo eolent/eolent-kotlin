@@ -12,8 +12,10 @@ postgresql 18.7, schema `public`, a Django application. Written by `eolent db im
 - directory_organisation.trade_no: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - directory_party.title: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - directory_party.party_type: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- directory_party.party_type: name the codes IN, OR
+- directory_party.party_type: name the codes IN, OR (each name one PascalCase word, as SaoPaulo)
+- directory_party.date_created: is it the time of create (timestamp.confirmed: true or false)?
 - directory_party.date_created: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
+- directory_party.date_modified: is it the time of change (timestamp.confirmed: true or false)?
 - directory_party.date_modified: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - directory_vendor.payment_days: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 
@@ -27,6 +29,31 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Client (Clients) | directory_party + directory_client; directory_individual when partyType = IN; directory_organisation when partyType = OR | off | off | title |  |
 | Vendor (Vendors) | directory_party + directory_vendor; directory_individual when partyType = IN; directory_organisation when partyType = OR | off | off | title |  |
 | Party (Parties) | directory_party | never | off | title | every row of the root, read-only, for references to the record itself |
+
+## Lists
+
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
+
+| Entity | Columns | Sorted by | Filtered by | Searched |
+|---|---|---|---|---|
+| Address | partyId | street | partyId | street |
+| Client | partyType, creditLimit, born, tradeNo | title, createdAt | partyType | title |
+| Vendor | partyType, born, paymentDays, tradeNo | title, createdAt | partyType | title |
+| Party | partyType, createdAt | title, createdAt | partyType | title |
+
+No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
+
+- directory_address.street (Address)
+- directory_address.party_id_id (Address)
+- directory_party.title (Client)
+- directory_party.date_created (Client)
+- directory_party.party_type (Client)
+- directory_party.title (Vendor)
+- directory_party.date_created (Vendor)
+- directory_party.party_type (Vendor)
+- directory_party.title (Party)
+- directory_party.date_created (Party)
+- directory_party.party_type (Party)
 
 ## Tables
 
@@ -115,10 +142,11 @@ An estimate of the disk space the fill needs beyond what the tables use now (the
 
 ## Grants
 
-Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script.
+Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script. Create it first, run these statements as a user that may grant them, then give the application that user: its own tables go into the schema `eolent`.
 
 ```sql
-CREATE SCHEMA eolent AUTHORIZATION eolent_app;
+CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;
+ALTER ROLE eolent_app SET search_path = eolent;
 GRANT USAGE ON SCHEMA "public" TO eolent_app;
 GRANT SELECT ON "public"."directory_address" TO eolent_app;
 GRANT SELECT ON "public"."directory_client" TO eolent_app;

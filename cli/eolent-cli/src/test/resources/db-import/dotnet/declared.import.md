@@ -11,12 +11,13 @@ postgresql 18.7, schema `shop`. Written by `eolent db import`: do not edit this 
 - categories.name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - customers.email: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - customers.full_name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
+- customers.created_at: is it the time of create (timestamp.confirmed: true or false)?
 - labels.category_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - orders.customer_id: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- orders.status: name the codes new, paid, shipped
+- orders.status: name the codes new, paid, shipped (each name one PascalCase word, as SaoPaulo)
 - parties.name: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - parties.kind: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- parties.kind: name the codes C, P
+- parties.kind: name the codes C, P (each name one PascalCase word, as SaoPaulo)
 - parties.registered_on: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - party_companies.registration_no: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - party_customers.credit_limit: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
@@ -43,6 +44,43 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | PartySupplier (PartySuppliers) | parties + party_suppliers | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C) |
 | Party (Parties) | parties | never | off | name | every row of the root, read-only, for references to the record itself |
 | Product (Products) | products | off | off | name |  |
+
+## Lists
+
+The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
+
+| Entity | Columns | Sorted by | Filtered by | Searched |
+|---|---|---|---|---|
+| Category | parentId | name | parentId | name |
+| Customer | createdAt, email | fullName, createdAt |  | fullName, email |
+| Label | categoryId, mainId |  |  | code |
+| Order | customerId, orderedAt |  | customerId, status | status |
+| PartyCompany | kind, registeredOn, registrationNo | name | kind | name |
+| PartyCustomer | kind, creditLimit, registeredOn, priceLevel | name | kind | name |
+| PartyPerson | kind, registeredOn, birthDate | name | kind | name |
+| PartySupplier | kind, registeredOn, paymentDays | name | kind | name |
+| Party | kind, registeredOn | name | kind | name |
+| Product | categoryId, price, addedOn, sku | name | categoryId | name, sku |
+
+No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
+
+- categories.parent_id (Category)
+- customers.full_name (Customer)
+- customers.created_at (Customer)
+- orders.customer_id (Order)
+- orders.status (Order)
+- parties.name (PartyCompany)
+- parties.kind (PartyCompany)
+- parties.name (PartyCustomer)
+- parties.kind (PartyCustomer)
+- parties.name (PartyPerson)
+- parties.kind (PartyPerson)
+- parties.name (PartySupplier)
+- parties.kind (PartySupplier)
+- parties.name (Party)
+- parties.kind (Party)
+- products.name (Product)
+- products.category_id (Product)
 
 ## Tables
 
@@ -74,8 +112,8 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Column | Type | Use | Field | Remark |
 |---|---|---|---|---|
 | id | integer | key |  | the key inside the database, never in the API |
-| category_id | integer | reference | categoryId: guid | refers to categories; declared, not held by the database; rows without a target: 1; required without a default: not answered |
-| main | integer, null | reference | mainId: guid | refers to categories; declared, not held by the database; rows without a target: 1 |
+| category_id | integer | reference | categoryId: guid | refers to categories; no enforced foreign key: optional in the API, and a row that names a missing record shows no value; declared, not held by the database; rows without a target: 1; required without a default: not answered |
+| main | integer, null | reference | mainId: guid | refers to categories; no enforced foreign key: optional in the API, and a row that names a missing record shows no value; declared, not held by the database; rows without a target: 1 |
 | code | character varying(20), null | field | code: string |  |
 
 ### order_lines
@@ -171,10 +209,11 @@ An estimate of the disk space the fill needs beyond what the tables use now (the
 
 ## Grants
 
-Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script.
+Whole tables, never single columns. `eolent_app` stands for the application's own database user, which is not the user that runs the adoption script. Create it first, run these statements as a user that may grant them, then give the application that user: its own tables go into the schema `eolent`.
 
 ```sql
-CREATE SCHEMA eolent AUTHORIZATION eolent_app;
+CREATE SCHEMA IF NOT EXISTS eolent AUTHORIZATION eolent_app;
+ALTER ROLE eolent_app SET search_path = eolent;
 GRANT USAGE ON SCHEMA "shop" TO eolent_app;
 GRANT SELECT ON "shop"."categories" TO eolent_app;
 GRANT SELECT ON "shop"."customers" TO eolent_app;
