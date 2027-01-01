@@ -76,6 +76,17 @@ class CliApp internal constructor(
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
 
+    // eolent entity add, and with --lines-of the lines of a record.
+    private fun entityAdd(
+        args: Args,
+        workingDirectory: Path,
+    ): Report =
+        if (args.option("lines-of") != null || args.flag("lines-of")) {
+            LinesAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
+        } else {
+            EntityAdd(args, workingDirectory, tool = WebTool(runner, webEnvironment)).run()
+        }
+
     // eolent db import | eolent db import --generate | eolent db adopt
     private fun database(
         words: String,
@@ -119,12 +130,8 @@ class CliApp internal constructor(
                 SoftDeleteAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
-            words == "entity add" && (args.option("lines-of") != null || args.flag("lines-of")) -> {
-                LinesAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
-            }
-
             words == "entity add" -> {
-                EntityAdd(args, workingDirectory, tool = WebTool(runner, webEnvironment)).run()
+                entityAdd(args, workingDirectory)
             }
 
             words in INTEGRATION_COMMANDS -> {
