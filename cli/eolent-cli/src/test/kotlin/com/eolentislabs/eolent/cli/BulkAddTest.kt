@@ -149,9 +149,12 @@ class BulkAddTest {
         web = emptyMap()
         module()
         val report = ok("bulk", "add", "Sales", "Product")
-        if (WebTool(runner, web).bulkProblem() != null) {
-            assertFalse(definition("Product").has("bulk"))
-            assertTrue(report["next"].values().any { "0.2.0-alpha.21" in it.asString() }, report.toString())
-        }
+        val tool = WebTool(runner, web)
+        assertTrue(tool.bulkProblem("0.2.0-alpha.20") != null)
+        assertTrue(tool.bulkProblem("0.2.0-alpha.21") == null)
+        // With the @eolent/web this build pins: the definition says bulk when its screens can choose rows, else the report says why.
+        val problem = tool.bulkProblem()
+        assertEquals(problem == null, definition("Product").has("bulk"))
+        assertEquals(problem != null, report["next"].values().any { "0.2.0-alpha.21" in it.asString() }, report.toString())
     }
 }

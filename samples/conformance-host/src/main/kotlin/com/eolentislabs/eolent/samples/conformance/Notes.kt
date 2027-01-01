@@ -341,7 +341,8 @@ class NotesController(
                 refuseLocked(row)
                 val before = shown(row)
                 if ("title" in patch) row.title = text(patch, "title", required = true, max = MAX_TEXT)!!
-                if ("code" in patch) row.code = text(patch, "code", required = false, max = MAX_CODE)
+                // A note may be made without a code; one that a change names is not taken away.
+                if ("code" in patch) row.code = text(patch, "code", required = true, max = MAX_CODE)!!
                 if ("label" in patch) row.label = text(patch, "label", required = false, max = MAX_CODE)
                 row.etag = UUID.randomUUID().toString()
                 row.updatedAt = now(clock)
