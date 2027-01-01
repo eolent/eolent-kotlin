@@ -169,7 +169,7 @@ internal class ImportDescriptions(
             // Another application writes the tables too (hub spec/api-conventions.md section 8).
             .put("externalChanges", true)
         // The screens put a section of these records under a record they refer to, which filters the list by that reference.
-        if (!filtersByReferences(entity) || shownByItsParts(entity)) node.put("listFilters", false)
+        if (!hasSections(module, entity)) node.put("listFilters", false)
         // The sections of the entities that refer to one of these are put under this record too.
         val same = sameRecordAs(entity)
         if (same.isNotEmpty()) same.forEach(node.putArray("sameRecordAs")::add)
@@ -182,21 +182,6 @@ internal class ImportDescriptions(
         // The list takes q together with its filters and sorts: its screen has a search box, and a picker reads its pages.
         node.put("search", true)
         return EntityDefinitions.text(node)
-    }
-
-    private fun filtersByReferences(entity: GenEntity) =
-        entity.references.all { reference -> entity.filters.any { it.reference == reference } }
-
-    // Every row of the entity over the root alone is also a record of an entity over a part, whose section under a referred
-    // record shows it: a section of its own would list the same records again.
-    private fun shownByItsParts(entity: GenEntity): Boolean {
-        val root = entity.source.root
-        if (!entity.source.rootOnly || entity.references.isEmpty() || module.report.table(root)?.rowsWithoutPart != 0L) return false
-        val own = entity.references.map { it.property.column.source.column }
-        return module.entities.any { other ->
-            other !== entity && other.source.root == root && filtersByReferences(other) &&
-                other.references.map { it.property.column.source.column }.containsAll(own)
-        }
     }
 
     // The referred entities whose records include these under the same id: the same first table, and no table that these may
@@ -315,4 +300,23 @@ internal class ImportDescriptions(
         |- `auditing` in `module.json` is for what the API writes${if (writes) "." else ", and this module writes nothing, so the history of its records stays empty."}
         |${if (module.zoned) "- Times without a zone are read in `${names.kebab}.time-zone` (an IANA name, UTC by default).\n" else ""}
         """.trimMargin().trimEnd() + "\n"
+}
+
+private fun filtersByReferences(entity: GenEntity) =
+    entity.references.all { reference -> entity.filters.any { it.reference == reference } }
+
+// Whether the screens put a section of the entity under the records it refers to. Every row of an entity over the root alone
+// may also be a record of an entity over a part, whose section shows it already: a second one would list the same records again.
+private fun hasSections(
+    module: GenModule,
+    entity: GenEntity,
+): Boolean {
+    if (!filtersByReferences(entity)) return false
+    val root = entity.source.root
+    if (!entity.source.rootOnly || entity.references.isEmpty() || module.report.table(root)?.rowsWithoutPart != 0L) return true
+    val own = entity.references.map { it.property.column.source.column }
+    return module.entities.none { other ->
+        other !== entity && other.source.root == root && filtersByReferences(other) &&
+            other.references.map { it.property.column.source.column }.containsAll(own)
+    }
 }
