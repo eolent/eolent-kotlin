@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "Auftrag läuft bereits",
-  "Jobs.Runs.AlreadyRunning.Detail": "Der Auftrag {job} hat einen laufenden Lauf. Warten Sie, bis er endet, und starten Sie ihn dann erneut."
+  "Jobs.Runs.AlreadyRunning.Detail": "Der Auftrag {job} hat einen laufenden Lauf. Warten Sie, bis er endet, und starten Sie ihn dann erneut.",
+  "Jobs.Runs.QueuedJob.Title": "Der Auftrag arbeitet eine Warteschlange ab",
+  "Jobs.Runs.QueuedJob.Detail": "Der Auftrag {job} arbeitet seine Warteschlange ab und kann nicht manuell gestartet werden.",
+  "Jobs.Runs.NotFailed.Title": "Der Eintrag ist nicht fehlgeschlagen",
+  "Jobs.Runs.NotFailed.Detail": "Nur ein fehlgeschlagener Eintrag kann erneut ausgeführt werden."
 }

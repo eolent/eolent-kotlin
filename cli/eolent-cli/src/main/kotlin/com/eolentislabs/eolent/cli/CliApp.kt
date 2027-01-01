@@ -403,13 +403,16 @@ class CliApp internal constructor(
                          (with its ETag) or a record of its own (--response RefreshResult).
 
               job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<5 fields>"]
-                         [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission]
+                         [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission] [--queue]
                          A background job (spec/jobs.md, docs/integrations.md): its class in the application layer, its
                          registration, its manifest entry (the module prefix is added to the name) with the run
                          permission <Module>.Jobs.Run (<Module>.HostJobs.Run for a host job), and a test. Without --cron
                          it runs only when started. The job's work must be safe to run again for the same occurrence: it
                          is a loop over items that goes on past a failed item and fails the run at the end. Started by
                          POST /api/v1/jobs/{name}/actions/run (Idempotency-Key), its run read at GET /api/v1/job-runs/{id}.
+                         With --queue it is a queued job (spec/jobs.md section 9): code adds entries with JobEntries and each
+                         entry is one run. It takes no schedule, its tenancy is perTenant or boundTenant, and it has the run
+                         permission, which runs a failed entry again.
               client add <Service> --module <Module> [--base-address <https address>] [--auth none|key|bearer|basic] [--header <name>]
                          A client of an outside service (docs/integrations.md): its interface, its implementation on
                          EolentHttpClients (timeouts, safe retries, a circuit breaker), the setting <Module>.<Service>.
@@ -524,6 +527,7 @@ internal data class Args(
                 "--allow-database",
                 "--lookup",
                 "--no-run-permission",
+                "--queue",
                 "--attachments",
                 "--history",
                 "--confirm-migrations",

@@ -147,6 +147,32 @@ class IntegrationsCommandTest {
     }
 
     @Test
+    fun `a queued job gets queue, its run permission, the port that adds entries and a test, and a repeat changes nothing`() {
+        val words = arrayOf("job", "add", "Offers.Send", "--module", "Rates", "--queue")
+        val (status, report) = eolent(app, *words)
+        assertEquals(0, status, report.toString())
+        val job = manifest()["jobs"][0]
+        assertEquals("Rates.Offers.Send", job["name"].asString())
+        assertTrue(job["queue"].asBoolean())
+        assertFalse(job.has("schedule"))
+        assertEquals("Rates.Jobs.Run", job["runPermission"].asString())
+        val code =
+            app
+                .resolve("modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application/OffersSendJob.kt")
+                .readText()
+        assertTrue("context.key" in code, code)
+        val test = app.resolve("src/test/kotlin/com/example/tickets/OffersSendJobTest.kt").readText()
+        assertFalse("{{" in code || "{{" in test, test)
+        assertTrue("eolent-jobs-contracts = " in app.resolve("gradle/libs.versions.toml").readText())
+        val build = app.resolve("modules/rates/rates-application/build.gradle.kts").readText()
+        assertTrue("    api(libs.eolent.jobs.contracts)" in build.lines(), build)
+        assertTrue("entries.add(OffersSendJob.NAME, key)" in report.toString(), report.toString())
+        val (again, repeat) = eolent(app, *words)
+        assertEquals(0, again)
+        assertEquals(setOf("skipped"), statuses(repeat))
+    }
+
+    @Test
     fun `job add checks its input before writing anything`() {
         for (args in listOf(
             listOf("job", "add", "load", "--module", "Rates"),
@@ -157,6 +183,9 @@ class IntegrationsCommandTest {
             listOf("job", "add", "Load", "--module", "Rates", "--cron", "0 6 * * *", "--time-zone", "Mars/Olympus"),
             listOf("job", "add", "Load", "--module", "Rates", "--calendar", "workingDays"),
             listOf("job", "add", "Load", "--module", "Nope"),
+            listOf("job", "add", "Load", "--module", "Rates", "--queue", "--cron", "0 6 * * *"),
+            listOf("job", "add", "Load", "--module", "Rates", "--queue", "--tenancy", "host"),
+            listOf("job", "add", "Load", "--module", "Rates", "--queue", "--no-run-permission"),
         )) {
             val (code, report) = eolent(app, *args.toTypedArray())
             assertEquals(1, code, "$args: $report")

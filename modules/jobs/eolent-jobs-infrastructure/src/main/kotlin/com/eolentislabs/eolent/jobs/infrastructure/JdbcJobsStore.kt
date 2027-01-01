@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.jobs.application.JobsStore
 import com.eolentislabs.eolent.jobs.application.RunFilter
 import com.eolentislabs.eolent.jobs.application.RunPage
 import com.eolentislabs.eolent.jobs.application.RunPosition
+import com.eolentislabs.eolent.kernel.events.TraceContext
 import com.eolentislabs.eolent.kernel.jobs.JobTrigger
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
@@ -19,6 +20,7 @@ import com.eolentislabs.eolent.scheduler.JobRuns
 import com.eolentislabs.eolent.scheduler.JobScheduleState
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.sql.ResultSet
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -125,11 +127,119 @@ public class JdbcJobsStore(
     ): List<JobRunRecord> =
         jdbc
             .sql(
-                "$SELECT where status = ? or (status = ? and next_attempt_at <= ?) " +
+                "$SELECT where trigger_kind <> ? and (status = ? or (status = ? and next_attempt_at <= ?)) " +
                     "order by coalesce(next_attempt_at, scheduled_at), id limit ?",
-            ).args(JobRunStatus.QUEUED.wireName, JobRunStatus.RETRY_WAITING.wireName, vendor.instant(now), limit)
-            .query { rs, row -> run(rs, row) }
+            ).args(
+                JobTrigger.QUEUE.wireName,
+                JobRunStatus.QUEUED.wireName,
+                JobRunStatus.RETRY_WAITING.wireName,
+                vendor.instant(now),
+                limit,
+            ).query { rs, row -> run(rs, row) }
             .list()
+
+    override fun dueEntryTenants(
+        now: Instant,
+        jobs: Collection<String>,
+    ): List<UUID> =
+        if (jobs.isEmpty()) {
+            emptyList()
+        } else {
+            jdbc
+                .sql("select distinct r.tenant_key from eolent_job_run r where ${dueEntry(jobs)}")
+                .args(*dueEntryArgs(now, jobs))
+                .query { rs, _ -> checkNotNull(vendor.uuid(rs, "tenant_key")) }
+                .list()
+        }
+
+    override fun dueEntries(
+        tenantKey: UUID,
+        now: Instant,
+        jobs: Collection<String>,
+        limit: Int,
+    ): List<JobRunRecord> =
+        if (jobs.isEmpty()) {
+            emptyList()
+        } else {
+            jdbc
+                .sql(
+                    "$SELECT r where ${dueEntry(
+                        jobs,
+                    )} and r.tenant_key = ? order by coalesce(r.next_attempt_at, r.scheduled_at), r.id limit ?",
+                ).args(*dueEntryArgs(now, jobs), vendor.uuid(tenantKey), limit)
+                .query { rs, row -> run(rs, row) }
+                .list()
+        }
+
+    // The due entries of jobs that are not paused under their tenant key.
+    private fun dueEntry(jobs: Collection<String>): String =
+        "r.trigger_kind = ? and r.job in (${jobs.joinToString { "?" }}) " +
+            "and (r.status = ? or (r.status = ? and r.next_attempt_at <= ?)) and not exists " +
+            "(select 1 from eolent_job_schedule s where s.job = r.job and s.tenant_key = r.tenant_key and s.paused = ?)"
+
+    private fun dueEntryArgs(
+        now: Instant,
+        jobs: Collection<String>,
+    ): Array<Any> =
+        (
+            listOf<Any>(JobTrigger.QUEUE.wireName) + jobs +
+                listOf(JobRunStatus.QUEUED.wireName, JobRunStatus.RETRY_WAITING.wireName, checkNotNull(vendor.instant(now)), true)
+        ).toTypedArray()
+
+    override fun addEntry(run: JobRunRecord) {
+        check(TransactionSynchronizationManager.isActualTransactionActive()) {
+            "An entry is added with the change that causes it: add it inside a unit of work."
+        }
+        insert(run.copy(status = JobRunStatus.QUEUED, attempt = 1))
+    }
+
+    override fun requeue(
+        id: UUID,
+        tenantKey: UUID,
+        now: Instant,
+    ): Boolean = requeueWhere("id = ? and tenant_key = ?", listOf(vendor.uuid(id), vendor.uuid(tenantKey)), now) == 1
+
+    override fun requeueFailed(
+        job: String,
+        tenantKey: UUID,
+        failedBy: Instant,
+        now: Instant,
+        batch: Int,
+    ): Int {
+        val ids =
+            jdbc
+                .sql(
+                    "select id from eolent_job_run where tenant_key = ? and job = ? and trigger_kind = ? and status = ? " +
+                        "and finished_at <= ? order by finished_at, id limit ?",
+                ).args(
+                    vendor.uuid(tenantKey),
+                    job,
+                    JobTrigger.QUEUE.wireName,
+                    JobRunStatus.FAILED.wireName,
+                    vendor.instant(micros(failedBy)),
+                    batch,
+                ).query { rs, _ -> vendor.uuid(rs, "id") }
+                .list()
+        if (ids.isEmpty()) return 0
+        return requeueWhere("id in (${ids.joinToString { "?" }})", ids.map { vendor.uuid(it) }, now)
+    }
+
+    // A new set of attempts, counted from the first; the id and the key stay. Only an entry that is still failed.
+    private fun requeueWhere(
+        condition: String,
+        args: List<Any?>,
+        now: Instant,
+    ): Int {
+        val values =
+            listOf(JobRunStatus.QUEUED.wireName, vendor.instant(micros(now)), TraceContext.newTrace().traceparent) + args +
+                listOf(JobTrigger.QUEUE.wireName, JobRunStatus.FAILED.wireName)
+        return jdbc
+            .sql(
+                "update eolent_job_run set status = ?, attempt = 1, next_attempt_at = ?, traceparent = ?, started_at = null, " +
+                    "finished_at = null, error = null where $condition and trigger_kind = ? and status = ?",
+            ).args(*values.toTypedArray())
+            .update()
+    }
 
     override fun stalled(
         job: String,
@@ -218,6 +328,7 @@ public class JdbcJobsStore(
                 }
                 if (status == JobRunStatus.FAILED) {
                     val type = if (run.tenantId == null) HOST_FAILED else RUN_FAILED
+                    // An entry's event also says what it was to work on.
                     val data =
                         mapOf(
                             "jobRunId" to run.id.toString(),
@@ -225,7 +336,7 @@ public class JdbcJobsStore(
                             "scheduledAt" to run.scheduledAt.toString(),
                             "attempt" to run.attempt,
                             "error" to error,
-                        )
+                        ) + listOfNotNull(run.key?.let { "key" to it })
                     outbox.publish(type, data, run.id.toString())
                 }
                 true
@@ -333,8 +444,8 @@ public class JdbcJobsStore(
             .sql(
                 "insert into eolent_job_run (id, job, tenant_key, tenant_id, scheduled_at, trigger_kind, started_by_type, started_by_id, " +
                     "status, attempt, max_attempts, started_at, finished_at, next_attempt_at, heartbeat_at, owner_name, error, " +
-                    "traceparent) " +
-                    "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "traceparent, entry_id, entry_key) " +
+                    "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             ).args(
                 vendor.uuid(run.id),
                 run.job,
@@ -354,6 +465,8 @@ public class JdbcJobsStore(
                 run.owner,
                 run.error,
                 run.traceparent,
+                vendor.uuid(if (run.trigger == JobTrigger.QUEUE) run.id else JobRuns.HOST_TENANT_KEY),
+                run.key,
             ).update()
     }
 
@@ -378,6 +491,7 @@ public class JdbcJobsStore(
             owner = rs.getString("owner_name"),
             error = rs.getString("error"),
             traceparent = rs.getString("traceparent"),
+            key = rs.getString("entry_key"),
         )
 
     private fun schedule(
@@ -408,7 +522,7 @@ public class JdbcJobsStore(
         const val HOST_FAILED = "jobs.host-run.failed"
         const val SELECT =
             "select id, job, tenant_id, scheduled_at, trigger_kind, started_by_type, started_by_id, status, attempt, max_attempts, " +
-                "started_at, finished_at, next_attempt_at, heartbeat_at, owner_name, error, traceparent from eolent_job_run"
+                "started_at, finished_at, next_attempt_at, heartbeat_at, owner_name, error, traceparent, entry_key from eolent_job_run"
 
         // Microseconds: what both databases keep, so a value read back equals the one written.
         fun micros(instant: Instant): Instant = instant.truncatedTo(ChronoUnit.MICROS)

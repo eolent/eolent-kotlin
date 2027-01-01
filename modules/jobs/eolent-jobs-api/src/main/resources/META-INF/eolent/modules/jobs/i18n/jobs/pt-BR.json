@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "Tarefa já em execução",
-  "Jobs.Runs.AlreadyRunning.Detail": "A tarefa {job} tem uma execução em andamento. Aguarde o fim dela e inicie-a novamente."
+  "Jobs.Runs.AlreadyRunning.Detail": "A tarefa {job} tem uma execução em andamento. Aguarde o fim dela e inicie-a novamente.",
+  "Jobs.Runs.QueuedJob.Title": "A tarefa trabalha com uma fila",
+  "Jobs.Runs.QueuedJob.Detail": "A tarefa {job} processa sua fila e não pode ser iniciada manualmente.",
+  "Jobs.Runs.NotFailed.Title": "A entrada não falhou",
+  "Jobs.Runs.NotFailed.Detail": "Só é possível executar novamente uma entrada que falhou."
 }

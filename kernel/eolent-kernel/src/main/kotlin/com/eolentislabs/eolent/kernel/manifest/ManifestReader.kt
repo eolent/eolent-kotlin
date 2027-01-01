@@ -152,6 +152,8 @@ private class ManifestMapping(
                 ),
             missedRuns = if (node.textOrNull("missedRuns") == "skip") ManifestJob.MissedRuns.SKIP else ManifestJob.MissedRuns.RUN_ONCE,
             runPermission = node.textOrNull("runPermission"),
+            queue = node.get("queue")?.booleanValue() ?: false,
+            declaresMissedRuns = node.get("missedRuns") != null,
         )
     }
 

@@ -533,6 +533,24 @@ class ManifestReaderTest {
     }
 
     @Test
+    fun `a queued job has no times of its own, is of a tenant and has a run permission`() {
+        fun job(body: String) = manifest("""$jobPermissions, "jobs": [{ "name": "Billing.Invoices.Rates.Send", "queue": true, $body }]""")
+        val allowed = """"tenancy": "perTenant", "runPermission": "Billing.Invoices.Jobs.Run""""
+        assertEquals(
+            true,
+            ManifestReader
+                .read(job(allowed), "test.json")
+                .jobs
+                .single()
+                .queue,
+        )
+        assertProblem("must not declare \"schedule\"", job("""$allowed, "schedule": { "cron": "0 0 * * *" }"""))
+        assertProblem("must not declare \"missedRuns\"", job("""$allowed, "missedRuns": "runOnce""""))
+        assertProblem("its tenancy must be", job(""""tenancy": "host", "runPermission": "Billing.Invoices.Host.Run""""))
+        assertProblem("must declare a \"runPermission\"", job(""""tenancy": "perTenant""""))
+    }
+
+    @Test
     fun `the job rules of spec jobs section 2 are enforced`() {
         fun job(body: String) = manifest("""$jobPermissions, "jobs": [{ "name": "Billing.Invoices.Rates.Load", $body }]""")
         assertProblem("must start with \"Billing.Invoices.\"", manifest(""""jobs": [{ "name": "Rates.Load", "tenancy": "host" }]"""))
