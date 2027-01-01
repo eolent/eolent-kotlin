@@ -102,6 +102,7 @@ internal object LoadSaid {
     fun of(
         report: LoadReport,
         noChecks: Boolean,
+        uncompared: List<String>,
         file: Path?,
     ): String {
         val lines =
@@ -122,6 +123,11 @@ internal object LoadSaid {
             "  rejected rows not accepted: ${report.rejected.count { !it.accepted }}; " +
             "conflicts not accepted: ${report.conflicts.count { !it.accepted }}"
         if (noChecks) lines += "The mapping declares no checks of its own: no count and no sum was compared by it."
+        if (!noChecks && uncompared.isNotEmpty()) {
+            lines +=
+                "No check of the mapping names ${uncompared.joinToString()}: no count and no sum of it was compared. " +
+                "Add one to \"checks\"."
+        }
         if (file != null) lines += "The report, which holds personal data: $file"
         return lines.joinToString("\n")
     }
