@@ -37,12 +37,28 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Category (Categories) | categories | off | off | name |  |
 | Customer (Customers) | customers | off | off | fullName |  |
 | Order (Orders) | orders | off | off |  |  |
-| PartyCompany (PartyCompanies) | parties + party_companies | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C) |
-| PartyCustomer (PartyCustomers) | parties + party_customers | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C) |
-| PartyPerson (PartyPersons) | parties + party_persons | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C) |
-| PartySupplier (PartySuppliers) | parties + party_suppliers | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C) |
+| PartyCompany (PartyCompanies) | parties + party_companies | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C) |
+| PartyCustomer (PartyCustomers) | parties + party_customers | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C) |
+| PartyPerson (PartyPersons) | parties + party_persons | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_suppliers has rows where parties.kind is C) |
+| PartySupplier (PartySuppliers) | parties + party_suppliers | off | off | name | is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_persons has rows where parties.kind is P) |
 | Party (Parties) | parties | never | off | name | every row of the root, read-only, for references to the record itself |
 | Product (Products) | products | off | off | name |  |
+
+## Names on the screens
+
+The screens use these names as they are. An entity is named after its table and its plural is made the English way, so read them over and correct `entities[].name` and `plural` before `--generate`. A field is labelled with its property name (the column Field under Tables): change `property` where it does not read well. Where a record is named by a short code of its identifier, set `entities[].displayField` to a text of it, or answer `key.shown` with yes where people use its number.
+
+| One | Many | A record is named by |
+|---|---|---|
+| Category | Categories | name |
+| Customer | Customers | fullName |
+| Order | Orders | a short code of its identifier |
+| PartyCompany | PartyCompanies | name |
+| PartyCustomer | PartyCustomers | name |
+| PartyPerson | PartyPersons | name |
+| PartySupplier | PartySuppliers | name |
+| Party | Parties | name |
+| Product | Products | name |
 
 ## Lists
 
@@ -52,32 +68,41 @@ The columns of each list after the one that names the record (chosen for you: a 
 |---|---|---|---|---|
 | Category | parentId | name | parentId | name |
 | Customer | createdAt, email | fullName, createdAt |  | fullName, email |
-| Order | customerId, status, orderedAt |  | customerId, status |  |
-| PartyCompany | kind, registeredOn, registrationNo | name | kind | name |
-| PartyCustomer | kind, creditLimit, registeredOn, priceLevel | name | kind | name |
-| PartyPerson | kind, registeredOn, birthDate | name | kind | name |
-| PartySupplier | kind, registeredOn, paymentDays | name | kind | name |
-| Party | kind, registeredOn | name | kind | name |
-| Product | categoryId, price, addedOn, sku | name | categoryId | name, sku |
+| Order | customerId, status, orderedAt | orderedAt | customerId, status |  |
+| PartyCompany | kind, registeredOn, registrationNo | name, registeredOn | kind | name |
+| PartyCustomer | kind, creditLimit, registeredOn, priceLevel | name, registeredOn, creditLimit | kind | name |
+| PartyPerson | kind, registeredOn, birthDate | name, registeredOn | kind | name |
+| PartySupplier | kind, registeredOn, paymentDays | name, registeredOn | kind | name |
+| Party | kind, registeredOn | name, registeredOn | kind | name |
+| Product | categoryId, price, addedOn, sku | name, price, addedOn | categoryId | name, sku |
 
 No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
 
 - categories.parent_id (Category)
 - customers.full_name (Customer)
 - customers.created_at (Customer)
+- orders.ordered_at (Order)
 - orders.customer_id (Order)
 - orders.status (Order)
 - parties.name (PartyCompany)
+- parties.registered_on (PartyCompany)
 - parties.kind (PartyCompany)
 - parties.name (PartyCustomer)
+- parties.registered_on (PartyCustomer)
+- party_customers.credit_limit (PartyCustomer)
 - parties.kind (PartyCustomer)
 - parties.name (PartyPerson)
+- parties.registered_on (PartyPerson)
 - parties.kind (PartyPerson)
 - parties.name (PartySupplier)
+- parties.registered_on (PartySupplier)
 - parties.kind (PartySupplier)
 - parties.name (Party)
+- parties.registered_on (Party)
 - parties.kind (Party)
 - products.name (Product)
+- products.price (Product)
+- products.added_on (Product)
 - products.category_id (Product)
 
 ## Tables

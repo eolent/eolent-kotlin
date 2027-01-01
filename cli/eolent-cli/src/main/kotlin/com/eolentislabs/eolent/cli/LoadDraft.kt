@@ -435,8 +435,10 @@ internal class LoadDrafting(
         gaps += "timeZone: \"UTC\" is assumed; set the zone that the old system's times without a zone are in."
         if (secrets.isNotEmpty()) json.putArray("secretColumns").also { array -> secrets.forEach(array::add) }
         val entities = json.putArray("entities")
-        for (entry in ordered) {
+        val aliases = aliases(source, ordered.map { it.target to it.table })
+        for ((index, entry) in ordered.withIndex()) {
             val node = entities.addObject().put("target", entry.target.full).put("from", entry.table)
+            aliases[index]?.let { node.put("alias", it) }
             node.putArray("key").add(entry.key)
             val fields = node.putObject("fields")
             entry.fields.forEach { fields.set(it.field.name, it.rule) }
@@ -673,3 +675,30 @@ private fun sameName(
 ): Boolean = one.filter(Char::isLetterOrDigit).uppercase(Locale.ROOT) == other.filter(Char::isLetterOrDigit).uppercase(Locale.ROOT)
 
 private val NOT_NAMED = setOf("secret", "skip", "key", "version")
+
+// LegacyIds.MAX_PREFIX_LENGTH of eolent-kernel-load, which the command does not depend on.
+private const val LEGACY_PREFIX_LENGTH = 35
+
+// The legacy identifiers of an entry start with "<source>:<table>:", and the load refuses a start over 35 characters
+// (spec/load.md section 9.1): a longer one gets a short alias, made from the name of the entity. Two entries of one entity
+// get two names. The result is by the place of the entry.
+private fun aliases(
+    source: String,
+    entries: List<Pair<LoadEntity, String>>,
+): Map<Int, String> {
+    val room = LEGACY_PREFIX_LENGTH - source.length - 2
+    val taken = entries.filter { it.second.length <= room }.map { it.first.full to it.second }.toHashSet()
+    return entries
+        .withIndex()
+        .filter { it.value.second.length > room }
+        .associate { (index, entry) ->
+            val name = entry.first.name.lowercase(Locale.ROOT)
+            var alias = name.take(room)
+            var number = 2
+            while (!taken.add(entry.first.full to alias)) {
+                alias = name.take(room - number.toString().length) + number
+                number++
+            }
+            index to alias
+        }
+}

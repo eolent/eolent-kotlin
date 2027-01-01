@@ -30,6 +30,17 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Member (Members) | tbl_members | off | off |  |  |
 | ÄPfel (ÄPfels) | tbl_Äpfel | off | off |  |  |
 
+## Names on the screens
+
+The screens use these names as they are. An entity is named after its table and its plural is made the English way, so read them over and correct `entities[].name` and `plural` before `--generate`. A field is labelled with its property name (the column Field under Tables): change `property` where it does not read well. Where a record is named by a short code of its identifier, set `entities[].displayField` to a text of it, or answer `key.shown` with yes where people use its number.
+
+| One | Many | A record is named by |
+|---|---|---|
+| Check | Checks | a short code of its identifier |
+| Marked | Markeds | a short code of its identifier |
+| Member | Members | a short code of its identifier |
+| ÄPfel | ÄPfels | a short code of its identifier |
+
 ## Lists
 
 The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
