@@ -5,6 +5,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Fixed (loads of old data):** `load add` gives an entry a short `alias` when `<source>:<table>:` is longer than the 35
+characters `load plan` allows. A count check on an entry with a `query` no longer fails when the key of the entry names a
+column only its query has, and a check that the database refuses is named. `load check` says which written entities no check
+of the mapping compares.
+
 **Added (texts in several languages, hub ADR 0054):**
 - A manifest entity lists `translatedProperties`, the module declares a `TranslatedRecords` bean and its operations call `ContentTranslations` (`docs/content-languages.md`): `translations` on a record, `?language` with `localized`, search in every offered language, audit items. The setting `Localization.ContentLanguages` and the operation `localizationContentLanguagesGet` come with the localization module. The kernel's migration `V7` adds the table `eolent_translation`.
 

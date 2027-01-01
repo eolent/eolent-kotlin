@@ -133,6 +133,16 @@ class LoadAddTest {
     ): List<String> = (0 until node.size()).map { node[it][name].asString() }
 
     @Test
+    fun `a source and a table with long names get an alias`() {
+        write("import/Sales.import.json", REPORT)
+
+        assertEquals(0, run("load", "add", "--source", "the-old-application-of-company"), out.toString())
+
+        val mapping = JsonMapper.builder().build().readTree(read("load/mapping.json"))
+        assertEquals(listOf("ord"), mapping["entities"].map { it["alias"].asString() }.distinct())
+    }
+
+    @Test
     fun `tables named in another language get a names file to fill in, which is read back`() {
         val foreign =
             REPORT
