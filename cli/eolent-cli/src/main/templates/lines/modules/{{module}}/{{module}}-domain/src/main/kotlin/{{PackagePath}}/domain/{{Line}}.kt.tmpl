@@ -1,0 +1,22 @@
+package {{Package}}.domain
+
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/** A line of a {{parentWords}} (hub spec/lines.md): saved, read and deleted only with its {{parentWords}}. */
+data class {{Line}}(
+    val id: UUID,
+    val {{parent}}Id: UUID,
+    /** The place among the lines of the {{parentWords}}, from the order of the request. */
+    val position: Int,
+{{DomainProperties}}
+{{#Total}}    /** Computed by [{{Parent}}Totals] when the line is saved. */
+    val amount: BigDecimal,
+{{/Total}}) {
+    companion object {
+        // The longest text of each text field (the columns are as long).
+{{DomainConstants}}
+    }
+}

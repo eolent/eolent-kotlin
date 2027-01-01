@@ -137,7 +137,9 @@ val applicationTemplate by tasks.registering(Sync::class) {
     // The files `eolent entity add` (and `module add` for its first entity) writes.
     into("META-INF/eolent/templates/entity") { from(layout.projectDirectory.dir("src/main/templates/entity")) }
     // The files `eolent job add` and `eolent client add` write.
+    into("META-INF/eolent/templates/history") { from(layout.projectDirectory.dir("src/main/templates/history")) }
     into("META-INF/eolent/templates/job") { from(layout.projectDirectory.dir("src/main/templates/job")) }
+    into("META-INF/eolent/templates/queued-job") { from(layout.projectDirectory.dir("src/main/templates/queued-job")) }
     into("META-INF/eolent/templates/client") { from(layout.projectDirectory.dir("src/main/templates/client")) }
     // The files `eolent action add` writes.
     into("META-INF/eolent/templates/action") { from(layout.projectDirectory.dir("src/main/templates/action")) }
@@ -147,6 +149,8 @@ val applicationTemplate by tasks.registering(Sync::class) {
     into("META-INF/eolent/templates/attachments") { from(layout.projectDirectory.dir("src/main/templates/attachments")) }
     // The files `eolent import add` (and the import of `entity add`) writes.
     into("META-INF/eolent/templates/import") { from(layout.projectDirectory.dir("src/main/templates/import")) }
+    // The files `eolent entity add --lines-of` writes.
+    into("META-INF/eolent/templates/lines") { from(layout.projectDirectory.dir("src/main/templates/lines")) }
     // The user documents of this version, for eolent mcp's search_docs and read_doc (eolent-docs/<file>): every docs/*.md
     // but releasing.md, which is for this repository's maintainers.
     into("META-INF/eolent/docs") {
@@ -184,11 +188,14 @@ val applicationTemplate by tasks.registering(Sync::class) {
             "module",
             "entity",
             "job",
+            "queued-job",
             "client",
             "action",
             "collection-action",
             "attachments",
             "import",
+            "lines",
+            "history",
         )) {
             val folder = base.get().dir(template).asFile
             val files =

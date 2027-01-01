@@ -20,7 +20,8 @@ internal object ToolSpecs {
             "call or with what arguments. The tools and the command line do the same work (new_application = eolent new, add_module = " +
             "eolent module add, add_entity = eolent entity add, add_migration = eolent migrations add, add_web_project = eolent web " +
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
-            "eolent client add, add_attachments = eolent attachments add, add_import = eolent import add, " +
+            "eolent client add, add_attachments = eolent attachments add, add_history = eolent history add, " +
+            "add_import = eolent import add, " +
             "soft_delete_entity = eolent entity soft-delete, " +
             "login_status = eolent login status, deploy = eolent deploy, import_database = eolent db import, " +
             "show_adoption = eolent db adopt without --apply): " +
@@ -429,6 +430,8 @@ internal object ToolSpecs {
                                 "type" to "boolean",
                                 "default" to false,
                             ),
+                        "history" to
+                            flag("Give every record a history, who changed it and when, as add_history does for an entity that exists."),
                         "lookup" to lookup,
                         "rows" to rows,
                         "key" to
@@ -453,6 +456,23 @@ internal object ToolSpecs {
                             importInput(
                                 "The import of add_import. Omit: on for a new entity with ui and a create, left out with a note " +
                                     "where it cannot be. true: also without ui, or refuse. false: none.",
+                            ),
+                        "linesOf" to
+                            optionalText(
+                                "Make the entity the lines of this entity of the same module (an order's lines; hub " +
+                                    "spec/lines.md): saved, read and deleted only with their record, in its create and change, " +
+                                    "with a preview and a list of their own. The lines entity takes tenancy, delete and ownership " +
+                                    "from the record, so it takes no delete, no noCreate or noUpdate, no lookup, key, owned, " +
+                                    "attachments or import, and its fields no secret, long text or group. With ui the screens " +
+                                    "of the record are written with its lines when it has no page yet; else the report says " +
+                                    "which files to delete first.",
+                            ),
+                        "total" to
+                            optionalText(
+                                "With linesOf: one computed total, name=factor*factor, for example total=quantity*unitPrice. " +
+                                    "The factors are two required int, long or decimal fields of the line; each line answers " +
+                                    "with amount, and the record gets a property of this name that only the server writes. " +
+                                    "Refused without linesOf.",
                             ),
                         "dryRun" to flag(DRY_RUN),
                     ),
@@ -495,6 +515,25 @@ internal object ToolSpecs {
                     mapOf(
                         "module" to text("The module of the entity."),
                         "entity" to text("The entity whose records get files; it must exist (add_entity)."),
+                        "prefix" to prefix,
+                        "dryRun" to flag(DRY_RUN),
+                    ),
+                    listOf("module", "entity"),
+                ),
+                Kind.WRITE,
+            ),
+            tool(
+                "add_history",
+                "Gives the records of an existing entity a history (eolent history add, hub spec/history.md): GET " +
+                    "/api/v1/<plural>/{id}/history says who changed the record and when, newest first, with the old and new " +
+                    "values and the names of linked records and people, read from the audit log. Who holds the entity's " +
+                    "ReadHistory and Read permissions reads it; no permission of the audit log is needed. Writes the " +
+                    "controller and its test, the permission and \"history\": true in the manifest and in the definition for " +
+                    "the web project. A repeat changes nothing. A new entity gets the same with history of add_entity.",
+                schema(
+                    mapOf(
+                        "module" to text("The module of the entity."),
+                        "entity" to text("The entity whose records get a history; it must exist (add_entity)."),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),
                     ),
@@ -571,7 +610,9 @@ internal object ToolSpecs {
                     "(<Module>.HostJobs.Run for a host job) and a test that builds its JobContext; the jobs module is in the host " +
                     "from eolent new. The next steps name the run endpoint with its Idempotency-Key header and the endpoint that " +
                     "reads a run. Write the job's work in the class through the module's use cases, safe to run again for the " +
-                    "same occurrence.",
+                    "same occurrence. With queue, a queued job instead (spec/jobs.md section 9): code adds an entry with a key " +
+                    "in the unit of work of a change (JobEntries), each entry is one run of the class, with its own attempts, and " +
+                    "a person holding the run permission runs a failed entry, or all failed entries of the job, again.",
                 schema(
                     mapOf(
                         "module" to text(MODULE),
@@ -591,6 +632,13 @@ internal object ToolSpecs {
                                 "description" to "Declare the run permission so a person holding it can start the job.",
                                 "type" to "boolean",
                                 "default" to true,
+                            ),
+                        "queue" to
+                            mapOf(
+                                "description" to "A queued job: one run per entry that code adds, with a key. It takes no cron, " +
+                                    "timeZone or calendar, its tenancy is perTenant or boundTenant, and runPermission stays true.",
+                                "type" to "boolean",
+                                "default" to false,
                             ),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),

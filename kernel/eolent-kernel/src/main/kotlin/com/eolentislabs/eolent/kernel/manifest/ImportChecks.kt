@@ -17,8 +17,6 @@ internal object ImportChecks {
         for (entity in manifest.entities) {
             if (entity.import) require(manifest, entity, "import", IMPORT, problems)
             if (entity.publicImages) require(manifest, entity, "publicImages", PUBLISH, problems)
-            // Refused, not ignored: its records would be open to writes that the manifest says go through the parent.
-            if (entity.linesOf != null) problems += "entity \"${entity.name}\" declares linesOf, which this version does not support"
         }
     }
 

@@ -26,6 +26,9 @@ public enum class JobTrigger(
     SCHEDULE("schedule"),
     MANUAL("manual"),
     CODE("code"),
+
+    /** An entry of a queued job, added with a change (hub `spec/jobs.md` section 9). */
+    QUEUE("queue"),
     ;
 
     public companion object {
@@ -51,6 +54,8 @@ public class JobContext(
     public val attempt: Int,
     /** When the attempt's timeout passes. */
     public val deadline: Instant,
+    /** For an entry of a queued job, what to work on (hub `spec/jobs.md` section 9); null otherwise. */
+    public val key: String? = null,
     private val cancelled: () -> Boolean,
 ) {
     /** True once the attempt was cancelled. */

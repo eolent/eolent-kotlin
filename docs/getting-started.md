@@ -337,6 +337,18 @@ What each part does:
 
 Roles and users are given through the identity module's API, not in code: `POST /api/v1/roles` (`{"name": ...}`), `POST /api/v1/roles/{id}/grants` (`{"permissions": ["Notes.Notes.Create"]}`) and `POST /api/v1/users` (`{"email": ..., "roleIds": [...]}`), as `/openapi/v1.json` describes. A tenant's administrator holds every permission of the installed modules.
 
+### Lines of a record
+
+An order's lines, an invoice's items: records that are saved, read and deleted only with their record (hub `spec/lines.md`). The record comes first:
+
+```bash
+java eolent/Eolent.java entity add Order --module Sales --field title:string:required --delete
+java eolent/Eolent.java entity add OrderLine --module Sales --lines-of Order --total total=quantity*unitPrice \
+  --field product:string:required --field quantity:int:required --field unitPrice:decimal:required
+```
+
+The create and change of an order take `lines`, the whole set in its order; `--total` gives each line an `amount` and the order a `total`, both computed by `OrderTotals`, which is yours to change. `POST /api/v1/orders/actions/preview` computes without saving and `GET /api/v1/order-lines` lists. The lines have no permissions of their own. The command edits the order's own files and refuses, before it writes anything, a file that is no longer as `entity add` wrote it.
+
 ## 4. Sign in with an identity provider
 
 The host accepts the access tokens of one OpenID Connect provider. The identity module turns the provider's person into a user of the tenant in the token's `tenant_id` claim: the user already bound to that person, otherwise the invitation of their verified e-mail address. A token without a tenant claim belongs to a host operator. In `application.properties`, instead of `eolent.jwt.secret` and `principal-id-issuers`:

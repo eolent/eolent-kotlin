@@ -1,0 +1,98 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+{{TestImports}}
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+/** The history of one {{entityWords}} over HTTP: it says that it was made{{#NoRole}}; a person without the permissions is refused{{/NoRole}}{{#Isolation}}; another tenant does not find the {{entityWords}}{{/Isolation}}. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("dev")
+@AutoConfigureRestTestClient
+class {{Entity}}HistoryTest
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+{{TestInjections}}
+    ) {
+        private val token =
+            tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
+
+{{#Helpers}}{{TestHelpers}}
+
+{{/Helpers}}        // One {{entityWords}} of the development tenant, made by its use case.
+        private fun row(): String {
+            val body = mapOf<String, Any?>({{TestCreateBody}})
+            return TenantContext.inTenant(UUID.fromString(DevTokens.TENANT)) { {{CreateCall}} }.id.toString()
+        }
+
+        private fun historyOf(
+            id: String,
+            caller: String = token,
+            query: String = "",
+        ) = client
+            .get()
+            .uri("/api/v1/{{path}}/$id/history$query")
+            .header("Authorization", "Bearer $caller")
+            .exchange()
+
+        // The audit log is written after the change, so the first entry is waited for.
+        private fun entries(id: String): List<*> {
+            var items: List<*> = emptyList<Any>()
+            var tries = 0
+            while (items.isEmpty() && tries < 100) {
+                Thread.sleep(100)
+                tries++
+                val page = historyOf(id).expectStatus().isOk.returnResult(Map::class.java)
+                items = assertNotNull(page.responseBody)["items"] as List<*>
+            }
+            return items
+        }
+
+        @Test
+        fun `the history says that the {{entityWords}} was made`() {
+            assertEquals("create", (entries(row()).single() as Map<*, *>)["kind"])
+        }
+
+        @Test
+        fun `an unknown id has no history, and a history takes no other query`() {
+            historyOf(UUID.randomUUID().toString()).expectStatus().isNotFound
+            historyOf(row(), query = "?sort=occurredAt").expectStatus().isBadRequest
+        }{{#NoRole}}
+
+        @Test
+        fun `a person without the permissions cannot read a history`() {
+            val none = tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.NO_ROLE_USER), UUID.fromString(DevTokens.TENANT)))
+            historyOf(row(), none).expectStatus().isForbidden
+        }{{/NoRole}}{{#Isolation}}
+
+        @Test
+        fun `another tenant does not find the history of the {{entityWords}}`() {
+            val other =
+                tokens.issue(
+                    Caller(PrincipalKind.USER, UUID.fromString(DevTokens.SECOND_ADMINISTRATOR), UUID.fromString(DevTokens.SECOND_TENANT)),
+                )
+            historyOf(row(), other).expectStatus().isNotFound
+        }{{/Isolation}}
+
+        companion object {
+            @JvmStatic
+            @DynamicPropertySource
+            fun database(registry: DynamicPropertyRegistry) {
+                {{AppName}}ApplicationTest.database(registry)
+            }
+        }
+    }
