@@ -40,7 +40,8 @@ internal class MongoConnection(
                 // The driver's own message would quote the connection string, password included.
                 throw IllegalStateException("The connection string in eolent.mongodb.uri is not one the MongoDB driver can read.")
             }
-        // TLS is the default of the SRV form only.
+        // TLS is the default of the SRV form only. The driver has no option that skips the check of the certificate itself
+        // (it ignores tlsAllowInvalidCertificates); tlsInsecure only allows a wrong host name, which this reads.
         encrypted = (parsed.sslEnabled ?: srv) && parsed.sslInvalidHostnameAllowed != true
     }
 
