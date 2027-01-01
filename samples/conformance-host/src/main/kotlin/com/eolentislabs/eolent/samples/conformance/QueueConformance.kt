@@ -11,8 +11,7 @@ import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.core.env.Environment
-import org.springframework.core.env.Profiles
+import org.springframework.context.annotation.Profile
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
@@ -34,22 +33,16 @@ data class QueueEntriesRequest(
 
 /**
  * What the hub's `workQueue` category needs of the sample: a test-only operation outside `/api/` that changes data and adds
- * one entry per key in the same unit of work, or refuses the change. It needs a signed-in tenant principal, and the host
- * refuses to start with it under a production profile.
+ * one entry per key in the same unit of work, or refuses the change. It needs a signed-in tenant principal, and a host
+ * under a production profile does not have it.
  */
 @RestController
+@Profile("!production & !prod")
 class QueueConformanceController(
     private val entries: JobEntries,
     private val widgets: WidgetsController,
     private val unitOfWork: UnitOfWork,
-    environment: Environment,
 ) {
-    init {
-        check(!environment.acceptsProfiles(Profiles.of("production", "prod"))) {
-            "The conformance queue operation is a test-only operation: a production host does not start with it."
-        }
-    }
-
     @PostMapping("/conformance/queue")
     fun add(
         @RequestBody body: QueueEntriesRequest,
