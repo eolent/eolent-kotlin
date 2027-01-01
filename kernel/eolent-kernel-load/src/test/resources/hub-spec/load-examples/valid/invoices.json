@@ -1,0 +1,67 @@
+{
+  "$schema": "../../load-mapping.schema.json",
+  "mappingVersion": "1",
+  "source": "oldshop",
+  "timeZone": "America/Sao_Paulo",
+  "secretColumns": ["users.password_hash"],
+  "users": { "from": "users", "key": "id", "signInName": "login", "email": "email", "active": "active" },
+  "entities": [
+    {
+      "target": "Sales.Customer",
+      "from": "customers",
+      "key": ["id"],
+      "join": [{ "table": "customer_details", "column": "customer_id", "equals": "id" }],
+      "fields": {
+        "name": { "join": ["first_name", "last_name"] },
+        "email": { "first": ["email", "customer_details.email"] },
+        "taxNumber": { "column": "customer_details.tax_number", "transform": "digitsOnly" }
+      }
+    },
+    {
+      "target": "Sales.Invoice",
+      "from": "invoices",
+      "key": ["id"],
+      "where": [{ "column": "state", "in": ["issued", "paid"] }, { "column": "deleted_at", "empty": true }],
+      "fields": {
+        "customerId": { "ref": "Sales.Customer", "column": "customer_id" },
+        "documentNumber": { "column": "number" },
+        "status": { "column": "state", "map": { "issued": "confirmed", "paid": "confirmed" } },
+        "currency": { "value": "EUR" },
+        "taxTotal": { "sum": ["vat_low", "vat_high"], "round": true },
+        "note": { "column": "note", "keepEmpty": true },
+        "issueDate": { "column": "issued_on", "default": "2000-01-01" },
+        "createdBy": { "user": "created_by" },
+        "correctsInvoiceId": { "ref": "Sales.Invoice", "columns": ["corrects_id"] }
+      },
+      "later": ["correctsInvoiceId"]
+    }
+  ],
+  "series": [{ "shape": "INV-{yyyy}-{n}", "fields": [{ "entity": "Sales.Invoice", "field": "documentNumber" }] }],
+  "merge": [{ "entity": "Sales.Customer", "by": [{ "field": "taxNumber", "compare": "lettersAndDigits" }] }],
+  "files": [{ "entity": "Sales.Invoice", "table": "invoices", "from": "attachments", "record": ["invoice_id"], "path": "file_path", "folder": "old-files" }],
+  "history": [
+    {
+      "entity": "Sales.Invoice",
+      "table": "invoices",
+      "from": "invoice_changes",
+      "key": ["id"],
+      "record": ["invoice_id"],
+      "at": "changed_at",
+      "user": "changed_by",
+      "kind": { "column": "action", "map": { "I": "create", "U": "update" } },
+      "changes": [{ "field": "status", "old": "old_value", "new": "new_value", "when": [{ "column": "field_name", "equals": "state" }] }]
+    }
+  ],
+  "checks": [
+    { "id": "invoice-count", "kind": "count", "table": "invoices", "only": { "column": "state", "in": ["issued", "paid"] }, "target": { "entity": "Sales.Invoice" } },
+    {
+      "id": "invoice-total",
+      "kind": "sum",
+      "table": "invoices",
+      "columns": ["total"],
+      "by": "month(issued_on)",
+      "target": { "entity": "Sales.Invoice", "field": "total", "by": "issueDate" },
+      "expected": "9500.41"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+CREATE SCHEMA "Odd Schema";
+SET search_path = "Odd Schema";
+CREATE DOMAIN shortcode AS varchar(3) NOT NULL DEFAULT 'a';
+CREATE TYPE mood AS ENUM ('ok','bad');
+CREATE TABLE tbl_Äpfel (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "Größe" varchar(5), tags text[], m mood, c shortcode, amount numeric, big numeric(40,2), createdAt timestamptz DEFAULT '2020-01-01 00:00:00+02', updated_at timestamp DEFAULT now(), pwd_hash text, total int GENERATED ALWAYS AS (1+1) STORED, serial_no serial, ie_qty_nr int NOT NULL);
+COMMENT ON TABLE tbl_Äpfel IS 'emoji 🍎 and | pipe and
+newline "quotes" \ back';
+INSERT INTO tbl_Äpfel ("Größe", c, ie_qty_nr, m) SELECT 'x', 'b', 1, 'ok' FROM generate_series(1,10);
+CREATE TABLE tbl_groups (a int, b int, note varchar(10), PRIMARY KEY (a,b));
+CREATE TABLE tbl_members (member_id serial PRIMARY KEY, member_a int, member_b int, member_sku text UNIQUE, FOREIGN KEY (member_a, member_b) REFERENCES tbl_groups, member_apple uuid REFERENCES tbl_Äpfel(id), member_code int REFERENCES tbl_members(member_id), eolent_id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE);
+CREATE TABLE tbl_logs (id int, at date) PARTITION BY RANGE (at);
+CREATE TABLE tbl_logs_1 PARTITION OF tbl_logs FOR VALUES FROM ('2020-01-01') TO ('2021-01-01');
+CREATE VIEW v AS SELECT 1;
+CREATE MATERIALIZED VIEW mv AS SELECT 1 AS x;
+CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ begin return new; end $$;
+CREATE TRIGGER trg BEFORE UPDATE ON tbl_members FOR EACH ROW EXECUTE FUNCTION f();
+CREATE TABLE tbl_marked (id bigint PRIMARY KEY, eolent_id uuid DEFAULT gen_random_uuid());
+COMMENT ON COLUMN tbl_marked.eolent_id IS 'eolent db import: added by the adoption of module Shop';
+CREATE TABLE a_cycle (id int PRIMARY KEY);
+CREATE TABLE b_cycle (id int PRIMARY KEY REFERENCES a_cycle);
+ALTER TABLE a_cycle ADD FOREIGN KEY (id) REFERENCES b_cycle;
+CREATE TABLE tbl_bytes (id bytea PRIMARY KEY);
+CREATE TABLE tbl_check (id int PRIMARY KEY, kind varchar(10) CHECK (kind = 'a' OR kind = 'b'), x char(2) CHECK (x <> 'no'));

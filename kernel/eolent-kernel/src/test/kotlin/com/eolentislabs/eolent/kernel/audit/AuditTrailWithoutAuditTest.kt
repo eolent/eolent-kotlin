@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.kernel.audit
 
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.OutboxCollector
@@ -32,6 +33,12 @@ class AuditTrailWithoutAuditTest {
         val outbox = OutboxCollector(events, ids)
         TenantContext.inTenant(UUID.randomUUID()) { trail.recordChange(outbox, "shop", "Order", AuditKind.CREATE, "o-1") }
         assertEquals(0, outbox.pending.size)
+    }
+
+    @Test
+    fun `the entry of a load is refused inside the scope of one`() {
+        val outbox = OutboxCollector(events, ids)
+        LoadScope.run { assertFailsWith<IllegalStateException> { trail.recordLoad(outbox, "shop", "Order", 1) } }
     }
 
     @Test

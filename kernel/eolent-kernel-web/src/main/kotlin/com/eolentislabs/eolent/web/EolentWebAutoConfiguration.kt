@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.kernel.audit.AuditOptions
 import com.eolentislabs.eolent.kernel.audit.DeniedAuditLimiter
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.loading.LoadProgramMarker
 import com.eolentislabs.eolent.kernel.localization.DefaultCultures
 import com.eolentislabs.eolent.kernel.localization.MessageLocalizer
 import com.eolentislabs.eolent.kernel.localization.SettingsDefaultCultures
@@ -88,6 +89,9 @@ public class EolentKernelAutoConfiguration {
         DeniedAuditLimiter(options.getIfAvailable { AuditOptions() })
 }
 
+/** The check that a web application which serves requests is not a load program was made. */
+public class NoLoadInWeb
+
 /**
  * Eolent on Spring MVC: problem details for every error, from Spring MVC, from filters and from the servlet container,
  * and the trace of each request.
@@ -98,6 +102,30 @@ public class EolentKernelAutoConfiguration {
 )
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class EolentWebAutoConfiguration {
+    private companion object {
+        const val NO_PORT = "-1"
+    }
+
+    /**
+     * No HTTP route may reach a load of old data (hub `spec/load.md` section 2). A load program is the application started
+     * without a port to listen on, which is what `LoadProgram` of `eolent-kernel-load` does; every other application that
+     * has the load registered does not start.
+     */
+    @Bean
+    public fun eolentNoLoadInWebCheck(
+        load: ObjectProvider<LoadProgramMarker>,
+        environment: Environment,
+    ): NoLoadInWeb {
+        val silent =
+            environment.getProperty("server.port") == NO_PORT &&
+                environment.getProperty("management.server.port", NO_PORT) == NO_PORT
+        check(load.ifAvailable == null || silent) {
+            "A web application does not load old data (spec/load.md section 2): remove EolentLoadConfiguration from it, " +
+                "and run the load as a program of its own, started with LoadProgram."
+        }
+        return NoLoadInWeb()
+    }
+
     @Bean
     @ConditionalOnMissingBean
     public fun eolentProblemWriter(
