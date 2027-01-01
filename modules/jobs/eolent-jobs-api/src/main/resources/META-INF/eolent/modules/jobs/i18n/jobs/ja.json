@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "ジョブは既に実行中です",
-  "Jobs.Runs.AlreadyRunning.Detail": "ジョブ {job} の実行が進行中です。終了するまで待ってから、もう一度開始してください。"
+  "Jobs.Runs.AlreadyRunning.Detail": "ジョブ {job} の実行が進行中です。終了するまで待ってから、もう一度開始してください。",
+  "Jobs.Runs.QueuedJob.Title": "このジョブはキューを処理します",
+  "Jobs.Runs.QueuedJob.Detail": "ジョブ {job} はキューを順に処理するため、手動では開始できません。",
+  "Jobs.Runs.NotFailed.Title": "エントリは失敗していません",
+  "Jobs.Runs.NotFailed.Detail": "再実行できるのは失敗したエントリのみです。"
 }

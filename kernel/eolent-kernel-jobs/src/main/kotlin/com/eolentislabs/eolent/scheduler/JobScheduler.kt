@@ -20,6 +20,8 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val DEFAULT_POLL_SECONDS = 15L
@@ -27,6 +29,7 @@ private const val DEFAULT_MAX_HEARTBEAT_SECONDS = 30L
 private const val DEFAULT_LATE_MINUTES = 5L
 private const val DEFAULT_BATCH_SIZE = 50
 private const val DEFAULT_CONCURRENT_ATTEMPTS = 16
+private const val DEFAULT_CONCURRENT_ENTRIES = 16
 
 /** Settings of the scheduler. */
 public data class JobSchedulerOptions(
@@ -40,6 +43,11 @@ public data class JobSchedulerOptions(
     val batchSize: Int = DEFAULT_BATCH_SIZE,
     /** Attempts this instance runs at the same time. */
     val maxConcurrentAttempts: Int = DEFAULT_CONCURRENT_ATTEMPTS,
+    /**
+     * Entries of queued jobs this instance works on at the same time. A share of its own, so waiting entries never keep
+     * scheduled and manual runs from starting (hub `spec/jobs.md` section 9).
+     */
+    val maxConcurrentEntries: Int = DEFAULT_CONCURRENT_ENTRIES,
     /** Names this instance in the runs it owns. */
     val owner: String = "instance-" + UUID.randomUUID(),
 )
@@ -62,7 +70,8 @@ public class JobTargets(
  *    job in progress for that target makes it `skipped`;
  * 2. takes over attempts whose heartbeat is older than their job's timeout (their instance stopped);
  * 3. starts due runs by a conditional update, each attempt on its own thread, in the run's tenant, with the `system`
- *    actor naming the job and the run.
+ *    actor naming the job and the run;
+ * 4. starts due entries of queued jobs in a share of their own, the tenants with waiting entries taking turns.
  *
  * [supervise], which the application calls about every second, writes the heartbeats of this instance's attempts and
  * cancels those past their timeout or taken over.
@@ -107,6 +116,14 @@ public class JobScheduler(
     private val logger: System.Logger = System.getLogger(JobScheduler::class.java.name)
     private val definitions: Map<String, Definition>
     private val attempts = ConcurrentHashMap<UUID, Attempt>()
+    private val queueJobs: List<String>
+    private val work = Semaphore(0)
+
+    // The tenant whose entry was started last: the next round begins with the one after it.
+    private var lastTenant: UUID? = null
+
+    // The last round may have left entries waiting, so an entry that ends starts the next round at once.
+    @Volatile private var entriesWaiting = false
 
     init {
         JobScheduleChecks.check(manifests, calendars)
@@ -149,6 +166,7 @@ public class JobScheduler(
                         code.getValue(job.name).single().job,
                     )
             }
+        queueJobs = declared.filter { it.second.queue }.map { it.second.name }
     }
 
     /** The jobs this scheduler knows, by name. */
@@ -156,6 +174,13 @@ public class JobScheduler(
 
     /** The module that declares [job], or null. */
     public fun moduleOf(job: String): String? = definitions[job]?.module
+
+    /**
+     * Waits for the next round: [timeout], or less when an entry ended and others may be waiting for its place.
+     */
+    public fun awaitWork(timeout: Duration) {
+        if (work.tryAcquire(timeout.toNanos(), TimeUnit.NANOSECONDS)) work.drainPermits()
+    }
 
     /** The tenant a `boundTenant` job runs in, or null when the deployment binds none (or the job is not one). */
     public fun boundTenantOf(job: String): UUID? {
@@ -221,6 +246,7 @@ public class JobScheduler(
         }
         guarded("taking over stalled attempts") { takeOver(now) }
         guarded("starting due runs") { startDue(now) }
+        guarded("starting entries") { startEntries(now) }
     }
 
     /** Writes the heartbeats of this instance's attempts and cancels those past their deadline or taken over. */
@@ -323,12 +349,62 @@ public class JobScheduler(
     }
 
     private fun startDue(now: Instant) {
-        val free = options.maxConcurrentAttempts - attempts.size
+        val free = options.maxConcurrentAttempts - (attempts.size - entriesInFlight())
         if (free <= 0) return
         for (run in store.due(now, minOf(free, options.batchSize)).filter { it.job in definitions }) {
             store.start(run, options.owner, now)?.let { launch(definitions.getValue(run.job), it, now) }
         }
     }
+
+    // Entries have a share of their own, and the tenants with waiting entries take turns: the round starts with the tenant
+    // after the last one served, one entry each until the share is full (hub spec/jobs.md section 9, fairness).
+    private fun startEntries(now: Instant) {
+        var free = options.maxConcurrentEntries - entriesInFlight()
+        if (queueJobs.isEmpty() || free <= 0) return
+        val waiting = store.dueEntryTenants(now, queueJobs)
+        if (waiting.isEmpty()) {
+            entriesWaiting = false
+            return
+        }
+        // Entries of a suspended tenant wait.
+        val active = queueJobs.flatMap { targetsOf(definitions.getValue(it)) }.filterNotNull().toSet()
+        val tenants = waiting.filter { it in active }.sorted()
+        val last = lastTenant
+        val after = if (last == null) 0 else tenants.indexOfFirst { it > last }.coerceAtLeast(0)
+        val turns = ArrayDeque<Pair<UUID, ArrayDeque<JobRunRecord>>>()
+        for (tenant in (tenants.drop(after) + tenants.take(after)).take(free)) {
+            turns.add(tenant to ArrayDeque(store.dueEntries(tenant, now, queueJobs, free)))
+        }
+        var lost = false
+        while (free > 0 && turns.isNotEmpty()) {
+            val (tenant, entries) = turns.removeFirst()
+            val entry = entries.removeFirstOrNull()
+            if (entry != null) {
+                if (startEntry(entry, now)) {
+                    free--
+                    lastTenant = tenant
+                } else {
+                    lost = true
+                }
+                turns.add(tenant to entries)
+            }
+        }
+        entriesWaiting = free == 0 || lost
+    }
+
+    // False when another instance was first.
+    private fun startEntry(
+        entry: JobRunRecord,
+        now: Instant,
+    ): Boolean {
+        val started = store.start(entry, options.owner, now) ?: return false
+        // Before the launch: an entry that ends at once must see that others may be waiting.
+        entriesWaiting = true
+        launch(definitions.getValue(started.job), started, now)
+        return true
+    }
+
+    private fun entriesInFlight(): Int = attempts.values.count { it.run.trigger == JobTrigger.QUEUE }
 
     private fun launch(
         definition: Definition,
@@ -368,6 +444,7 @@ public class JobScheduler(
                         run.trigger,
                         run.attempt,
                         attempt.deadline,
+                        run.key,
                     ) { attempt.cancelled.get() }
                 val component = SystemComponent(run.job, mapOf("x-jobRun" to run.id.toString()))
                 TenantContext.run(run.tenantId, null) {
@@ -397,6 +474,7 @@ public class JobScheduler(
             logger.log(System.Logger.Level.ERROR, "The end of attempt ${run.attempt} of run ${run.id} could not be recorded", exception)
         } finally {
             attempts.remove(run.id)
+            if (run.trigger == JobTrigger.QUEUE && entriesWaiting) work.release()
         }
     }
 

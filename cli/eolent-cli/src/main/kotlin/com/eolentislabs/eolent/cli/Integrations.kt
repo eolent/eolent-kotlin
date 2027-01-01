@@ -41,8 +41,9 @@ private fun addOnce(
 
 /**
  * `eolent job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<five fields>"]
- * [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission]`: a background job (hub `spec/jobs.md`): its class
+ * [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission] [--queue]`: a background job (hub `spec/jobs.md`): its class
  * in the application layer, its registration in the api layer, its manifest entry with a run permission, and a test.
+ * With `--queue` a queued job (spec/jobs.md section 9), which runs the entries that code adds.
  */
 internal class JobAdd(
     private val args: Args,
@@ -58,17 +59,11 @@ internal class JobAdd(
         val cron = args.option("cron")
         val zone = args.option("time-zone") ?: "UTC"
         val calendar = args.option("calendar")
-        val problem = problem(given, name, tenancy, cron, zone, calendar)
+        val queue = args.flag("queue")
+        val problem = queueProblem(queue, tenancy) ?: problem(given, name, tenancy, cron, zone, calendar)
         if (problem != null) return failed(problem)
         val host = tenancy == "host"
-        val runPermission =
-            if (args.flag("no-run-permission")) {
-                null
-            } else if (host) {
-                "${module.pascal}.HostJobs.Run"
-            } else {
-                "${module.pascal}.Jobs.Run"
-            }
+        val runPermission = runPermission(module, host)
         val jobClass = name.removePrefix("${module.pascal}.").split('.').joinToString("") + "Job"
         val values =
             module.values() +
@@ -81,29 +76,147 @@ internal class JobAdd(
                     "TimeZone" to zone,
                 )
         val flags = setOfNotNull("Host".takeIf { host }, "Tenant".takeIf { !host }, "Scheduled".takeIf { cron != null })
-        plan.template("job", TemplateEngine(values, flags))
+        plan.template(if (queue) "queued-job" else "job", TemplateEngine(values, flags))
         wireJobs(plan)
-        addJob(manifest, module, name, tenancy, cron?.trim(), zone, calendar, runPermission)
+        if (queue) wireEntries(plan, module)
+        addJob(manifest, module, name, tenancy, cron?.trim(), zone, calendar, runPermission, queue)
         plan.change(
             workingDirectory.relativize(module.manifest).toString(),
             Manifests.text(manifest),
             "the job $name and its run permission",
         )
         plan.commit(COMMAND)?.let { return it }
-        val next =
-            listOfNotNull(
-                "write the job's work in $jobClass: through the module's use cases, safe to run again for the same occurrence",
-                runPermission?.let { "grant $it to the roles that may start the job by hand" },
-                if (host) {
-                    "start it by hand: POST /api/v1/host-jobs/$name/actions/run with an Idempotency-Key header; read the run at " +
-                        "GET /api/v1/host-job-runs/{hostJobRunId} (Jobs.HostRuns.Read)"
-                } else {
-                    "start it by hand: POST /api/v1/jobs/$name/actions/run with an Idempotency-Key header; read the run at " +
-                        "GET /api/v1/job-runs/{jobRunId} (Jobs.Runs.Read)"
-                },
-                "./gradlew build",
-            )
+        val next = if (queue) queueNext(name, jobClass, runPermission!!) else loopNext(name, jobClass, runPermission, host)
         return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+    }
+
+    // A queued job runs one entry at a time, added by code: it has no times of its own, is always of a tenant, and a failed
+    // entry is run again with its run permission.
+    private fun queueProblem(
+        queue: Boolean,
+        tenancy: String,
+    ): String? =
+        when {
+            !queue -> {
+                null
+            }
+
+            args.option("cron") != null || args.option("time-zone") != null || args.option("calendar") != null -> {
+                "a queued job has no schedule: it runs one entry at a time, as code adds them; leave out --cron, " +
+                    "--time-zone and --calendar"
+            }
+
+            tenancy == "host" -> {
+                "a queued job is of a tenant: --tenancy is perTenant (the default) or boundTenant with --queue"
+            }
+
+            args.flag("no-run-permission") -> {
+                "a queued job needs its run permission, which runs a failed entry again: leave out --no-run-permission"
+            }
+
+            else -> {
+                null
+            }
+        }
+
+    private fun runPermission(
+        module: ModuleNames,
+        host: Boolean,
+    ): String? =
+        when {
+            args.flag("no-run-permission") -> null
+            host -> "${module.pascal}.HostJobs.Run"
+            else -> "${module.pascal}.Jobs.Run"
+        }
+
+    private fun loopNext(
+        name: String,
+        jobClass: String,
+        runPermission: String?,
+        host: Boolean,
+    ): List<String> =
+        listOfNotNull(
+            "write the job's work in $jobClass: through the module's use cases, safe to run again for the same occurrence",
+            runPermission?.let { "grant $it to the roles that may start the job by hand" },
+            if (host) {
+                "start it by hand: POST /api/v1/host-jobs/$name/actions/run with an Idempotency-Key header; read the run at " +
+                    "GET /api/v1/host-job-runs/{hostJobRunId} (Jobs.HostRuns.Read)"
+            } else {
+                "start it by hand: POST /api/v1/jobs/$name/actions/run with an Idempotency-Key header; read the run at " +
+                    "GET /api/v1/job-runs/{jobRunId} (Jobs.Runs.Read)"
+            },
+            "./gradlew build",
+        )
+
+    private fun queueNext(
+        name: String,
+        jobClass: String,
+        runPermission: String,
+    ): List<String> =
+        listOf(
+            "write what one entry does in $jobClass: through the module's use cases, safe to run again for the same key",
+            "add an entry where the change happens: take JobEntries (com.eolentislabs.eolent.jobs.contracts) in the use case " +
+                "and call entries.add($jobClass.NAME, key) inside its unit of work; the entry is saved with the change or " +
+                "not at all. The key says what to work on (the record's id); it must not hold personal data or a secret",
+            "grant $runPermission to the roles that may run a failed entry again: POST /api/v1/job-runs/{jobRunId}/actions/retry, " +
+                "or all failed entries with POST /api/v1/jobs/$name/actions/retry-failed",
+            "each entry is a run with its key: list them with GET /api/v1/job-runs and read one with " +
+                "GET /api/v1/job-runs/{jobRunId}; both need Jobs.Runs.Read",
+            "./gradlew build",
+        )
+
+    // The module's use cases add the entries, so its application layer needs the port JobEntries (eolent-jobs-contracts).
+    private fun wireEntries(
+        plan: FilePlan,
+        module: ModuleNames,
+    ) {
+        val catalog = "gradle/libs.versions.toml"
+        addLine(
+            plan,
+            catalog,
+            "eolent-jobs-contracts = { module = \"com.eolentislabs.eolent:eolent-jobs-contracts\", version.ref = \"eolent\" }",
+            "eolent-jobs-contracts",
+        ) { it.startsWith("eolent-kernel-web = ") }
+        addLine(
+            plan,
+            "modules/${module.kebab}/${module.kebab}-application/build.gradle.kts",
+            "    api(libs.eolent.jobs.contracts)",
+            "the port JobEntries",
+        ) { it.trim() == "api(libs.eolent.kernel)" }
+    }
+
+    // Adds [line] to the file after the line [anchor] names; a file that cannot be read or has no such line is a skipped
+    // step that names the line. A file an earlier step of the plan changes is not read again.
+    private fun addLine(
+        plan: FilePlan,
+        path: String,
+        line: String,
+        what: String,
+        anchor: (String) -> Boolean,
+    ) {
+        val text =
+            plan.planned(path)?.toString(Charsets.UTF_8)
+                ?: workingDirectory
+                    .resolve(path)
+                    .takeIf { Files.isRegularFile(it) }
+                    ?.let(Files::readString)
+                    .orEmpty()
+        val lines = text.lines()
+        if (line in lines) return
+        val at = lines.indexOfFirst(anchor)
+        if (at < 0) {
+            plan.steps += ReportStep("edit", path, "skipped", "the jobs module needs this line, which is not there: ${line.trim()}")
+            return
+        }
+        plan.edit(
+            path,
+            lines
+                .toMutableList()
+                .apply { add(at + 1, line) }
+                .joinToString("\n")
+                .toByteArray(),
+            what,
+        )
     }
 
     /**
@@ -225,6 +338,7 @@ internal class JobAdd(
         zone: String,
         calendar: String?,
         runPermission: String?,
+        queue: Boolean,
     ) {
         if (runPermission != null) {
             val group = runPermission.substringBeforeLast('.')
@@ -257,6 +371,7 @@ internal class JobAdd(
             )
         }
         val job = NODES.objectNode().put("name", name).put("tenancy", tenancy)
+        if (queue) job.put("queue", true)
         if (cron != null) {
             job
                 .putObject("schedule")
