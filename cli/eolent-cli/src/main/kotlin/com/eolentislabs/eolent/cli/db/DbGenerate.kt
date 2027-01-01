@@ -133,7 +133,7 @@ internal class DbGenerate(
                 plan.steps += ReportStep("change", it.what, "stop", it.means)
             }
             val old = before?.let { runCatching { render(it) }.getOrNull() }
-            update = Update(workingDirectory, args.dryRun, record, plan.steps).also { it.run(render(model), old) }
+            update = Update(workingDirectory, record, plan).also { it.run(render(model), old) }
         }
         wiring(plan, names)
         ImportModel.unreachable(report).forEach {
@@ -317,7 +317,9 @@ internal class DbGenerate(
         reports: List<Pair<GenModule, ModuleNames>>?,
     ): List<GenFile> = reports?.let { ImportTestGenerator(app, names, model, it, Isolation.seeded(app)).files() }.orEmpty()
 
-    // Every file of the module as the generator makes it, made in an empty folder so that nothing of the application is read.
+    // Every file of the module as the generator makes it, planned against an empty folder so that no file of the
+    // application counts as there. What [write] changes with [append] are files the template has planned; only one that
+    // the template did not write would be read from the application.
     private fun rendered(
         model: GenModule,
         names: ModuleNames,

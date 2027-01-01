@@ -159,9 +159,9 @@ internal object ImportModel {
     private val RESERVED = setOf("Key", "Id", "Version", "CreatedAt", "UpdatedAt", "Equals", "GetHashCode", "ToString", "GetType")
     private val MEMBER_RESERVED = setOf("key", "id", "version", "createdAt", "updatedAt", "rowVersion", "equals", "hashCode", "toString")
 
-    /** What keeps a module from being generated, in the order of the report; empty when the report is answered. */
     private val CODE_NAME = Regex("^[A-Z][A-Za-z0-9]*$")
 
+    /** What keeps a module from being generated, in the order of the report; empty when the report is answered. */
     fun open(report: ImportReport): List<String> {
         val open = report.problems.filterNot(ImportPlanner::isLeftOut).toMutableList()
         report.compatibility.filter { it.answer == null }.forEach {
