@@ -84,7 +84,9 @@
       },
       "delete": false,
       "displayField": null,
-      "sortBy": [],
+      "sortBy": [
+        "orderedAt"
+      ],
       "filterBy": [
         "customerId",
         "status"
@@ -106,12 +108,13 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "registeredOn"
       ],
       "filterBy": [
         "kind"
       ],
-      "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
+      "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
     },
     {
       "name": "PartyCustomer",
@@ -129,12 +132,14 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "registeredOn",
+        "creditLimit"
       ],
       "filterBy": [
         "kind"
       ],
-      "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
+      "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
     },
     {
       "name": "PartyPerson",
@@ -152,12 +157,13 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "registeredOn"
       ],
       "filterBy": [
         "kind"
       ],
-      "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
+      "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_suppliers has rows where parties.kind is C)"
     },
     {
       "name": "PartySupplier",
@@ -175,12 +181,13 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "registeredOn"
       ],
       "filterBy": [
         "kind"
       ],
-      "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_customers has rows where parties.kind is C, P; party_persons has rows where parties.kind is P; party_suppliers has rows where parties.kind is C)"
+      "note": "is another table of this record a part of this entity, chosen by a value of the root? Then move it to optionalParts and remove its own entity (party_companies has rows where parties.kind is C; party_persons has rows where parties.kind is P)"
     },
     {
       "name": "Party",
@@ -197,7 +204,8 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "registeredOn"
       ],
       "filterBy": [
         "kind"
@@ -218,7 +226,9 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "price",
+        "addedOn"
       ],
       "filterBy": [
         "categoryId"

@@ -27,6 +27,7 @@ internal data class PlanInput(
 internal object ImportPlanner {
     // The uses of a column that the API shows as a value of the record.
     private val SHOWN = setOf("field", "readOnly")
+    private val SORTED_BY_DEFAULT = setOf("date", "datetime", "decimal")
     private val NEXTVAL = Regex("""nextval\('([^']+)'""")
     private const val IDENTIFIER = AdoptionMarks.IDENTIFIER
     private const val VERSION = AdoptionMarks.VERSION
@@ -430,20 +431,25 @@ internal object ImportPlanner {
             }
     }
 
+    // The codes of the root that tell one of the other tables from the rest: all its rows have one value, and the tables do
+    // not all have that one.
     private fun evidence(
         schema: DbSchema,
         root: String,
         children: List<String>,
+        own: String,
     ): String {
-        val lines =
-            schema.sharedKeys
-                .filter { it.child in children }
-                .flatMap { shared ->
-                    shared.seenWith.filter { it.value.isNotEmpty() }.map { (column, codes) ->
-                        "${shared.child} has rows where $root.$column is ${codes.keys.joinToString(", ")}"
-                    }
-                }.sorted()
-        return if (lines.isEmpty()) "" else " (${lines.joinToString("; ")})"
+        val keys = schema.sharedKeys.filter { it.child in children }
+
+        fun tells(column: String) = keys.flatMap { it.seenWith[column]?.keys.orEmpty() }.distinct().size > 1
+        return keys
+            .filter { it.child != own }
+            .flatMap { shared ->
+                shared.seenWith.filter { it.value.size == 1 && tells(it.key) }.map { (column, codes) ->
+                    "${shared.child} has rows where $root.$column is ${codes.keys.first()}"
+                }
+            }.sorted()
+            .joinToString("; ")
     }
 
     private fun part(
@@ -662,8 +668,8 @@ internal object ImportPlanner {
         return maintained?.let { "reuse:" + it.name } ?: "add"
     }
 
-    // What the lists sort and filter by until the owner says otherwise: what a row is named by and when it was made; the
-    // references and the codes.
+    // What the lists sort and filter by until the owner says otherwise: what a row is named by, the dates and amounts it always
+    // has and when it was made; the references and the codes.
     private fun lists(
         report: ImportReport,
         entity: ReportEntity,
@@ -675,6 +681,10 @@ internal object ImportPlanner {
                 .filter { !it.nullable && it.use in SHOWN && it.property == entity.displayField && it.codes == null }
                 .mapNotNull { it.property }
                 .toMutableList()
+        sort +=
+            required
+                .filter { !it.nullable && it.use in SHOWN && it.codes == null && it.timestamp == null && it.type in SORTED_BY_DEFAULT }
+                .mapNotNull { it.property }
         if (required.any { !it.nullable && it.timestamp?.role == "createdAt" }) sort += "createdAt"
         entity.sortBy = sort
         entity.filterBy =
@@ -1179,7 +1189,14 @@ internal object ImportPlanner {
             .groupBy { it.root }
             .filterValues { group -> group.any { it.rootOnly } }
             .keys
-            .forEach { root -> schema.rowsWithoutPart[root]?.let { report.table(root)!!.rowsWithoutPart = it } }
+            .forEach { root ->
+                // "No row without a part" counts every part of the database. With a part that is not imported, rows that have
+                // only that one are in no entity over a part, so it is not said then: the screens keep the section of the entity
+                // over the root for them.
+                val count = schema.rowsWithoutPart[root] ?: return@forEach
+                val parts = schema.sharedKeys.filter { it.parent == root }
+                if (count > 0 || parts.all { report.table(it.child)?.decision == IMPORT }) report.table(root)!!.rowsWithoutPart = count
+            }
 
         val unheld = DeclaredReferences.settle(report, input)
         ImportShownKeys.settle(report)
@@ -1316,7 +1333,8 @@ internal object ImportPlanner {
         )
     }
 
-    // The note is Eolent's own question about a record over several tables, asked while it is open.
+    // The note is Eolent's own question about a record over several tables, asked while it is open and only where a code of the
+    // root suggests it.
     private fun notes(
         report: ImportReport,
         schema: DbSchema,
@@ -1331,9 +1349,12 @@ internal object ImportPlanner {
                     }
 
                     entity.requiredParts.isNotEmpty() && siblings.size > 1 && siblings.all { it.optionalParts.isEmpty() } -> {
-                        "is another table of this record a part of this entity, chosen by a value of the root? Then move it to " +
-                            "optionalParts and remove its own entity" +
-                            evidence(schema, entity.root, siblings.map { it.requiredParts.last() })
+                        evidence(schema, entity.root, siblings.map { it.requiredParts.last() }, entity.requiredParts.last())
+                            .takeIf(String::isNotEmpty)
+                            ?.let {
+                                "is another table of this record a part of this entity, chosen by a value of the root? Then move " +
+                                    "it to optionalParts and remove its own entity ($it)"
+                            }
                     }
 
                     else -> {

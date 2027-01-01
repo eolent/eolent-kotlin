@@ -41,6 +41,20 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Party (Parties) | parties | never | off | name | every row of the root, read-only, for references to the record itself |
 | Product (Products) | products | off | off | name |  |
 
+## Names on the screens
+
+The screens use these names as they are. An entity is named after its table and its plural is made the English way, so read them over and correct `entities[].name` and `plural` before `--generate`. A field is labelled with its property name (the column Field under Tables): change `property` where it does not read well. Where a record is named by a short code of its identifier, set `entities[].displayField` to a text of it, or answer `key.shown` with yes where people use its number.
+
+| One | Many | A record is named by |
+|---|---|---|
+| Category | Categories | name |
+| Customer | Customers | fullName |
+| Order | Orders | a short code of its identifier |
+| Buyer | Buyers | name |
+| PartySupplier | PartySuppliers | name |
+| Party | Parties | name |
+| Product | Products | name |
+
 ## Lists
 
 The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
@@ -49,26 +63,33 @@ The columns of each list after the one that names the record (chosen for you: a 
 |---|---|---|---|---|
 | Category | parentId | name | parentId | name |
 | Customer | createdAt, email | fullName, createdAt |  | fullName, email |
-| Order | customerId, status, orderedAt |  | customerId, status |  |
-| Buyer | kind, creditLimit, registeredOn, birthDate | name | kind | name |
-| PartySupplier | kind, registeredOn, birthDate, paymentDays | name | kind | name |
-| Party | kind, registeredOn | name | kind | name |
-| Product | categoryId, price, addedOn, sku | name | categoryId | name, sku |
+| Order | customerId, status, orderedAt | orderedAt | customerId, status |  |
+| Buyer | kind, creditLimit, registeredOn, birthDate | name, registeredOn, creditLimit | kind | name |
+| PartySupplier | kind, registeredOn, birthDate, paymentDays | name, registeredOn | kind | name |
+| Party | kind, registeredOn | name, registeredOn | kind | name |
+| Product | categoryId, price, addedOn, sku | name, price, addedOn | categoryId | name, sku |
 
 No index of the database starts with these columns, so sorting or filtering by them reads the whole table. Eolent adds no index to a table of another application; add one yourself where the table is large:
 
 - categories.parent_id (Category)
 - customers.full_name (Customer)
 - customers.created_at (Customer)
+- orders.ordered_at (Order)
 - orders.customer_id (Order)
 - orders.status (Order)
 - parties.name (Buyer)
+- parties.registered_on (Buyer)
+- party_customers.credit_limit (Buyer)
 - parties.kind (Buyer)
 - parties.name (PartySupplier)
+- parties.registered_on (PartySupplier)
 - parties.kind (PartySupplier)
 - parties.name (Party)
+- parties.registered_on (Party)
 - parties.kind (Party)
 - products.name (Product)
+- products.price (Product)
+- products.added_on (Product)
 - products.category_id (Product)
 
 ## Tables

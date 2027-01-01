@@ -5,6 +5,15 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Fixed (loads of old data):** `load add` gives an entry a short `alias` when `<source>:<table>:` is longer than the 35
+characters `load plan` allows. A count check on an entry with a `query` no longer fails when the key of the entry names a
+column only its query has (a sum check of such an entry with merged rows still needs the key in
+the table), and a check that the database refuses is named. `load check` says which written entities no check
+of the mapping compares.
+
+**Fixed (`eolent db import`, found in a trial on an existing database):**
+- A list is sorted by the dates and amounts that every record has, without writing `sortBy`; a name in `sortBy` or `filterBy` whose column is not shown is passed over. The entity over a shared table no longer has a section of its own under a record it refers to when all its rows are records of the entities over the parts. The question about an optional part is asked only where a code of the shared table suggests it, and cites only that code. The report lists the names the screens will use, and says which tables another module already holds when there is nothing to generate.
+
 **Added (texts in several languages, hub ADR 0054):**
 - A manifest entity lists `translatedProperties`, the module declares a `TranslatedRecords` bean and its operations call `ContentTranslations` (`docs/content-languages.md`): `translations` on a record, `?language` with `localized`, search in every offered language, audit items. The setting `Localization.ContentLanguages` and the operation `localizationContentLanguagesGet` come with the localization module. The kernel's migration `V7` adds the table `eolent_translation`.
 

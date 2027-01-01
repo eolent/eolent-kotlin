@@ -283,7 +283,7 @@ internal class LoadChecker(
                 emptySet()
             }
         val merged = TreeMap<String, BigDecimal>(order)
-        old(snapshot, check, entries.first(), old) { row, group, amount ->
+        old(snapshot, check, entries.first(), apart.isNotEmpty(), old) { row, group, amount ->
             if (apart.isNotEmpty() && entries.any { legacyId(it, row) in apart }) merged.merge(group, amount, BigDecimal::add)
         }
         val groups = TreeMap<String, Unit>(order)
@@ -330,6 +330,7 @@ internal class LoadChecker(
         snapshot: LoadSnapshot,
         check: MappingCheck,
         entry: PlanEntry,
+        setsApart: Boolean,
         old: TreeMap<String, BigDecimal>,
         added: (List<Any?>, String, BigDecimal) -> Unit,
     ) {
@@ -338,11 +339,7 @@ internal class LoadChecker(
 
         fun bare(name: String) = name.removePrefix("${check.table}.")
 
-        // The key only orders the rows; what is added and grouped is what the check names.
-        val key =
-            entry.read.columns
-                .take(entry.read.keyLength)
-                .map { it.name }
+        val key = checkKey(entry, setsApart)
         val names = key + (check.columns + listOfNotNull(column, check.only?.column)).map(::bare)
 
         fun secret(name: String) = LoadPlan.isSecretName(name) || "${check.table}.$name" in request.mapping.secretColumns
@@ -350,13 +347,13 @@ internal class LoadChecker(
             throw LoadRefusedException("The check \"${check.id}\" names a secret column, which is never read.")
         }
         val read = LoadRead(check.table, null, emptyList(), names.map { LoadColumn(null, it) }, key.size, ::secret)
-        snapshot.read(read) { row ->
+        readChecked(snapshot, check, read) { row ->
             fun value(name: String): Any? {
                 val wanted = bare(name)
                 return row[(key.size until names.size).first { names[it] == wanted }]
             }
             val only = check.only
-            if (only != null && !LoadValues.holds(listOf(only), ::value)) return@read
+            if (only != null && !LoadValues.holds(listOf(only), ::value)) return@readChecked
             var group = if (column == null) "" else groupOf(check, value(column))
             check.map?.get(group)?.let { group = groupText(it) }
             val amount = total(check, ::value, old)
@@ -520,5 +517,40 @@ internal class LoadChecker(
         const val DATE_LENGTH = 10
         val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
         val SHOWN: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx")
+    }
+}
+
+// The key only orders the rows and finds the merged ones. The check reads the table, not the query of an entry (spec/load.md
+// section 12.2), and the key of such an entry may name columns that only its query has: without merged amounts to set apart
+// it is not read. A sum with merged rows still reads it: there a key that only the query has stops the check, which the
+// error names.
+private fun checkKey(
+    entry: PlanEntry,
+    setsApart: Boolean,
+): List<String> =
+    if (entry.mapping.query != null && !setsApart) {
+        emptyList()
+    } else {
+        entry.read.columns
+            .take(entry.read.keyLength)
+            .map { it.name }
+    }
+
+// The database says only a code: which check was being read is said with it.
+private fun readChecked(
+    snapshot: LoadSnapshot,
+    check: MappingCheck,
+    read: LoadRead,
+    row: (List<Any?>) -> Unit,
+) {
+    try {
+        snapshot.read(read, row)
+    } catch (
+        // Its message and its trace are kept, and it has no cause: a database's message can repeat values.
+        @Suppress("SwallowedException") failed: LoadFailedException,
+    ) {
+        throw LoadFailedException(
+            "The check \"${check.id}\", which reads the table \"${check.table}\" (not the query of an entry): ${failed.message}",
+        ).also { it.trace = failed.trace }
     }
 }
