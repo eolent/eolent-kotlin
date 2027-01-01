@@ -158,6 +158,9 @@ internal class ImportDescriptions(
                     .put("required", required(entity, property))
             val length = source.length
             if (length != null && source.use != "reference" && source.codes == null) field.put("length", length)
+            if (type(property) == "decimal" && source.precision != null) field.put("scale", source.scale ?: 0)
+            // The key that people use as a number (`key.shown`) is written without grouping.
+            if (property.column.number) field.put("grouping", false)
             entity.references.firstOrNull { it.property == property }?.let { field.put("reference", it.entity) }
             val values = source.codes?.mapNotNull { it.name }.orEmpty()
             if (values.isNotEmpty()) values.forEach(field.putArray("values")::add)
@@ -174,6 +177,8 @@ internal class ImportDescriptions(
         val same = sameRecordAs(entity)
         if (same.isNotEmpty()) same.forEach(node.putArray("sameRecordAs")::add)
         if (entity.created == null) node.put("createdAt", false)
+        // A shared table is reached through the entities over its parts where every one of its rows is in one of them.
+        if (reachedThroughParts(module, entity)) node.put("menu", false)
         node
             .put("delete", entity.deletable)
             .put("deletePermission", "Delete")
@@ -303,6 +308,19 @@ internal class ImportDescriptions(
 }
 
 private fun filtersByReferences(entity: GenEntity) = entity.references.all { reference -> entity.filters.any { it.reference == reference } }
+
+// Every row of the entity over the root alone is also a record of an entity over one of its parts, and each part has an
+// entity of just that part: the people under customers and suppliers need no place in the menu of their own.
+private fun reachedThroughParts(
+    module: GenModule,
+    entity: GenEntity,
+): Boolean {
+    val root = entity.source.root
+    if (!entity.source.rootOnly || module.report.table(root)?.rowsWithoutPart != 0L) return false
+    val over = module.entities.filter { it.source.root == root && !it.source.rootOnly }
+    val parts = over.flatMap { it.source.requiredParts.take(1) + it.source.optionalParts.map { part -> part.table } }.distinct()
+    return parts.isNotEmpty() && parts.all { part -> over.any { it.source.requiredParts == listOf(part) } }
+}
 
 // Whether the screens put a section of the entity under the records it refers to. Every row of an entity over the root alone
 // is also a record of an entity over one of its parts, whose section shows it: a second section would list the same records

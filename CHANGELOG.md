@@ -5,6 +5,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added (screens say how a number is written):** the definition of a web project says the `scale` of a decimal field (879
+reads 879.00) and `"grouping": false` for an `int` or `long` key that people use as a number (1238, not 1,238); `eolent db
+import` also says `"menu": false` for the entity over a shared table whose rows are all records of the entities over its
+parts. A web project needs `@eolent/web` from `0.2.0-alpha.21`; an earlier one reads the definition as before.
+
 **Fixed (loads of old data):** `load add` gives an entry a short `alias` when `<source>:<table>:` is longer than the 35
 characters `load plan` allows. A count check on an entry with a `query` no longer fails when the key of the entry names a
 column only its query has (a sum check of such an entry with merged rows still needs the key in
