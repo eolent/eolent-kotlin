@@ -7,6 +7,7 @@ create table sales_customer (
     note varchar(200) null,
     referred_by_id binary(16) null,
     seller_id binary(16) null,
+    profile json null,
     invoice_total decimal(19, 2) not null,
     version bigint not null,
     is_deleted bit(1) not null default b'0',

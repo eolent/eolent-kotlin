@@ -286,7 +286,7 @@ internal class ModuleAdd(
  * existing module: its files in every layer, the migration for both databases' folders with the next free version, a
  * test, and its permissions, entity and four operations in the module's manifest.
  */
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass") // The one command that writes an entity's files.
 internal class EntityAdd(
     private val args: Args,
     private val workingDirectory: Path,
@@ -376,7 +376,7 @@ internal class EntityAdd(
                         isolationSeeded,
                         module.app,
                     ) + EntityKeys.next(entity, key, operations) + attachmentsNext + historyNext + bulkNext + imported.next +
-                    listOfNotNull(paths?.unchecked)
+                    jsonNote(entity, fields) + listOfNotNull(paths?.unchecked)
             ).distinct()
         return finished(module, entity, definitionPath, next)
     }
@@ -718,7 +718,10 @@ internal class EntityAdd(
                 "PagedSearch".takeIf { paged },
                 "Secrets".takeIf { code.secrets.isNotEmpty() },
                 // The controller declares a class of its own that needs the types of the fields.
-                "OwnTypes".takeIf { code.secrets.isNotEmpty() || fields.any { it.long } },
+                "OwnTypes".takeIf { code.secrets.isNotEmpty() || fields.any { it.unlisted } },
+                "Json".takeIf { fields.any { it.type == FieldType.JSON } },
+                // The answer of an entity with secrets is a class of the controller: it names the type itself.
+                "JsonAnswer".takeIf { code.secrets.isNotEmpty() && fields.any { it.type == FieldType.JSON } },
                 "SecretsTest".takeIf { code.secrets.isNotEmpty() && operations.create },
                 "References".takeIf { references },
                 "Filters".takeIf { references || owned != null },
@@ -854,6 +857,12 @@ internal class EntityAdd(
             it.first?.let(::extras)
         }
     }
+
+    // An @eolent/web that does not know the type json writes no screens of the entity.
+    private fun jsonNote(
+        entity: String,
+        fields: List<EntityField>,
+    ): List<String> = listOfNotNull(tool?.jsonNote(entity, fields))
 
     /** With --ui, after the backend's files: the entity's screens in the web project, written by eolent-web. */
     private fun screens(

@@ -41,8 +41,8 @@ internal object FieldQueries {
     private fun sortProblem(field: EntityField): String? {
         val why =
             when {
-                field.type == FieldType.SECRET || field.long -> {
-                    "a list is not sorted by a secret or by long text"
+                field.type == FieldType.SECRET || field.type == FieldType.JSON || field.long -> {
+                    "a list is not sorted by a secret, a JSON field or long text"
                 }
 
                 field.type == FieldType.BOOL || field.type == FieldType.GUID -> {
@@ -68,8 +68,8 @@ internal object FieldQueries {
     private fun filterProblem(field: EntityField): String? {
         val why =
             when {
-                field.type == FieldType.SECRET || field.long -> {
-                    "a list is not filtered by a secret or by long text"
+                field.type == FieldType.SECRET || field.type == FieldType.JSON || field.long -> {
+                    "a list is not filtered by a secret, a JSON field or long text"
                 }
 
                 field.type == FieldType.STRING && field.length > MAX_SORT_LENGTH -> {

@@ -11,7 +11,8 @@ import com.eolentislabs.eolent.data.SoftDeleteTarget
 import com.eolentislabs.eolent.data.SoftDeleteViews
 import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.kernel.outbox.Outbox
-{{/Soft}}{{#Numbered}}import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
+{{/Soft}}{{#Json}}import com.eolentislabs.eolent.kernel.json.JsonField
+{{/Json}}{{#Numbered}}import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 {{/Numbered}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 {{#ValueFilters}}import com.eolentislabs.eolent.kernel.persistence.ValueFilter
 {{/ValueFilters}}{{#Soft}}import com.eolentislabs.eolent.kernel.persistence.VersionedRecord

@@ -1,9 +1,11 @@
 package com.eolentislabs.eolent.web.openapi
 
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.core.converter.AnnotatedType
 import io.swagger.v3.core.converter.ModelConverter
 import io.swagger.v3.core.converter.ModelConverterContext
+import io.swagger.v3.oas.models.media.ObjectSchema
 import io.swagger.v3.oas.models.media.Schema
 import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Type
@@ -49,6 +51,8 @@ public class KotlinRequiredProperties : ModelConverter {
         context: ModelConverterContext,
         chain: Iterator<ModelConverter>,
     ): Schema<*>? {
+        // A JSON field is an object of any shape (hub spec/api-conventions.md section 4), not its Kotlin class.
+        if (rawClass(type.type) == JsonField::class.java) return ObjectSchema().additionalProperties(true).types(setOf("object"))
         val schema = if (chain.hasNext()) chain.next().resolve(type, context, chain) else null
         val raw = rawClass(type.type) ?: return schema
         if (!raw.isAnnotationPresent(Metadata::class.java)) return schema

@@ -16,6 +16,7 @@ import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.jobs.JobRegistration
+import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.mail.MailMessage
 import com.eolentislabs.eolent.kernel.mail.MailSender
 import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
@@ -60,6 +61,7 @@ open class Customer(
     @field:Column(length = 200) open var note: String? = null,
     open var referredById: UUID? = null,
     open var sellerId: UUID? = null,
+    open var profile: JsonField? = null,
 ) : TenantScopedEntity(),
     SoftDeletable {
     @field:Column(nullable = false, precision = 19, scale = 2)
@@ -169,6 +171,7 @@ class CreateCustomer(
     val note: String? = null,
     val referredById: UUID? = null,
     val sellerId: UUID? = null,
+    val profile: JsonField? = null,
 )
 
 class CreateInvoice(
@@ -256,7 +259,7 @@ open class SalesUseCases(
                 switches.before?.invoke(request.code)
                 switches.creates++
                 val id = if (switches.ownId) UUID.randomUUID() else ids.next()
-                em.persist(Customer(id, request.code, request.name, request.note, request.referredById, request.sellerId))
+                em.persist(Customer(id, request.code, request.name, request.note, request.referredById, request.sellerId, request.profile))
                 if (switches.assignNumber) em.persist(LineNumber(ids.next()))
                 outbox.publish("sales.customer.created", mapOf("code" to request.code))
                 mail.queue(MailMessage("welcome-${request.code}", listOf("jana@example.com"), "s", "t"))

@@ -1,1 +1,2 @@
+com.eolentislabs.eolent.data.JsonFieldTypeContributor
 com.eolentislabs.eolent.data.MySqlTenantColumnType
