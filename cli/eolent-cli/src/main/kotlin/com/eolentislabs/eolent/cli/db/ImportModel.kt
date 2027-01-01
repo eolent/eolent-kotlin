@@ -174,7 +174,12 @@ internal object ImportModel {
             say: (String, String) -> String,
         ) = report.tables
             .filter { it.decision == "skip" && it.reason.orEmpty().startsWith(start) }
-            .groupBy({ it.reason.orEmpty().removePrefix(start).substringBefore(',') }, { it.table })
+            .groupBy({
+                it.reason
+                    .orEmpty()
+                    .removePrefix(start)
+                    .substringBefore(',')
+            }, { it.table })
             .map { (module, tables) -> say(module, tables.joinToString(", ")) }
 
         val held = of("imported by the module ") { module, tables -> "the module $module already holds $tables" }
