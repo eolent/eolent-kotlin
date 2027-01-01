@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli.db
 
+import com.eolentislabs.eolent.cli.ApiNames
 import com.eolentislabs.eolent.cli.Application
 import com.eolentislabs.eolent.cli.Args
 import com.eolentislabs.eolent.cli.EntityDefinitions
@@ -145,6 +146,7 @@ internal class DbGenerate(
                     "refers to the table ${it.table}, which has no entity: the module has no property for it",
                 )
         }
+        val unchecked = servedPaths(app, name, added)
         val readiness = liveness(app)
         val generatedFiles = if (record == null) render(model).keys else emptySet()
         plan.commit(COMMAND)?.let { return it }
@@ -160,13 +162,28 @@ internal class DbGenerate(
             )
             plan.steps += ReportStep("edit", GeneratedRecord.path(name), "done", "what was generated, for the next run")
         }
-        val next = next(app, names, report, listOfNotNull(noTest, readiness))
+        val next = next(app, names, report, listOfNotNull(noTest, readiness, unchecked))
         // Screens that exist are a person's to keep: only a new entity gets them.
         if (args.flag("ui")) {
             val stale = if (record == null) null else staleScreens(names, model.entities - added.toSet())
             return screens(app, names, added, next + listOfNotNull(stale))
         }
         return Report(COMMAND, ok = true, dryRun = args.dryRun, steps = plan.steps, error = null, next = next)
+    }
+
+    // A new entity takes a path that no other module serves, the installed add-ons included, as with entity add. Returns
+    // why the installed modules were not read, where they were not.
+    private fun servedPaths(
+        app: Application,
+        name: String,
+        added: List<GenEntity>,
+    ): String? {
+        val result =
+            tool.servedPaths(app.root).check(added.map { ApiNames.apiPath(it.plural) }, args.dryRun) {
+                "Give that entity another name or plural in import/$name.import.json and run the import again"
+            }
+        result.problem?.let { throw ImportException(it) }
+        return result.unchecked
     }
 
     // Screens are written once. Where the definition of an entity that has them changed in this run, they show what it was:

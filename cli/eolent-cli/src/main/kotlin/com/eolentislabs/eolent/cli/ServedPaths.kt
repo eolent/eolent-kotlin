@@ -35,14 +35,28 @@ internal class ServedPaths(
     fun check(
         segment: String,
         dryRun: Boolean,
+    ): Result =
+        check(listOf(segment), dryRun) {
+            "Give the entity another name or plural, so that its path differs (--plural ${suggestion(it)}, " +
+                "or a longer name of the entity)"
+        }
+
+    /** The same for several new paths at once, listing the libraries once; [remedy] says how to change a taken one. */
+    fun check(
+        segments: List<String>,
+        dryRun: Boolean,
+        remedy: (String) -> String,
     ): Result {
+        if (segments.isEmpty()) return Result(null, null)
         val (libraries, unchecked) =
             when {
                 environment[CHECK] == SOURCES_ONLY -> emptyList<Source>() to null
                 dryRun -> onlyOwnModules("a dry run does not list the libraries")
                 else -> libraryManifests()
             }
-        val problem = (sourceManifests() + libraries).firstNotNullOfOrNull { taken(it, segment) }
+        val manifests = sourceManifests() + libraries
+        val problem =
+            segments.firstNotNullOfOrNull { segment -> manifests.firstNotNullOfOrNull { taken(it, segment, remedy) } }
         return Result(problem, unchecked)
     }
 
@@ -50,13 +64,13 @@ internal class ServedPaths(
     private fun taken(
         source: Source,
         segment: String,
+        remedy: (String) -> String,
     ): String? {
         val manifest = runCatching { mapper.readTree(source.text) }.getOrNull() ?: return null
         val path = manifest.paths().firstOrNull { serves(it, segment) } ?: return null
         val module = manifest["name"]?.asString() ?: "?"
         return "$path is already served by the module $module (${source.name}), and two modules cannot serve one path. " +
-            "Give the entity another name or plural, so that its path differs (--plural ${suggestion(segment)}, " +
-            "or a longer name of the entity); nothing was written"
+            "${remedy(segment)}; nothing was written"
     }
 
     private fun JsonNode.paths(): List<String> = this["operations"]?.mapNotNull { it["path"]?.asString() }.orEmpty()
