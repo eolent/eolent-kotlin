@@ -32,6 +32,7 @@ class ManifestReaderTest {
                 "webhooks.module.json",
                 "mail.module.json",
                 "files.module.json",
+                "kafka.module.json",
             )
     }
 
@@ -81,6 +82,7 @@ class ManifestReaderTest {
             "webhooks.module.json",
             "mail.module.json",
             "files.module.json",
+            "kafka.module.json",
         ],
     )
     fun `every hub example loads`(name: String) {
