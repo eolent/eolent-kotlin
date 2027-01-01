@@ -169,7 +169,7 @@ internal class ImportDescriptions(
             // Another application writes the tables too (hub spec/api-conventions.md section 8).
             .put("externalChanges", true)
         // The screens put a section of these records under a record they refer to, which filters the list by that reference.
-        if (entity.references.any { reference -> entity.filters.none { it.reference == reference } }) node.put("listFilters", false)
+        if (!hasSections(module, entity)) node.put("listFilters", false)
         // The sections of the entities that refer to one of these are put under this record too.
         val same = sameRecordAs(entity)
         if (same.isNotEmpty()) same.forEach(node.putArray("sameRecordAs")::add)
@@ -300,4 +300,31 @@ internal class ImportDescriptions(
         |- `auditing` in `module.json` is for what the API writes${if (writes) "." else ", and this module writes nothing, so the history of its records stays empty."}
         |${if (module.zoned) "- Times without a zone are read in `${names.kebab}.time-zone` (an IANA name, UTC by default).\n" else ""}
         """.trimMargin().trimEnd() + "\n"
+}
+
+private fun filtersByReferences(entity: GenEntity) = entity.references.all { reference -> entity.filters.any { it.reference == reference } }
+
+// Whether the screens put a section of the entity under the records it refers to. Every row of an entity over the root alone
+// is also a record of an entity over one of its parts, whose section shows it: a second section would list the same records
+// again. It is left out only when each part of the root has an entity of just that part with such a section, and no row is
+// without a part: otherwise some rows would be in no section.
+private fun hasSections(
+    module: GenModule,
+    entity: GenEntity,
+): Boolean {
+    if (!filtersByReferences(entity)) return false
+    val root = entity.source.root
+    if (!entity.source.rootOnly || entity.references.isEmpty() || module.report.table(root)?.rowsWithoutPart != 0L) return true
+    val own = entity.references.map { it.property.column.source.column }
+    val over = module.entities.filter { it.source.root == root && !it.source.rootOnly }
+    val parts = over.flatMap { it.source.requiredParts.take(1) + it.source.optionalParts.map { part -> part.table } }.distinct()
+    val shown =
+        parts.isNotEmpty() &&
+            parts.all { part ->
+                over.any { other ->
+                    other.source.requiredParts == listOf(part) && filtersByReferences(other) &&
+                        other.references.map { it.property.column.source.column }.containsAll(own)
+                }
+            }
+    return !shown
 }

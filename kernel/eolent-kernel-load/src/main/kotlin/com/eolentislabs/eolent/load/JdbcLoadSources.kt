@@ -143,7 +143,8 @@ public sealed class JdbcLoadSource(
                     " LEFT JOIN ${table(join.table)} AS j$i ON ${column(i, join.column)} = ${column(null, join.of)}"
                 }
             val order = read.columns.take(read.keyLength).joinToString { column(it.join, it.name) }
-            return "SELECT $selected FROM $from AS f$joins ORDER BY $order"
+            val sorted = if (order.isEmpty()) "" else " ORDER BY $order"
+            return "SELECT $selected FROM $from AS f$joins$sorted"
         }
 
         // Nothing was written; the transaction ends with the connection.

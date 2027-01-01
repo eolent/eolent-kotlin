@@ -80,6 +80,7 @@
       "displayField": "title",
       "sortBy": [
         "title",
+        "creditLimit",
         "createdAt"
       ],
       "filterBy": [
