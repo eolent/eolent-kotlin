@@ -134,6 +134,15 @@ public class RecordFiles(
         return prepared.file
     }
 
+    /**
+     * Holds a file of [owner] in the caller's unit of work, so that it is not removed before that ends; false when the
+     * record has no such file.
+     */
+    public fun lock(
+        owner: FileOwner,
+        id: UUID,
+    ): Boolean = rows.lock(TenantContext.requireTenantId(), owner, id)
+
     /** Removes a file in the caller's unit of work; false when the record has no such file. The content stays for the keep time. */
     public fun remove(
         owner: FileOwner,
@@ -196,9 +205,10 @@ public class RecordFiles(
         files: List<StoredFile>,
         outbox: Outbox,
     ) {
-        // A publication ends with its file, in the same unit of work.
-        publications?.end(files, outbox)
         rows.remove(files, clock.instant())
+        // A publication ends with its file, in the same unit of work. After the rows: a publish that holds one of them
+        // has committed by then, and its publication is found.
+        publications?.end(files, outbox)
         files.forEach { record(outbox, it, AuditKind.DELETE) }
     }
 
