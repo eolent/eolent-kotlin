@@ -302,8 +302,7 @@ internal class ImportDescriptions(
         """.trimMargin().trimEnd() + "\n"
 }
 
-private fun filtersByReferences(entity: GenEntity) =
-    entity.references.all { reference -> entity.filters.any { it.reference == reference } }
+private fun filtersByReferences(entity: GenEntity) = entity.references.all { reference -> entity.filters.any { it.reference == reference } }
 
 // Whether the screens put a section of the entity under the records it refers to. Every row of an entity over the root alone
 // may also be a record of an entity over a part, whose section shows it already: a second one would list the same records again.
