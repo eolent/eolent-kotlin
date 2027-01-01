@@ -115,6 +115,7 @@ class BulkAddTest {
         val old =
             store("Product")
                 .readText()
+                .replace("\r\n", "\n")
                 .replace("import com.eolentislabs.eolent.kernel.persistence.VersionedRecord\n", "")
                 .replace(Regex("(?s),\\n    VersionedRecord \\{.*?\\n    }\\n\\n"), " {\n")
         assertFalse(old.contains("recordVersion"), old)
