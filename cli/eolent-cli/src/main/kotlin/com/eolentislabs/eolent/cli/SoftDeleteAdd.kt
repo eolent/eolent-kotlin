@@ -41,6 +41,13 @@ internal class SoftDeleteAdd(
         // Soft from the start (no migration of this command): nothing to convert, and a migration would add columns the
         // table has. An entity that this command converted goes on: a repeat is how its screens are changed later.
         if (again && Migrations.all(app.root).none { it.second == migrationName(names, entity) }) return alreadySoft(names, entity)
+        if (manifest["entities"].values().any { it["linesOf"]?.asString() == "$module.$entity" }) {
+            return failed(
+                "$entity has lines, and this command does not convert a record with lines: add the soft delete to it by hand (the " +
+                    "class, the row, the manifest and the controller as eolent entity add --delete writes them; its restore answers " +
+                    "the record with its lines, ${entity}Lines.of)",
+            )
+        }
         val operations = manifest["operations"]?.filter { it["entity"]?.asString() == entity }.orEmpty()
         val list =
             operations.firstOrNull { it["operationId"]?.asString().orEmpty().endsWith("List") }

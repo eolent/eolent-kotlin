@@ -15,6 +15,7 @@ import java.util.Locale
  * after the entity's own, the manifest operation, the use case to fill in, its bean, and a test with and without the
  * permission. With `--collection --ui` the entity's list screen gets a button for it (`eolent-web collection-action`, decision 3).
  */
+@Suppress("TooManyFunctions")
 internal class ActionAdd(
     private val args: Args,
     private val workingDirectory: Path,
@@ -43,6 +44,7 @@ internal class ActionAdd(
         button.problem(app, module, action.entity, action.collection, action.request)?.let { return failed(it) }
         val plan = FilePlan(workingDirectory, args.dryRun)
         val secrets = !collection && answerSecrets(plan, module, action)
+        val lines = !collection && record == null && hasLines(manifest, "${module.pascal}.$entity")
         val seeded = Isolation.seeded(app)
         if (collection) {
             plan.template(
@@ -57,8 +59,8 @@ internal class ActionAdd(
                 ReferenceTests(DefinitionReader.referred(module, manifest, entity), module.pkg, create = false) {
                     DefinitionReader.referred(module, manifest, it)
                 }
-            val flags = action.flags(secrets) + tests.flags() + Isolation.flags(seeded, EntityOperations())
-            plan.template("action", TemplateEngine(action.values(secrets) + tests.values(), flags))
+            val flags = action.flags(secrets, lines) + tests.flags() + Isolation.flags(seeded, EntityOperations())
+            plan.template("action", TemplateEngine(action.values(secrets, lines) + tests.values(), flags))
         }
         addToManifest(manifest, action)
         val manifestPath = workingDirectory.relativize(module.manifest).toString()
@@ -157,6 +159,12 @@ internal class ActionAdd(
             } ?: return null to "module.json has no list operation of $entity: not an entity made by eolent entity add"
         return Triple(manifest, list["permission"].asString().split('.')[1], list["path"].asString().removePrefix("/api/v1/")) to null
     }
+
+    // An entity with lines answers with them, as its read does (hub spec/lines.md).
+    private fun hasLines(
+        manifest: ObjectNode,
+        record: String,
+    ): Boolean = manifest["entities"].values().any { it["linesOf"]?.asString() == record }
 
     // With secrets, the entity answers through the API's own record (whether each secret is set): the action does too, so the
     // controller's mapping becomes internal. True when the entity has secrets.
@@ -284,15 +292,22 @@ internal class ActionAdd(
 
         fun route(): String = if (collection) "/api/v1/$path/actions/$route" else "/api/v1/$path/{$idParam}/actions/$route"
 
-        fun flags(secrets: Boolean): Set<String> =
+        fun flags(
+            secrets: Boolean,
+            lines: Boolean = false,
+        ): Set<String> =
             setOfNotNull(
                 "Request".takeIf { request.isNotEmpty() },
                 "Record".takeIf { record != null },
                 "EntityAnswer".takeIf { record == null },
-                "PlainAnswer".takeIf { record == null && !secrets },
+                "PlainAnswer".takeIf { record == null && !secrets && !lines },
+                "Lines".takeIf { lines },
             )
 
-        fun values(secrets: Boolean): Map<String, String> {
+        fun values(
+            secrets: Boolean,
+            lines: Boolean = false,
+        ): Map<String, String> {
             val types = request.map { it.type }.toSet()
             return module.values() +
                 mapOf(
@@ -310,7 +325,7 @@ internal class ActionAdd(
                     "RequestName" to "$entity${verb}Request",
                     "Record" to (record ?: ""),
                     "Answer" to (record ?: entity),
-                    "AnswerType" to (record ?: entity),
+                    "AnswerType" to (record ?: if (lines) "${entity}Document" else entity),
                     "AnswerExpression" to if (record == null) variable else "$record($variable.id)",
                     // An entity with secrets answers through the API's own record (whether each secret is set).
                     "Respond" to if (secrets && record == null) ".response()" else "",

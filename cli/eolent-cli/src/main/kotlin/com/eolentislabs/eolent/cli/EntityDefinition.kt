@@ -568,7 +568,7 @@ internal class EntityCode(
         return "@field:Column($name$extra)"
     }
 
-    private fun read(
+    internal fun read(
         field: EntityField,
         source: String,
         create: Boolean = false,

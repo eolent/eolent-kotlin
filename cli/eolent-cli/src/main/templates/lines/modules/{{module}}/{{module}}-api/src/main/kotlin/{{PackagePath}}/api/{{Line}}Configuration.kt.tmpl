@@ -1,0 +1,37 @@
+package {{Package}}.api
+
+{{#Soft}}import com.eolentislabs.eolent.data.SoftDeleteRetention
+{{/Soft}}import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import {{Package}}.application.{{Line}}Store
+import {{Package}}.application.{{Parent}}Lines
+import {{Package}}.application.{{Parent}}Store
+import {{Package}}.application.{{Parents}}
+import {{Package}}.infrastructure.Jpa{{Line}}Store
+import jakarta.persistence.EntityManager
+{{#Soft}}import org.springframework.beans.factory.ObjectProvider
+{{/Soft}}import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+
+/** The beans of the lines of a {{parentWords}}, with explicit constructors (no scanning of the layers). */
+@Configuration(proxyBeanMethods = false)
+class {{Line}}Configuration {
+    @Bean
+    fun {{line}}Store(em: EntityManager): {{Line}}Store = Jpa{{Line}}Store(em)
+
+    @Bean
+    fun {{parent}}Lines(
+        {{parents}}: {{Parents}},
+        records: {{Parent}}Store,
+        store: {{Line}}Store,
+        unitOfWork: UnitOfWork,
+        audit: AuditTrail,
+        ids: IdGenerator,
+{{#Soft}}        retention: ObjectProvider<SoftDeleteRetention>,
+    ): {{Parent}}Lines =
+        {{Parent}}Lines({{parents}}, records, store, unitOfWork, audit, ids) {
+            retention.getIfAvailable { SoftDeleteRetention.DEFAULT }.days() > 0L
+        }
+{{/Soft}}{{^Soft}}    ): {{Parent}}Lines = {{Parent}}Lines({{parents}}, records, store, unitOfWork, audit, ids)
+{{/Soft}}}

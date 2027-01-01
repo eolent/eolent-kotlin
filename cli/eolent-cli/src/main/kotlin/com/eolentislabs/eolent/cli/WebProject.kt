@@ -374,6 +374,24 @@ internal class WebTool(
         version: String?,
     ): Boolean = !environment["EOLENT_WEB_PACKAGE"].isNullOrBlank() || version == null || !isOlder(version, first)
 
+    /** Why a definition cannot say that an entity has a history with this release's @eolent/web, or null when it can. */
+    fun historyProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? =
+        if (canUse(FIRST_HISTORY_WEB, version)) {
+            null
+        } else {
+            "the definition for the web project does not say history, because @eolent/web $version cannot show one: the " +
+                "screens need $FIRST_HISTORY_WEB or later"
+        }
+
+    /** Why the screens of a record with lines cannot be written with this release's @eolent/web, or null when they can. */
+    fun linesProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? =
+        if (canUse(FIRST_LINES_WEB, version)) {
+            null
+        } else {
+            "--ui of lines writes the record's screens with its lines, and the screens of @eolent/web $version would leave them " +
+                "out: they need $FIRST_LINES_WEB or later. Leave out --ui, or set EOLENT_WEB_PACKAGE to a package that has it"
+        }
+
     /** Null when Node.js is there and new enough, else what to do about it. */
     fun nodeProblem(folder: Path): String? {
         val result = runner.run(listOf(if (windows) "node.exe" else "node", "--version"), folder)
@@ -594,6 +612,12 @@ internal const val FIRST_LONG_TEXT_WEB: String = "0.2.0-alpha.21"
 
 /** The first @eolent/web with `soft-delete`. */
 internal const val FIRST_SOFT_DELETE_SCREENS_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web whose screens show and edit the lines of a record (`lines` of the definition). */
+internal const val FIRST_LINES_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web that reads `"history": true` of a definition; an older one refuses a property it does not know. */
+internal const val FIRST_HISTORY_WEB: String = "0.2.0-alpha.21"
 
 private val PRERELEASES = listOf("alpha", "beta", "rc")
 
