@@ -35,8 +35,9 @@ import kotlin.math.roundToInt
  */
 @Suppress("TooManyFunctions")
 public class ImageIoPublicImageEncoder : PublicImageEncoder {
-    // A picture of the largest size needs about 400 MB while it is turned: not many at once.
-    private val slots = Semaphore(2)
+    // Up to four buffers of four bytes a pixel are held together (decoded, its copy under a colour profile, sRGB, turned):
+    // about 800 MB at the largest size, so one picture at a time. Publishing is a person's act and rare.
+    private val slots = Semaphore(1)
 
     override fun encode(
         content: InputStream,
