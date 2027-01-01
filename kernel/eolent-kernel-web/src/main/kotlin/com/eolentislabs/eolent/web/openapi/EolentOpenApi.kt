@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.kernel.errors.Confirmations
 import com.eolentislabs.eolent.kernel.tenancy.Tenancy
 import com.eolentislabs.eolent.web.api.BulkType
 import com.eolentislabs.eolent.web.api.EolentBulk
+import com.eolentislabs.eolent.web.api.EolentImported
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.EolentWarns
 import com.eolentislabs.eolent.web.api.HistoryQuery
@@ -43,6 +44,7 @@ import org.springframework.web.method.HandlerMethod
  *
  * - its `operationId` and the module's manifest name as its tag
  * - `x-eolent-tenancy`, `x-eolent-permission` and `x-eolent-feature`
+ * - `x-eolent-imported` for a read of imported records ([EolentImported])
  * - `security: bearerAuth` when it needs a caller
  * - the `Idempotency-Key` and the required `If-Match` headers where it declares them
  * - for a list ([EolentList]), the parameters and the `x-eolent-filterable`, `x-eolent-sortable` and
@@ -74,6 +76,7 @@ public class EolentOperationCustomizer(
         val pathParameter = operation.parameters.orEmpty().any { it.`in` == "path" }
         headers(operation, requirements)
         if (handlerMethod.hasMethodAnnotation(EolentWarns::class.java)) confirmHeader(operation)
+        if (handlerMethod.hasMethodAnnotation(EolentImported::class.java)) operation.addExtension("x-eolent-imported", true)
         handlerMethod.getMethodAnnotation(EolentList::class.java)?.let { list(operation, it) }
         val history = handlerMethod.methodParameters.any { it.parameterType == HistoryQuery::class.java }
         if (history) history(operation)
@@ -250,6 +253,9 @@ public class EolentOperationCustomizer(
             ListFilterType.DATE_TIME -> StringSchema().format("date-time")
             ListFilterType.INTEGER -> IntegerSchema().format("int64")
             ListFilterType.UUID -> StringSchema().format("uuid")
+            ListFilterType.WHOLE_NUMBER -> IntegerSchema()
+            ListFilterType.NUMBER -> NumberSchema()
+            ListFilterType.DATE -> StringSchema().format("date")
             else -> StringSchema()
         }
 

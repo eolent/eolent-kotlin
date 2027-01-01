@@ -14,6 +14,7 @@
   "Eolent.ExternallyManaged.Title": "Rolami i uprawnieniami zarządza się poza tą aplikacją",
   "Eolent.Duplicate.Title": "Ta wartość jest już używana",
   "Eolent.Duplicate.Detail": "Inny rekord ma tę samą wartość pola {properties}.",
+  "Eolent.RefusedByDatabase.Title": "Istniejąca baza danych odrzuciła rekord; nic nie zostało zapisane",
   "Eolent.PreconditionFailed.Title": "Warunek wstępny nie został spełniony",
   "Eolent.PayloadTooLarge.Title": "Treść żądania jest za duża",
   "Eolent.UnsupportedMediaType.Title": "Nieobsługiwany typ nośnika",

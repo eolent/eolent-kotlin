@@ -46,6 +46,11 @@
       "parent": "Notes.Notes"
     },
     {
+      "name": "Notes.Notes.Approve",
+      "displayName": "Approve notes",
+      "parent": "Notes.Notes"
+    },
+    {
       "name": "Notes.Stamps",
       "displayName": "Stamps"
     },
@@ -163,6 +168,14 @@
       "entity": "Note"
     },
     {
+      "operationId": "notesNotesApprove",
+      "method": "POST",
+      "path": "/api/v1/notes/actions/approve",
+      "description": "Test-only: approve a note by an approver. A caller who names themselves as the approver is refused by the module's rule (four-eyes) with 403 Notes.Notes.ApproverIsCaller.",
+      "permission": "Notes.Notes.Approve",
+      "entity": "Note"
+    },
+    {
       "operationId": "notesNoteFilesList",
       "method": "GET",
       "path": "/api/v1/notes/{noteId}/files",
@@ -277,6 +290,11 @@
       "code": "Notes.Notes.Locked",
       "status": 409,
       "description": "A note labelled locked can be neither changed nor deleted."
+    },
+    {
+      "code": "Notes.Notes.ApproverIsCaller",
+      "status": 403,
+      "description": "The approver of a note is the caller: a rule of the module, evaluated after the permission check."
     }
   ],
   "localization": {

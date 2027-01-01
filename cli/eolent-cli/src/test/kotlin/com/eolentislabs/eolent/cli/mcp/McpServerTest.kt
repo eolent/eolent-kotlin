@@ -94,7 +94,7 @@ class McpServerTest {
         val json = JacksonMcpJsonMapper(mapper)
         val served = mapper.readTree(json.writeValueAsString(server().tools()))
         assertEquals(contract(hub), contract(served))
-        assertEquals(22, served.size())
+        assertEquals(24, served.size())
         val withDatabase = server(allowDatabase = true).tools().map { it.name() }
         assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
         val (refused, _) = call("apply_migrations")
@@ -150,6 +150,30 @@ class McpServerTest {
         )
         val (againError, _) = call("soft_delete_entity", mapOf("module" to "Tracker", "entity" to "Note"))
         assertFalse(againError)
+    }
+
+    @Test
+    fun `the database tools ask nobody, refuse what is not of this stack and keep their paths in the application`() {
+        fun refusal(
+            tool: String,
+            vararg more: Pair<String, Any?>,
+        ): String {
+            val result = server().call(tool, mapOf("module" to "Shop", *more))
+            assertTrue(result.isError)
+            return (result.content().first() as McpSchema.TextContent).text()
+        }
+
+        // The variable is not set: the server's input is the protocol's, so nothing is read from it.
+        assertContains(
+            refusal("import_database", "connection" to "EOLENT_TEST_NOT_SET"),
+            "set the environment variable EOLENT_TEST_NOT_SET",
+        )
+        assertContains(refusal("import_database", "driver" to "../elsewhere/driver.jar"), "driver has to lie in the folder")
+        assertContains(refusal("show_adoption", "driver" to "/tmp/driver.jar"), "driver has to lie in the folder")
+        assertContains(refusal("show_adoption", "window" to true), "window is not of a Kotlin application")
+        assertContains(refusal("import_database", "prefix" to "Acme"), "prefix is not used on Kotlin")
+        assertContains(refusal("show_adoption"), "[tool: import_database]")
+        assertFalse(app.resolve("import").exists())
     }
 
     @Test
@@ -533,7 +557,7 @@ class McpServerTest {
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
         stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
         assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
-        assertEquals(22, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(24, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
             process.errorStream

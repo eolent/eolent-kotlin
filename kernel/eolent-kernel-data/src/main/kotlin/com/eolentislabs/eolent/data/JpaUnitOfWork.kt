@@ -4,9 +4,11 @@ import com.eolentislabs.eolent.kernel.errors.Confirmations
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.PlatformException
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyConflictException
+import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.outbox.OutboxMessage
+import com.eolentislabs.eolent.kernel.persistence.BatchesWithoutSavepoints
 import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
@@ -63,6 +65,7 @@ public data class UnitOfWorkOptions(
  * transaction runs in the tenant of the scope that calls it (Hibernate takes the tenant when the session opens). Inside
  * a batch ([runBatch]) a unit of work is a savepoint of the batch's transaction with a session of its own.
  */
+@Suppress("TooManyFunctions") // the operations of two ports
 public class JpaUnitOfWork(
     transactions: PlatformTransactionManager,
     private val entityManager: EntityManager,
@@ -79,7 +82,8 @@ public class JpaUnitOfWork(
     private val deletionHandlers: () -> List<DeletionHandler> = { emptyList() },
     /** The data source of the transaction manager, for [runBatch]; without it a batch is refused. */
     dataSource: DataSource? = null,
-) : UnitOfWork {
+) : UnitOfWork,
+    BatchesWithoutSavepoints {
     private val batches = dataSource?.let { BatchTransactions(it, transactions, entityManager, options, idempotency, signal) }
     private val readCommitted = TransactionTemplate(transactions)
     private val serializable =
@@ -162,7 +166,15 @@ public class JpaUnitOfWork(
         work: (UnitOfWorkBatch) -> T,
     ): T =
         // Nothing is confirmed in bulk (hub spec/warnings.md section 6): in a batch a warning is an error.
-        Confirmations.without { batches?.run(keep, work) ?: super.runBatch(keep, work) }
+        Confirmations.without { batches?.run(keep, savepoints = true, work = work) ?: super.runBatch(keep, work) }
+
+    override fun <T> runBatchWithoutSavepoints(
+        committing: () -> Unit,
+        work: (UnitOfWorkBatch) -> T,
+    ): T =
+        Confirmations.without {
+            batches?.run({ true }, savepoints = false, committing, work) ?: super.runBatch({ true }, work)
+        }
 
     private fun <T> attempt(
         template: TransactionTemplate,
@@ -180,6 +192,8 @@ public class JpaUnitOfWork(
         var written = false
         var claims = emptyList<JdbcIdempotencyStore.Claim>()
         batch?.inUnit = true
+        ImportedWrites.start()
+        var workDone = false
         try {
             val body = {
                 val result = work(outbox)
@@ -197,6 +211,7 @@ public class JpaUnitOfWork(
                 // whole work is rolled back with the refused claim.
                 // Inside an item of a batch they wait: the claim belongs to the request, not to one item.
                 claims = if (batch == null || batch.items == 0) idempotency?.saveClaims().orEmpty() else emptyList()
+                workDone = true
                 Box(result)
             }
             if (batch == null) {
@@ -216,7 +231,7 @@ public class JpaUnitOfWork(
             // The claims were rolled back with the commit: a repeated attempt saves them again.
             if (claims.isNotEmpty()) idempotency?.restore(claims)
             // Every failure goes on, typed where the data layer knows what it means.
-            throw typed(failure, serializableAttempt = template === serializable)
+            throw typed(failure, serializableAttempt = template === serializable, atCommit = workDone)
         } finally {
             DeletionRecorder.stop()
             outbox.clear()
@@ -267,6 +282,9 @@ public class JpaUnitOfWork(
         val managed: Collection<Any> = session.persistenceContextInternal.entitiesByKey.values
         val waiting = managed.filterIsInstance<RequiresNumber>().filter { it.numberSequenceKey != null }
         if (waiting.isEmpty()) return
+        check(!LoadScope.isActive) {
+            "A load assigns no number: a create takes the number of an old record from its row (hub spec/load.md section 9.5)."
+        }
         val counters = checkNotNull(sequences) { "An entity waits for a number, but the application has no sequences (JdbcSequences)." }
         for (entity in waiting.sortedBy { it.numberSequenceKey }) entity.assignNumber(counters.next(checkNotNull(entity.numberSequenceKey)))
     }
@@ -274,12 +292,14 @@ public class JpaUnitOfWork(
     private fun typed(
         failure: RuntimeException,
         serializableAttempt: Boolean,
+        atCommit: Boolean,
     ): RuntimeException {
         val causes = generateSequence<Throwable>(failure) { it.cause }.toList()
         causes.firstOrNull { it is IdempotencyConflictException }?.let { return it as IdempotencyConflictException }
         causes.firstOrNull { it is TenantRequiredException }?.let { return it as TenantRequiredException }
         if (causes.any { it is ConcurrencyConflictException }) return failure
         UniqueViolations.read(failure)?.let { return it }
+        DatabaseRefusals.read(failure, entityManager.entityManagerFactory, atCommit, ImportedWrites.happened())?.let { return it }
         val stale =
             causes.any {
                 it is OptimisticLockException || it is StaleStateException || it is ObjectOptimisticLockingFailureException

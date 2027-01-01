@@ -98,13 +98,13 @@ jobs:
     # afterwards (no command line may be left), and on Linux eolent migrations apply, whose ./gradlew runs on JDK 25 too.
     runs-on: ${{ matrix.os }}
     # The macOS runner is often cancelled by the hosted pool (about half of the recent runs), which says nothing about the
-    # launcher: the leg still runs and shows its result, but it does not decide whether the commit is green. Linux and
-    # Windows do.
+    # launcher, and a pull request should not wait for it: the macOS leg runs on pushes to main only. There it shows its
+    # result but does not decide whether the commit is green. Linux and Windows do, on pull requests too.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     defaults:
       run:
         shell: bash
@@ -756,6 +756,9 @@ jobs:
           check() { cmp -s "hub/$1" "$2" || { echo "::error file=$2::$2 differs from $1 at hub commit $ref"; status=1; }; }
           check spec/module.schema.json kernel/eolent-kernel/src/main/resources/com/eolentislabs/eolent/kernel/manifest/module.schema.json
           check spec/audit-entry.schema.json kernel/eolent-kernel/src/test/resources/hub-spec/audit-entry.schema.json
+          # The load of old data (spec/load.md): the schema of the mapping, its examples and the pinned derived ids.
+          check spec/load-mapping.schema.json kernel/eolent-kernel-load/src/main/resources/com/eolentislabs/eolent/load/load-mapping.schema.json
+          check conformance/data/load-vectors.json kernel/eolent-kernel-load/src/test/resources/hub-spec/load-vectors.json
           # The tools of eolent mcp (names, inputs, annotations); McpServerTest compares the server with this copy.
           check spec/tooling/tools.v1.json cli/eolent-cli/src/test/resources/hub-spec/tools.v1.json
           # The pinned holidays of the built-in calendars; WorkingDayCalendarsTest compares Jollyday's days with this copy.
@@ -776,6 +779,12 @@ jobs:
           done
           for copy in kernel/eolent-kernel/src/test/resources/hub-examples/*.module.json; do
             [ -f "hub/spec/examples/$(basename "$copy")" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }
+          done
+          for example in hub/spec/load-examples/*/*.json; do
+            check "${example#hub/}" "kernel/eolent-kernel-load/src/test/resources/hub-spec/${example#hub/spec/}"
+          done
+          for copy in kernel/eolent-kernel-load/src/test/resources/hub-spec/load-examples/*/*.json; do
+            [ -f "hub/spec/${copy#kernel/eolent-kernel-load/src/test/resources/hub-spec/}" ] || { echo "::error file=$copy::$copy is not an example at hub commit $ref"; status=1; }
           done
           exit $status
 
