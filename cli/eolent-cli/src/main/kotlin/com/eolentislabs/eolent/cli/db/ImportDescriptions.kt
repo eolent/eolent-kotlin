@@ -158,9 +158,7 @@ internal class ImportDescriptions(
                     .put("required", required(entity, property))
             val length = source.length
             if (length != null && source.use != "reference" && source.codes == null) field.put("length", length)
-            if (type(property) == "decimal" && source.precision != null) field.put("scale", source.scale ?: 0)
-            // The key that people use as a number (`key.shown`) is written without grouping.
-            if (property.column.number) field.put("grouping", false)
+            putNumberFormat(field, property)
             entity.references.firstOrNull { it.property == property }?.let { field.put("reference", it.entity) }
             val values = source.codes?.mapNotNull { it.name }.orEmpty()
             if (values.isNotEmpty()) values.forEach(field.putArray("values")::add)
@@ -176,9 +174,7 @@ internal class ImportDescriptions(
         // The sections of the entities that refer to one of these are put under this record too.
         val same = sameRecordAs(entity)
         if (same.isNotEmpty()) same.forEach(node.putArray("sameRecordAs")::add)
-        if (entity.created == null) node.put("createdAt", false)
-        // A shared table is reached through the entities over its parts where every one of its rows is in one of them.
-        if (reachedThroughParts(module, entity)) node.put("menu", false)
+        putWhatIsAbsent(node, module, entity)
         node
             .put("delete", entity.deletable)
             .put("deletePermission", "Delete")
@@ -308,6 +304,27 @@ internal class ImportDescriptions(
 }
 
 private fun filtersByReferences(entity: GenEntity) = entity.references.all { reference -> entity.filters.any { it.reference == reference } }
+
+// No time of creation where the table has no such column, and no menu entry for a shared table that is reached through
+// the entities over its parts: every one of its rows is in one of them.
+private fun putWhatIsAbsent(
+    node: ObjectNode,
+    module: GenModule,
+    entity: GenEntity,
+) {
+    if (entity.created == null) node.put("createdAt", false)
+    if (reachedThroughParts(module, entity)) node.put("menu", false)
+}
+
+// The places of an amount, and no grouping for the key that people use as a number (`key.shown`).
+private fun putNumberFormat(
+    field: ObjectNode,
+    property: GenProperty,
+) {
+    val source = property.column.source
+    if (property.type == "BigDecimal" && source.precision != null) field.put("scale", source.scale ?: 0)
+    if (property.column.number) field.put("grouping", false)
+}
 
 // Every row of the entity over the root alone is also a record of an entity over one of its parts, and each part has an
 // entity of just that part: the people under customers and suppliers need no place in the menu of their own.
