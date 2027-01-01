@@ -51,6 +51,8 @@ public data class JobRunRecord(
     val owner: String? = null,
     val error: String? = null,
     val traceparent: String? = null,
+    /** For an entry of a queued job, what to work on; null otherwise. */
+    val key: String? = null,
 ) {
     val tenantKey: UUID get() = JobRuns.tenantKey(tenantId)
 }
@@ -94,6 +96,7 @@ public sealed interface AttemptOutcome {
  * is conditional on the status and the attempt the caller read, so two instances never take the same attempt (hub ADR
  * 0019, decision 3). Blocking: calls run on virtual threads.
  */
+@Suppress("TooManyFunctions") // What a scheduler asks of its store; one implementation per place runs are kept.
 public interface JobRunStore {
     /** The state of [job] for [tenantKey], or null when none was created. */
     public fun schedule(
@@ -125,9 +128,26 @@ public interface JobRunStore {
     /** Inserts [run] with status `skipped` and no lock; false when its key exists. */
     public fun recordSkipped(run: JobRunRecord): Boolean
 
-    /** Runs to start: `queued`, or `retryWaiting` whose next attempt is at or before [now]. */
+    /**
+     * Runs to start: `queued`, or `retryWaiting` whose next attempt is at or before [now]. Entries of queued jobs
+     * (trigger `queue`) are never among them.
+     */
     public fun due(
         now: Instant,
+        limit: Int,
+    ): List<JobRunRecord>
+
+    /** The tenant keys that have a due entry of one of the queued [jobs] whose job is not paused for them. */
+    public fun dueEntryTenants(
+        now: Instant,
+        jobs: Collection<String>,
+    ): List<UUID>
+
+    /** The due entries of [tenantKey] of the queued [jobs] not paused there, longest waiting first, at most [limit]. */
+    public fun dueEntries(
+        tenantKey: UUID,
+        now: Instant,
+        jobs: Collection<String>,
         limit: Int,
     ): List<JobRunRecord>
 

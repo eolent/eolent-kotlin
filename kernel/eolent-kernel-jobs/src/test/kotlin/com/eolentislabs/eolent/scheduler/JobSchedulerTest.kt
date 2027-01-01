@@ -345,6 +345,71 @@ class JobSchedulerTest {
         assertThatThrownBy { TenantContext.inTenant(alpha) { scheduler.round() } }.isInstanceOf(IllegalStateException::class.java)
     }
 
+    private fun queued(name: String) = ManifestJob(name, ManifestJob.Tenancy.PER_TENANT, runPermission = "Rates.Jobs.Run", queue = true)
+
+    private fun addEntry(
+        scheduler: JobScheduler,
+        tenantId: UUID,
+        key: String,
+    ) {
+        clock.advance(Duration.ofSeconds(1))
+        store.addEntry(scheduler.newRun("Rates.Send", tenantId, JobTrigger.QUEUE, null, clock.instant())!!.copy(key = key))
+    }
+
+    private val entryKeys =
+        EolentJob { context -> seen += "${if (TenantContext.currentTenantId == alpha) "alpha" else "beta"} ${context.key}" }
+
+    private fun entryScheduler(
+        share: Int,
+        executor: Executor = direct,
+        tenants: List<UUID> = listOf(alpha, beta),
+    ) = JobScheduler(
+        listOf(module(queued("Rates.Send"), job("Rates.Load", cron = null))),
+        listOf(JobRegistration("Rates.Send", entryKeys), JobRegistration("Rates.Load", recording)),
+        store,
+        WorkingDayCalendars(),
+        JobTargets(activeTenants = ActiveTenantList { tenants }),
+        clock,
+        JobSchedulerOptions(owner = "a", maxConcurrentAttempts = 1, maxConcurrentEntries = share),
+        executor,
+    )
+
+    @Test
+    fun `tenants with waiting entries take turns, one entry each`() {
+        val scheduler = entryScheduler(share = 1)
+        listOf("1", "2", "3").forEach { addEntry(scheduler, alpha, it) }
+        addEntry(scheduler, beta, "1")
+        repeat(4) { scheduler.round() }
+        assertThat(seen.toList()).containsExactly("alpha 1", "beta 1", "alpha 2", "alpha 3")
+        assertThat(store.all.map { it.status }).containsOnly(JobRunStatus.SUCCEEDED)
+    }
+
+    @Test
+    fun `waiting entries never take the place of a run`() {
+        val held = ConcurrentLinkedQueue<Runnable>()
+        val scheduler = entryScheduler(share = 2, executor = { held.add(it) })
+        listOf("1", "2", "3").forEach { addEntry(scheduler, alpha, it) }
+        scheduler.round()
+        assertThat(scheduler.attemptsInFlight).isEqualTo(2)
+        store.claim(scheduler.newRun("Rates.Load", alpha, JobTrigger.MANUAL, null, clock.instant())!!)
+        scheduler.round()
+        assertThat(scheduler.attemptsInFlight).isEqualTo(3)
+        while (true) held.poll()?.run() ?: break
+    }
+
+    @Test
+    fun `entries of a paused job or of a tenant that is not active wait`() {
+        val scheduler = entryScheduler(share = 4, tenants = listOf(alpha))
+        addEntry(scheduler, alpha, "1")
+        addEntry(scheduler, beta, "1")
+        store.setPaused("Rates.Send", alpha, true, clock.instant())
+        scheduler.round()
+        assertThat(seen).isEmpty()
+        store.setPaused("Rates.Send", alpha, false, clock.instant())
+        scheduler.round()
+        assertThat(seen.toList()).containsExactly("alpha 1")
+    }
+
     private fun awaitUntil(condition: () -> Boolean) {
         val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (!condition()) {

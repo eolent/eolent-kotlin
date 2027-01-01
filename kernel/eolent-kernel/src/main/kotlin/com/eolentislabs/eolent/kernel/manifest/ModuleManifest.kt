@@ -168,6 +168,10 @@ public data class ManifestEntity(
     val boundTenant: Boolean = false,
     /** Records can be created many at a time from rows (hub spec/import.md). */
     val import: Boolean = false,
+    /** A picture among the files of a record can be published at a public address (hub spec/files.md section 8). */
+    val publicImages: Boolean = false,
+    /** The text properties whose values are also kept in the other content languages (hub spec/content-languages.md). */
+    val translatedProperties: List<String> = emptyList(),
     /**
      * The entity is the lines of this entity of the same module, as `Module.Entity` (hub spec/lines.md): written only
      * through its parent, with a list and no other operation.
@@ -268,6 +272,10 @@ public data class ManifestJob(
     val missedRuns: MissedRuns = MissedRuns.RUN_ONCE,
     /** A permission of the same module that lets a person start the job; without it nobody can. */
     val runPermission: String? = null,
+    /** A queued job, which works through the entries the application adds with its changes (hub `spec/jobs.md` section 9). */
+    val queue: Boolean = false,
+    /** Whether the manifest says `missedRuns`, which a queued job must not. */
+    val declaresMissedRuns: Boolean = false,
 ) {
     /** `host`: once for the deployment; `perTenant`: once per active tenant; `boundTenant`: once, in the bound tenant. */
     public enum class Tenancy(

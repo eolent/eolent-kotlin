@@ -3,5 +3,7 @@
   "Files.Upload.Rejected.Detail": "The check of this application refused the file.",
   "Files.Upload.Empty.Title": "The file is empty",
   "Files.Upload.TypeNotAllowed.Title": "This type of file is not allowed",
-  "Files.Upload.ContentMismatch.Title": "The content does not match the type of the file"
+  "Files.Upload.ContentMismatch.Title": "The content does not match the type of the file",
+  "Files.Public.NotAnImage.Title": "Only a JPEG or PNG picture can be published",
+  "Files.Public.ImageTooLarge.Title": "The picture is too large to be published"
 }

@@ -27,6 +27,7 @@ import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.scheduler.JobRunRecord
 import com.eolentislabs.eolent.scheduler.JobRunStarter
+import com.eolentislabs.eolent.scheduler.JobRunStatus
 import com.eolentislabs.eolent.scheduler.JobRuns
 import com.eolentislabs.eolent.scheduler.JobScheduler
 import com.eolentislabs.eolent.scheduler.WorkingDayCalendars
@@ -43,8 +44,10 @@ public data class JobView(
     val job: ManifestJob,
     val paused: Boolean,
     val nextOccurrenceAt: Instant?,
-    /** Whether the caller may start it: it has a run permission and the caller holds it. */
+    /** Whether the caller may start it: it is not queued, has a run permission and the caller holds it. */
     val canBeStarted: Boolean,
+    /** For a queued job, whether the caller may run its failed entries again: the caller holds its run permission. */
+    val canRetry: Boolean = false,
 )
 
 /** The input of a holiday override; a missing property is null and reported by the validation. */
@@ -77,7 +80,9 @@ public class JobService(
         val now = clock.instant()
         return visible(host, tenantId).map { job ->
             val paused = states[job.name]?.paused == true
-            JobView(job, paused, if (paused) null else scheduler.nextOccurrence(job.name, now, tenantId), canStart(job, tenantId))
+            val holds = holdsRunPermission(job, tenantId)
+            val next = if (paused) null else scheduler.nextOccurrence(job.name, now, tenantId)
+            JobView(job, paused, next, holds && !job.queue, holds && job.queue)
         }
     }
 
@@ -90,7 +95,8 @@ public class JobService(
         val tenantId = tenantOf(host)
         val job = find(name, host, tenantId)
         if (key == null && !host) throw ValidationException.of(PlatformErrors.Items.REQUIRED, ProblemLocation.Parameter("Idempotency-Key"))
-        if (!canStart(job, tenantId)) throw PlatformException(PlatformErrors.FORBIDDEN)
+        requireRunPermission(job, tenantId)
+        if (job.queue) throw queuedJob(job.name)
         val caller = TenantContext.currentCaller
         val starter = caller?.let { JobRunStarter(actorType(it), it.id) }
         return insert(job, tenantId, JobTrigger.MANUAL, starter) { outbox ->
@@ -105,9 +111,63 @@ public class JobService(
         require(host == (tenantId == null)) {
             "The job \"$job\" is ${manifest.tenancy.wireName}; start it ${if (host) "without" else "in"} a tenant."
         }
+        if (manifest.queue) throw queuedJob(manifest.name)
         // A load of old data queues no run (hub spec/load.md section 6).
         if (LoadScope.isActive) return UUID.randomUUID()
         return insert(manifest, tenantId, JobTrigger.CODE, null) {}.id
+    }
+
+    /**
+     * Runs one failed entry of a queued job again: the same id and key, with a new set of attempts. It needs the job's
+     * run permission; anything that is not a failed entry is `409 Jobs.Runs.NotFailed`. Audited as the caller's action.
+     */
+    public fun retry(id: UUID): JobRunRecord {
+        val run = getRun(id, host = false) ?: throw NotFoundException()
+        val tenantId = TenantContext.requireTenantId()
+        val job = find(run.job, host = false, tenantId)
+        if (job.runPermission != null) requireRunPermission(job, tenantId)
+        val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        unitOfWork.run { outbox ->
+            if (!job.queue || !store.requeue(id, JobRuns.tenantKey(tenantId), now)) {
+                throw ModuleException(NOT_FAILED, "Only a failed entry of a queued job can be run again.")
+            }
+            audit?.recordAction(outbox, MODULE, scheduleEntity(false), job.name, "retry")
+        }
+        return run.copy(
+            status = JobRunStatus.QUEUED,
+            attempt = 1,
+            nextAttemptAt = now,
+            startedAt = null,
+            finishedAt = null,
+            error = null,
+            traceparent = null,
+        )
+    }
+
+    /**
+     * Runs again every entry of the queued job [name] that had failed when the call began, in transactions of bounded
+     * size, and returns how many this call queued. A job that is not queued is `404`. Audited once.
+     */
+    public fun retryFailed(name: String): Int {
+        val tenantId = TenantContext.requireTenantId()
+        val job = find(name, host = false, tenantId)
+        if (!job.queue) throw NotFoundException()
+        requireRunPermission(job, tenantId)
+        val began = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        var count = 0
+        var first = true
+        do {
+            val audited = first
+            val moved =
+                unitOfWork.run { outbox ->
+                    val rows = store.requeueFailed(job.name, JobRuns.tenantKey(tenantId), began, clock.instant(), RETRY_BATCH)
+                    if (audited) audit?.recordAction(outbox, MODULE, scheduleEntity(false), job.name, "retry-failed")
+                    rows
+                }
+            first = false
+            count += moved
+        } while (moved > 0)
+        return count
     }
 
     /** Pauses or resumes the schedule of [name] in the current tenant, or of a host job. */
@@ -275,7 +335,17 @@ public class JobService(
         tenantId: UUID?,
     ): ManifestJob = visible(host, tenantId).firstOrNull { it.name == name } ?: throw NotFoundException()
 
-    private fun canStart(
+    private fun queuedJob(name: String) =
+        ModuleException(QUEUED_JOB, "A queued job works through its entries and cannot be started by hand.", mapOf("job" to name))
+
+    private fun requireRunPermission(
+        job: ManifestJob,
+        tenantId: UUID?,
+    ) {
+        if (!holdsRunPermission(job, tenantId)) throw PlatformException(PlatformErrors.FORBIDDEN)
+    }
+
+    private fun holdsRunPermission(
         job: ManifestJob,
         tenantId: UUID?,
     ): Boolean {
@@ -303,5 +373,14 @@ public class JobService(
 
         /** `409`: the job has a run in progress for this tenant (or the host). */
         public val ALREADY_RUNNING: ErrorType = ErrorType(ErrorCode.module("Jobs", "Runs", "AlreadyRunning"), 409)
+
+        /** `409`: a queued job is not started by hand. */
+        public val QUEUED_JOB: ErrorType = ErrorType(ErrorCode.module("Jobs", "Runs", "QueuedJob"), 409)
+
+        /** `409`: what is to be run again is not a failed entry. */
+        public val NOT_FAILED: ErrorType = ErrorType(ErrorCode.module("Jobs", "Runs", "NotFailed"), 409)
+
+        // How many failed entries one transaction moves back into the queue.
+        private const val RETRY_BATCH = 500
     }
 }

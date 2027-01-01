@@ -1,0 +1,10 @@
+{
+  "manifestVersion": "0.2",
+  "name": "shop",
+  "version": "1.0.0",
+  "entities": [{ "name": "Order", "tenancy": "tenantScoped", "auditing": false }],
+  "events": [
+    { "name": "shop.order.placed", "direction": "publishes", "entity": "Order" },
+    { "name": "shop.order.cancelled", "direction": "publishes", "entity": "Order" }
+  ]
+}

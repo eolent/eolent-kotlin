@@ -299,6 +299,7 @@ internal object ProcessRunner : ToolRunner {
  * the one thing the web project needs besides the JDK. EOLENT_WEB_PACKAGE replaces the package (a path to a packed
  * `@eolent/web` tarball, or another version), for a release that is not on npm yet.
  */
+@Suppress("TooManyFunctions") // One function per command of the tool.
 internal class WebTool(
     private val runner: ToolRunner,
     private val environment: Map<String, String> = System.getenv(),
@@ -335,6 +336,14 @@ internal class WebTool(
         }
         return "the button needs @eolent/web $FIRST_COLLECTION_ACTION_WEB or later and this release has $version: " +
             "leave out --ui, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
+    }
+
+    /** Why this release cannot put the import button into written screens (its @eolent/web is too old); null when it can. */
+    fun importButtonProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? {
+        if (!environment["EOLENT_WEB_PACKAGE"].isNullOrBlank() || version == null) return null
+        if (!isOlder(version, FIRST_IMPORT_SCREENS_WEB)) return null
+        return "@eolent/web $version cannot add it: use the eolent of a release with @eolent/web $FIRST_IMPORT_SCREENS_WEB or " +
+            "later, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
     }
 
     /**
@@ -578,9 +587,12 @@ internal class WebCommand(
             return Report("web sync", ok = false, dryRun = false, steps = listOf(gradleStep), error = "the API description was not written")
         }
         val (steps, error) = tool.run("sync", listOf("--web", WEB, "--openapi", OPENAPI), app.root)
-        val next = listOf("cd $WEB && npm run typecheck && npm test")
-        val all = listOf(gradleStep) + steps
-        return Report("web sync", ok = error == null, dryRun = false, steps = all, error = error, next = next.takeIf { error == null })
+        val buttons = if (error == null) ImportButtonAdder(app.root, tool, dryRun = false).addAll() else ImportButtons()
+        val failure = error ?: buttons.error
+        val next = buttons.notes + "cd $WEB && npm run typecheck && npm test"
+        val all = listOf(gradleStep) + steps + buttons.steps
+        val done = next.takeIf { failure == null }
+        return Report("web sync", ok = failure == null, dryRun = false, steps = all, error = failure, next = done)
     }
 
     private fun gradlew(): String = if (windows) "gradlew.bat" else "./gradlew"

@@ -5,7 +5,9 @@ import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
 import com.eolentislabs.eolent.data.SoftDeletePurger
 import com.eolentislabs.eolent.data.SoftDeleteRetention
+import com.eolentislabs.eolent.jobs.application.JobEntryService
 import com.eolentislabs.eolent.jobs.application.JobService
+import com.eolentislabs.eolent.jobs.contracts.JobEntries
 import com.eolentislabs.eolent.jobs.infrastructure.JdbcHolidayStore
 import com.eolentislabs.eolent.jobs.infrastructure.JdbcJobsStore
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
@@ -52,6 +54,8 @@ public data class JobsProperties(
     val runRetention: Duration = Duration.ofDays(DEFAULT_RETENTION_DAYS),
     /** Attempts this instance runs at the same time. */
     val maxConcurrentAttempts: Int = DEFAULT_CONCURRENT_ATTEMPTS,
+    /** Entries of queued jobs this instance works on at the same time, a share of its own. */
+    val maxConcurrentEntries: Int = DEFAULT_CONCURRENT_ATTEMPTS,
     /** Names this instance in the runs it owns; a random name when not set. */
     val instanceName: String? = null,
 ) {
@@ -163,6 +167,7 @@ public class JobsAutoConfiguration {
             JobSchedulerOptions(
                 pollInterval = properties.pollInterval,
                 maxConcurrentAttempts = properties.maxConcurrentAttempts,
+                maxConcurrentEntries = properties.maxConcurrentEntries,
                 owner = properties.instanceName ?: ("instance-" + UUID.randomUUID()),
             ),
             attemptScope = { run, block -> run.traceparent?.let { RequestTrace.run(TraceContext(it)) { block() } } ?: block() },
@@ -199,6 +204,24 @@ public class JobsAutoConfiguration {
             clock.getIfAvailable {
                 Clock.systemUTC()
             },
+        )
+
+    /** How a module's code adds entries to its queued jobs, inside its unit of work. */
+    @Bean
+    @ConditionalOnMissingBean(JobEntries::class)
+    public fun eolentJobEntries(
+        modules: ModuleSet,
+        store: JdbcJobsStore,
+        boundTenants: ObjectProvider<BoundTenantProvider>,
+        tenancy: ObjectProvider<TenancyOptions>,
+        clock: ObjectProvider<Clock>,
+    ): JobEntryService =
+        JobEntryService(
+            modules.manifests,
+            store,
+            boundTenants.ifAvailable,
+            tenancy.ifAvailable?.builtInTenantId,
+            clock.getIfAvailable { Clock.systemUTC() },
         )
 
     private companion object {

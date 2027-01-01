@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.scheduler
 
+import com.eolentislabs.eolent.kernel.jobs.JobTrigger
 import java.time.Instant
 import java.util.UUID
 
@@ -8,6 +9,7 @@ import java.util.UUID
  * scheduler and of jobs, and for a single instance that keeps no history. Failure events are not published; [failed]
  * lists the runs that ended `failed`.
  */
+@Suppress("TooManyFunctions") // One method per method of the store, and what tests read.
 public class InMemoryJobRunStore : JobRunStore {
     private val lock = Any()
     private val runs = LinkedHashMap<UUID, JobRunRecord>()
@@ -20,6 +22,12 @@ public class InMemoryJobRunStore : JobRunStore {
 
     /** The runs that ended `failed`, in order. */
     public val failed: List<JobRunRecord> get() = synchronized(lock) { failedRuns.toList() }
+
+    /** Adds an entry of a queued job; entries take no lock and never collide with each other. */
+    public fun addEntry(run: JobRunRecord): Unit =
+        synchronized(lock) {
+            runs[run.id] = run.copy(status = JobRunStatus.QUEUED, attempt = 1)
+        }
 
     /** Pauses or resumes [job] for [tenantKey]; resuming moves the cursor to [now], as the jobs module does. */
     public fun setPaused(
@@ -89,11 +97,42 @@ public class InMemoryJobRunStore : JobRunStore {
     ): List<JobRunRecord> =
         synchronized(lock) {
             runs.values
-                .filter {
-                    it.status == JobRunStatus.QUEUED ||
-                        (it.status == JobRunStatus.RETRY_WAITING && it.nextAttemptAt != null && it.nextAttemptAt <= now)
-                }.sortedBy { it.nextAttemptAt ?: it.scheduledAt }
+                .filter { it.trigger != JobTrigger.QUEUE && isDue(it, now) }
+                .sortedBy { it.nextAttemptAt ?: it.scheduledAt }
                 .take(limit)
+        }
+
+    override fun dueEntryTenants(
+        now: Instant,
+        jobs: Collection<String>,
+    ): List<UUID> = synchronized(lock) { waitingEntries(now, jobs).map { it.tenantKey }.distinct() }
+
+    override fun dueEntries(
+        tenantKey: UUID,
+        now: Instant,
+        jobs: Collection<String>,
+        limit: Int,
+    ): List<JobRunRecord> =
+        synchronized(lock) {
+            waitingEntries(now, jobs)
+                .filter { it.tenantKey == tenantKey }
+                .sortedBy { it.nextAttemptAt ?: it.scheduledAt }
+                .take(limit)
+        }
+
+    private fun isDue(
+        run: JobRunRecord,
+        now: Instant,
+    ): Boolean =
+        run.status == JobRunStatus.QUEUED ||
+            (run.status == JobRunStatus.RETRY_WAITING && run.nextAttemptAt != null && run.nextAttemptAt <= now)
+
+    private fun waitingEntries(
+        now: Instant,
+        jobs: Collection<String>,
+    ): List<JobRunRecord> =
+        runs.values.filter {
+            it.trigger == JobTrigger.QUEUE && it.job in jobs && isDue(it, now) && schedules[it.job to it.tenantKey]?.paused != true
         }
 
     override fun stalled(

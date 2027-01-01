@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.files.application.FileRows
 import com.eolentislabs.eolent.files.application.FileScanner
 import com.eolentislabs.eolent.files.application.FileStore
 import com.eolentislabs.eolent.files.application.FilesOptions
+import com.eolentislabs.eolent.files.application.PublicImagePublications
 import com.eolentislabs.eolent.files.application.RecordFiles
 import com.eolentislabs.eolent.files.application.RecordFilesService
 import com.eolentislabs.eolent.files.application.RecordWithFiles
@@ -41,6 +42,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Lazy
 import org.springframework.jdbc.core.simple.JdbcClient
 import tools.jackson.databind.json.JsonMapper
+import java.net.URI
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Duration
@@ -63,6 +65,8 @@ public data class FilesProperties(
     val maxRequestBytes: Long = DEFAULT_MAX_REQUEST_BYTES,
     /** An S3-compatible bucket instead of the folder (`eolent.files.s3.*`); the bucket's presence selects it. */
     val s3: S3Properties = S3Properties(),
+    /** `eolent.files.public.*`: public pictures. */
+    val `public`: PublicProperties = PublicProperties(),
 ) {
     public fun options(): FilesOptions = FilesOptions(folder, keepRemoved, cleanupInterval)
 
@@ -70,6 +74,29 @@ public data class FilesProperties(
         /** 256 MiB. */
         public const val DEFAULT_MAX_REQUEST_BYTES: Long = 268_435_456L
     }
+}
+
+/** `eolent.files.public.*`: the public address of published pictures. */
+public data class PublicProperties(
+    /** A host name of its own for pictures (`https`, no path); addresses are then absolute and that host serves nothing else. */
+    val baseUrl: String? = null,
+    /** How many pictures a client address may ask for in a minute. */
+    val requestsPerMinute: Int = 600,
+) {
+    init {
+        require(requestsPerMinute >= 1) { "eolent.files.public.requests-per-minute is at least 1." }
+        base()
+    }
+
+    public fun base(): URI? =
+        baseUrl?.takeIf { it.isNotBlank() }?.let {
+            val uri = URI.create(it)
+            require(
+                uri.scheme == "https" && uri.host != null && (uri.path.isEmpty() || uri.path == "/") &&
+                    uri.query == null && uri.fragment == null && uri.userInfo == null,
+            ) { "eolent.files.public.base-url is an https address with no path, query or user." }
+            uri
+        }
 }
 
 /** `eolent.files.s3.*`: a bucket for the content. The keys are a secret of the deployment and never come from the database. */
@@ -155,6 +182,7 @@ public class FilesAutoConfiguration {
         writer: ObjectProvider<OutboxWriter>,
         ids: ObjectProvider<IdGenerator>,
         clock: ObjectProvider<Clock>,
+        publications: PublicImagePublications,
     ): RecordFiles {
         val time = clock.getIfAvailable { Clock.systemUTC() }
         return RecordFiles(
@@ -167,6 +195,7 @@ public class FilesAutoConfiguration {
             writer.ifAvailable,
             ids.getIfAvailable { UuidV7Generator(time) },
             time,
+            publications = publications,
         )
     }
 
@@ -183,7 +212,8 @@ public class FilesAutoConfiguration {
         cursors: ListCursors,
         idempotency: ObjectProvider<IdempotencyStore>,
         json: JsonMapper,
-    ): RecordFilesApi = RecordFilesApi(files, unitOfWork, cursors, idempotency.ifAvailable, json)
+        publications: PublicImagePublications,
+    ): RecordFilesApi = RecordFilesApi(files, unitOfWork, cursors, idempotency.ifAvailable, json, publications)
 
     /** The files of a deleted record go with it, in the same unit of work. */
     @Bean

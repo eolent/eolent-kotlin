@@ -41,7 +41,7 @@ licenseReport {
     configurations = arrayOf("runtimeClasspath")
     allowedLicensesFile = file("allowed-licenses.json")
     filters = arrayOf(LicenseBundleNormalizer())
-    // The Jakarta EE API jars accepted one by one in hub ADR 0014 (license-ignored-packages.json). The report excludes them
+    // The packages accepted one by one in hub ADRs 0014 and 0049 (license-ignored-packages.json). The report excludes them
     // by name; checkIgnoredPackages makes sure the version is the one accepted, so a new version needs a new decision.
     excludes = ignoredPackages().keys.toTypedArray()
 }
@@ -84,7 +84,7 @@ val checkIgnoredPackages by tasks.registering {
                 .forEach { visit(it.selected) }
         }
         roots.forEach { visit(it.get()) }
-        check(wrong.isEmpty()) { "Accepted only in another version (hub ADR 0014, license-ignored-packages.json): $wrong" }
+        check(wrong.isEmpty()) { "Accepted only in another version (license-ignored-packages.json names the decision): $wrong" }
     }
 }
 

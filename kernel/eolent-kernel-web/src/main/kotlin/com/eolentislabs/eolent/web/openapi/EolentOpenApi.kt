@@ -2,7 +2,9 @@ package com.eolentislabs.eolent.web.openapi
 
 import com.eolentislabs.eolent.kernel.tenancy.Tenancy
 import com.eolentislabs.eolent.web.api.BulkType
+import com.eolentislabs.eolent.web.api.ContentLanguageParameter
 import com.eolentislabs.eolent.web.api.EolentBulk
+import com.eolentislabs.eolent.web.api.EolentContentLanguage
 import com.eolentislabs.eolent.web.api.EolentImported
 import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.HistoryQuery
@@ -55,6 +57,7 @@ import org.springframework.web.method.HandlerMethod
 public class EolentOperationCustomizer(
     private val registry: OperationRegistry,
 ) : OperationCustomizer {
+    @Suppress("CyclomaticComplexMethod") // One branch per thing an operation may declare.
     override fun customize(
         operation: Operation,
         handlerMethod: HandlerMethod,
@@ -75,6 +78,10 @@ public class EolentOperationCustomizer(
         headers(operation, requirements)
         if (handlerMethod.hasMethodAnnotation(EolentImported::class.java)) operation.addExtension("x-eolent-imported", true)
         handlerMethod.getMethodAnnotation(EolentList::class.java)?.let { list(operation, it) }
+        val translated = handlerMethod.getMethodAnnotation(EolentList::class.java)?.translated == true
+        if (translated || handlerMethod.hasMethodAnnotation(EolentContentLanguage::class.java)) {
+            query(operation, ContentLanguageParameter.NAME, StringSchema(), "A content language to answer in, as `localized`")
+        }
         val history = handlerMethod.methodParameters.any { it.parameterType == HistoryQuery::class.java }
         if (history) history(operation)
         json(operation)
