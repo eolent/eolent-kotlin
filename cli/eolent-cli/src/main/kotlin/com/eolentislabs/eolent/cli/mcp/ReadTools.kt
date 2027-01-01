@@ -149,6 +149,18 @@ internal object Results {
         return builder.build()
     }
 
+    /** [result] with one more text after its own. */
+    fun adding(
+        result: McpSchema.CallToolResult,
+        text: String,
+    ): McpSchema.CallToolResult {
+        val builder = McpSchema.CallToolResult.builder().isError(result.isError)
+        result.content().forEach { builder.addContent(it) }
+        builder.addTextContent(text)
+        result.structuredContent()?.let { builder.structuredContent(it) }
+        return builder.build()
+    }
+
     fun failed(message: String): McpSchema.CallToolResult =
         McpSchema.CallToolResult
             .builder()

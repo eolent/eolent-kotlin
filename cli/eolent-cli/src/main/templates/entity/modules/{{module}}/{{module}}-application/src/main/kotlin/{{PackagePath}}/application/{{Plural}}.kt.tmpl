@@ -13,6 +13,9 @@ import com.eolentislabs.eolent.kernel.errors.ModuleException
 {{/KeyTaken}}
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+{{#Numbered}}
+import com.eolentislabs.eolent.kernel.numbering.SequenceAdmin
+{{/Numbered}}
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 {{#Json}}import com.eolentislabs.eolent.kernel.json.JsonField
 {{/Json}}{{#KeyTaken}}
@@ -49,7 +52,8 @@ class {{Plural}}(
     private val secrets: RecordSecrets,
 {{/Secrets}}
 {{#OwnedDepartment}}    private val departments: DepartmentMembership,
-{{/OwnedDepartment}}) {
+{{/OwnedDepartment}}{{#Numbered}}    private val sequences: SequenceAdmin,
+{{/Numbered}}) {
     fun create(body: Map<String, Any?>): {{Entity}} {
         val created = newRow(body)
 {{#KeyTaken}}
@@ -171,7 +175,8 @@ class {{Plural}}(
         outbox: Outbox,
     ): {{Entity}} {
         checkReferences(created)
-        store.add(created)
+{{#Numbered}}        sequences.ensure({{Entity}}.NUMBER_SERIES)
+{{/Numbered}}        store.add(created)
         audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, created.id.toString(), AuditChanges.between(null, shown(created)))
         return created
     }

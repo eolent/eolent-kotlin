@@ -1,5 +1,5 @@
 {
-  "description": "Pinned public holidays of the built-in working-day calendars of spec/jobs.md, section 6, for the current and the next year. Each date listed is a public holiday, so it is not a working day in that calendar; a holiday that falls on a weekend is listed too. Implementations check their holiday library against this file in their own tests. Sources: CZ, Act No. 245/2000 Coll. (zákon č. 245/2000 Sb.), sections 1 to 3, state holidays and other holidays, which are days off; a holiday on a weekend is not moved. US, the federal holidays of 5 U.S.C. 6103 on their observed days as the US Office of Personnel Management lists them (a Saturday holiday on the Friday before, a Sunday holiday on the Monday after); OPM lists the observance of New Year's Day 2028 on Friday 31 December 2027 in its 2028 table. Checked 2026-12-07.",
+  "description": "Pinned public holidays of the built-in working-day calendars of spec/jobs.md, section 6, for the current and the next year. Each date listed is a public holiday, so it is not a working day in that calendar; a holiday that falls on a weekend is listed too. Implementations check their holiday library against this file in their own tests. Sources: CZ, Act No. 245/2000 Coll. (zákon č. 245/2000 Sb.), sections 1 to 3, state holidays and other holidays, which are days off; a holiday on a weekend is not moved. US, the federal holidays of 5 U.S.C. 6103 on their observed days as the US Office of Personnel Management lists them (a Saturday holiday on the Friday before, a Sunday holiday on the Monday after); OPM lists the observance of New Year's Day 2028 on Friday 31 December 2027 in its 2028 table, so that day is listed in 2027 and 2028 has no day for New Year. Checked 2026-12-07; 2028 added and checked 2027-01-01.",
   "calendars": {
     "workingDays:CZ": {
       "2026": [
@@ -31,6 +31,21 @@
         { "date": "2027-12-24", "name": "Štědrý den" },
         { "date": "2027-12-25", "name": "1. svátek vánoční" },
         { "date": "2027-12-26", "name": "2. svátek vánoční" }
+      ],
+      "2028": [
+        { "date": "2028-01-01", "name": "Den obnovy samostatného českého státu; Nový rok" },
+        { "date": "2028-04-14", "name": "Velký pátek" },
+        { "date": "2028-04-17", "name": "Velikonoční pondělí" },
+        { "date": "2028-05-01", "name": "Svátek práce" },
+        { "date": "2028-05-08", "name": "Den vítězství" },
+        { "date": "2028-07-05", "name": "Den slovanských věrozvěstů Cyrila a Metoděje" },
+        { "date": "2028-07-06", "name": "Den upálení mistra Jana Husa" },
+        { "date": "2028-09-28", "name": "Den české státnosti" },
+        { "date": "2028-10-28", "name": "Den vzniku samostatného československého státu" },
+        { "date": "2028-11-17", "name": "Den boje za svobodu a demokracii a Mezinárodní den studentstva" },
+        { "date": "2028-12-24", "name": "Štědrý den" },
+        { "date": "2028-12-25", "name": "1. svátek vánoční" },
+        { "date": "2028-12-26", "name": "2. svátek vánoční" }
       ]
     },
     "workingDays:US": {
@@ -60,6 +75,18 @@
         { "date": "2027-11-25", "name": "Thanksgiving Day" },
         { "date": "2027-12-24", "name": "Christmas Day (observed; December 25 is a Saturday)" },
         { "date": "2027-12-31", "name": "New Year's Day 2028 (observed; January 1, 2028 is a Saturday)" }
+      ],
+      "2028": [
+        { "date": "2028-01-17", "name": "Birthday of Martin Luther King, Jr." },
+        { "date": "2028-02-21", "name": "Washington's Birthday" },
+        { "date": "2028-05-29", "name": "Memorial Day" },
+        { "date": "2028-06-19", "name": "Juneteenth National Independence Day" },
+        { "date": "2028-07-04", "name": "Independence Day" },
+        { "date": "2028-09-04", "name": "Labor Day" },
+        { "date": "2028-10-09", "name": "Columbus Day" },
+        { "date": "2028-11-10", "name": "Veterans Day (observed; November 11 is a Saturday)" },
+        { "date": "2028-11-23", "name": "Thanksgiving Day" },
+        { "date": "2028-12-25", "name": "Christmas Day" }
       ]
     }
   }

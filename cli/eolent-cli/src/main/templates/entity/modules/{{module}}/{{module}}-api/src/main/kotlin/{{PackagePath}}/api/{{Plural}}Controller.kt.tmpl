@@ -1,5 +1,8 @@
 package {{Package}}.api
 
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
 {{#JsonAnswer}}import com.eolentislabs.eolent.kernel.json.JsonField
 {{/JsonAnswer}}import com.eolentislabs.eolent.web.api.EolentList
 import com.eolentislabs.eolent.web.api.ListCursors
@@ -56,43 +59,51 @@ class {{Plural}}Controller(
 {{/Soft}}) {
     @GetMapping("/api/v1/{{path}}")
     @EolentOperation("{{operationPrefix}}List")
-    // {{SortComment}}
-    @EolentList(sortable = [{{SortableName}}"createdAt"{{#Lookup}}, "sortOrder"{{/Lookup}}], defaultSort = "{{DefaultSort}}", filters = [{{NameFilter}}ListFilter("id", ListFilterType.UUID){{ReferenceFilters}}{{SoftFilter}}], searchable = true)
+    // Newest first; `q` finds by the name of a row and composes with the filters and the sort.
+    @EolentList(sortable = [{{SortableList}}], defaultSort = "-createdAt", filters = [ListFilter("id", ListFilterType.UUID){{ReferenceFilters}}{{ValueFilters}}{{SoftFilter}}], searchable = true)
     fun list(request: ListRequest): ListPage<{{ListType}}> {
-        val after =
-{{#PlainSortName}}
-            request.after.takeIf { it.size == POSITION }?.let { (display, createdAt, id) ->
-                {{Entity}}Position({{PositionArgument}}, Instant.parse(createdAt), UUID.fromString(id))
-            }
-{{/PlainSortName}}{{#NoSortName}}
-            request.after.takeIf { it.size == POSITION }?.let { (createdAt, id) ->
-                {{Entity}}Position(Instant.parse(createdAt), UUID.fromString(id))
-            }
-{{/NoSortName}}
-{{#Lookup}}
-            request.after.takeIf { it.size == POSITION }?.let { (display, createdAt, sortOrder, id) ->
-                {{Entity}}Position(display, Instant.parse(createdAt), UUID.fromString(id), sortOrder.toInt())
-            }
-{{/Lookup}}
+        // One order at a time: a page is read from the index of that property.
+        if (request.sort.size > 1) throw ValidationException.of(PlatformErrors.Items.UNKNOWN_VALUE, ProblemLocation.Parameter("sort"))
+        val sort = request.sort.single()
+        val after = request.after.takeIf { it.size == POSITION }?.let { (key, id) -> {{Entity}}Position(key, UUID.fromString(id)) }
         val query =
             {{Entity}}Query(
-{{#TextName}}                {{display}}s = request.equal["{{display}}"].orEmpty().map { it.toString() },
-{{/TextName}}                ids = request.equal["id"].orEmpty().map { it as UUID },
+                ids = request.equal["id"].orEmpty().map { it as UUID },
 {{#Soft}}                // filter[deleted]=true lists the deleted rows, for who holds Restore or Purge (403 for anyone else).
                 deleted = deletedList.requestsDeleted(request, RESTORE, PURGE),
 {{/Soft}}{{#Filters}}
 {{ReferenceFilterArguments}}
 {{/Filters}}
+{{#ValueFilters}}
+{{ValueFilterArguments}}
+{{/ValueFilters}}
                 search = request.search,
-                sort = request.sort.map { {{Entity}}Sort(it.property, it.descending) },
+                sort = listOf({{Entity}}Sort(sort.property, sort.descending)),
                 after = after,
                 limit = request.limit,
             )
         val (found, total) = {{plural}}.list(query, request.includeTotal)
-        val position = { e: {{ListType}} -> listOf({{PositionHead}}e.createdAt.toString(){{#Lookup}}, e.sortOrder.toString(){{/Lookup}}, e.id.toString()) }
+{{#Sorts}}
+        val position = { e: {{ListType}} -> listOf(sortKey(e, sort.property), e.id.toString()) }
+{{/Sorts}}
+{{^Sorts}}
+        val position = { e: {{ListType}} -> listOf(e.createdAt.toString(), e.id.toString()) }
+{{/Sorts}}
         return cursors.page(found.take(request.limit){{ListRespond}}, request, found.size > request.limit, position, total)
     }
 
+{{#Sorts}}
+    // The value of the sort of an item, as the cursor holds it.
+    private fun sortKey(
+        e: {{ListType}},
+        property: String,
+    ): String =
+        when (property) {
+{{SortKeyCases}}
+            else -> e.createdAt.toString()
+        }
+
+{{/Sorts}}
 {{#Create}}
     @PostMapping("/api/v1/{{path}}")
     @EolentOperation("{{operationPrefix}}Create", idempotent = true)
@@ -179,7 +190,7 @@ class {{Plural}}Controller(
         const val RESTORE = "{{Module}}.{{Plural}}.Restore"
         const val PURGE = "{{Module}}.{{Plural}}.Purge"
 {{/Soft}}
-        const val POSITION = {{PositionSize}}
+        const val POSITION = 2
     }
 }
 {{#Secrets}}

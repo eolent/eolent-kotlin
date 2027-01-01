@@ -64,6 +64,11 @@ internal data class EntityField(
      */
     val server: Boolean = false,
     /**
+     * The number of `--number`: a server field that a gap-free series of the tenant fills when a new record is saved. It
+     * names the row, it is shown read-only and no request holds it.
+     */
+    val numbered: Boolean = false,
+    /**
      * The owner column of `--owned` (`ownerUserId` or `departmentId`): the entity's row class inherits it from
      * `PersonOwnedEntity` or `DepartmentOwnedEntity`, so it is in the domain and the answer but not a column of the row class.
      */
@@ -75,6 +80,10 @@ internal data class EntityField(
     val long: Boolean = false,
     /** The title of the group of the field on the screens (`group=Billing address`), or null. Only the web definition reads it. */
     val group: String? = null,
+    /** Whether the list was asked to sort by it (`sortable`, `--sortable`). */
+    val sortable: Boolean = false,
+    /** Whether the list was asked to filter by it (`filterable`, `--filterable`). */
+    val filterable: Boolean = false,
 ) {
     /** The column (snake_case). */
     val column: String = EntityNames.words(name.replaceFirstChar { it.uppercase(Locale.ROOT) }).joinToString("_")
@@ -161,8 +170,8 @@ internal data class EntityField(
         ): Pair<EntityField?, String?> {
             val name = field.name
             return when (kind) {
-                "required" -> {
-                    field.copy(required = true) to null
+                "required", "server", "sortable", "filterable" -> {
+                    withFlag(field, kind) to null
                 }
 
                 "length" -> {
@@ -186,10 +195,6 @@ internal data class EntityField(
 
                 "default" -> {
                     field.copy(default = option.substringAfter('=')) to null
-                }
-
-                "server" -> {
-                    field.copy(server = true) to null
                 }
 
                 "precision" -> {
@@ -309,14 +314,16 @@ internal data class EntityField(
             for (option in parts.drop(2)) {
                 val kind =
                     kindOf(option) ?: return null to
-                        "the option \"$option\" of \"$name\" is not required, server, a length, precision=P,S, ref=Entity, values=A|B, " +
+                        "the option \"$option\" of \"$name\" is not required, server, sortable, filterable, a length, precision=P,S, " +
+                        "ref=Entity, values=A|B, " +
                         "default=A or group=Title"
                 if (!seen.add(kind)) return null to "the option $kind of \"$name\" is given twice"
                 val (changed, problem) = apply(field, kind, option, parts[1])
                 if (problem != null) return null to problem
                 field = changed!!
             }
-            return (groupProblem(field) ?: valuesProblem(field))?.let { null to it } ?: (field to null)
+            val problem = optionsProblem(field)
+            return problem?.let { null to it } ?: (field to null)
         }
 
         private fun secret(
@@ -348,6 +355,14 @@ internal data class EntityField(
                     "server"
                 }
 
+                option.equals("sortable", ignoreCase = true) -> {
+                    "sortable"
+                }
+
+                option.equals("filterable", ignoreCase = true) -> {
+                    "filterable"
+                }
+
                 option.all(Char::isDigit) && option.isNotEmpty() -> {
                     "length"
                 }
@@ -362,24 +377,38 @@ internal data class EntityField(
                     ).firstOrNull { option.startsWith("$it=", ignoreCase = true) }
                 }
             }
-
-        // Checked once every option is read: the length may come after the values.
-        private fun valuesProblem(field: EntityField): String? =
-            when {
-                field.default != null && field.default !in field.values -> {
-                    "the default of \"${field.name}\" is one of its values (values=A|B:default=A)"
-                }
-
-                field.values.any { it.length > field.length } -> {
-                    "a value of \"${field.name}\" is longer than its length ${field.length}"
-                }
-
-                else -> {
-                    null
-                }
-            }
     }
 }
+
+// What the options of a field say that does not fit together, once all of them are read.
+private fun optionsProblem(field: EntityField): String? = groupProblem(field) ?: valuesProblem(field) ?: FieldQueries.problem(field)
+
+private fun withFlag(
+    field: EntityField,
+    kind: String,
+): EntityField =
+    when (kind) {
+        "required" -> field.copy(required = true)
+        "server" -> field.copy(server = true)
+        "sortable" -> field.copy(sortable = true)
+        else -> field.copy(filterable = true)
+    }
+
+// Checked once every option is read: the length may come after the values.
+private fun valuesProblem(field: EntityField): String? =
+    when {
+        field.default != null && field.default !in field.values -> {
+            "the default of \"${field.name}\" is one of its values (values=A|B:default=A)"
+        }
+
+        field.values.any { it.length > field.length } -> {
+            "a value of \"${field.name}\" is longer than its length ${field.length}"
+        }
+
+        else -> {
+            null
+        }
+    }
 
 /** Names derived from PascalCase. */
 internal object EntityNames {
@@ -421,15 +450,11 @@ internal class EntityCode(
     /** What names a row. */
     val name = RowName(entity, fields, key)
 
+    /** The field of `--number`, or null. */
+    val numberField: EntityField? = fields.firstOrNull { it.numbered }
+
     /** The fields of fixed values. */
     val valueFields: List<EntityField> = fields.filter { it.values.isNotEmpty() }
-
-    /**
-     * Whether the naming field gets an index: a btree entry has a size limit (MySQL 3072 bytes, PostgreSQL about 2700) and
-     * utf8mb4 takes up to 4 bytes a character, so a longer naming field is left without one (`--field name:string:required:<n>`).
-     */
-    val displayIndexed: Boolean =
-        name.text?.let { it.length <= DISPLAY_INDEX_MAX && !(key?.field == it && key.within == null) } == true
 
     /** The secrets of the record: protected, written and never read back. */
     val secrets: List<EntityField> = fields.filter { it.type == FieldType.SECRET }
@@ -450,21 +475,24 @@ internal class EntityCode(
             // What the API shows: a secret only as whether it is set.
             "ResponseFields" to
                 fields.joinToString { "\"${it.name}${if (it.type == FieldType.SECRET) "IsSet" else ""}\"" },
-            "DomainProperties" to fields.joinToString("\n") { "    val ${it.name}: ${it.kotlinType}," },
+            "DomainProperties" to fields.joinToString("\n") { domainProperty(it) },
             "DomainConstants" to
                 fields
                     .filter { it.type == FieldType.STRING || it.type == FieldType.SECRET || it.type == FieldType.JSON }
                     .joinToString("\n") { "        const val MAX_${EntityNames.upperSnake(it.name)} = ${it.length}" } +
                 valueFields.joinToString("") { valuesConstant(it) },
-            "RowColumns" to
-                rowFields.joinToString(
-                    "\n",
-                ) { "    ${column(it)} open var ${it.name}: ${it.kotlinType} = ${if (it.required) it.type.default else "null"}," },
-            "RowArguments" to rowFields.joinToString(", ") { "$variable.${it.name}" },
+            "RowColumns" to rowFields.joinToString("\n") { rowColumn(it) },
+            "RowArguments" to
+                rowFields.joinToString(", ") { "$variable.${it.name}" + if (it.numbered) ".ifEmpty { null }" else "" },
+            "RowNumberInit" to numberField?.let { ".also { row -> row.numbering = $variable }" }.orEmpty(),
+            "numberName" to numberField?.name.orEmpty(),
+            "SequencesArgument" to if (numberField != null) ", sequences" else "",
+            "numberColumn" to numberField?.column.orEmpty(),
+            "numberSeriesEntity" to entity.lowercase(Locale.ROOT),
             "RowOwnerInit" to
                 fields.filter { it.owner }.joinToString("") { ".also { row -> row.${it.name} = $variable.${it.name} }" },
-            "RowFields" to fields.joinToString(", ") { it.name },
-            "RowUpdates" to fields.joinToString("\n") { "        row.${it.name} = $variable.${it.name}" },
+            "RowFields" to fields.joinToString(", ") { it.name + if (it.numbered) ".orEmpty()" else "" },
+            "RowUpdates" to fields.filter { !it.numbered }.joinToString("\n") { "        row.${it.name} = $variable.${it.name}" },
             "CreateValues" to
                 fields.joinToString(
                     "\n",
@@ -487,15 +515,47 @@ internal class EntityCode(
                 references.joinToString("\n\n") {
                     "    override fun exists$it(id: UUID): Boolean = em.find(${it}Row::class.java, id) != null"
                 },
-            "PostgresColumns" to fields.joinToString("\n") { "    ${it.column} ${postgres(it)}${if (it.required) " not null" else ""}," },
-            "MysqlColumns" to fields.joinToString("\n") { "    ${it.column} ${mysql(it)}${if (it.required) " not null" else ""}," },
+            "PostgresColumns" to fields.joinToString("\n") { "    ${it.column} ${postgres(it)}${notNull(it)}," },
+            "MysqlColumns" to fields.joinToString("\n") { "    ${it.column} ${mysql(it)}${notNull(it)}," },
         )
+
+    // The number is a var: the data layer gives it to the saved row, which hands it on to the record the caller holds.
+    private fun domainProperty(field: EntityField): String =
+        if (field.numbered) {
+            "    /** Taken from the gap-free series when the record is saved; no request holds it. */\n" +
+                "    var ${field.name}: String = \"\","
+        } else {
+            "    val ${field.name}: ${field.kotlinType},"
+        }
+
+    // The number's column is nullable: a row is inserted before the series gives it, in the same transaction.
+    private fun rowColumn(field: EntityField): String {
+        if (field.numbered) {
+            val length = "$entity.MAX_${EntityNames.upperSnake(field.name)}"
+            return "    @field:Column(name = \"${field.column}\", length = $length) open var ${field.name}: String? = null,"
+        }
+        val initial = if (field.required) field.type.default else "null"
+        return "    ${column(field)} open var ${field.name}: ${field.kotlinType} = $initial,"
+    }
+
+    private fun notNull(field: EntityField): String = if (field.required && !field.numbered) " not null" else ""
+
+    // A create records its entry before the series gives the number, so the entry leaves it out instead of saying "".
+    private fun auditPut(field: EntityField): String {
+        val put = "put(\"${field.name}\", ${auditValue(field)})"
+        return if (field.numbered) {
+            "            .also { if ($variable.${field.name}.isNotEmpty()) it.$put }"
+        } else {
+            "            .$put"
+        }
+    }
 
     // What a new row starts with: the caller owns a person's row, a client names the department of a department's row.
     private fun createValue(field: EntityField): String =
         when {
             field.owner && field.server -> "RecordScopes.current?.takeUnless { scope -> scope.system }?.userId"
             field.owner -> "RecordOwnership.chooseDepartment(departments, WRITE_ALL, ${read(field, "body", create = true)})"
+            field.numbered -> "\"\""
             field.server -> KeyCode.serverStart(field)
             else -> read(field, "body", create = true)
         }

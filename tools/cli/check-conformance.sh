@@ -200,7 +200,7 @@ cat > "$work/fixtures.json" <<JSON
   "incomingWebhooks": {
     "path": "/hooks/conformance/alpha",
     "secretEnv": "EOLENT_INCOMING_WEBHOOK_SECRET",
-    "effectPath": "/api/v1/widgets?filter[name]={marker}"
+    "effectPath": "/api/v1/widgets?q={marker}"
   }
 }
 JSON
