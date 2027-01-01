@@ -6,5 +6,9 @@
   "Files.Upload.ContentMismatch.Title": "内容がファイルの種類と一致しません",
   "Files.Upload.Empty.Detail": "ファイルに内容がありません。",
   "Files.Upload.TypeNotAllowed.Detail": "この種類のファイルは許可されていません。",
-  "Files.Upload.ContentMismatch.Detail": "ファイルの内容が拡張子の示す種類と一致しません。"
+  "Files.Upload.ContentMismatch.Detail": "ファイルの内容が拡張子の示す種類と一致しません。",
+  "Files.Public.NotAnImage.Title": "公開できる画像ではありません",
+  "Files.Public.NotAnImage.Detail": "公開できるのは JPEG または PNG の画像だけです。",
+  "Files.Public.ImageTooLarge.Title": "画像が大きすぎます",
+  "Files.Public.ImageTooLarge.Detail": "画素数が多すぎるため、この画像は公開できません。"
 }

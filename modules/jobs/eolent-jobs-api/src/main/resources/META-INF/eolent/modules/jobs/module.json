@@ -204,6 +204,20 @@
       "entity": "JobRun"
     },
     {
+      "operationId": "jobsJobsRetryFailed",
+      "method": "POST",
+      "path": "/api/v1/jobs/{jobName}/actions/retry-failed",
+      "permission": "Jobs.Runs.Read",
+      "entity": "JobSchedule"
+    },
+    {
+      "operationId": "jobsJobRunsRetry",
+      "method": "POST",
+      "path": "/api/v1/job-runs/{jobRunId}/actions/retry",
+      "permission": "Jobs.Runs.Read",
+      "entity": "JobRun"
+    },
+    {
       "operationId": "jobsHostJobsList",
       "method": "GET",
       "path": "/api/v1/host-jobs",
@@ -280,6 +294,19 @@
       "arguments": [
         "job"
       ]
+    },
+    {
+      "code": "Jobs.Runs.QueuedJob",
+      "status": 409,
+      "description": "A queued job works through its entries and cannot be started by hand.",
+      "arguments": [
+        "job"
+      ]
+    },
+    {
+      "code": "Jobs.Runs.NotFailed",
+      "status": 409,
+      "description": "Only a failed entry of a queued job can be run again."
     }
   ],
   "localization": {

@@ -176,8 +176,12 @@ class {{Plural}}(
         checkReferences(created)
 {{#Numbered}}        sequences.ensure({{Entity}}.NUMBER_SERIES)
 {{/Numbered}}        store.add(created)
-        audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, created.id.toString(), AuditChanges.between(null, shown(created)))
-        return created
+{{#Numbered}}        // The number is taken by the save, after this: the entry is told its values then.
+        audit.recordChangeAfterNumbering(outbox, MODULE, ENTITY, AuditKind.CREATE, created.id.toString()) {
+            AuditChanges.between(null, shown(created))
+        }
+{{/Numbered}}{{^Numbered}}        audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, created.id.toString(), AuditChanges.between(null, shown(created)))
+{{/Numbered}}        return created
     }
 
     // A field that names another entity must name one of the current tenant.

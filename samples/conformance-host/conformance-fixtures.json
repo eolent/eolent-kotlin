@@ -82,6 +82,12 @@
     "holder": "tenantA",
     "plain": "tenantALimited"
   },
+  "contentLanguages": {
+    "collectionPath": "/api/v1/widgets",
+    "createBody": {},
+    "property": "name",
+    "otherProperty": "createdAt"
+  },
   "deployment": {
     "capabilities": [
       "audit",
@@ -90,6 +96,9 @@
       "localization",
       "groups",
       "jobs",
+      "workQueue",
+      "kafkaOut",
+      "kafkaIn",
       "secretSettings",
       "webhooks",
       "incomingWebhooks",
@@ -106,6 +115,8 @@
       "softDelete",
       "import",
       "moduleForbidden",
+      "publicImages",
+      "contentLanguages",
       "lines",
       "history",
       "bulk",
@@ -113,6 +124,20 @@
     ],
     "culture": "cs",
     "tenancy": "multi"
+  },
+  "kafka": {
+    "commandEnv": "EOLENT_KAFKA_COMMAND",
+    "outTopic": "eolent.out",
+    "inTopic": "eolent.in",
+    "tenantTopic": "eolent.in.a",
+    "eventType": "widgets.widget.created",
+    "inboundType": "conformance.kafka.received",
+    "effectPath": "/api/v1/widgets?filter[name]={marker}"
+  },
+  "workQueue": {
+    "job": "Widgets.Jobs.Queue",
+    "addPath": "/conformance/queue",
+    "maxAttempts": 3
   },
   "jobs": {
     "succeeds": "Widgets.Jobs.Touch",
@@ -299,6 +324,14 @@
       "importer": {
         "tokenEnv": "EOLENT_TOKEN_IM_IMPORTER"
       }
+    }
+  },
+  "publicImages": {
+    "collectionPath": "/api/v1/notes",
+    "createBody": { "title": "conformance note with a picture" },
+    "maxSide": 32,
+    "principals": {
+      "noPublish": { "tokenEnv": "EOLENT_TOKEN_SD_PLAIN" }
     }
   },
   "lines": {

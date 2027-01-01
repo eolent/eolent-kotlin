@@ -624,7 +624,7 @@
   },
   {
     "name": "add_job",
-    "description": "Adds a background job to a module (spec/jobs.md): its class in the Application layer (a loop over items that goes on past a failed item and fails the run at the end), a test that builds its JobContext, its registration and its manifest entry, with a run permission that lets a person start it; the first job also wires the jobs module into the host (package, module, scheduler, operations, licence list). The answer\u0027s next steps name the migration, the run endpoint with its Idempotency-Key header and the endpoint that reads a run. The job\u0027s work is then written in the class: through the module\u0027s services, safe to run again for the same occurrence.",
+    "description": "Adds a background job to a module (spec/jobs.md): its class in the Application layer (a loop over items that goes on past a failed item and fails the run at the end), a test that builds its JobContext, its registration and its manifest entry, with a run permission that lets a person start it; the first job also wires the jobs module into the host (package, module, scheduler, operations, licence list). The answer\u0027s next steps name the migration, the run endpoint with its Idempotency-Key header and the endpoint that reads a run. The job\u0027s work is then written in the class: through the module\u0027s services, safe to run again for the same occurrence. With queue, a queued job instead (spec/jobs.md section 9): code adds an entry with a key in the unit of work of a change (IJobEntries), each entry is one run of the class, with its own attempts, and a person holding the run permission runs a failed entry, or all failed entries of the job, again.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -669,6 +669,11 @@
           "description": "Declare the run permission (\u003CModule\u003E.Jobs.Run, or \u003CModule\u003E.HostJobs.Run for a host job) so a person holding it can start the job; false for a job nobody starts by hand.",
           "type": "boolean",
           "default": true
+        },
+        "queue": {
+          "description": "A queued job: one run per entry that code adds, with a key. It takes no cron, timeZone or calendar, its tenancy is perTenant or boundTenant, and runPermission stays true.",
+          "type": "boolean",
+          "default": false
         },
         "prefix": {
           "description": "The prefix of the module\u0027s projects, when two modules share a name.",

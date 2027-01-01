@@ -60,6 +60,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.node.JsonNodeFactory
@@ -470,6 +471,21 @@ class NoteFilesController(
         @PathVariable fileId: String,
         response: HttpServletResponse,
     ) = files.download(owner(noteId), fileId, response)
+
+    @PutMapping("/api/v1/notes/{noteId}/files/{fileId}/public-image")
+    @EolentOperation("notesNoteFilesPublish", alsoRequires = ["Notes.Notes.Update"])
+    fun publish(
+        @PathVariable noteId: String,
+        @PathVariable fileId: String,
+    ): FileItem = files.publish(owner(noteId), fileId)
+
+    @DeleteMapping("/api/v1/notes/{noteId}/files/{fileId}/public-image")
+    @EolentOperation("notesNoteFilesUnpublish", alsoRequires = ["Notes.Notes.Update"])
+    fun unpublish(
+        @PathVariable noteId: String,
+        @PathVariable fileId: String,
+        response: HttpServletResponse,
+    ) = files.unpublish(owner(noteId), fileId, response)
 
     // Found under the tenant and the soft delete filters: a note of another tenant, or a deleted one, does not exist.
     private fun owner(noteId: String): FileOwner {

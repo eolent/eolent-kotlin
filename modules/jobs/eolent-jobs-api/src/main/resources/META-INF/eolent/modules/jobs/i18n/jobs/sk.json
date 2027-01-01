@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "Úloha už beží",
-  "Jobs.Runs.AlreadyRunning.Detail": "Úloha {job} má rozbehnutý beh. Počkajte, kým skončí, a potom ju spustite znova."
+  "Jobs.Runs.AlreadyRunning.Detail": "Úloha {job} má rozbehnutý beh. Počkajte, kým skončí, a potom ju spustite znova.",
+  "Jobs.Runs.QueuedJob.Title": "Úloha pracuje z frontu",
+  "Jobs.Runs.QueuedJob.Detail": "Úloha {job} spracúva svoj front a nedá sa spustiť ručne.",
+  "Jobs.Runs.NotFailed.Title": "Položka nezlyhala",
+  "Jobs.Runs.NotFailed.Detail": "Znova spustiť sa dá len položka, ktorá zlyhala."
 }

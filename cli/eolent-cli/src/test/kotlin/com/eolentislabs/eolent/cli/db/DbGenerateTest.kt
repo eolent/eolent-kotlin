@@ -71,6 +71,23 @@ class DbGenerateTest {
             .associate { it.relativeTo(app.toFile()).invariantSeparatorsPath to it.readText() }
 
     @Test
+    fun `a path that another module serves is refused before anything is written`() {
+        answer()
+        val path = "/api/v1/products"
+        put(
+            "modules/stock/stock-api/src/main/resources/META-INF/eolent/modules/stock/module.json",
+            """{"name":"stock","operations":[{"path":"$path"}]}""",
+        )
+        val before = texts()
+
+        assertTrue(generate() != 0, output)
+
+        assertTrue("$path is already served by the module stock" in output, output)
+        assertTrue("import/Shop.import.json" in output, output)
+        assertEquals(before, texts(), output)
+    }
+
+    @Test
     fun `a second run writes what changed and leaves a file that a person changed`() {
         answer()
         assertEquals(0, generate(), output)

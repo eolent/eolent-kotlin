@@ -8,6 +8,7 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestJob
 import com.eolentislabs.eolent.kernel.manifest.ModuleManifest
 import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
 import com.eolentislabs.eolent.kernel.versioning.SemanticVersion
+import com.eolentislabs.eolent.scheduler.AttemptOutcome
 import com.eolentislabs.eolent.scheduler.ClaimResult
 import com.eolentislabs.eolent.scheduler.JobRunRecord
 import com.eolentislabs.eolent.scheduler.JobRunStatus
@@ -21,6 +22,8 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -34,6 +37,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -66,7 +70,10 @@ class JobsContractTest
     constructor(
         private val store: JdbcJobsStore,
         private val jdbc: JdbcTemplate,
+        transactionManager: PlatformTransactionManager,
     ) {
+        private val transaction = TransactionTemplate(transactionManager)
+
         private val clock = TestClock(Instant.parse("2026-12-07T05:59:00Z"))
 
         @BeforeEach
@@ -245,6 +252,48 @@ class JobsContractTest
             )
             assertEquals(2, runs().size)
             executor.close()
+        }
+
+        private fun entry(
+            tenantId: UUID,
+            at: Instant,
+            key: String,
+        ) = run(tenantId, at, "Contract.Queue").copy(trigger = JobTrigger.QUEUE, key = key)
+
+        @Test
+        fun `entries are stored apart from occurrences, one instance takes each, and a failed one is queued again`() {
+            val tenant = UUID.randomUUID()
+            val jobs = listOf("Contract.Queue")
+            val at = clock.now
+            val first = entry(tenant, at, "a")
+            assertFailsWith<IllegalStateException> { store.addEntry(first) }
+            // Two entries added at one instant are two entries, and neither locks the job.
+            transaction.executeWithoutResult {
+                store.addEntry(first)
+                store.addEntry(entry(tenant, at, "b"))
+            }
+            assertEquals(emptyList(), store.due(at, DUE_LIMIT))
+            assertEquals(listOf(tenant), store.dueEntryTenants(at, jobs))
+            val due = store.dueEntries(tenant, at, jobs, DUE_LIMIT)
+            assertEquals(setOf("a", "b"), due.map { it.key }.toSet())
+            val taken = due.single { it.key == "a" }
+            val running = assertNotNull(store.start(taken, "i0", at))
+            assertNull(store.start(taken, "i1", at))
+            assertTrue(store.finish(running, AttemptOutcome.Failed("x", null), at))
+            store.createSchedule("Contract.Queue", tenant, at)
+            store.setPaused("Contract.Queue", tenant, true, at)
+            assertEquals(emptyList(), store.dueEntryTenants(at, jobs))
+            assertEquals(emptyList(), store.dueEntries(tenant, at, jobs, DUE_LIMIT))
+            store.setPaused("Contract.Queue", tenant, false, at)
+
+            assertEquals(false, store.requeue(taken.id, UUID.randomUUID(), at))
+            assertEquals(0, store.requeueFailed("Contract.Queue", tenant, at.minusSeconds(1), at, DUE_LIMIT))
+            assertEquals(1, store.requeueFailed("Contract.Queue", tenant, at, at, DUE_LIMIT))
+            assertEquals(false, store.requeue(taken.id, tenant, at), "it is no longer failed")
+            val again = store.dueEntries(tenant, at, jobs, DUE_LIMIT).single { it.id == taken.id }
+            assertEquals(1, again.attempt)
+            assertNull(again.error)
+            assertEquals("a", again.key)
         }
 
         private fun runs(): List<Pair<String, String>> =

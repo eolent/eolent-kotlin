@@ -41,6 +41,23 @@ public class AuditTrail(
     }
 
     /**
+     * The entry of a change, as [recordChange] adds it, of a record that waits for a number from a series: [changes] is
+     * asked for after the save has taken the number and before the commit, so the entry holds it. The actor, tenant, time
+     * and trace of the entry are those of this call.
+     */
+    public fun recordChangeAfterNumbering(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        kind: AuditKind,
+        resourceId: String?,
+        changes: () -> List<AuditChange>,
+    ) {
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        outbox.addAfterNumbering(factory.createChange(kind, resourceType, resourceId, tenantId)) { factory.withChanges(it, changes()) }
+    }
+
+    /**
      * Adds the entry of [action] on [entity]: a custom action by the name in its path (`deactivate`), or the
      * `operationId` of another mutating operation that changes no field of the entity itself.
      */

@@ -1,8 +1,11 @@
+@file:Suppress("TooManyFunctions") // The checks of a manifest, one function each.
+
 package com.eolentislabs.eolent.kernel.manifest
 
 import com.eolentislabs.eolent.kernel.access.BoundCreatePermissions
 import com.eolentislabs.eolent.kernel.access.EveryonePermissions
 import com.eolentislabs.eolent.kernel.access.FeatureValueType
+import com.eolentislabs.eolent.kernel.audit.AuditRedaction
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.HttpStatuses
 import com.eolentislabs.eolent.kernel.jobs.BuiltInCalendars
@@ -37,6 +40,7 @@ internal object ManifestChecks {
         checkUi(manifest, problems)
         checkJobs(manifest, problems)
         checkSecrets(manifest, problems)
+        checkTranslations(manifest, problems)
         ImportChecks.check(manifest, problems)
         LinesChecks.check(manifest, problems)
         return problems
@@ -370,9 +374,28 @@ private fun checkJobs(
     for (job in manifest.jobs) {
         val what = "job \"${job.name}\""
         checkRunPermission(job, what, permissions, problems)
+        checkQueuedJob(job, what, problems)
         if (job.timeout.isZero || job.timeout.isNegative) problems += "$what has a timeout of zero"
         job.schedule?.let { checkSchedule(it, what, problems) }
     }
+}
+
+// A queued job has no times of its own, is always of a tenant, and needs a permission to run a failed entry again
+// (hub spec/jobs.md section 9).
+private fun checkQueuedJob(
+    job: ManifestJob,
+    what: String,
+    problems: MutableList<String>,
+) {
+    if (!job.queue) return
+    if (job.schedule != null) problems += "$what is queued and must not declare \"schedule\""
+    if (job.declaresMissedRuns || job.missedRuns != ManifestJob.MissedRuns.RUN_ONCE) {
+        problems += "$what is queued and must not declare \"missedRuns\""
+    }
+    if (job.tenancy == ManifestJob.Tenancy.HOST) {
+        problems += "$what is queued, so its tenancy must be \"perTenant\" or \"boundTenant\""
+    }
+    if (job.runPermission == null) problems += "$what is queued and must declare a \"runPermission\""
 }
 
 private fun checkRunPermission(
@@ -414,6 +437,24 @@ private fun checkSchedule(
             "reserved for the built-in calendars ${BuiltInCalendars.NAMES.joinToString()} (spec/jobs.md section 6)"
     }
 }
+
+// A translated text is kept in a table of its own and searched, so it is never a secret, and the tenant's languages come from
+// the localization module (spec/content-languages.md section 1).
+private fun checkTranslations(
+    manifest: ModuleManifest,
+    problems: MutableList<String>,
+) {
+    for (entity in manifest.entities.filter { it.translatedProperties.isNotEmpty() }) {
+        for (property in entity.translatedProperties.filter { AuditRedaction.isSecret(it, entity.sensitiveProperties) }) {
+            problems += "entity \"${entity.name}\" translates \"$property\", which is a secret or sensitive property"
+        }
+        if (manifest.name != LOCALIZATION && manifest.dependencies.none { it.name == LOCALIZATION }) {
+            problems += "entity \"${entity.name}\" has translatedProperties, so the module must depend on \"$LOCALIZATION\""
+        }
+    }
+}
+
+private const val LOCALIZATION = "localization"
 
 // A secret is set per deployment or tenant by an operator, never per user, and has no default (spec/settings.md section 2).
 // The schema says so too; the messages here say why.

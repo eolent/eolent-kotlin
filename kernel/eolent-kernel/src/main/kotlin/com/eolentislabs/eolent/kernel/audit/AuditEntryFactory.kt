@@ -23,6 +23,7 @@ import java.util.UUID
  * idempotent, and the entry's `traceId` is the trace id of the event's `traceparent`. The audit module's manifest, which
  * declares both events, must be installed.
  */
+@Suppress("TooManyFunctions") // One function per kind of audit entry.
 public class AuditEntryFactory(
     private val events: EventEnvelopeFactory,
     private val ids: IdGenerator,
@@ -156,6 +157,26 @@ public class AuditEntryFactory(
         return publish(entry, tenantId, context)
     }
 
+    // The entry of a numbered record is made before its number is taken: its changes are said once the record has it.
+    internal fun withChanges(
+        envelope: EventEnvelope,
+        changes: List<AuditChange>,
+    ): EventEnvelope {
+        val data = envelope.data.deepCopy()
+        addChanges(data, changes)
+        return envelope.copy(data = data)
+    }
+
+    private fun addChanges(
+        entry: ObjectNode,
+        changes: List<AuditChange>,
+    ) {
+        if (changes.isEmpty()) return
+        val items = entry.putArray("changes")
+        changes.take(options.maxChanges).forEach { items.add(it.toJson()) }
+        if (changes.size > options.maxChanges) entry.put("changesTruncated", true)
+    }
+
     /**
      * The audit event of a denied attempt (hub `spec/audit.md` section 1): [caller] lacked the permission of the operation,
      * its feature was off, or a host principal named a tenant without the switching permission. [tenantId] is taken as
@@ -214,16 +235,6 @@ public class AuditEntryFactory(
         entry.put("outcome", outcome)
         operation?.takeIf { it.isNotEmpty() && it.length <= AuditLimits.OPERATION }?.let { entry.put("operation", it) }
         return entry
-    }
-
-    private fun addChanges(
-        entry: ObjectNode,
-        changes: List<AuditChange>,
-    ) {
-        if (changes.isEmpty()) return
-        val items = entry.putArray("changes")
-        changes.take(options.maxChanges).forEach { items.add(it.toJson()) }
-        if (changes.size > options.maxChanges) entry.put("changesTruncated", true)
     }
 
     private fun publish(

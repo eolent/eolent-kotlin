@@ -284,24 +284,29 @@ internal class LinesAdd(
     // The record's four files with their edits.
     private fun edits(shape: LinesShape): List<Pair<Path, String>> {
         val edits = lineEdits(shape)
-        val controller = edits.controller(Files.readString(shape.controller)).replace(LineEdits.PACKAGE_MARK, shape.module.pkg)
         val actions =
             Files.list(shape.controller.parent).use { files ->
                 files.filter { it != shape.controller }.sorted().toList()
             }
-        val answering =
-            actions.mapNotNull { file ->
-                edits.actionController(Files.readString(file), shape.parentRoute.path)?.let {
-                    file to it.replace(LineEdits.PACKAGE_MARK, shape.module.pkg)
-                }
-            }
+        val answering = actions.mapNotNull { file -> edited(shape, file) { edits.actionController(it, shape.parentRoute.path) } }
         return answering +
-            listOf(
-                shape.domain to edits.domain(Files.readString(shape.domain)),
-                shape.store to edits.row(Files.readString(shape.store)),
-                shape.useCases to edits.useCases(Files.readString(shape.useCases)),
-                shape.controller to controller,
+            listOfNotNull(
+                edited(shape, shape.domain, edits::domain),
+                edited(shape, shape.store, edits::row),
+                edited(shape, shape.useCases, edits::useCases),
+                edited(shape, shape.controller, edits::controller),
             )
+    }
+
+    // The edit looks for the text that entity add wrote, with its line ends or with those of a Windows checkout, which stay.
+    private fun edited(
+        shape: LinesShape,
+        file: Path,
+        edit: (String) -> String?,
+    ): Pair<Path, String>? {
+        val text = Files.readString(file)
+        val result = edit(text.replace("\r\n", "\n"))?.replace(LineEdits.PACKAGE_MARK, shape.module.pkg) ?: return null
+        return file to if ("\r\n" in text) result.replace("\n", "\r\n") else result
     }
 
     private fun lineEdits(shape: LinesShape) =
@@ -447,7 +452,8 @@ internal class LinesAdd(
     private fun answersOwnClass(shape: LinesShape) = "data class ${shape.parent}(\n" in current(shape.controller)
 
     private fun current(path: Path): String =
-        plan.planned(workingDirectory.relativize(path).toString())?.let { String(it, Charsets.UTF_8) } ?: Files.readString(path)
+        (plan.planned(workingDirectory.relativize(path).toString())?.let { String(it, Charsets.UTF_8) } ?: Files.readString(path))
+            .replace("\r\n", "\n")
 
     private fun record(shape: LinesShape): ReferredEntity = DefinitionReader.referred(shape.module, shape.manifest, shape.parent)
 

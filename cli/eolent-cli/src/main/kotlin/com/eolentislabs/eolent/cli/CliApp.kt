@@ -61,20 +61,32 @@ class CliApp internal constructor(
         }
     }
 
-    // The commands that add something to a module: an action, a job, a client, the files of a record.
+    // The commands that add something: an action, a job, a client, the files of a record, the Kafka module.
     private fun integration(
         words: String,
         args: Args,
         workingDirectory: Path,
     ): Report =
         when (words) {
-            "import add" -> ImportAdd(args, workingDirectory).run()
+            "import add" -> ImportAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "action add" -> ActionAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "job add" -> JobAdd(args, workingDirectory).run()
+            "add kafka" -> KafkaAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()
             "history add" -> HistoryAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "bulk add" -> BulkAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             else -> AttachmentsAdd(args, workingDirectory).run()
+        }
+
+    // eolent entity add, and with --lines-of the lines of a record.
+    private fun entityAdd(
+        args: Args,
+        workingDirectory: Path,
+    ): Report =
+        if (args.option("lines-of") != null || args.flag("lines-of")) {
+            LinesAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
+        } else {
+            EntityAdd(args, workingDirectory, tool = WebTool(runner, webEnvironment)).run()
         }
 
     // eolent db import | eolent db import --generate | eolent db adopt
@@ -120,12 +132,8 @@ class CliApp internal constructor(
                 SoftDeleteAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             }
 
-            words == "entity add" && (args.option("lines-of") != null || args.flag("lines-of")) -> {
-                LinesAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
-            }
-
             words == "entity add" -> {
-                EntityAdd(args, workingDirectory, tool = WebTool(runner, webEnvironment)).run()
+                entityAdd(args, workingDirectory)
             }
 
             words in INTEGRATION_COMMANDS -> {
@@ -274,7 +282,16 @@ class CliApp internal constructor(
 
     companion object {
         private val INTEGRATION_COMMANDS =
-            setOf("action add", "job add", "client add", "attachments add", "history add", "import add", "bulk add")
+            setOf(
+                "action add",
+                "job add",
+                "client add",
+                "attachments add",
+                "history add",
+                "import add",
+                "bulk add",
+                "add kafka",
+            )
 
         private const val USAGE_ERROR = "usage"
 
@@ -403,14 +420,21 @@ class CliApp internal constructor(
                          are as for entity add without secret, ref=, values=, default=, group= and server; the answer is the entity
                          (with its ETag) or a record of its own (--response RefreshResult).
 
+              add kafka
+                         Adds the optional Kafka module (spec/kafka.md) to the host, with the jobs module it needs: its
+                         dependency, a development broker in compose.yaml and eolent.kafka.* in the dev profile (the events
+                         of the application's modules go to the topic "events"). Reading a topic is configured by hand.
               job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<5 fields>"]
-                         [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission]
+                         [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission] [--queue]
                          A background job (spec/jobs.md, docs/integrations.md): its class in the application layer, its
                          registration, its manifest entry (the module prefix is added to the name) with the run
                          permission <Module>.Jobs.Run (<Module>.HostJobs.Run for a host job), and a test. Without --cron
                          it runs only when started. The job's work must be safe to run again for the same occurrence: it
                          is a loop over items that goes on past a failed item and fails the run at the end. Started by
                          POST /api/v1/jobs/{name}/actions/run (Idempotency-Key), its run read at GET /api/v1/job-runs/{id}.
+                         With --queue it is a queued job (spec/jobs.md section 9): code adds entries with JobEntries and each
+                         entry is one run. It takes no schedule, its tenancy is perTenant or boundTenant, and it has the run
+                         permission, which runs a failed entry again.
               client add <Service> --module <Module> [--base-address <https address>] [--auth none|key|bearer|basic] [--header <name>]
                          A client of an outside service (docs/integrations.md): its interface, its implementation on
                          EolentHttpClients (timeouts, safe retries, a circuit breaker), the setting <Module>.<Service>.
@@ -525,6 +549,7 @@ internal data class Args(
                 "--allow-database",
                 "--lookup",
                 "--no-run-permission",
+                "--queue",
                 "--attachments",
                 "--history",
                 "--bulk",

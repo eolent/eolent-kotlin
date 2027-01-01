@@ -140,6 +140,7 @@ val applicationTemplate by tasks.registering(Sync::class) {
     into("META-INF/eolent/templates/history") { from(layout.projectDirectory.dir("src/main/templates/history")) }
     into("META-INF/eolent/templates/bulk") { from(layout.projectDirectory.dir("src/main/templates/bulk")) }
     into("META-INF/eolent/templates/job") { from(layout.projectDirectory.dir("src/main/templates/job")) }
+    into("META-INF/eolent/templates/queued-job") { from(layout.projectDirectory.dir("src/main/templates/queued-job")) }
     into("META-INF/eolent/templates/client") { from(layout.projectDirectory.dir("src/main/templates/client")) }
     // The files `eolent action add` writes.
     into("META-INF/eolent/templates/action") { from(layout.projectDirectory.dir("src/main/templates/action")) }
@@ -188,6 +189,7 @@ val applicationTemplate by tasks.registering(Sync::class) {
             "module",
             "entity",
             "job",
+            "queued-job",
             "client",
             "action",
             "collection-action",
