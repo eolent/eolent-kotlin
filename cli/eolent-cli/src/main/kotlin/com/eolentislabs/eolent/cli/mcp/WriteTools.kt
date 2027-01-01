@@ -81,6 +81,10 @@ internal class WriteTools(
                     listOf("attachments", "add", text("module")!!, text("entity")!!)
                 }
 
+                "add_history" -> {
+                    listOf("history", "add", text("module")!!, text("entity")!!)
+                }
+
                 "add_import" -> {
                     listOf("import", "add", text("module")!!, "--entity", text("entity")!!)
                 }
@@ -191,6 +195,7 @@ internal class WriteTools(
                 "eolent job add" to "add_job",
                 "eolent client add" to "add_client",
                 "eolent attachments add" to "add_attachments",
+                "eolent history add" to "add_history",
                 "eolent import add" to "add_import",
                 "eolent entity soft-delete" to "soft_delete_entity",
                 "eolent new" to "new_application",
@@ -389,11 +394,14 @@ internal object Inputs {
         // Left out or null: the command line's default.
         (arguments["import"] as? Boolean)?.let { words += if (it) "--import" else "--no-import" }
         if (!operations) return words
+        Arguments.text(arguments, "linesOf")?.let { words += listOf("--lines-of", it) }
+        Arguments.text(arguments, "total")?.let { words += listOf("--total", it) }
         Arguments.text(arguments, "key")?.let { words += listOf("--key", it) }
         Arguments.text(arguments, "keyWithin")?.let { words += listOf("--key-within", it) }
         words += flag(arguments, "delete")
         words += flag(arguments, "hardDelete")
         words += flag(arguments, "attachments")
+        words += flag(arguments, "history")
         Arguments.text(arguments, "deletePermission")?.let { words += listOf("--delete-permission", it) }
         return words
     }

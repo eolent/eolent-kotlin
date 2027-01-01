@@ -1,0 +1,171 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.security.PrincipalKind
+{{#UseCases}}
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+{{/UseCases}}
+import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
+{{#UseCases}}
+{{TestImports}}
+{{/UseCases}}
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.MediaType
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.client.RestTestClient
+import java.math.BigDecimal
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** The lines of a {{parentWords}} over HTTP, on a real database: saved with their record, previewed without a write. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("dev")
+@AutoConfigureRestTestClient
+class {{Parent}}LinesTest
+    @Autowired
+    constructor(
+        private val client: RestTestClient,
+        private val tokens: OwnTokenIssuer,
+{{#UseCases}}
+{{TestInjections}}
+{{/UseCases}}
+    ) {
+        private val token =
+            tokens.issue(Caller(PrincipalKind.USER, UUID.fromString(DevTokens.ADMINISTRATOR), UUID.fromString(DevTokens.TENANT)))
+
+{{#OwnedDepartment}}        private val department: String by lazy {
+            post("/api/v1/departments", mapOf("name" to "{{Parent}} lines ${UUID.randomUUID()}"), CREATED).first["id"].toString()
+        }
+
+{{/OwnedDepartment}}{{#Helpers}}
+{{TestHelpers}}
+
+{{/Helpers}}
+        private fun body(extra: Map<String, Any?> = emptyMap()) = mapOf<String, Any?>({{TestCreateBody}}) + extra
+
+        private fun line(): Map<String, Any?> = mapOf({{LineSample}})
+
+        private fun post(
+            path: String,
+            body: Any,
+            status: Int,
+        ): Pair<Map<*, *>, String?> {
+            val result =
+                client
+                    .post()
+                    .uri(path)
+                    .header("Authorization", "Bearer $token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .exchange()
+                    .expectStatus()
+                    .isEqualTo(status)
+                    .returnResult(Map::class.java)
+            return assertNotNull(result.responseBody) to result.responseHeaders.eTag
+        }
+
+        private fun read(path: String): Pair<Map<*, *>, String?> {
+            val result =
+                client
+                    .get()
+                    .uri(path)
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk
+                    .returnResult(Map::class.java)
+            return assertNotNull(result.responseBody) to result.responseHeaders.eTag
+        }
+
+        private fun patch(
+            id: String,
+            etag: String,
+            body: Any,
+            status: Int = OK,
+        ): Map<*, *> {
+            val result =
+                client
+                    .patch()
+                    .uri("/api/v1/{{path}}/$id")
+                    .header("Authorization", "Bearer $token")
+                    .header("If-Match", etag)
+                    .contentType(MediaType.parseMediaType("application/merge-patch+json"))
+                    .body(body)
+                    .exchange()
+                    .expectStatus()
+                    .isEqualTo(status)
+                    .returnResult(Map::class.java)
+            return assertNotNull(result.responseBody)
+        }
+
+        private fun create(lines: List<Map<String, Any?>>): String =
+            post("/api/v1/{{path}}", body(mapOf("lines" to lines)), CREATED).first["id"].toString()
+
+        private fun linesOf(answer: Map<*, *>): List<Map<*, *>> = (answer["lines"] as List<*>).map { it as Map<*, *> }
+
+        @Test
+        fun `the lines are saved in their order with their record, and listed`() {
+            val id = create(listOf(line(), line()))
+            val (saved, etag) = read("/api/v1/{{path}}/$id")
+            assertEquals(2, linesOf(saved).size)
+{{#Total}}            assertEquals(0, BigDecimal("{{ExpectedTotal}}").compareTo(BigDecimal(saved["{{total}}"].toString())))
+{{/Total}}
+            val kept = patch(id, assertNotNull(etag), mapOf("lines" to linesOf(saved).take(1)))
+            assertEquals(linesOf(saved).first()["id"], linesOf(kept).single()["id"])
+            val changed = read("/api/v1/{{path}}/$id").second
+            assertNotEquals(etag, changed)
+
+            val untouched = patch(id, assertNotNull(changed), emptyMap<String, Any>())
+            assertEquals(1, linesOf(untouched).size)
+            val again = read("/api/v1/{{path}}/$id").second
+            val emptied = patch(id, assertNotNull(again), mapOf("lines" to emptyList<Any>()))
+            assertEquals(0, linesOf(emptied).size)
+
+            val listed = create(listOf(line(), line()))
+            val page = read("/api/v1/{{linePath}}?filter[{{parent}}Id]=$listed&limit=1").first
+            assertEquals(listed, (page["items"] as List<*>).map { (it as Map<*, *>)["{{parent}}Id"] }.single())
+            val next = read("/api/v1/{{linePath}}?filter[{{parent}}Id]=$listed&limit=1&cursor=${page["nextCursor"]}").first
+            assertEquals(1, (next["items"] as List<*>).size)
+        }
+
+        @Test
+        fun `every wrong line is named in one answer and nothing is saved`() {
+            val id = create(emptyList())
+            val etag = assertNotNull(read("/api/v1/{{path}}/$id").second)
+            val wrong = listOf(mapOf("{{FirstField}}" to emptyMap<String, Any>()), mapOf("id" to "not-a-line"))
+            val refused = patch(id, etag, mapOf("lines" to wrong), BAD_REQUEST)
+            val pointers = (refused["errors"] as List<*>).map { (it as Map<*, *>)["pointer"] }
+            assertTrue("/lines/0/{{FirstField}}" in pointers, "$pointers")
+            assertTrue("/lines/1/id" in pointers, "$pointers")
+            assertEquals(0, linesOf(read("/api/v1/{{path}}/$id").first).size)
+        }
+
+        @Test
+        fun `a preview takes unfinished lines and saves nothing`() {
+            val id = create(emptyList())
+            val etag = read("/api/v1/{{path}}/$id").second
+            val unfinished = mapOf("id" to id, "lines" to listOf(emptyMap<String, Any>()))
+            assertEquals(1, linesOf(post("/api/v1/{{path}}/actions/preview", unfinished, OK).first).size)
+            assertEquals(etag, read("/api/v1/{{path}}/$id").second)
+            post("/api/v1/{{path}}/actions/preview", mapOf("id" to UUID.randomUUID().toString()), NOT_FOUND)
+        }
+
+        private companion object {
+            const val OK = 200
+            const val CREATED = 201
+            const val BAD_REQUEST = 400
+            const val NOT_FOUND = 404
+
+            @JvmStatic
+            @DynamicPropertySource
+            fun database(registry: DynamicPropertyRegistry) = {{AppName}}ApplicationTest.database(registry)
+        }
+    }

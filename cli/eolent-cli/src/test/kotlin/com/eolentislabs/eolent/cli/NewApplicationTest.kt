@@ -73,6 +73,37 @@ class NewApplicationTest {
     private fun statuses(report: JsonNode) = (0 until report["steps"].size()).map { report["steps"][it]["status"].asString() }.toSet()
 
     @Test
+    fun `the tests of a new application have no database but their own`() {
+        for (database in listOf("postgresql", "mysql")) {
+            val folder = work.resolve(database).createDirectories()
+            val (code, report) = eolent(folder, "new", "Tickets", "--database", database)
+            assertEquals(0, code, report.toString())
+            // Where a test that gives no database would go: nowhere, in every profile that names one.
+            val scheme = if (database == "mysql") "mysql" else "postgresql"
+            for (name in listOf("application", "application-dev", "application-local-idp")) {
+                val settings = folder.resolve("Tickets/src/test/resources/config/$name.properties").readText()
+                assertTrue("spring.datasource.url=jdbc:$scheme://no-test-database-given.invalid/tickets" in settings, settings)
+            }
+        }
+    }
+
+    @Test
+    fun `every generated test that starts the application gives it a database`() {
+        val templates = Path.of("src/main/templates")
+        val tests =
+            Files.walk(templates).use { files ->
+                files
+                    .filter { it.toString().endsWith(".kt.tmpl") && "src/test/" in it.toString() }
+                    .filter { "@SpringBootTest" in it.readText() }
+                    .toList()
+            }
+        assertTrue(tests.size > 1, "no generated tests found in $templates")
+        for (test in tests) {
+            assertTrue("@DynamicPropertySource" in test.readText(), "$test gives its application no database")
+        }
+    }
+
+    @Test
     fun `writes an application with the launcher pinned to the jar that ran`() {
         val (code, report) = eolent(work, "new", "Tickets")
         assertEquals(0, code, report.toString())

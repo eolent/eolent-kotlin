@@ -1,0 +1,108 @@
+package {{Package}}.api
+
+import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.lines.LineLimit
+import com.eolentislabs.eolent.web.api.EolentList
+import com.eolentislabs.eolent.web.api.ListCursors
+import com.eolentislabs.eolent.web.api.ListFilter
+import com.eolentislabs.eolent.web.api.ListFilterType
+import com.eolentislabs.eolent.web.api.ListPage
+import com.eolentislabs.eolent.web.api.ListRequest
+import com.eolentislabs.eolent.web.api.RecordLineRequests
+import com.eolentislabs.eolent.web.api.page
+import com.eolentislabs.eolent.web.security.EolentOperation
+import {{Package}}.application.{{Line}}Position
+import {{Package}}.application.{{Line}}Query
+import {{Package}}.application.{{Parent}}Lines
+import {{Package}}.domain.{{Line}}
+{{#PlainParent}}import {{Package}}.domain.{{Parent}}
+{{/PlainParent}}import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RestController
+{{TypeImports}}import java.util.UUID
+
+/** One line as the read of its {{parentWords}} shows it; the order of the array is the order of the lines. */
+data class {{Line}}View(
+    val id: UUID,
+{{LineProperties}}
+)
+
+/** One line as the list of the lines shows it, with the id of its {{parentWords}}. */
+data class {{Line}}Item(
+    val id: UUID,
+    val {{parent}}Id: UUID,
+{{LineProperties}}
+)
+
+/** What a save would compute of one line{{#Total}}; null while it cannot be computed{{/Total}}. */
+{{#Total}}data class {{Line}}Computed(
+    val amount: java.math.BigDecimal?,
+)
+
+/** What a save would compute, under the names that the read of a {{parentWords}} uses. */
+data class {{Parent}}Preview(
+    val {{total}}: java.math.BigDecimal?,
+    val lines: List<{{Line}}Computed>,
+)
+{{/Total}}{{^Total}}data class {{Parent}}Preview(
+    val lines: List<Map<String, Any>>,
+)
+{{/Total}}
+/** A {{parentWords}} with its lines: the answer of its read, create and change. */
+data class {{Parent}}Document(
+{{DocumentProperties}}
+    val lines: List<{{Line}}View>,
+)
+
+internal fun {{Parent}}.document(lines: List<{{Line}}>) =
+    {{Parent}}Document(
+{{DocumentArguments}}
+        lines = lines.map { {{Line}}View(it.id, {{LineArguments}}) },
+    )
+
+/** The preview of what a save of a {{parentWords}} computes, and the list of the lines. Lines are written only through their {{parentWords}}. */
+@RestController
+class {{Parent}}LinesController(
+    private val lines: {{Parent}}Lines,
+    private val cursors: ListCursors,
+    private val limit: LineLimit,
+) {
+    @PostMapping("/api/v1/{{path}}/actions/preview")
+    @EolentOperation("{{operationPrefix}}Preview")
+    fun preview(
+        @RequestBody body: Map<String, Any?>,
+    ): {{Parent}}Preview {
+        val errors = mutableListOf<ValidationItem>()
+        val sent = RecordLineRequests.read(body, limit, nullIsNone = true, errors).orEmpty()
+{{#Total}}        val amounts = lines.preview(body, sent, errors)
+        return {{Parent}}Preview(amounts.{{total}}, amounts.amounts.map(::{{Line}}Computed))
+{{/Total}}{{^Total}}        return {{Parent}}Preview(List(lines.preview(body, sent, errors)) { emptyMap<String, Any>() })
+{{/Total}}    }
+
+    @GetMapping("/api/v1/{{linePath}}")
+    @EolentOperation("{{lineOperationPrefix}}List")
+    @EolentList(sortable = ["{{parent}}Id"], defaultSort = "{{parent}}Id", filters = [ListFilter("{{parent}}Id", ListFilterType.UUID)])
+    fun list(request: ListRequest): ListPage<{{Line}}Item> {
+        val after =
+            request.after.takeIf { it.size == POSITION }?.let { (record, position, id) ->
+                {{Line}}Position(UUID.fromString(record), position.toInt(), UUID.fromString(id))
+            }
+        val query =
+            {{Line}}Query(
+                records = request.equal["{{parent}}Id"].orEmpty().map { it as UUID },
+                descending = request.sort.first().descending,
+                after = after,
+                limit = request.limit,
+            )
+        val (found, total) = lines.list(query, request.includeTotal)
+        val position = { line: {{Line}} -> listOf(line.{{parent}}Id.toString(), line.position.toString(), line.id.toString()) }
+        val page = cursors.page(found.take(request.limit), request, found.size > request.limit, position, total)
+        val items = page.items.map { {{Line}}Item(it.id, it.{{parent}}Id, {{LineArguments}}) }
+        return ListPage(items, page.nextCursor, page.totalCount)
+    }
+
+    private companion object {
+        const val POSITION = 3
+    }
+}

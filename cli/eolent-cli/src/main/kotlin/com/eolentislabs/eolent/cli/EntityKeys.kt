@@ -183,7 +183,7 @@ internal object EntityKeys {
         noteGuide(plan, root, module, line, "the owned entity $entity")
     }
 
-    private fun noteGuide(
+    fun noteGuide(
         plan: FilePlan,
         root: Path,
         module: ModuleNames,

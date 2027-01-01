@@ -119,6 +119,8 @@ public class AuditConsumer(
             if (text(entry, "operation").orEmpty().length > AuditLimits.OPERATION) add("operation is too long")
             if (text(entry.get("resource"), "type").orEmpty().length > AuditLimits.RESOURCE_TYPE) add("resource.type is too long")
             if (text(entry.get("resource"), "id").orEmpty().length > AuditLimits.RESOURCE_ID) add("resource.id is too long")
+            if (text(entry.get("parent"), "type").orEmpty().length > AuditLimits.RESOURCE_TYPE) add("parent.type is too long")
+            if (text(entry.get("parent"), "id").orEmpty().length > AuditLimits.RESOURCE_ID) add("parent.id is too long")
             if (text(entry, "traceId").orEmpty().length > AuditRecord.TRACE_ID_LENGTH) add("traceId is too long")
         }
 
@@ -136,6 +138,8 @@ public class AuditConsumer(
             operation = text(entry, "operation"),
             resourceType = text(entry.get("resource"), "type"),
             resourceId = text(entry.get("resource"), "id"),
+            parentType = text(entry.get("parent"), "type"),
+            parentId = text(entry.get("parent"), "id"),
             traceId = checkNotNull(text(entry, "traceId")),
             json = entry.toString(),
         )

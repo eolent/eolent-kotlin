@@ -1,8 +1,11 @@
+@file:Suppress("TooManyFunctions") // The checks of a manifest, one function each.
+
 package com.eolentislabs.eolent.kernel.manifest
 
 import com.eolentislabs.eolent.kernel.access.BoundCreatePermissions
 import com.eolentislabs.eolent.kernel.access.EveryonePermissions
 import com.eolentislabs.eolent.kernel.access.FeatureValueType
+import com.eolentislabs.eolent.kernel.audit.AuditRedaction
 import com.eolentislabs.eolent.kernel.errors.ErrorCode
 import com.eolentislabs.eolent.kernel.errors.HttpStatuses
 import com.eolentislabs.eolent.kernel.jobs.BuiltInCalendars
@@ -37,7 +40,9 @@ internal object ManifestChecks {
         checkUi(manifest, problems)
         checkJobs(manifest, problems)
         checkSecrets(manifest, problems)
+        checkTranslations(manifest, problems)
         ImportChecks.check(manifest, problems)
+        LinesChecks.check(manifest, problems)
         return problems
     }
 
@@ -296,6 +301,7 @@ internal object ManifestChecks {
                 }
             }
         }
+        checkHistory(manifest, tenantPermissions, problems)
         val entities = manifest.entities.map { it.name }.toSet()
         for (event in manifest.events) {
             if (event.entity != null && event.entity !in entities) {
@@ -324,6 +330,40 @@ internal object ManifestChecks {
 
 // The rules of spec/jobs.md section 2 that the schema cannot express. The cron expression is read in full by the
 // scheduler at startup; here only what the contract leaves out of it (seconds, L, W, #, ?, macros) is refused.
+// spec/history.md section 1: audited tenant data, and the permission Module.Plural.ReadHistory, scope tenant. The plural
+// is the one of the entity's read by id, when the operations are listed.
+private fun checkHistory(
+    manifest: ModuleManifest,
+    tenantPermissions: Set<String>,
+    problems: MutableList<String>,
+) {
+    for (entity in manifest.entities.filter { it.history }) {
+        if (!entity.auditing || entity.tenancy == ManifestTenancy.NONE) {
+            problems += "entity \"${entity.name}\" declares history, so it must be audited tenant data: its history is read " +
+                "from the audit log"
+        }
+        val read =
+            manifest.operations
+                .firstOrNull {
+                    it.entity == entity.name && it.method == "GET" && it.path.endsWith('}') && it.permission?.endsWith(READ) == true
+                }?.permission
+        val expected = read?.removeSuffix(READ)?.let { "$it$READ_HISTORY" }
+        val declared =
+            if (expected == null) {
+                tenantPermissions.any { it.startsWith("${manifest.pascalName}.") && it.endsWith(READ_HISTORY) }
+            } else {
+                expected in tenantPermissions
+            }
+        if (!declared) {
+            val missing = expected ?: "${manifest.pascalName}.<Plural>$READ_HISTORY"
+            problems += "entity \"${entity.name}\" declares history but the module declares no tenant permission \"$missing\""
+        }
+    }
+}
+
+private const val READ = ".Read"
+private const val READ_HISTORY = ".ReadHistory"
+
 private fun checkJobs(
     manifest: ModuleManifest,
     problems: MutableList<String>,
@@ -395,6 +435,24 @@ private fun checkSchedule(
             "reserved for the built-in calendars ${BuiltInCalendars.NAMES.joinToString()} (spec/jobs.md section 6)"
     }
 }
+
+// A translated text is kept in a table of its own and searched, so it is never a secret, and the tenant's languages come from
+// the localization module (spec/content-languages.md section 1).
+private fun checkTranslations(
+    manifest: ModuleManifest,
+    problems: MutableList<String>,
+) {
+    for (entity in manifest.entities.filter { it.translatedProperties.isNotEmpty() }) {
+        for (property in entity.translatedProperties.filter { AuditRedaction.isSecret(it, entity.sensitiveProperties) }) {
+            problems += "entity \"${entity.name}\" translates \"$property\", which is a secret or sensitive property"
+        }
+        if (manifest.name != LOCALIZATION && manifest.dependencies.none { it.name == LOCALIZATION }) {
+            problems += "entity \"${entity.name}\" has translatedProperties, so the module must depend on \"$LOCALIZATION\""
+        }
+    }
+}
+
+private const val LOCALIZATION = "localization"
 
 // A secret is set per deployment or tenant by an operator, never per user, and has no default (spec/settings.md section 2).
 // The schema says so too; the messages here say why.
