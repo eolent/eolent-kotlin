@@ -14,6 +14,7 @@ import com.eolentislabs.eolent.web.security.EolentSecurityAutoConfiguration
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.config.BeanPostProcessor
+import org.springframework.boot.Banner
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
 import org.springframework.boot.builder.SpringApplicationBuilder
@@ -25,6 +26,7 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.MapPropertySource
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.orm.jpa.SharedEntityManagerCreator
+import java.util.Locale
 import javax.sql.DataSource
 
 /**
@@ -71,6 +73,59 @@ public object LoadProgram {
                 it.environment.propertySources.addFirst(MapPropertySource("eolentLoadProgram", SETTINGS))
             },
         )
+
+    private val SILENCED =
+        listOf(
+            "org.springframework.boot.SpringApplication",
+            "org.springframework.boot.diagnostics.LoggingFailureAnalysisReporter",
+            // A load program listens on no port, but an application with controllers still sets its web context up.
+            "org.springframework.boot.tomcat.servlet.DeferredServletContainerInitializers",
+            "org.hibernate.engine.jdbc.spi.SqlExceptionHelper",
+            "org.hibernate.orm.jdbc.error",
+            // An application context warns of a start that fails with the whole failure.
+            "org.springframework.context.annotation.AnnotationConfigApplicationContext",
+            "org.springframework.boot.web.server.servlet.context",
+            "org.springframework.boot.web.server.reactive.context",
+        ).associate { "logging.level.$it" to "off" }
+
+    private val LOGGING = mapOf("logging.level.root" to "warn", "logging.level.com.eolentislabs.eolent.load" to "info")
+
+    /**
+     * The whole program: starts [application] with [sources], runs the command line [args] and ends it. Returns the exit
+     * code. Standard output holds the answer of the command only; what the application logs or prints goes to standard
+     * error, at `warn` unless the person says otherwise (`-Dlogging.level.root`, `LOGGING_LEVEL_ROOT`).
+     *
+     * For the `main` of a load program only: it redirects the standard output of the whole process while it runs.
+     */
+    public fun run(
+        args: Array<String>,
+        vararg sources: Class<*>,
+    ): Int {
+        val answer = System.out
+        System.setOut(System.err)
+        // These say the database's own message, which can repeat a value, or the failure that is said below.
+        val set =
+            (LOGGING + SILENCED).filterKeys { System.getProperty(it) == null && System.getenv(variable(it)) == null }.onEach {
+                System.setProperty(it.key, it.value)
+            }
+        return try {
+            // The words of the command are not handed to Spring: a value such as --folder would become a property.
+            val started =
+                try {
+                    application(*sources).bannerMode(Banner.Mode.OFF).run()
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+                ) {
+                    return LoadCommandLine.couldNotStart(failure, args, LoadTerminal(output = answer))
+                }
+            started.use { LoadCommandLine.run(it, args, LoadTerminal(output = answer)) }
+        } finally {
+            set.keys.forEach(System::clearProperty)
+            System.setOut(answer)
+        }
+    }
+
+    private fun variable(property: String): String = property.replace('.', '_').uppercase(Locale.ROOT)
 }
 
 /** The runner of a load program; everything else is the application's own. */
@@ -91,6 +146,7 @@ public class EolentLoadAutoConfiguration {
         series: ObjectProvider<LoadSeries>,
         sequences: ObjectProvider<SequenceAdmin>,
         users: ObjectProvider<LoadUserDirectory>,
+        checks: ObjectProvider<LoadCheck>,
     ): LoadRunnerFactory =
         LoadRunnerFactory {
             val source = dataSource.getObject()
@@ -111,6 +167,7 @@ public class EolentLoadAutoConfiguration {
                     series.orderedStream().toList(),
                     sequences.ifAvailable,
                     users.ifAvailable,
+                    checks.orderedStream().toList(),
                 ),
             )
         }

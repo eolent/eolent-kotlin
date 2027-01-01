@@ -5,12 +5,31 @@ import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.persistence.ValueFilter
 import java.time.Instant
+import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /** The type of a filterable property; values are parsed and checked before a module sees them. */
-public enum class ListFilterType { TEXT, UUID, DATE_TIME, INTEGER, BOOLEAN }
+public enum class ListFilterType {
+    TEXT,
+    UUID,
+    DATE_TIME,
+
+    /** A whole number of 64 bits ([Long]). */
+    INTEGER,
+    BOOLEAN,
+
+    /** A whole number of 32 bits ([Int]). */
+    WHOLE_NUMBER,
+
+    /** A decimal number ([java.math.BigDecimal]). */
+    NUMBER,
+
+    /** A date without a time ([java.time.LocalDate]). */
+    DATE,
+}
 
 /** A property a list operation can filter by: equality, and with [range] also `gte`, `gt`, `lte` and `lt`. */
 @Target()
@@ -67,6 +86,17 @@ public data class ListRequest(
     val search: String? = null,
     val includeTotal: Boolean = false,
 ) {
+    /**
+     * The filter of [property] as a [ValueFilter] of the type its declaration parses to, or null when the request does
+     * not filter by it.
+     */
+    public inline fun <reified T : Any> valueFilter(property: String): ValueFilter<T>? {
+        val bounds = ranges.filter { it.property == property }.associate { it.operator to it.value as T }
+        val anyOf = equal[property].orEmpty().map { it as T }
+        if (anyOf.isEmpty() && bounds.isEmpty()) return null
+        return ValueFilter(anyOf, bounds["gte"], bounds["gt"], bounds["lte"], bounds["lt"])
+    }
+
     /** What a cursor is bound to: the order, the filters and the search. A cursor of one is not accepted under another. */
     val cursorScope: String
         get() {
@@ -110,6 +140,7 @@ public object ListQueryParser {
     public const val DEFAULT_LIMIT: Int = 50
     public const val MAX_LIMIT: Int = 200
     private val FILTER = Regex("filter\\[([A-Za-z][A-Za-z0-9.]*)](?:\\[(gte|gt|lte|lt)])?")
+    private val DECIMAL = Regex("-?[0-9]{1,38}(\\.[0-9]{1,38})?")
     private val KNOWN = setOf("limit", "cursor", "sort", "q", "includeTotal")
 
     /**
@@ -247,17 +278,39 @@ public object ListQueryParser {
 
             // An optional minus and ASCII digits: toLongOrNull alone takes other scripts' digits and a leading plus.
             ListFilterType.INTEGER -> {
-                text
-                    .takeIf { t ->
-                        t.removePrefix("-").let { it.isNotEmpty() && it.all(::isAsciiDigit) }
-                    }?.toLongOrNull()
+                wholeNumber(text)?.toLongOrNull()
             }
 
             ListFilterType.BOOLEAN -> {
                 text.toBooleanStrictOrNull()
             }
+
+            ListFilterType.WHOLE_NUMBER -> {
+                wholeNumber(text)?.toIntOrNull()
+            }
+
+            ListFilterType.NUMBER -> {
+                text.takeIf { DECIMAL.matches(it) }?.toBigDecimalOrNull()
+            }
+
+            ListFilterType.DATE -> {
+                date(text)
+            }
         }
 }
+
+// The text when it is an optional minus and ASCII digits.
+private fun wholeNumber(text: String): String? =
+    text.takeIf { t ->
+        t.removePrefix("-").let { it.isNotEmpty() && it.all(::isAsciiDigit) }
+    }
+
+private fun date(text: String): LocalDate? =
+    try {
+        LocalDate.parse(text)
+    } catch (_: DateTimeParseException) {
+        null
+    }
 
 private fun dateTime(text: String): Instant? =
     try {

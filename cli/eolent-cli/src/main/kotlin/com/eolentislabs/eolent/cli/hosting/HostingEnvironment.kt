@@ -78,10 +78,23 @@ internal class HostingEnvironment(
     val prompt: PrintStream = System.err,
     val variable: (String) -> String? = { System.getenv(it) },
     val readSecret: (String) -> String? = ::askForSecret,
+    /** Asks a person at a terminal for one line; null when there is no terminal, and the answer is then an option. */
+    val ask: (String) -> String? = ::askAtTerminal,
 ) {
+    /** This environment with what is shown to a person going to [shown] instead: a tool call answers it. */
+    fun showingTo(shown: PrintStream): HostingEnvironment =
+        HostingEnvironment(http, homeFolder, now, delay, shown, variable, readSecret, ask)
+
     companion object {
         /** An environment that never asks anyone for anything (the MCP server's: it has no one to ask, and its input is the protocol). */
-        fun withoutAsking(): HostingEnvironment = HostingEnvironment(readSecret = { null })
+        fun withoutAsking(): HostingEnvironment = HostingEnvironment(readSecret = { null }, ask = { null })
+
+        private fun askAtTerminal(question: String): String? {
+            val console = System.console()?.takeIf { it.isTerminal } ?: return null
+            System.err.print(question)
+            System.err.flush()
+            return console.readLine()
+        }
 
         private fun askForSecret(name: String): String? {
             System.err.print("Value of the secret $name: ")

@@ -68,6 +68,20 @@
       "email": "{unique}@alpha.example"
     }
   },
+  "moduleForbidden": {
+    "method": "POST",
+    "path": "/api/v1/notes/actions/approve",
+    "permission": "Notes.Notes.Approve",
+    "code": "Notes.Notes.ApproverIsCaller",
+    "refusedBody": {
+      "approver": "self"
+    },
+    "allowedBody": {
+      "approver": "other"
+    },
+    "holder": "tenantA",
+    "plain": "tenantALimited"
+  },
   "deployment": {
     "capabilities": [
       "audit",
@@ -93,7 +107,8 @@
       "everyoneRole",
       "peopleLookup",
       "softDelete",
-      "import"
+      "import",
+      "moduleForbidden"
     ],
     "culture": "cs",
     "tenancy": "multi"
