@@ -52,6 +52,12 @@ internal class PreparedRow {
     val references = mutableListOf<Pair<PlanField, String>>()
     var rejection: LoadRowException? = null
 
+    /** The code by which the writer left the row out. */
+    var leftOut: String? = null
+
+    /** The reference fields that were resolved through a tombstone, to what an erasure left behind. */
+    val erased = mutableSetOf<String>()
+
     /** Marks that the values alone give, a value that was put in: code and field. */
     val marks = mutableListOf<Pair<String, String>>()
 
@@ -61,6 +67,9 @@ internal class PreparedRow {
     /** Old users of this row that have no user here. */
     val unmatchedUsers = mutableListOf<String>()
     var inexactTime = false
+
+    /** Whether a field of `later` waits for the second pass. */
+    var pending = false
 
     /** Every mark of the record that was written for this row, set in the transaction of its write. */
     var written: List<Pair<String, String>> = emptyList()

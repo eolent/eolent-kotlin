@@ -22,6 +22,14 @@
       "patternProperties": { "^x-": {} },
       "additionalProperties": false
     },
+    "parent": {
+      "description": "Only on the entry of a line: the record it belongs to (spec/lines.md).",
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": { "type": { "type": "string" }, "id": { "type": "string" } },
+      "patternProperties": { "^x-": {} },
+      "additionalProperties": false
+    },
     "changes": {
       "type": "array",
       "items": {

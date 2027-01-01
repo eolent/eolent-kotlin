@@ -21,6 +21,10 @@ public class LoadMapping private constructor(
     internal val parts: Set<String>,
     internal val users: MappingUsers?,
     internal val series: List<MappingSeries>,
+    internal val checks: List<MappingCheck>,
+    internal val merge: List<MappingMerge>,
+    /** The SHA-256 of the text of the mapping. */
+    internal val fingerprint: String,
 ) {
     public companion object {
         private val mapper: JsonMapper =
@@ -56,8 +60,17 @@ public class LoadMapping private constructor(
                 timeZone = root.get("timeZone").asString(),
                 secretColumns = root.strings("secretColumns"),
                 entries = root.items("entities").map(::entry),
-                parts = listOf("merge", "files", "history", "checks").filter { root.get(it) != null }.toSet(),
+                parts = listOf("files", "history").filter { root.get(it) != null }.toSet(),
                 users = root.get("users")?.let(::users),
+                checks = root.items("checks").map(::check),
+                merge =
+                    root.items("merge").map { rule ->
+                        MappingMerge(
+                            rule.get("entity").asString(),
+                            rule.items("by").map { MappingMergeBy(it.get("field").asString(), it.text("compare")) },
+                        )
+                    },
+                fingerprint = LegacyIds.sha256(json),
                 series =
                     root.items("series").map { one ->
                         MappingSeries(
@@ -90,14 +103,7 @@ public class LoadMapping private constructor(
                         ).map { LoadJoin(it.get("table").asString(), it.get("column").asString(), it.get("equals").asString()) },
                 query = node.text("query"),
                 where =
-                    node.items("where").map { condition ->
-                        MappingCondition(
-                            column = condition.get("column").asString(),
-                            equalTo = condition.get("equals")?.let(::scalar),
-                            among = condition.get("in")?.values()?.map(::scalar),
-                            empty = condition.get("empty")?.booleanValue(),
-                        )
-                    },
+                    node.items("where").map(::condition),
                 fields =
                     node
                         .get("fields")
@@ -134,6 +140,31 @@ public class LoadMapping private constructor(
         private fun JsonNode.strings(name: String): List<String> = items(name).map { it.asString() }
 
         // A value of the mapping: a text, a truth value or a number.
+        private fun condition(node: JsonNode): MappingCondition =
+            MappingCondition(
+                column = node.get("column").asString(),
+                equalTo = node.get("equals")?.let(::scalar),
+                among = node.get("in")?.values()?.map(::scalar),
+                empty = node.get("empty")?.booleanValue(),
+            )
+
+        private fun check(node: JsonNode): MappingCheck {
+            val target = node.get("target")
+            return MappingCheck(
+                id = node.get("id").asString(),
+                kind = node.get("kind").asString(),
+                table = node.get("table").asString(),
+                columns = node.strings("columns"),
+                by = node.text("by"),
+                only = node.get("only")?.let(::condition),
+                map = node.get("map")?.properties()?.associate { it.key to scalar(it.value) },
+                entity = target.get("entity").asString(),
+                field = target.text("field"),
+                targetBy = target.text("by"),
+                expected = node.text("expected"),
+            )
+        }
+
         private fun scalar(node: JsonNode): Any =
             when {
                 node.isString -> node.asString()
@@ -196,4 +227,29 @@ internal class MappingSeries(
     val shape: String,
     /** Entity and field of each. */
     val fields: List<Pair<String, String>>,
+)
+
+// `expected` is a total measured earlier. It is information: the report shows it and no check judges it (section 12.2).
+internal class MappingCheck(
+    val id: String,
+    val kind: String,
+    val table: String,
+    val columns: List<String>,
+    val by: String?,
+    val only: MappingCondition?,
+    val map: Map<String, Any>?,
+    val entity: String,
+    val field: String?,
+    val targetBy: String?,
+    val expected: String?,
+)
+
+internal class MappingMerge(
+    val entity: String,
+    val by: List<MappingMergeBy>,
+)
+
+internal class MappingMergeBy(
+    val field: String,
+    val compare: String?,
 )

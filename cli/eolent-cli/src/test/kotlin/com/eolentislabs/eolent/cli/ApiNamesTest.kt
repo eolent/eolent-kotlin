@@ -77,6 +77,21 @@ class ApiNamesTest {
     }
 
     @Test
+    fun `a path that another module serves is refused by both commands, with nothing written`() {
+        ok("module", "add", "Tax", "--entity", "Rate")
+        ok("module", "add", "Sales", "--entity", "Order")
+        for (command in listOf("module add Stock --entity Rate", "entity add Charge --module Sales --plural Rates")) {
+            val (code, report) = eolent(*command.split(' ').toTypedArray())
+            assertEquals(1, code, report.toString())
+            assertTrue("/api/v1/rates is already served by the module tax" in report["error"].asString(), report.toString())
+        }
+        assertFalse(Files.exists(app.resolve("modules/stock")))
+        assertFalse(Files.exists(app.resolve("modules/sales/entities/Charge.json")))
+        // A repeat of an entity that exists is not a new path.
+        ok("entity", "add", "Rate", "--module", "Tax")
+    }
+
+    @Test
     fun `the commands on an entity of an earlier release take its path and its id from its own code`() {
         ok("module", "add", "Tax", "--entity", "VATClass", "--plural", "VATClasses", "--delete", "--hard-delete")
         madeByAnEarlierRelease()
