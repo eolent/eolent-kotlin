@@ -18,6 +18,7 @@ import com.eolentislabs.eolent.kernel.idempotency.IdempotencyKeys
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyRecord
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyResponse
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
+import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.api.ListCursors
@@ -224,6 +225,10 @@ public class RecordFilesApi(
                     present(owner, file.id)
                     publications.publish(prepared, outbox)
                 }
+            } catch (taken: UniqueViolationException) {
+                // Two requests for the same file at once: the address that the first one made is the file's.
+                publications.discard(prepared)
+                publications.addressOf(file) ?: throw taken
             } catch (
                 @Suppress("TooGenericExceptionCaught") failure: Exception,
             ) {
