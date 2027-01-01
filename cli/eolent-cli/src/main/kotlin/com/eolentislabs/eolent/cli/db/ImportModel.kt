@@ -15,6 +15,12 @@ internal data class GenColumn(
     /** The key of the table, shown as a number because people use it (`key.shown`). */
     val number: Boolean = false,
 ) {
+    /**
+     * The number of a 64-bit key: the API gives it as a string of its digits, because a browser cannot hold every such
+     * number. The server still compares and orders it as a number.
+     */
+    val asText: Boolean get() = number && type == "Long"
+
     /** Whether the row's property may hold nothing. */
     val optionalInRow: Boolean get() = nullable || defaulted
 }

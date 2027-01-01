@@ -354,6 +354,17 @@ internal class DbGenerate(
                 text.trimEnd().removeSuffix("}") + contracts.joinToString("") { "$it\n" } + "}\n"
             }
         }
+        if (model.entities.any { entity -> entity.number?.column?.asText == true }) {
+            // The pattern of the number shows in the API's description; nothing validates with it, so the annotations
+            // alone are enough and no implementation of Bean Validation is added.
+            append(
+                target,
+                "modules/${names.kebab}/${names.kebab}-application/build.gradle.kts",
+                "the annotation of a 64-bit number",
+            ) { text ->
+                text.trimEnd().removeSuffix("}") + "    implementation(\"jakarta.validation:jakarta.validation-api\")\n}\n"
+            }
+        }
         val descriptions = ImportDescriptions(model, names, others)
         append(target, "modules/${names.kebab}/AGENTS.md", "what an imported module is") { it + descriptions.guide() }
         target.add(workingDirectory.relativize(names.manifest).toString().replace('\\', '/'), descriptions.manifest(target))
