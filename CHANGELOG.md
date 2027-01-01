@@ -8,6 +8,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 **Added (public pictures, hub ADR 0053):**
 - A JPEG or PNG among the files of a record can be published at an address that opens without sign-in: a copy without metadata, made by the JDK (no new library; the runtime needs `java.desktop`). An entity opts in with `publicImages` and the permission `.PublishImages` (`docs/files.md`). The files module has a new migration (`eolent_public_images`), two settings and the public operation `filesPublicImageGet`, which every application with files now serves (404 until something is published). After a restore of the database, withdraw again what was withdrawn since the backup.
 - **Changed:** `RecordFilesApi` and `FileItem` have the new members `publications` and `publicUrl`.
+- **Fixed:** the address of a picture answers only while its file is there, also when the file was removed while it was being published. `RecordsOfPublishedImages` takes the file rows.
 
 **Fixed (loads of old data):** `load add` gives an entry a short `alias` when `<source>:<table>:` is longer than the 35
 characters `load plan` allows. A count check on an entry with a `query` no longer fails when the key of the entry names a

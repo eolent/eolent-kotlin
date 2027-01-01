@@ -1,10 +1,12 @@
 package com.eolentislabs.eolent.files.api
 
+import com.eolentislabs.eolent.files.application.FileRows
 import com.eolentislabs.eolent.files.application.FileStore
 import com.eolentislabs.eolent.files.application.PublicImage
 import com.eolentislabs.eolent.files.application.PublicImagePublications
 import com.eolentislabs.eolent.files.application.PublicImages
 import com.eolentislabs.eolent.files.application.RecordWithFiles
+import com.eolentislabs.eolent.files.contracts.FileOwner
 import com.eolentislabs.eolent.kernel.access.RecordScopes
 import com.eolentislabs.eolent.kernel.errors.NotFoundException
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
@@ -30,7 +32,7 @@ import java.time.Clock
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** Whether a publication still answers: its record is there, its tenant active and its entity still declares it. */
+/** Whether a publication still answers: its record and file are there, its tenant active and its entity still declares it. */
 public fun interface PublishedRecords {
     public fun answers(image: PublicImage): Boolean
 }
@@ -43,6 +45,7 @@ public class RecordsOfPublishedImages(
     private val tenancy: () -> TenancyOptions?,
     private val entities: () -> EntityManager,
     private val unitOfWork: UnitOfWork,
+    private val files: FileRows,
 ) : PublishedRecords {
     override fun answers(image: PublicImage): Boolean {
         val record = records.firstOrNull { it.ownerType == image.ownerType } ?: return false
@@ -52,7 +55,13 @@ public class RecordsOfPublishedImages(
         val id = runCatching { UUID.fromString(image.ownerId) }.getOrNull() ?: return false
         // No caller: the record is read as the system reads it, under the tenant and the soft delete filters.
         return RecordScopes.runAsSystem {
-            TenantContext.inTenant(image.tenantId) { unitOfWork.run { entities().find(record.entityType, id) != null } }
+            TenantContext.inTenant(image.tenantId) {
+                unitOfWork.run {
+                    // The file too: one removed while it was being published leaves its publication behind.
+                    files.find(image.tenantId, FileOwner(image.ownerType, image.ownerId), image.fileId) != null &&
+                        entities().find(record.entityType, id) != null
+                }
+            }
         }
     }
 

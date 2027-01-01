@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.files.api
 
 import com.eolentislabs.eolent.data.EolentSchema
+import com.eolentislabs.eolent.files.application.FileRows
 import com.eolentislabs.eolent.files.application.FileStore
 import com.eolentislabs.eolent.files.application.PublicImageEncoder
 import com.eolentislabs.eolent.files.application.PublicImagePublications
@@ -72,6 +73,7 @@ public class FilesPublicImagesAutoConfiguration {
         tenancy: ObjectProvider<TenancyOptions>,
         entities: ObjectProvider<EntityManager>,
         unitOfWork: UnitOfWork,
+        files: FileRows,
     ): PublishedRecords =
         RecordsOfPublishedImages(
             modules,
@@ -80,6 +82,7 @@ public class FilesPublicImagesAutoConfiguration {
             { tenancy.ifAvailable },
             { entities.getObject() },
             unitOfWork,
+            files,
         )
 
     @Bean
