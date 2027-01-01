@@ -136,12 +136,28 @@ public class AuditEntryFactory(
         parent?.let { (type, id) -> entry.putObject("parent").put("type", type).put("id", id) }
         action?.let { entry.put("action", it) }
         count?.let { entry.put("count", it) }
-        if (changes.isNotEmpty()) {
-            val items = entry.putArray("changes")
-            changes.take(options.maxChanges).forEach { items.add(it.toJson()) }
-            if (changes.size > options.maxChanges) entry.put("changesTruncated", true)
-        }
+        addChanges(entry, changes)
         return publish(entry, tenantId, context)
+    }
+
+    // The entry of a numbered record is made before its number is taken: its changes are said once the record has it.
+    internal fun withChanges(
+        envelope: EventEnvelope,
+        changes: List<AuditChange>,
+    ): EventEnvelope {
+        val data = envelope.data.deepCopy()
+        addChanges(data, changes)
+        return envelope.copy(data = data)
+    }
+
+    private fun addChanges(
+        entry: ObjectNode,
+        changes: List<AuditChange>,
+    ) {
+        if (changes.isEmpty()) return
+        val items = entry.putArray("changes")
+        changes.take(options.maxChanges).forEach { items.add(it.toJson()) }
+        if (changes.size > options.maxChanges) entry.put("changesTruncated", true)
     }
 
     /**

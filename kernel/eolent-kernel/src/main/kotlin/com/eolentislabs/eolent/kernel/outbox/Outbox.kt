@@ -46,6 +46,15 @@ public interface Outbox {
         data: () -> Any,
     ): UUID
 
+    /**
+     * Records [envelope], whose data depends on a value the save computes: [finish] gives the envelope to save once the
+     * numbers are taken, with the same id and type. The audit entry of a numbered record uses it.
+     */
+    public fun addAfterNumbering(
+        envelope: EventEnvelope,
+        finish: (EventEnvelope) -> EventEnvelope,
+    ): Unit = throw UnsupportedOperationException("This outbox cannot record an event finished after numbering.")
+
     /** Forgets the recorded events: the unit of work was saved or abandoned. */
     public fun clear()
 }
@@ -91,6 +100,13 @@ public class OutboxCollector(
         val trace = factory.currentTrace()
         later += DeferredEvent(id, type) { factory.create(type, data(), subject, id, context, trace) }
         return id
+    }
+
+    override fun addAfterNumbering(
+        envelope: EventEnvelope,
+        finish: (EventEnvelope) -> EventEnvelope,
+    ) {
+        later += DeferredEvent(envelope.id, envelope.type) { finish(envelope) }
     }
 
     override fun clear() {
