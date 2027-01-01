@@ -1,0 +1,86 @@
+{
+  "description": "Pinned values of spec/load.md section 8, for implementations own tests. The key is a test value.",
+  "loadKey": "ZW9sZW50LWNvbmZvcm1hbmNlLWxvYWQta2V5LTAwMDE=",
+  "tenantId": "6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10",
+  "fingerprint": "49ec4a0a768943e67e0e86bb010cdf7d850c75e7fbcd6985c67f2d564491272c",
+  "records": [
+    {
+      "about": "one whole number",
+      "source": "crm",
+      "name": "customers",
+      "key": [
+        "1234"
+      ],
+      "entity": "Sales.Customer",
+      "legacyId": "crm:customers:1234",
+      "id": "0f54994f-99d3-8c16-9bc7-20a86d2a966c"
+    },
+    {
+      "about": "two columns",
+      "source": "crm",
+      "name": "lines",
+      "key": [
+        "7",
+        "2"
+      ],
+      "entity": "Sales.Customer",
+      "legacyId": "crm:lines:7+2",
+      "id": "88f480d1-c280-8099-ac06-910d7364a054"
+    },
+    {
+      "about": "characters that are escaped",
+      "source": "crm",
+      "name": "codes",
+      "key": [
+        "a:b+c%d"
+      ],
+      "entity": "Sales.Customer",
+      "legacyId": "crm:codes:a%3Ab%2Bc%25d",
+      "id": "6b686290-4a64-85df-9f18-dd8b5471a42d"
+    },
+    {
+      "about": "a value that already looks escaped",
+      "source": "crm",
+      "name": "codes",
+      "key": [
+        "a%3Ab"
+      ],
+      "entity": "Sales.Customer",
+      "legacyId": "crm:codes:a%253Ab",
+      "id": "26011f51-35d1-8cf2-8576-a36037ca0d10"
+    },
+    {
+      "about": "text outside ASCII, not trimmed",
+      "source": "crm",
+      "name": "codes",
+      "key": [
+        " Žlutý "
+      ],
+      "entity": "Sales.Customer",
+      "legacyId": "crm:codes: Žlutý ",
+      "id": "4e6d3741-b731-884e-8e8a-4f02f854253e"
+    },
+    {
+      "about": "exactly 100 characters",
+      "source": "crm",
+      "name": "codes",
+      "key": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "entity": "Sales.Customer",
+      "legacyId": "crm:codes:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "id": "41f0e611-29a0-8440-9792-7ec962fd2f76"
+    },
+    {
+      "about": "101 characters, so the key is hashed",
+      "source": "crm",
+      "name": "codes",
+      "key": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "entity": "Sales.Customer",
+      "legacyId": "crm:codes:87b88e4e14bba7c4429183a1b7e80dbd146a5ca0278c3b7da0403e941f60373b",
+      "id": "6165d99a-65ba-8a15-b433-7156c327a1d4"
+    }
+  ]
+}

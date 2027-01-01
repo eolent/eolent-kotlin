@@ -89,6 +89,9 @@ public class ProblemExceptionResolver(
         rule: UniqueRule?,
         handler: Any?,
     ): Problem {
+        // A fault only where the rule is known to leave the tenant out. Of a rule that is not known the specification says:
+        // "where it does not know the rule, it answers Eolent.Duplicate without properties"; that a unique rule of tenant
+        // data holds the tenant is the duty of the module that writes it.
         if (rule?.acrossTenants == true) return Problem(PlatformErrors.INTERNAL)
         val properties = rule?.properties ?: return Problem(PlatformErrors.DUPLICATE)
         val answered = answeredType(handler)?.let(writer::propertiesOf).orEmpty()

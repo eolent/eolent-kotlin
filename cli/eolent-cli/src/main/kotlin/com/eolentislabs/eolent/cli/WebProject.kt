@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.Naming
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.JsonNodeFactory
@@ -24,6 +25,7 @@ private fun putFields(
                 .put("required", field.required)
         if (field.type == FieldType.STRING) node.put("length", field.length)
         if (field.long) node.put("long", true)
+        if (field.numbered) node.put("readOnly", true)
         field.reference?.let { node.put("reference", it) }
         if (field.values.isNotEmpty()) {
             val values = node.putArray("values")
@@ -73,10 +75,6 @@ internal object EntityDefinitions {
         entity: String,
     ): String = "modules/${module.kebab}/entities/$entity.json"
 
-    fun apiPath(plural: String): String = EntityNames.words(plural).joinToString("-")
-
-    fun idParam(entity: String): String = entity.replaceFirstChar { it.lowercase(Locale.ROOT) } + "Id"
-
     /**
      * The definition, or the problem when a field refers to an entity whose definition is missing and [strict] (`--ui`,
      * whose picker needs the target's names). Without --ui a missing target (an entity made before definitions existed)
@@ -98,7 +96,7 @@ internal object EntityDefinitions {
             val target = field.reference!!
             val (apiPath, display, targetPlural) =
                 if (target == entity) {
-                    Triple(apiPath(plural), code.name.wire, plural)
+                    Triple(code.route.path, code.name.wire, plural)
                 } else {
                     other(module, manifest, target, strict, guessed) ?: return null to missing(module, target)
                 }
@@ -107,7 +105,7 @@ internal object EntityDefinitions {
                     .objectNode()
                     .put("entity", target)
                     .put("apiPath", apiPath)
-                    .put("idParam", idParam(target))
+                    .put("idParam", ApiRoute.of(manifest, target, targetPlural).idParam)
                     .put("display", display)
                     .put("plural", targetPlural)
             // A reference to a lookup is a select of all its rows, ordered by sortOrder.
@@ -121,15 +119,15 @@ internal object EntityDefinitions {
                 .put("module", module.pascal)
                 .put("entity", entity)
                 .put("plural", plural)
-                .put("apiPath", apiPath(plural))
-                .put("idParam", idParam(entity))
+                .put("apiPath", code.route.path)
+                .put("idParam", code.route.idParam)
                 .put("operationPrefix", EntityNames.camel(module.kebab) + plural)
         code.name.declareIn(definition)
         // A server field is left out: the definition (version 2) has no read-only field yet, and the screens would put it
         // into the create and edit forms. The API still answers it.
         // The owner's property (--owned) is left out too: the definition's `owner` block below says it, and the screens take
         // it from there.
-        val written = fields.filter { !it.server && !it.owner }
+        val written = fields.filter { (!it.server || it.numbered) && !it.owner }
         putFields(definition, written)
         putGroups(definition, written)
         code.owned?.let { putOwner(definition, it) }
@@ -140,6 +138,8 @@ internal object EntityDefinitions {
             .put("deletePermission", operations.deletePermission)
         putSoftDelete(definition, operations)
         definition.set("references", references)
+        // The list takes `q`: its screen has a search box, and a picker reads the pages of a search.
+        definition.put("search", true)
         return definition to null
     }
 
@@ -167,9 +167,19 @@ internal object EntityDefinitions {
         val file = module.app.root.resolve(path(module, target))
         val other = runCatching { mapper.readTree(Files.readString(file)) }.getOrNull()
         return when {
-            other != null -> Triple(other["apiPath"].asString(), displayOf(other), other["plural"].asString())
-            strict -> null
-            else -> Triple(listPath(manifest, target).also { guessed += target }, "name", pluralOf(manifest, target))
+            other != null -> {
+                Triple(other["apiPath"].asString(), displayOf(other), other["plural"].asString())
+            }
+
+            strict -> {
+                null
+            }
+
+            else -> {
+                val targetPlural = pluralOf(manifest, target)
+                guessed += target
+                Triple(ApiRoute.of(manifest, target, targetPlural).path, "name", targetPlural)
+            }
         }
     }
 
@@ -183,7 +193,7 @@ internal object EntityDefinitions {
             ?.get("permission")
             ?.asString()
             ?.split('.')
-            ?.getOrNull(1) ?: "${target}s"
+            ?.getOrNull(1) ?: Naming.plural(target)
 
     private fun missing(
         module: ModuleNames,
@@ -191,18 +201,6 @@ internal object EntityDefinitions {
     ): String =
         "${path(module, target)} is missing: the entity $target has no definition for the web project's picker " +
             "(entity add of this version writes it; write it by hand from definition.schema.json of @eolent/web)"
-
-    // The path of an entity's list, from its List operation in the manifest; the stack's convention when there is none.
-    private fun listPath(
-        manifest: JsonNode,
-        target: String,
-    ): String {
-        val list =
-            manifest["operations"]?.firstOrNull {
-                it["entity"]?.asString() == target && it["operationId"]?.asString().orEmpty().endsWith("List")
-            }
-        return list?.get("path")?.asString()?.removePrefix("/api/v1/") ?: apiPath("${target}s")
-    }
 
     fun text(definition: JsonNode): ByteArray =
         (mapper.writerWithDefaultPrettyPrinter().writeValueAsString(definition) + "\n").toByteArray()
@@ -234,6 +232,12 @@ internal fun interface ToolRunner {
         command: List<String>,
         folder: Path,
     ): ToolResult
+
+    /** A program that takes as long as it takes, such as a load: it is not stopped after a time. */
+    fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = run(command, folder)
 }
 
 internal object ProcessRunner : ToolRunner {
@@ -245,6 +249,17 @@ internal object ProcessRunner : ToolRunner {
     override fun run(
         command: List<String>,
         folder: Path,
+    ): ToolResult = start(command, folder, TIMEOUT_MINUTES)
+
+    override fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = start(command, folder, Long.MAX_VALUE)
+
+    private fun start(
+        command: List<String>,
+        folder: Path,
+        minutes: Long,
     ): ToolResult {
         val process =
             runCatching {
@@ -267,7 +282,7 @@ internal object ProcessRunner : ToolRunner {
                 Thread.ofVirtual().start { stdout.append(process.inputStream.bufferedReader().readText()) },
                 Thread.ofVirtual().start { stderr.append(process.errorStream.bufferedReader().readText()) },
             )
-        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+        if (!process.waitFor(minutes, TimeUnit.MINUTES)) {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
             readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
@@ -288,6 +303,9 @@ internal class WebTool(
     private val runner: ToolRunner,
     private val environment: Map<String, String> = System.getenv(),
 ) {
+    /** The check of a new entity's path against the modules of the application at [root] ([ServedPaths]). */
+    fun servedPaths(root: Path): ServedPaths = ServedPaths(root, runner, environment)
+
     private val windows = System.getProperty("os.name").lowercase(Locale.ROOT).startsWith("windows")
 
     /** The version of the @eolent packages (eolent-react) a web project of this release uses. */
@@ -331,6 +349,7 @@ internal class WebTool(
         val what =
             when {
                 long != null -> "${long.name} is a long text, and the screens of @eolent/web $version would give the list a column of it"
+                fields.any { it.numbered } -> "--number is shown read-only, which the screens of @eolent/web $version do not do"
                 fields.any { it.group != null } -> "group= puts fields into sections of the form, which @eolent/web $version does not do"
                 else -> return null
             }
@@ -370,6 +389,9 @@ internal class WebTool(
         }
     }
 
+    /** The next steps of the commands run that only the tool knows: the words it could not translate. */
+    val next = mutableListOf<String>()
+
     /** Runs `eolent-web <command>` with --json: a `run` step for it, then the steps it reports, and its error. */
     fun run(
         command: String,
@@ -384,6 +406,14 @@ internal class WebTool(
                 val detail = it["detail"]?.takeIf { d -> d.isString }?.asString()
                 ReportStep(it["action"].asString(), it["target"].asString(), it["status"].asString(), detail)
             }
+        // The other next steps of the tool this command says itself.
+        next +=
+            report
+                ?.get("next")
+                ?.values()
+                .orEmpty()
+                .filter { it.isString && "toTranslate" in it.asString() }
+                .map { it.asString() }
         val error =
             when {
                 report == null -> "eolent-web $command did not answer (exit code ${result.exitCode}): ${tail(result.stderr)}"
@@ -464,6 +494,17 @@ internal class WebCommand(
         val arguments =
             listOf("--web", WEB, "--name", app.name, "--eolent-version", tool.kitVersion, "--api-url", API_URL, "--auth", auth)
         val (steps, error) = tool.run("add", arguments, app.root)
+        // With the application's own tokens the login is the application's own; the identity module already answers me/access.
+        val login =
+            listOf(
+                "write the login, POST /api/v1/login, in your application: your accounts and passwords, so it is yours to write. " +
+                    "$WEB/README.md says what the form sends and expects. It answers a token of OwnTokenIssuer with the account's " +
+                    "e-mail, and says it is verified only when it is: an invited person is bound by that address. " +
+                    "The token's subject is the account's id, never one given to another account; " +
+                    "with tenancy multi it carries tenant_id (without it a token is a host operator's). " +
+                    "Do not set eolent.identity.sign-in.principal-id-issuers. " +
+                    "How: https://github.com/eolent/eolent-kotlin/blob/main/docs/own-sign-in.md",
+            ).takeIf { auth == "own" }.orEmpty()
         val next =
             listOf(
                 "cd $WEB && npm install",
@@ -484,7 +525,7 @@ internal class WebCommand(
                         "deploy/.env: COMPOSE_PROFILES=web, WEB_CLIENT_ID and WEB_SCOPE    (Caddy serves the web project, see DEPLOYMENT.md)"
                     }
                 },
-            )
+            ) + login
         return Report("web add", ok = error == null, dryRun = false, steps = steps, error = error, next = next.takeIf { error == null })
     }
 
@@ -537,7 +578,7 @@ internal const val FIRST_PROXY_WEB: String = "0.2.0-alpha.7"
 /** The first @eolent/web with `collection-action`, the button of an action on the whole collection. */
 internal const val FIRST_COLLECTION_ACTION_WEB: String = "0.2.0-alpha.14"
 
-/** The first @eolent/web that keeps a long text out of the list and shows the groups of a definition. */
+/** The first @eolent/web that keeps a long text out of the list, shows the groups of a definition and a read-only field. */
 internal const val FIRST_LONG_TEXT_WEB: String = "0.2.0-alpha.21"
 
 /** The first @eolent/web with `soft-delete`. */

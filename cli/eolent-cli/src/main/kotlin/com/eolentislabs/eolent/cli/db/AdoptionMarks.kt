@@ -43,7 +43,8 @@ internal object AdoptionMarks {
         return if (column.addedBy != null) {
             column.addedBy == module
         } else {
-            table.uniques.any { it.name == indexName(kind, table.name) } || table.checks.any { it.name == checkName(kind, table.name) }
+            table.uniques.any { it.name == indexName(kind, table.name) && it.columns == listOf(IDENTIFIER) } ||
+                table.checks.any { it.name == checkName(kind, table.name) }
         }
     }
 

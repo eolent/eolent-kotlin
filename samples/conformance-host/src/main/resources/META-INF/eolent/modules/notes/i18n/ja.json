@@ -1,4 +1,6 @@
 {
   "Notes.Notes.CodeTaken.Title": "メモのコードは既に使われています",
-  "Notes.Notes.CodeTaken.Detail": "このテナントには、削除済みかどうかを問わず、このコードのメモが既に存在します。"
+  "Notes.Notes.CodeTaken.Detail": "このテナントには、削除済みかどうかを問わず、このコードのメモが既に存在します。",
+  "Notes.Notes.ApproverIsCaller.Title": "承認者が呼び出し元です",
+  "Notes.Notes.ApproverIsCaller.Detail": "メモは、承認を依頼した本人が承認することはできません。"
 }

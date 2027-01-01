@@ -22,12 +22,14 @@ internal object ToolSpecs {
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
             "eolent client add, add_attachments = eolent attachments add, add_import = eolent import add, " +
             "soft_delete_entity = eolent entity soft-delete, " +
-            "login_status = eolent login status, deploy = eolent deploy): " +
+            "login_status = eolent login status, deploy = eolent deploy, import_database = eolent db import, " +
+            "show_adoption = eolent db adopt without --apply): " +
             "a guide that names a command means the tool beside it. Signing in (eolent login) needs a person at a browser, so there " +
             "is no tool for it: when login_status says nobody is signed in, ask the person to run it. deploy changes a remote " +
             "Console: never call it without the person's go-ahead for that Console and that application name. Applying migrations " +
             "(eolent migrations apply, tool apply_migrations) is withheld unless the server was started with --allow-database: " +
-            "without it, ask the person to run the command."
+            "without it, ask the person to run the command. No tool runs an adoption or rollback script of an existing database: " +
+            "show_adoption only shows it, and a person runs eolent db adopt with --apply."
 
     private fun text(description: String) = mapOf("description" to description, "type" to "string")
 
@@ -67,16 +69,20 @@ internal object ToolSpecs {
             .annotations(
                 McpSchema.ToolAnnotations(
                     null,
-                    kind == Kind.READ,
+                    kind == Kind.READ || kind == Kind.DATABASE_SHOW,
                     kind == Kind.DESTRUCTIVE || kind == Kind.DEPLOY,
-                    kind == Kind.WRITE,
-                    kind == Kind.DEPLOY,
+                    kind == Kind.WRITE || kind == Kind.DATABASE_IMPORT,
+                    kind == Kind.DEPLOY || kind == Kind.DATABASE_SHOW || kind == Kind.DATABASE_IMPORT,
                     null,
                 ),
             ).build()
 
     // DEPLOY: replaces a running deployment at a remote Console (destructive and open world, never idempotent).
-    private enum class Kind { READ, WRITE, DESTRUCTIVE, DEPLOY }
+    // DATABASE_*: talks to a database outside the application, and changes nothing in it.
+    private enum class Kind { READ, WRITE, DESTRUCTIVE, DEPLOY, DATABASE_IMPORT, DATABASE_SHOW }
+
+    private const val CONNECTION =
+        "The name of the environment variable that holds the connection string (default EOLENT_DB_CONNECTION)."
 
     // How a row of an entity is named: the words of the hub's contract, after what each tool says its fields are.
     private const val NAMED_BY =
@@ -148,6 +154,18 @@ internal object ToolSpecs {
                                         "gave, the last error): in the answer and in no create or update request, sample body or " +
                                         "web form; a new row starts at its default. Not for a secret, a reference or the field " +
                                         "that names a row; the --field form server.",
+                                    "boolean",
+                                ),
+                            "sortable" to
+                                optional(
+                                    "True: the list can be sorted by the field, with an index. Required fields only; not a " +
+                                        "text or a secret; the --sortable option.",
+                                    "boolean",
+                                ),
+                            "filterable" to
+                                optional(
+                                    "True: the list can be filtered by the field, with an index. Not a text or a secret; a " +
+                                        "reference is filterable without it; the --filterable option.",
                                     "boolean",
                                 ),
                         ),
@@ -708,6 +726,67 @@ internal object ToolSpecs {
                     listOf("name"),
                 ),
                 Kind.WRITE,
+            ),
+            tool(
+                "import_database",
+                "Reads the schema of an existing database without writing to it (eolent db import) and writes, as files under " +
+                    "import/, the report, the adoption script and the rollback script of a module; with generate, writes the module " +
+                    "from the report and asks nothing of the database. A repeat keeps the answers in the report and says what changed " +
+                    "in the database; after generate, a file that a person changed is left as it is and its difference is written as " +
+                    "a patch. The connection string, a JDBC URL, is read from an environment variable of this server and is never " +
+                    "an argument.",
+                schema(
+                    mapOf(
+                        "module" to text("The module's name, starting with a capital letter."),
+                        "provider" to optionalText("postgresql or mysql (default: what the connection string says)."),
+                        "schema" to optionalText("The database schema to read; on MySQL a schema is a database."),
+                        "tables" to
+                            mapOf(
+                                "description" to "The tables to import; omit for all of the schema.",
+                                "type" to listOf("array", "null"),
+                                "items" to mapOf("type" to listOf("string", "null")),
+                                "default" to null,
+                            ),
+                        "describe" to optionalText("A file with the names and texts to use, in the folder of the application."),
+                        "connection" to
+                            optionalText(CONNECTION),
+                        "driver" to
+                            optionalText("With MySQL: a jar that has the driver, in the folder of the application; omit to have it found."),
+                        "generate" to flag("Write the module from the report instead of reading the database."),
+                        "prefix" to optionalText("Not of this stack: refused."),
+                        "external" to
+                            mapOf(
+                                "description" to "Not of this stack: refused.",
+                                "type" to listOf("boolean", "null"),
+                                "default" to null,
+                            ),
+                        "host" to optionalText("Not of this stack: refused."),
+                        "ui" to flag("With generate: also the screens of the new entities."),
+                        "web" to optionalText("Not of this stack: the web project is web/. Refused."),
+                        "dryRun" to flag(DRY_RUN),
+                    ),
+                    listOf("module"),
+                ),
+                Kind.DATABASE_IMPORT,
+            ),
+            tool(
+                "show_adoption",
+                "Shows the statements of the adoption script of an imported module, or of its rollback script, and the server and " +
+                    "database they would run on (eolent db adopt without --apply). It runs none of them and no other tool does: a " +
+                    "person runs eolent db adopt with --apply.",
+                schema(
+                    mapOf(
+                        "module" to text("The module's name, starting with a capital letter."),
+                        "rollback" to flag("Show the script that takes away what the adoption added."),
+                        "window" to flag("No database of this stack has steps that need a maintenance window: refused."),
+                        "connection" to
+                            optionalText(CONNECTION),
+                        "driver" to
+                            optionalText("With MySQL: a jar that has the driver, in the folder of the application; omit to have it found."),
+                    ),
+                    listOf("module"),
+                ),
+                Kind.DATABASE_SHOW,
             ),
         )
 
