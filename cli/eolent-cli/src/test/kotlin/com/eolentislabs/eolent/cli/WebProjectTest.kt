@@ -369,6 +369,7 @@ class WebProjectTest {
         val expected =
             listOf("add", "--name", "Tickets", "--api-url", "http://localhost:8081", "--auth", "own", "--eolent-version", "0.2.0-alpha.20")
         assertTrue(add.containsAll(expected))
+        assertTrue(report["next"].any { it.asString().startsWith("write the login, POST /api/v1/login") })
         assertEquals(1, eolent("web", "sync").first, "no web project yet")
         app
             .resolve("web")

@@ -11,8 +11,10 @@ import com.eolentislabs.eolent.data.SoftDeleteTarget
 import com.eolentislabs.eolent.data.SoftDeleteViews
 import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.kernel.outbox.Outbox
-{{/Soft}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
-{{#Soft}}import com.eolentislabs.eolent.kernel.persistence.VersionedRecord
+{{/Soft}}{{#Numbered}}import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
+{{/Numbered}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+{{#ValueFilters}}import com.eolentislabs.eolent.kernel.persistence.ValueFilter
+{{/ValueFilters}}{{#Soft}}import com.eolentislabs.eolent.kernel.persistence.VersionedRecord
 {{/Soft}}import {{Package}}.application.{{Entity}}Query
 import {{Package}}.application.{{Entity}}Store
 import {{Package}}.domain.{{Entity}}
@@ -22,7 +24,8 @@ import jakarta.persistence.Column
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.Table
-import jakarta.persistence.Version
+{{#Numbered}}import jakarta.persistence.Transient
+{{/Numbered}}import jakarta.persistence.Version
 {{#Secrets}}
 import org.hibernate.annotations.DynamicUpdate
 {{/Secrets}}
@@ -58,7 +61,8 @@ open class {{Entity}}Row(
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
 ) : {{RowBase}}(){{#Soft}},
     SoftDeletable,
-    VersionedRecord{{/Soft}} {
+    VersionedRecord{{/Soft}}{{#Numbered}},
+    RequiresNumber{{/Numbered}} {
 {{#Soft}}    override val recordVersion: String get() = etag
 
     // A delete and a restore give the row a new version, which the operations over many records answer (hub
@@ -75,7 +79,20 @@ open class {{Entity}}Row(
     @field:Column(name = "lock_version", nullable = false)
     open var lockVersion: Long = 0
 
-{{#Soft}}    // Who deleted the row and when; false and empty while it is live.
+{{#Numbered}}    /** The new record that waits for its number, so that it gets it too. */
+    @field:Transient
+    open var numbering: {{Entity}}? = null
+
+    override val numberSequenceKey: String?
+        get() = {{Entity}}.NUMBER_SERIES.takeIf { numbering != null && {{numberName}} == null }
+
+    override fun assignNumber(counter: Long) {
+        val taken = counter.toString().padStart(6, '0')
+        {{numberName}} = taken
+        numbering?.{{numberName}} = taken
+    }
+
+{{/Numbered}}{{#Soft}}    // Who deleted the row and when; false and empty while it is live.
     @field:Embedded
     override var deletion: SoftDeletion = SoftDeletion()
 
@@ -100,7 +117,7 @@ class Jpa{{Entity}}Store(
 {{/ShortName}}    override fun find(id: UUID): {{Entity}}? = em.find({{Entity}}Row::class.java, id)?.to{{Entity}}()
 
     override fun add({{entity}}: {{Entity}}) {
-        em.persist({{Entity}}Row({{entity}}.id, {{RowArguments}}, {{entity}}.version, {{entity}}.createdAt, {{entity}}.updatedAt){{RowOwnerInit}})
+        em.persist({{Entity}}Row({{entity}}.id, {{RowArguments}}, {{entity}}.version, {{entity}}.createdAt, {{entity}}.updatedAt){{RowOwnerInit}}{{RowNumberInit}})
     }
 
     override fun update({{entity}}: {{Entity}}) {
@@ -129,7 +146,7 @@ class Jpa{{Entity}}Store(
     override fun list(query: {{Entity}}Query): List<{{Entity}}> =
         viewOf(query) {
             val (where, parameters) = where(query, withPosition = true)
-            val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
+            val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id ${if (query.sort.first().descending) "desc" else "asc"}").joinToString()
             val select = em.createQuery("select r from {{Entity}}Row r$where order by $order", {{Entity}}Row::class.java)
             parameters.forEach { (name, value) -> select.setParameter(name, value) }
             select.setMaxResults(query.limit).resultList.map { it.to{{Entity}}() }
@@ -150,7 +167,7 @@ class Jpa{{Entity}}Store(
     ): T = if (query.deleted) SoftDeleteViews.including(em, read) else read()
 {{/Soft}}{{^Soft}}    override fun list(query: {{Entity}}Query): List<{{Entity}}> {
         val (where, parameters) = where(query, withPosition = true)
-        val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id asc").joinToString()
+        val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id ${if (query.sort.first().descending) "desc" else "asc"}").joinToString()
         val select = em.createQuery("select r from {{Entity}}Row r$where order by $order", {{Entity}}Row::class.java)
         parameters.forEach { (name, value) -> select.setParameter(name, value) }
         return select.setMaxResults(query.limit).resultList.map { it.to{{Entity}}() }
@@ -172,11 +189,7 @@ class Jpa{{Entity}}Store(
     ): Pair<String, Map<String, Any>> {
         val conditions = mutableListOf<String>()
         val parameters = mutableMapOf<String, Any>()
-{{#TextName}}        if (query.{{display}}s.isNotEmpty()) {
-            conditions += "r.{{display}} in :filter"
-            parameters["filter"] = query.{{display}}s
-        }
-{{/TextName}}        if (query.ids.isNotEmpty()) {
+        if (query.ids.isNotEmpty()) {
             conditions += "r.id in :ids"
             parameters["ids"] = query.ids
         }
@@ -185,6 +198,9 @@ class Jpa{{Entity}}Store(
 {{/Soft}}{{#Filters}}
 {{ReferenceConditions}}
 {{/Filters}}
+{{#ValueFilters}}
+{{ValueConditions}}
+{{/ValueFilters}}
 {{#TextName}}        // The search finds a part of the {{display}} in any case; the escape character keeps % and _ of the text literal.
         query.search?.takeIf { it.isNotBlank() }?.let { text ->
             conditions += "lower(r.{{display}}) like :search escape '!'"
@@ -210,19 +226,53 @@ class Jpa{{Entity}}Store(
         }
 {{/ShortName}}        val after = query.after
         if (withPosition && after != null) {
-            val keys = query.sort.map { it.property to it.descending } + ("id" to false)
-            val values = mapOf({{#SortName}}"{{display}}" to after.{{display}}, {{/SortName}}"createdAt" to after.createdAt, "id" to after.id{{#Lookup}}, "sortOrder" to after.sortOrder{{/Lookup}})
-            val alternatives =
-                keys.indices.map { i ->
-                    val equal = keys.take(i).map { (property, _) -> "r.$property = :p_$property" }
-                    val (property, descending) = keys[i]
-                    (equal + "r.$property ${if (descending) "<" else ">"} :p_$property").joinToString(" and ", "(", ")")
-                }
-            conditions += alternatives.joinToString(" or ", "(", ")")
-            keys.forEach { (property, _) -> parameters["p_$property"] = values.getValue(property) }
+            // One sort key and then the id, both the same way: the position of an index on (tenant, key, id).
+            val (property, descending) = query.sort.first()
+            val compared = if (descending) "<" else ">"
+            conditions += "(r.$property $compared :p_key or (r.$property = :p_key and r.id $compared :p_id))"
+{{#Sorts}}
+            parameters["p_key"] = keyValue(property, after.key)
+{{/Sorts}}
+{{^Sorts}}
+            parameters["p_key"] = Instant.parse(after.key)
+{{/Sorts}}
+            parameters["p_id"] = after.id
         }
         return (if (conditions.isEmpty()) "" else " where " + conditions.joinToString(" and ")) to parameters
     }
+{{#Sorts}}
+
+    // The value of the sort of a position, as the property holds it.
+    private fun keyValue(
+        property: String,
+        text: String,
+    ): Any =
+        when (property) {
+{{KeyCases}}
+            else -> Instant.parse(text)
+        }
+{{/Sorts}}
+{{#ValueFilters}}
+
+    // One field of the list's filters: any of the values, and each bound that is set.
+    private fun <T : Any> filterBy(
+        property: String,
+        filter: ValueFilter<T>,
+        conditions: MutableList<String>,
+        parameters: MutableMap<String, Any>,
+    ) {
+        if (filter.anyOf.isNotEmpty()) {
+            conditions += "r.$property in :${property}Any"
+            parameters["${property}Any"] = filter.anyOf
+        }
+        listOf(">=" to filter.gte, ">" to filter.gt, "<=" to filter.lte, "<" to filter.lt).forEachIndexed { at, (compared, bound) ->
+            if (bound != null) {
+                conditions += "r.$property $compared :$property$at"
+                parameters["$property$at"] = bound
+            }
+        }
+    }
+{{/ValueFilters}}
 {{#References}}
 
 {{StoreReferences}}

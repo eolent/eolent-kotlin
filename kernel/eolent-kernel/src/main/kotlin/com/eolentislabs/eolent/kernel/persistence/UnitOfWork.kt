@@ -52,3 +52,21 @@ public interface UnitOfWorkBatch {
      */
     public fun <T> item(work: () -> T): T
 }
+
+/**
+ * A batch that sends no savepoint for its items: what a load of many rows writes when nothing goes wrong. The items and
+ * the units of work inside it cannot be undone alone, so any failure of one, caught or not, keeps nothing of the batch.
+ * The caller then writes the same rows again with [UnitOfWork.runBatch], which finds the row that fails; the work must
+ * therefore be repeatable, and what it did outside the database must be registered with [BatchRollback].
+ */
+public interface BatchesWithoutSavepoints {
+    /**
+     * Runs [work] in one transaction and commits it. When [work] fails, or a unit of work or item in it failed and [work]
+     * went on, everything is rolled back and this call fails. What the database checks only at the commit fails it there.
+     * [committing] is called just before the commit is sent: a failure without that call committed nothing.
+     */
+    public fun <T> runBatchWithoutSavepoints(
+        committing: () -> Unit,
+        work: (UnitOfWorkBatch) -> T,
+    ): T
+}

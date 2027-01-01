@@ -30,14 +30,30 @@ internal class DbSchema(
     val rowsWithoutPart = linkedMapOf<String, Long>()
 
     /** What the reader could not read (no right, a timeout). */
-    val notes = mutableListOf<String>()
+    val notes = mutableListOf<DbNote>()
 
     /** What the reader did not look at, because a table has too many rows to be read through. */
-    val unchecked = mutableListOf<String>()
+    val unchecked = mutableListOf<DbNote>()
+
+    /** The rows of a column that name no row of the table it is said to refer to. */
+    val missingTargets = linkedMapOf<MissingTarget, Long>()
 
     /** MySQL only: the name of the jar the driver was loaded from, without its folder. */
     var driver: String? = null
 }
+
+/** A sentence for the report about a table, or about none; it is not said when the table is left out. */
+internal data class DbNote(
+    val table: String?,
+    val text: String,
+)
+
+/** A column that is said to hold the key of [target] without a foreign key. */
+internal data class MissingTarget(
+    val table: String,
+    val column: String,
+    val target: String,
+)
 
 internal class DbTable(
     val name: String,
@@ -46,6 +62,9 @@ internal class DbTable(
     var rowsExact = false
     var bytes = 0L
     var comment: String? = null
+
+    /** PostgreSQL only: row-level security applies to the user that reads, so it may see only some of the rows. */
+    var rowSecurity = false
 
     /** Why the reader cannot import such a table at all (partitioned, foreign); null when it can. */
     var unsupported: String? = null
@@ -56,6 +75,10 @@ internal class DbTable(
     val primaryKey = mutableListOf<String>()
     val foreignKeys = mutableListOf<DbForeignKey>()
     val uniques = mutableListOf<DbUnique>()
+
+    /** The columns that lead an index of the whole table, the primary key's among them: no scan to sort or filter by them. */
+    val leadingColumns = mutableSetOf<String>()
+
     val checks = mutableListOf<DbCheck>()
     val triggers = mutableListOf<String>()
 
@@ -95,6 +118,9 @@ internal data class DbColumn(
     /** The database sets the value on every change (`ON UPDATE CURRENT_TIMESTAMP(6)`): it can be the version of a row. */
     var maintained = false
 
+    /** The database writes the column itself on every change, at any precision. */
+    var changesItself = false
+
     /** A date column that holds, or defaults to, a zero date such as `0000-00-00`. */
     var zeroDates = false
 
@@ -111,6 +137,8 @@ internal data class DbForeignKey(
     val schema: String,
     val table: String,
     val referencedColumns: List<String>,
+    /** The database holds every row to it (PostgreSQL: validated; MySQL: always, unless a session switched the check off). */
+    val enforced: Boolean = true,
 )
 
 internal data class DbUnique(

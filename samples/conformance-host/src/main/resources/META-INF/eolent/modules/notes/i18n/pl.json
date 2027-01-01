@@ -1,5 +1,7 @@
 {
   "Notes.Notes.CodeTaken.Title": "Kod notatki jest już używany",
   "Notes.Notes.CodeTaken.Detail": "Notatka z tym kodem istnieje w tym tenancie, usunięta lub nie.",
-  "Notes.Notes.Locked.Title": "Notatki z etykietą locked nie można zmienić ani usunąć"
+  "Notes.Notes.Locked.Title": "Notatki z etykietą locked nie można zmienić ani usunąć",
+  "Notes.Notes.ApproverIsCaller.Title": "Zatwierdzającym jest wywołujący",
+  "Notes.Notes.ApproverIsCaller.Detail": "Notatki nie może zatwierdzić osoba, która o to prosi."
 }

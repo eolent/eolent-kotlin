@@ -6,6 +6,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationException
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.json.JsonMapper
 import java.security.GeneralSecurityException
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
@@ -45,13 +46,18 @@ public class ListCursors(
         val expires: Long,
     )
 
-    /** The cursor of the page that starts after [position], for a request of [scope] in [tenant]. */
+    /**
+     * The cursor of the page that starts after [position], for a request of [scope] in [tenant].
+     *
+     * @throws ValidationException `400 Eolent.Validation` with an `Eolent.Validation.Invalid` item for `sort`: the values
+     *   of the position are too long for a cursor, so a list cannot be paged in this order past this record.
+     */
     public fun encode(
         position: List<String>,
         request: ListRequest,
         tenant: UUID?,
     ): String {
-        val payload = Payload(position, request.cursorScope, tenant?.toString(), (clock.instant() + lifetime).epochSecond)
+        val payload = Payload(position, digest(request), tenant?.toString(), (clock.instant() + lifetime).epochSecond)
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, secret, GCMParameterSpec(TAG_BITS, nonce)) }
         val json = mapper.createObjectNode()
@@ -61,7 +67,7 @@ public class ListCursors(
         json.put("e", payload.expires)
         val cursor = encoder.encodeToString(nonce + cipher.doFinal(mapper.writeValueAsBytes(json)))
         // Refused here rather than when it comes back: a page never hands out a cursor its next request would reject.
-        require(cursor.length <= MAX_LENGTH) { "The position is too long for a cursor; keep the sort values of a position short." }
+        if (cursor.length > MAX_LENGTH) throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("sort"))
         return cursor
     }
 
@@ -80,11 +86,15 @@ public class ListCursors(
         val valid =
             payload != null &&
                 payload.expires >= clock.instant().epochSecond &&
-                payload.scope == request.cursorScope &&
+                payload.scope == digest(request) &&
                 payload.tenant == tenant?.toString()
         if (!valid) throw ValidationException.of(PlatformErrors.Items.INVALID, ProblemLocation.Parameter("cursor"))
         return payload.position
     }
+
+    // The cursor holds a digest of the scope, not the scope: a long search or many filter values do not make it long.
+    private fun digest(request: ListRequest): String =
+        encoder.encodeToString(MessageDigest.getInstance("SHA-256").digest(request.cursorScope.toByteArray()))
 
     private fun read(cursor: String): Payload? =
         try {

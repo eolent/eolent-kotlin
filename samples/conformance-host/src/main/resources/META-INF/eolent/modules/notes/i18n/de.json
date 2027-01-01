@@ -1,5 +1,7 @@
 {
   "Notes.Notes.CodeTaken.Title": "Der Notizcode wird bereits verwendet",
   "Notes.Notes.CodeTaken.Detail": "Eine Notiz mit diesem Code existiert in diesem Mandanten, gelöscht oder nicht.",
-  "Notes.Notes.Locked.Title": "Eine Notiz mit dem Etikett locked kann weder geändert noch gelöscht werden"
+  "Notes.Notes.Locked.Title": "Eine Notiz mit dem Etikett locked kann weder geändert noch gelöscht werden",
+  "Notes.Notes.ApproverIsCaller.Title": "Der Genehmiger ist der Aufrufer",
+  "Notes.Notes.ApproverIsCaller.Detail": "Eine Notiz kann nicht von der Person genehmigt werden, die sie zur Genehmigung vorlegt."
 }

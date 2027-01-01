@@ -1,5 +1,7 @@
 {
   "Notes.Notes.CodeTaken.Title": "Kód poznámky sa už používa",
   "Notes.Notes.CodeTaken.Detail": "Poznámka s týmto kódom v tomto tenantovi existuje, zmazaná alebo nie.",
-  "Notes.Notes.Locked.Title": "Poznámku so štítkom locked nemožno zmeniť ani odstrániť"
+  "Notes.Notes.Locked.Title": "Poznámku so štítkom locked nemožno zmeniť ani odstrániť",
+  "Notes.Notes.ApproverIsCaller.Title": "Schvaľovateľom je volajúci",
+  "Notes.Notes.ApproverIsCaller.Detail": "Poznámku nemôže schváliť ten, kto o schválenie žiada."
 }

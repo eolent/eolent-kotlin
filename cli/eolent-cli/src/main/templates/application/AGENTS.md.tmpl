@@ -36,12 +36,13 @@ overwrites a file.
 
 ```bash
 java eolent/Eolent.java module add <Module> --entity <Entity> --field title:string:required:200 ...   # a module and its first entity (add_module)
-java eolent/Eolent.java entity add <Entity> --module <Module> --field ... [--delete] [--no-create] [--no-update] [--ui]   # (add_entity)
+java eolent/Eolent.java entity add <Entity> --module <Module> --field ... [--delete] [--no-create] [--no-update] [--number <Field>] [--ui]   # (add_entity; --number on the command line only)
 java eolent/Eolent.java entity add <Line> --module <Module> --lines-of <Record> [--total total=quantity*unitPrice] --field ...   # lines saved with their record (add_entity linesOf)
 java eolent/Eolent.java attachments add <Module> <Entity>   # files on its records, or entity add --attachments (add_attachments)
 java eolent/Eolent.java bulk add <Module> <Entity>          # delete, change and restore several records, or entity add --bulk (add_bulk)
 java eolent/Eolent.java history add <Module> <Entity>       # who changed a record and when, or entity add --history (add_history)
 java eolent/Eolent.java import add <Module> --entity <Entity>   # POST .../actions/import, or entity add --import (add_import)
+java eolent/Eolent.java db import --module <Module>   # screens over an existing database: https://github.com/eolent/eolent-kotlin/blob/main/docs/database-first.md
 java eolent/Eolent.java migrations add <Name>   # a migration for a change written by hand (add_migration)
 java eolent/Eolent.java web add                 # the web project in web/ (add_web_project); then cd web && npm install
 java eolent/Eolent.java web sync                # the web project's typed client, after every change of the API (sync_web_client)
@@ -182,6 +183,7 @@ Items marked (ZITADEL) or (reference setup) are specific to them; the others hol
 - Migrations are written, shown and committed by a person; nothing applies a migration in production that was not committed.
 - The seeds and the own key of application-dev.properties are for development only; a production profile refuses them.
 - Never change the hash in `eolent/Eolent.java` to make a download pass.
+- Data of the application this one replaces is loaded with `eolent load` (`eolent load add`, then `plan`, `run`, `check`, `close`), never with your own script. Never commit `load/load-key.env`, `load/users.csv`, `load/merge.csv` or `load/report/`; pass `--confirm` or `--confirm-changes` only with the consent of the owner of the data.
 
 ## Checks
 
