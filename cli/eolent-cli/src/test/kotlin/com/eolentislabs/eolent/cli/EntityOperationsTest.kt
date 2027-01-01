@@ -176,6 +176,14 @@ class EntityOperationsTest {
         assertTrue(files.none { it.contains("SoftDelet") || it.contains("is_deleted") })
     }
 
+    // Every file of the application, byte for byte, whatever its kind.
+    private fun everyFile(): Map<String, List<Byte>> =
+        app
+            .toFile()
+            .walkTopDown()
+            .filter { it.isFile }
+            .associate { it.relativeTo(app.toFile()).path to it.readBytes().toList() }
+
     private fun generated(vararg extra: String): Map<String, String> =
         app
             .toFile()
@@ -193,6 +201,21 @@ class EntityOperationsTest {
     @Test
     fun `entity soft-delete turns a hard delete into the one entity add writes, and a repeat changes nothing`() {
         converts("--field", "title:string:required:100", "--field", "body:text", "--delete", "--delete-permission", "Moderate")
+    }
+
+    @Test
+    fun `entity soft-delete of an entity that is soft already writes nothing and says so`() {
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Comment", "--field", "title:string:required:100", "--delete").first)
+        val before = everyFile()
+
+        repeat(2) {
+            val (code, report) = eolent("entity", "soft-delete", "Tracker", "Comment")
+
+            assertEquals(0, code, report.toString())
+            assertEquals(before, everyFile())
+            assertTrue(report["steps"].single()["detail"].asString().contains("Comment is soft already"), report.toString())
+            assertTrue(report["steps"].none { it["status"].asString() == "done" }, report.toString())
+        }
     }
 
     @Test

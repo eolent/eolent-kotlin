@@ -26,6 +26,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 **Fixed:**
 - An import added to an entity whose screens exist shows its button: `eolent import add` and `eolent web sync` run `eolent-web import` (`@eolent/web` `0.2.0-alpha.21` or later).
+- `eolent entity soft-delete` on an entity that is soft already (one added with `--delete`) writes nothing and says so. It added a migration of columns that the table had, and the application then stopped at its start.
 - **`eolent entity add` and `module add` refuse a path that another module of the application serves**, the installed add-ons included (an entity `User` beside the identity module, which owns `/api/v1/users`), before anything is written, and say which module serves it and to choose another name or plural. The command reads the modules' manifests from the sources and from the libraries of the host, which it lists with `./gradlew`; when that fails it says so and checks your own modules. `EOLENT_PATH_CHECK=sources` skips `./gradlew`.
 - The generated API test of an entity `--owned department` without a required field did not compile.
 - `eolent web add --auth own` says that the login, `POST /api/v1/login`, is the application's to write, and what it needs.
