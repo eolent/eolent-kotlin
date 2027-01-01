@@ -336,6 +336,8 @@ private fun error(node: JsonNode) =
         status = node.get("status").decimalValue().intValueExact(),
         description = node.textOrNull("description"),
         arguments = node.texts("arguments"),
+        warning = node.get("warning")?.booleanValue() ?: false,
+        permission = node.textOrNull("permission"),
     )
 
 private fun tenancy(text: String?): ManifestTenancy = if (text == "none") ManifestTenancy.NONE else ManifestTenancy.TENANT_SCOPED

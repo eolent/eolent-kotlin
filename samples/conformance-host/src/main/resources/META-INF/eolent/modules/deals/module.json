@@ -1,0 +1,149 @@
+{
+  "manifestVersion": "0.2",
+  "name": "deals",
+  "version": "0.2.0-alpha.20",
+  "displayName": "Deals",
+  "description": "The conformance sample's entity of the warnings category (hub spec/warnings.md): a deal with rules that a person may confirm.",
+  "permissions": [
+    {
+      "name": "Deals.Deals",
+      "displayName": "Deals"
+    },
+    {
+      "name": "Deals.Deals.Read",
+      "displayName": "Read deals",
+      "parent": "Deals.Deals"
+    },
+    {
+      "name": "Deals.Deals.Create",
+      "displayName": "Create deals",
+      "parent": "Deals.Deals"
+    },
+    {
+      "name": "Deals.Deals.Update",
+      "displayName": "Change deals",
+      "parent": "Deals.Deals"
+    },
+    {
+      "name": "Deals.Deals.Delete",
+      "displayName": "Delete deals",
+      "parent": "Deals.Deals"
+    },
+    {
+      "name": "Deals.Deals.Import",
+      "displayName": "Import deals",
+      "parent": "Deals.Deals"
+    },
+    {
+      "name": "Deals.Deals.ConfirmDuplicate",
+      "displayName": "Save a deal with a name that another deal has",
+      "parent": "Deals.Deals"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Deal",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "import": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "Deals.Deal.NameExists",
+      "status": 400,
+      "warning": true,
+      "permission": "Deals.Deals.ConfirmDuplicate",
+      "description": "Another deal has this name."
+    },
+    {
+      "code": "Deals.Deal.LargeAmount",
+      "status": 400,
+      "warning": true,
+      "description": "The amount is above 1000."
+    },
+    {
+      "code": "Deals.Deal.AlreadyWon",
+      "status": 400,
+      "warning": true,
+      "description": "The deal that is being deleted is won."
+    },
+    {
+      "code": "Deals.Deal.DiscountTooHigh",
+      "status": 400,
+      "description": "The discount is above 50."
+    }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": [
+      "i18n/en.json",
+      "i18n/cs.json",
+      "i18n/de.json",
+      "i18n/es.json",
+      "i18n/fr.json",
+      "i18n/it.json",
+      "i18n/ja.json",
+      "i18n/nl.json",
+      "i18n/pl.json",
+      "i18n/pt-BR.json",
+      "i18n/sk.json",
+      "i18n/zh-Hans.json"
+    ]
+  },
+  "operations": [
+    {
+      "operationId": "dealsDealsCreate",
+      "method": "POST",
+      "path": "/api/v1/deals",
+      "description": "Create a deal.",
+      "permission": "Deals.Deals.Create",
+      "tenancy": "tenantScoped",
+      "entity": "Deal"
+    },
+    {
+      "operationId": "dealsDealsImport",
+      "method": "POST",
+      "path": "/api/v1/deals/actions/import",
+      "description": "Check (dryRun) or create many records from rows, all of them or none. A row has the properties of the create request; a reference xId may be given as the text x. A wrong row is reported in errors, with 200.",
+      "permission": "Deals.Deals.Import",
+      "tenancy": "tenantScoped",
+      "entity": "Deal"
+    },
+    {
+      "operationId": "dealsDealsGet",
+      "method": "GET",
+      "path": "/api/v1/deals/{dealId}",
+      "description": "One deal.",
+      "permission": "Deals.Deals.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Deal"
+    },
+    {
+      "operationId": "dealsDealsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/deals/{dealId}",
+      "description": "Change a deal (JSON Merge Patch).",
+      "permission": "Deals.Deals.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Deal"
+    },
+    {
+      "operationId": "dealsDealsDelete",
+      "method": "DELETE",
+      "path": "/api/v1/deals/{dealId}",
+      "description": "Delete a deal.",
+      "permission": "Deals.Deals.Delete",
+      "tenancy": "tenantScoped",
+      "entity": "Deal"
+    }
+  ],
+  "agentTools": [
+    {
+      "operation": "dealsDealsCreate",
+      "risk": "medium",
+      "requiresApproval": true,
+      "description": "Create a deal. The answer may list warnings, each with a confirm key: show them to the user and, only if the user agrees, call again with the keys as Eolent-Confirm. Never confirm a warning without asking the user."
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.web.api
 
+import com.eolentislabs.eolent.kernel.errors.Confirmations
 import com.eolentislabs.eolent.kernel.errors.PlatformErrors
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationItem
@@ -113,7 +114,8 @@ public class IdempotencyFilter(
         // Read at most one byte more than the limit, so a larger body is refused without buffering it whole.
         val body = read ?: request.inputStream.readNBytes(MAX_BODY_BYTES + 1)
         if (read == null && body.size > MAX_BODY_BYTES) return tooLarge(request, response)
-        val hash = IdempotencyKeys.requestHash(request.method, request.requestURI, request.queryString, body)
+        val confirmations = request.getHeaders(Confirmations.HEADER)?.toList().orEmpty()
+        val hash = IdempotencyKeys.requestHash(request.method, request.requestURI, request.queryString, body, confirmations)
         val existing = store.find(subject, key)
         if (existing != null) return replay(store, request, response, subject, key, hash, existing)
         // A store without transactions sees the race at the claim: answered from the winner, like a lost commit.

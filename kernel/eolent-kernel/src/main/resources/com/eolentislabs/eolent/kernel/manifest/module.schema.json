@@ -313,6 +313,10 @@
     "error": {
       "type": "object",
       "required": ["code", "status"],
+      "allOf": [
+        { "if": { "required": ["warning"], "properties": { "warning": { "const": true } } }, "then": { "properties": { "status": { "const": 400 } } } },
+        { "if": { "required": ["permission"], "properties": { "permission": true } }, "then": { "required": ["warning"], "properties": { "warning": { "const": true } } } }
+      ],
       "additionalProperties": false,
       "properties": {
         "code": {
@@ -327,6 +331,16 @@
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
           "uniqueItems": true
+        },
+        "warning": {
+          "description": "The refusal is a warning that a person may confirm (spec/warnings.md, ADR 0052). The code is that of a validation item, so status is 400. Implementations that do not support it must refuse to load a manifest that sets it.",
+          "type": "boolean",
+          "default": false
+        },
+        "permission": {
+          "description": "Only with warning: the permission of scope tenant, declared by the module, that a caller needs to confirm it.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$"
         }
       }
     },

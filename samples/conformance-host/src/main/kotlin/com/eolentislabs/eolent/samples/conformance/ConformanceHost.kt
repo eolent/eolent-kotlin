@@ -128,6 +128,12 @@ object Seed {
             "EOLENT_TOKEN_BK_AUDITOR" to bulk("406"),
         )
 
+    /** The one of the category warnings (multi profile only): may change deals, not confirm the name of another deal. */
+    val WARNINGS =
+        linkedMapOf(
+            "EOLENT_TOKEN_WR_NOCONFIRM" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000501"), ALPHA.id),
+        )
+
     private fun bulk(suffix: String) = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000$suffix"), ALPHA.id)
 
     private fun history(suffix: String) = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000$suffix"), ALPHA.id)
@@ -157,7 +163,7 @@ object Seed {
             "EOLENT_TOKEN_DISABLED_MEMBER" to DISABLED_MEMBER,
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
-        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT + LINES + HISTORY + BULK
+        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT + LINES + HISTORY + BULK + WARNINGS
 }
 
 /**

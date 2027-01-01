@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "Transakcje",
+  "Deals.Deal.NameExists.Title": "Inna transakcja ma tę nazwę",
+  "Deals.Deal.NameExists.Detail": "Inna transakcja ma taką samą nazwę.",
+  "Deals.Deal.LargeAmount.Title": "Duża kwota",
+  "Deals.Deal.LargeAmount.Detail": "Kwota przekracza 1000.",
+  "Deals.Deal.AlreadyWon.Title": "Transakcja jest wygrana",
+  "Deals.Deal.AlreadyWon.Detail": "Usuwana jest wygrana transakcja.",
+  "Deals.Deal.DiscountTooHigh.Title": "Zbyt wysoki rabat",
+  "Deals.Deal.DiscountTooHigh.Detail": "Rabat przekracza 50."
+}
