@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 private fun putFields(
     definition: ObjectNode,
     fields: List<EntityField>,
+    key: String?,
 ) {
     val array = definition.putArray("fields")
     for (field in fields) {
@@ -24,6 +25,7 @@ private fun putFields(
                 .put("type", field.type.name.lowercase(Locale.ROOT))
                 .put("required", field.required)
         if (field.type == FieldType.STRING || field.type == FieldType.JSON) node.put("length", field.length)
+        putNumberFormat(node, field, key)
         if (field.long) node.put("long", true)
         if (field.numbered) node.put("readOnly", true)
         field.reference?.let { node.put("reference", it) }
@@ -33,6 +35,16 @@ private fun putFields(
         }
         field.default?.let { node.put("default", it) }
     }
+}
+
+// The places of an amount, so that the screens write 879.00, and no grouping for a number people use: 1238, not 1,238.
+private fun putNumberFormat(
+    node: ObjectNode,
+    field: EntityField,
+    key: String?,
+) {
+    if (field.type == FieldType.DECIMAL) node.put("scale", field.scale)
+    if ((field.type == FieldType.INT || field.type == FieldType.LONG) && field.name == key) node.put("grouping", false)
 }
 
 // The groups of the screens, in the order their first fields come in; titles that differ only in case are one group.
@@ -128,7 +140,7 @@ internal object EntityDefinitions {
         // The owner's property (--owned) is left out too: the definition's `owner` block below says it, and the screens take
         // it from there.
         val written = fields.filter { (!it.server || it.numbered) && !it.owner }
-        putFields(definition, written)
+        putFields(definition, written, code.key?.field?.name)
         putGroups(definition, written)
         code.owned?.let { putOwner(definition, it) }
         definition

@@ -5,6 +5,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added (screens say how a number is written):** the definition of a web project says the `scale` of a decimal field (879
+reads 879.00) and `"grouping": false` for an `int` or `long` key that people use as a number (1238, not 1,238); `eolent db
+import` also says `"menu": false` for the entity over a shared table whose rows are all records of the entities over its
+parts. A web project needs `@eolent/web` from `0.2.0-alpha.21`; an earlier one reads the definition as before.
+
 **Added (public pictures, hub ADR 0053):**
 - A JPEG or PNG among the files of a record can be published at an address that opens without sign-in: a copy without metadata, made by the JDK (no new library; the runtime needs `java.desktop`). An entity opts in with `publicImages` and the permission `.PublishImages` (`docs/files.md`). The files module has a new migration (`eolent_public_images`), two settings and the public operation `filesPublicImageGet`, which every application with files now serves (404 until something is published). After a restore of the database, withdraw again what was withdrawn since the backup.
 - **Changed:** `RecordFilesApi` and `FileItem` have the new members `publications` and `publicUrl`.

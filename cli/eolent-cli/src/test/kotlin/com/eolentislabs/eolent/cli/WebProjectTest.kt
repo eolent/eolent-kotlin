@@ -102,6 +102,14 @@ class WebProjectTest {
     }
 
     @Test
+    fun `the definition says the places of an amount`() {
+        assertEquals(0, eolent("module", "add", "Tracker", "--entity", "Project").first)
+        val (code, report) = eolent("entity", "add", "Cost", "--module", "Tracker", "--field", "amount:decimal:required:precision=10,3")
+        assertEquals(0, code, report.toString())
+        assertEquals(3, definition("Cost")["fields"][0]["scale"].asInt())
+    }
+
+    @Test
     fun `a field of values goes into the definition, and its labels into the module's catalogs`() {
         val (code, report) =
             eolent(
