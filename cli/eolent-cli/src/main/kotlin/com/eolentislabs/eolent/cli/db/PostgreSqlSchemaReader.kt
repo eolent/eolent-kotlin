@@ -19,14 +19,27 @@ internal class PostgreSqlSchemaReader(
         return exception == null
     }
 
+    override fun readOnly(work: () -> Unit) {
+        try {
+            begin()
+            work()
+        } finally {
+            connection.rollback()
+        }
+    }
+
+    private fun begin() {
+        execute("SET TRANSACTION READ ONLY")
+        execute("SET LOCAL statement_timeout = '30s'")
+        execute("SET LOCAL lock_timeout = '2s'")
+    }
+
     override fun read(): DbSchema {
         connection.autoCommit = false
         connection.transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ
         connection.isReadOnly = true
         try {
-            execute("SET TRANSACTION READ ONLY")
-            execute("SET LOCAL statement_timeout = '30s'")
-            execute("SET LOCAL lock_timeout = '2s'")
+            begin()
             // The driver gives the session this computer's time zone, and a default with a time in it would then read
             // differently from one computer to the next.
             execute("SET LOCAL TimeZone = 'UTC'")
@@ -62,6 +75,7 @@ internal class PostgreSqlSchemaReader(
             val table = DbTable(name)
             table.rows = maxOf(it.getDouble(ESTIMATE), -1.0).toLong()
             table.comment = it.getString(COMMENT)
+            table.rowSecurity = it.getBoolean(ROW_SECURITY)
             table.unsupported =
                 when (kind) {
                     "p" -> "a partitioned table"
@@ -73,7 +87,7 @@ internal class PostgreSqlSchemaReader(
         }
         result.tables.filter { it.unsupported == null }.forEach { table ->
             val sized = attempt { table.bytes = query("$SIZE $IN_SCHEMA AND c.relname = ?", schema, table.name) { it.getLong(1) }.single() }
-            if (!sized) result.notes += "${table.name}: its size could not be read"
+            if (!sized) result.notes += DbNote(table.name, "${table.name}: its size could not be read")
         }
         return tables
     }
@@ -124,17 +138,23 @@ internal class PostgreSqlSchemaReader(
             val target = row.getString(++index)
             val referenced = strings(row, ++index)
             val definition = row.getString(++index)
+            val validated = row.getBoolean(++index)
             when (type) {
                 "p" -> table.primaryKey += columns
-                "f" -> table.foreignKeys += DbForeignKey(name, columns, targetSchema, target, referenced)
+                "f" -> table.foreignKeys += DbForeignKey(name, columns, targetSchema, target, referenced, validated)
                 else -> table.checks += DbCheck(name, definition, columns)
             }
         }
         // Unique rules, constraints and plain unique indexes alike; an index over an expression or a part of the rows says
         // nothing about the column itself.
-        query("$INDEXES $IN_SCHEMA AND $UNIQUE ORDER BY c.relname, x.relname", schema) {
-            it.getString(1) to DbUnique(it.getString(2), strings(it, UNIQUE_COLUMNS), it.getBoolean(VALID))
-        }.forEach { (table, unique) -> tables[table]?.uniques?.add(unique) }
+        query("$INDEXES $IN_SCHEMA AND $WHOLE ORDER BY c.relname, x.relname", schema) {
+            val index = DbUnique(it.getString(2), strings(it, UNIQUE_COLUMNS), it.getBoolean(VALID))
+            Triple(it.getString(1), index, it.getBoolean(IS_UNIQUE) to it.getBoolean(IS_PRIMARY))
+        }.forEach { (name, index, kind) ->
+            val table = tables[name] ?: return@forEach
+            if (index.valid) index.columns.firstOrNull()?.let(table.leadingColumns::add)
+            if (kind.first && !kind.second) table.uniques.add(index)
+        }
     }
 
     private fun strings(
@@ -147,10 +167,11 @@ internal class PostgreSqlSchemaReader(
 
         const val TABLES =
             "SELECT c.relname, c.relkind::text, c.reltuples::float8, pg_catalog.obj_description(c.oid, 'pg_class'), " +
-                "c.relispartition FROM pg_catalog.pg_class c"
+                "c.relispartition, pg_catalog.row_security_active(c.oid) FROM pg_catalog.pg_class c"
         const val ESTIMATE = 3
         const val COMMENT = 4
         const val PARTITION = 5
+        const val ROW_SECURITY = 6
 
         const val SIZE = "SELECT pg_catalog.pg_total_relation_size(c.oid) FROM pg_catalog.pg_class c"
 
@@ -185,7 +206,7 @@ internal class PostgreSqlSchemaReader(
               ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.o),
               fn.nspname, f.relname,
               ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.o),
-              pg_catalog.pg_get_constraintdef(k.oid)
+              pg_catalog.pg_get_constraintdef(k.oid), k.convalidated
             FROM pg_catalog.pg_constraint k
             JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
             LEFT JOIN pg_catalog.pg_class f ON f.oid = k.confrelid
@@ -198,13 +219,19 @@ internal class PostgreSqlSchemaReader(
         val INDEXES =
             """
             SELECT c.relname, x.relname, i.indisvalid,
-              ARRAY(SELECT a.attname::text FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.n WHERE u.o <= i.indnkeyatts ORDER BY u.o)
+              ARRAY(SELECT a.attname::text FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS u(n, o) JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.n WHERE u.o <= i.indnkeyatts ORDER BY u.o),
+              i.indisunique, i.indisprimary
             FROM pg_catalog.pg_index i
             JOIN pg_catalog.pg_class c ON c.oid = i.indrelid
             JOIN pg_catalog.pg_class x ON x.oid = i.indexrelid
             """.trimIndent()
-        const val UNIQUE = "i.indisunique AND NOT i.indisprimary AND i.indpred IS NULL AND i.indexprs IS NULL"
+
+        // A hash, GIN, GiST or BRIN index gives a list no order; a unique index is always a B-tree.
+        const val WHOLE =
+            "i.indpred IS NULL AND i.indexprs IS NULL AND x.relam = (SELECT oid FROM pg_catalog.pg_am WHERE amname = 'btree')"
         const val VALID = 3
         const val UNIQUE_COLUMNS = 4
+        const val IS_UNIQUE = 5
+        const val IS_PRIMARY = 6
     }
 }

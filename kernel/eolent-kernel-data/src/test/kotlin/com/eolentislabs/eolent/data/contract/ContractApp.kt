@@ -37,6 +37,8 @@ import org.testcontainers.containers.JdbcDatabaseContainer
 import org.testcontainers.mysql.MySQLContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.nio.ByteBuffer
+import java.sql.Connection
+import java.sql.DriverManager
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -241,6 +243,10 @@ object ContractDatabase {
             }
         db.also { it.start() }
     }
+
+    /** A connection of the database's owner, who on MySQL alone may make a trigger. */
+    fun owner(): Connection =
+        DriverManager.getConnection(container.jdbcUrl, if (isMySql) "root" else container.username, container.password)
 
     fun register(registry: DynamicPropertyRegistry) {
         registry.add("spring.datasource.url") { container.jdbcUrl }

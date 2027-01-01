@@ -91,7 +91,7 @@ internal class ActionButton(
             steps = steps,
             error = screens?.second,
             next =
-                next + ui,
+                next + ui + tool?.next.orEmpty(),
         )
     }
 }
