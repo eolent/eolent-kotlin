@@ -522,7 +522,8 @@ internal class LoadChecker(
 
 // The key only orders the rows and finds the merged ones. The check reads the table, not the query of an entry (spec/load.md
 // section 12.2), and the key of such an entry may name columns that only its query has: without merged amounts to set apart
-// it is not read.
+// it is not read. A sum with merged rows still reads it: there a key that only the query has stops the check, which the
+// error names.
 private fun checkKey(
     entry: PlanEntry,
     setsApart: Boolean,

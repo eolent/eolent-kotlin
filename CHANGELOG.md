@@ -7,7 +7,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 **Fixed (loads of old data):** `load add` gives an entry a short `alias` when `<source>:<table>:` is longer than the 35
 characters `load plan` allows. A count check on an entry with a `query` no longer fails when the key of the entry names a
-column only its query has, and a check that the database refuses is named. `load check` says which written entities no check
+column only its query has (a sum check of such an entry with merged rows still needs the key in
+the table), and a check that the database refuses is named. `load check` says which written entities no check
 of the mapping compares.
 
 **Added (texts in several languages, hub ADR 0054):**
