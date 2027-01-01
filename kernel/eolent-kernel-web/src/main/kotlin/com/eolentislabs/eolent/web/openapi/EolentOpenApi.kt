@@ -55,6 +55,7 @@ import org.springframework.web.method.HandlerMethod
 public class EolentOperationCustomizer(
     private val registry: OperationRegistry,
 ) : OperationCustomizer {
+    @Suppress("CyclomaticComplexMethod") // One branch per thing an operation may declare.
     override fun customize(
         operation: Operation,
         handlerMethod: HandlerMethod,
