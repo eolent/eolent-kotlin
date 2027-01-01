@@ -6,10 +6,8 @@ description =
 dependencies {
     api(project(":modules:jobs:eolent-jobs"))
     api(project(":kernel:eolent-kernel-data"))
-    implementation("org.apache.kafka:kafka-clients") {
-        // Leaves the snappy codec out; a topic compressed with snappy then cannot be read.
-        // exclude(group = "org.xerial.snappy", module = "snappy-java")
-    }
+    // Its snappy codec stays, so a topic compressed with snappy can be read (hub ADR 0049).
+    implementation("org.apache.kafka:kafka-clients")
     implementation("io.micrometer:micrometer-core")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 }

@@ -37,6 +37,8 @@ class EolentMongoAutoConfigurationTest {
         "mongodb://db.example.com, false",
         "'mongodb://db.example.com/?tls=true&tlsInsecure=true', false",
         "mongodb://db.example.com/?tls=true, true",
+        // Not an option of the Java driver: the certificate is still checked.
+        "'mongodb://db.example.com/?tls=true&tlsAllowInvalidCertificates=true', true",
         "mongodb+srv://db.example.com, true",
         "mongodb+srv://db.example.com/?tls=false, false",
     )
