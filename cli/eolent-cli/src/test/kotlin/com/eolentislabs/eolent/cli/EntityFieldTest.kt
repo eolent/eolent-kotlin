@@ -177,6 +177,8 @@ class EntityFieldTest {
             "attributes:json:40001" to "the longest JSON field",
             "attributes:json:values=Open" to "for a string field",
             "attributes:json:ref=Thing" to "ref=Entity is for a guid field",
+            "attributes:json:required:sortable" to "not sorted by",
+            "attributes:json:required:filterable" to "not filtered by",
         )) {
             assertContains(EntityField.parse(text).second.orEmpty(), expected)
         }
