@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // The checks of a manifest, one function each.
+
 package com.eolentislabs.eolent.kernel.manifest
 
 import com.eolentislabs.eolent.kernel.access.BoundCreatePermissions
