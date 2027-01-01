@@ -61,7 +61,7 @@ class CliApp internal constructor(
         }
     }
 
-    // The commands that add something to a module: an action, a job, a client, the files of a record.
+    // The commands that add something: an action, a job, a client, the files of a record, the Kafka module.
     private fun integration(
         words: String,
         args: Args,
@@ -71,6 +71,7 @@ class CliApp internal constructor(
             "import add" -> ImportAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "action add" -> ActionAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             "job add" -> JobAdd(args, workingDirectory).run()
+            "add kafka" -> KafkaAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()
             "history add" -> HistoryAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             else -> AttachmentsAdd(args, workingDirectory).run()
@@ -279,7 +280,8 @@ class CliApp internal constructor(
     }
 
     companion object {
-        private val INTEGRATION_COMMANDS = setOf("action add", "job add", "client add", "attachments add", "history add", "import add")
+        private val INTEGRATION_COMMANDS =
+            setOf("action add", "job add", "client add", "attachments add", "history add", "import add", "add kafka")
 
         private const val USAGE_ERROR = "usage"
 
@@ -402,6 +404,10 @@ class CliApp internal constructor(
                          are as for entity add without secret, ref=, values=, default=, group= and server; the answer is the entity
                          (with its ETag) or a record of its own (--response RefreshResult).
 
+              add kafka
+                         Adds the optional Kafka module (spec/kafka.md) to the host, with the jobs module it needs: its
+                         dependency, a development broker in compose.yaml and eolent.kafka.* in the dev profile (the events
+                         of the application's modules go to the topic "events"). Reading a topic is configured by hand.
               job add <Name> --module <Module> [--tenancy perTenant|host|boundTenant] [--cron "<5 fields>"]
                          [--time-zone <IANA>] [--calendar <calendar>] [--no-run-permission] [--queue]
                          A background job (spec/jobs.md, docs/integrations.md): its class in the application layer, its
