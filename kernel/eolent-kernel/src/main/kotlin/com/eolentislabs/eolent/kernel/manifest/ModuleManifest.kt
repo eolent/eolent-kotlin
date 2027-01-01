@@ -170,6 +170,13 @@ public data class ManifestEntity(
     val import: Boolean = false,
     /** The text properties whose values are also kept in the other content languages (hub spec/content-languages.md). */
     val translatedProperties: List<String> = emptyList(),
+    /**
+     * The entity is the lines of this entity of the same module, as `Module.Entity` (hub spec/lines.md): written only
+     * through its parent, with a list and no other operation.
+     */
+    val linesOf: String? = null,
+    /** A person who may read a record sees its history, who changed it and when (hub spec/history.md). */
+    val history: Boolean = false,
 )
 
 /** The record access of an entity: whose rows a person sees, and the two tenant permissions that lift the rule. */

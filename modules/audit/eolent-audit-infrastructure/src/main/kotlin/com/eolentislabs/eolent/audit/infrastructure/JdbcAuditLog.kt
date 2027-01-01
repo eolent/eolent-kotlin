@@ -9,6 +9,10 @@ import com.eolentislabs.eolent.audit.application.AuditStore
 import com.eolentislabs.eolent.audit.domain.AuditRecord
 import com.eolentislabs.eolent.data.SqlVendor
 import com.eolentislabs.eolent.data.UniqueViolations
+import com.eolentislabs.eolent.kernel.audit.HistoryEntries
+import com.eolentislabs.eolent.kernel.audit.HistoryEntry
+import com.eolentislabs.eolent.kernel.audit.HistoryPosition
+import com.eolentislabs.eolent.kernel.audit.RecordHistoryReader
 import com.networknt.schema.Schema
 import com.networknt.schema.SchemaRegistry
 import com.networknt.schema.SpecificationVersion
@@ -25,7 +29,8 @@ public class JdbcAuditLog(
     private val jdbc: JdbcClient,
     private val vendor: SqlVendor,
 ) : AuditStore,
-    AuditLogReader {
+    AuditLogReader,
+    RecordHistoryReader {
     override fun append(record: AuditRecord) {
         val host = record.tenantId == null
         val table = if (host) HOST_TABLE else TABLE
@@ -44,6 +49,8 @@ public class JdbcAuditLog(
                     record.operation,
                     record.resourceType,
                     record.resourceId,
+                    record.parentType,
+                    record.parentId,
                     record.traceId,
                     record.json,
                 )
@@ -126,6 +133,35 @@ public class JdbcAuditLog(
             .single()
     }
 
+    // The entries of the record and of its lines (hub spec/history.md). Each half of the condition has its own index.
+    override fun read(
+        tenantId: UUID,
+        resourceType: String,
+        resourceId: String,
+        limit: Int,
+        after: HistoryPosition?,
+    ): HistoryEntries {
+        val (keyset, keyValues) = keyset(after?.let { AuditPosition(it.occurredAt, it.id) }, ascending = false)
+        val rows =
+            jdbc
+                .sql(
+                    "select id, occurred_at, entry from $TABLE where tenant_id = ? and outcome = 'succeeded' " +
+                        "and kind in ($HISTORY_KINDS) " +
+                        "and ((resource_type = ? and resource_id = ?) or (parent_type = ? and parent_id = ?))$keyset " +
+                        "order by occurred_at desc, id desc limit ?",
+                ).params(
+                    listOf(vendor.uuid(tenantId), resourceType, resourceId, resourceType, resourceId) + keyValues + (limit + 1),
+                ).query { rs, _ ->
+                    val position =
+                        HistoryPosition(
+                            checkNotNull(vendor.instant(rs, "occurred_at")),
+                            checkNotNull(vendor.uuid(rs, "id")),
+                        )
+                    HistoryEntry(position, rs.getString("entry"))
+                }.list()
+        return HistoryEntries(rows.take(limit), rows.size > limit)
+    }
+
     private fun conditions(
         tenantId: UUID,
         filter: AuditFilter,
@@ -164,10 +200,11 @@ public class JdbcAuditLog(
 
     private companion object {
         const val TABLE = "eolent_audit_entry"
+        const val HISTORY_KINDS = "'create', 'update', 'delete', 'restore', 'action'"
         const val HOST_TABLE = "eolent_audit_host_entry"
         const val IDS_TABLE = "eolent_audit_entry_id"
         const val COLUMNS =
-            "id, occurred_at, actor_type, actor_id, on_behalf_of_id, kind, outcome, operation, resource_type, resource_id, trace_id, entry"
+            "id, occurred_at, actor_type, actor_id, on_behalf_of_id, kind, outcome, operation, resource_type, resource_id, parent_type, parent_id, trace_id, entry"
         val FILTER_COLUMNS =
             mapOf(
                 "actor.id" to "actor_id",

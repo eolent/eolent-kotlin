@@ -6,6 +6,9 @@ import com.eolentislabs.eolent.web.api.Versions
 {{/EntityAnswer}}
 import com.eolentislabs.eolent.web.security.EolentOperation
 import {{Package}}.application.{{ActionClass}}
+{{#Lines}}
+import {{Package}}.application.{{Entity}}Lines
+{{/Lines}}
 import {{Package}}.application.{{Entity}}Store
 {{#Request}}
 import {{Package}}.application.{{RequestName}}
@@ -32,6 +35,9 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 class {{ActionClass}}Controller(
     private val action: {{ActionClass}},
+{{#Lines}}
+    private val lines: {{Entity}}Lines,
+{{/Lines}}
 ) {
     @PostMapping("/api/v1/{{path}}/{{{entity}}Id}/actions/{{route}}")
     @EolentOperation("{{operationId}}")
@@ -48,7 +54,12 @@ class {{ActionClass}}Controller(
 {{#EntityAnswer}}
         Versions.setETag(response, answer.version)
 {{/EntityAnswer}}
+{{#Lines}}
+        return answer{{Respond}}.document(lines.of(answer.id))
+{{/Lines}}
+{{^Lines}}
         return answer{{Respond}}
+{{/Lines}}
     }
 }
 

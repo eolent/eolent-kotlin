@@ -112,7 +112,9 @@
       "softDelete",
       "import",
       "moduleForbidden",
-      "contentLanguages"
+      "contentLanguages",
+      "lines",
+      "history"
     ],
     "culture": "cs",
     "tenancy": "multi"
@@ -301,6 +303,153 @@
       },
       "importer": {
         "tokenEnv": "EOLENT_TOKEN_IM_IMPORTER"
+      }
+    }
+  },
+  "lines": {
+    "collectionPath": "/api/v1/orders",
+    "record": {
+      "title": "conformance order"
+    },
+    "line": {
+      "quantity": 3,
+      "unitPrice": 19.99
+    },
+    "lineCollectionPath": "/api/v1/order-lines",
+    "parentProperty": "orderId",
+    "resourceType": "Sales.Order",
+    "lineResourceType": "Sales.OrderLine",
+    "requiredProperty": "title",
+    "recordChange": {
+      "note": "changed"
+    },
+    "textProperty": "description",
+    "change": {
+      "property": "quantity",
+      "value": 7
+    },
+    "computed": {
+      "record": "total",
+      "line": "amount"
+    },
+    "incompleteWithout": "quantity",
+    "serialProperty": "number",
+    "maxLines": 6,
+    "uniqueLineProperty": {
+      "name": "code"
+    },
+    "principals": {
+      "reader": {
+        "tokenEnv": "EOLENT_TOKEN_LN_READER"
+      },
+      "none": {
+        "tokenEnv": "EOLENT_TOKEN_LN_NONE"
+      }
+    },
+    "plain": {
+      "collectionPath": "/api/v1/quotes",
+      "record": {
+        "title": "conformance quote"
+      },
+      "line": {
+        "quantity": 3,
+        "unitPrice": 19.99
+      },
+      "lineCollectionPath": "/api/v1/quote-lines",
+      "parentProperty": "quoteId",
+      "resourceType": "Sales.Quote",
+      "lineResourceType": "Sales.QuoteLine"
+    },
+    "owned": {
+      "collectionPath": "/api/v1/visits",
+      "record": {
+        "title": "conformance visit"
+      },
+      "line": {
+        "quantity": 3,
+        "unitPrice": 19.99
+      },
+      "lineCollectionPath": "/api/v1/visit-lines",
+      "parentProperty": "visitId",
+      "resourceType": "Sales.Visit",
+      "lineResourceType": "Sales.VisitLine",
+      "principals": {
+        "owner": {
+          "tokenEnv": "EOLENT_TOKEN_LN_OWNER"
+        },
+        "other": {
+          "tokenEnv": "EOLENT_TOKEN_LN_OTHER"
+        },
+        "auditor": {
+          "tokenEnv": "EOLENT_TOKEN_LN_AUDITOR"
+        }
+      }
+    }
+  },
+  "history": {
+    "collectionPath": "/api/v1/orders",
+    "record": {
+      "title": "conformance history order"
+    },
+    "textProperty": "title",
+    "resourceType": "Sales.Order",
+    "sensitiveProperty": "accountNumber",
+    "actorName": "Alpha User",
+    "principals": {
+      "reader": {
+        "tokenEnv": "EOLENT_TOKEN_HS_READER"
+      },
+      "noHistory": {
+        "tokenEnv": "EOLENT_TOKEN_HS_NOHISTORY"
+      },
+      "noRead": {
+        "tokenEnv": "EOLENT_TOKEN_HS_NOREAD"
+      },
+      "noNames": {
+        "tokenEnv": "EOLENT_TOKEN_HS_NONAMES"
+      },
+      "noReference": {
+        "tokenEnv": "EOLENT_TOKEN_HS_NOREFERENCE"
+      }
+    },
+    "reference": {
+      "idProperty": "widgetId",
+      "collectionPath": "/api/v1/widgets",
+      "createBody": {
+        "name": "conformance history widget"
+      },
+      "nameProperty": "name"
+    },
+    "lines": {
+      "line": {
+        "quantity": 3,
+        "unitPrice": 19.99
+      },
+      "textProperty": "description",
+      "resourceType": "Sales.OrderLine"
+    },
+    "plain": {
+      "collectionPath": "/api/v1/quotes",
+      "record": {
+        "title": "conformance history quote"
+      },
+      "textProperty": "title",
+      "resourceType": "Sales.Quote"
+    },
+    "owned": {
+      "collectionPath": "/api/v1/visits",
+      "record": {
+        "title": "conformance history visit"
+      },
+      "textProperty": "title",
+      "resourceType": "Sales.Visit",
+      "principals": {
+        "owner": {
+          "tokenEnv": "EOLENT_TOKEN_HS_OWNER"
+        },
+        "other": {
+          "tokenEnv": "EOLENT_TOKEN_HS_OTHER"
+        }
       }
     }
   }

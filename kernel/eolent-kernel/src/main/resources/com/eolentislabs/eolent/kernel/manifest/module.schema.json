@@ -168,7 +168,11 @@
         },
         {
           "if": { "properties": { "linesOf": { "type": "string" } }, "required": ["linesOf"] },
-          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "recordAccess": false } }
+          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "history": { "const": false }, "recordAccess": false } }
+        },
+        {
+          "if": { "properties": { "history": { "const": true } }, "required": ["history"] },
+          "then": { "properties": { "auditing": { "const": true }, "tenancy": { "enum": ["tenantScoped", "boundTenant"] } } }
         }
       ],
       "additionalProperties": false,
@@ -190,6 +194,18 @@
           "type": "boolean",
           "default": false
         },
+        "translatedProperties": {
+          "description": "Text properties of the entity that may also hold a text in other languages of the tenant (spec/content-languages.md, ADR 0054). Not a secret, a sensitive or a key property; the module depends on localization (the schema cannot enforce it).",
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" }
+        },
+        "history": {
+          "description": "A person who may read a record sees its history: GET .../{id}/history (spec/history.md, ADR 0047). The entity is audited tenant data with a read by id, and the module must declare its ReadHistory permission; an implementation refuses a manifest without it (the schema cannot enforce it). Implementations that do not support it must refuse to load a manifest that sets it.",
+          "type": "boolean",
+          "default": false
+        },
         "linesOf": {
           "description": "The entity is the lines of this entity of the same module, written as the module's PascalCase name, a dot and the entity name. Its records are written only through the parent's create and update; it has a list and no other operation and no permissions of its own (spec/lines.md, ADR 0046). Implementations that do not support it must refuse to load a manifest that sets it.",
           "type": "string",
@@ -203,12 +219,6 @@
         },
         "sensitiveProperties": {
           "description": "Names of properties, as in the API representation, that hold sensitive values. The audit log records them as redacted and events do not carry them.",
-          "type": "array",
-          "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
-          "uniqueItems": true
-        },
-        "translatedProperties": {
-          "description": "Names of text properties whose values are also kept in the other content languages (spec/content-languages.md). The module depends on localization.",
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
           "uniqueItems": true

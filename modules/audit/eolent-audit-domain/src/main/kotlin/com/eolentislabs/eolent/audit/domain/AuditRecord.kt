@@ -20,6 +20,9 @@ public data class AuditRecord(
     val operation: String?,
     val resourceType: String?,
     val resourceId: String?,
+    /** The record a line belongs to (hub `spec/lines.md` section 8), null for every other entry. */
+    val parentType: String?,
+    val parentId: String?,
     val traceId: String,
     /** The entry, as JSON. */
     val json: String,
