@@ -1,20 +1,20 @@
 package com.eolentislabs.eolent.cli.db
 
+import com.eolentislabs.eolent.cli.FilePlan
 import com.eolentislabs.eolent.cli.ReportStep
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 
 /**
  * A second run of `--generate`: a file that is as it was written is replaced or removed, a new one is written, and a
- * person's file is left and named, with the difference to make by hand in `import/<Module>.patch`.
+ * person's file is left and named, with the difference to make by hand in `import/<Module>.patch`. Everything goes into
+ * [plan], which writes nothing when any part of the command is in conflict.
  */
 internal class Update(
     private val root: Path,
-    private val dryRun: Boolean,
     private val record: GeneratedRecord,
-    private val steps: MutableList<ReportStep>,
+    private val plan: FilePlan,
 ) {
     private val next = linkedMapOf<String, GeneratedFile>()
     private val patch = StringBuilder()
@@ -29,7 +29,7 @@ internal class Update(
             val text = rendered[path]
             if (text == null) gone(path) else file(path, text, old?.get(path))
         }
-        if (changes == 0) steps += ReportStep("edit", "the generated files", "skipped", "nothing that is generated changed")
+        if (changes == 0) plan.steps += ReportStep("edit", "the generated files", "skipped", "nothing that is generated changed")
         if (patch.isNotEmpty()) writePatch()
     }
 
@@ -46,7 +46,7 @@ internal class Update(
         detail: String,
     ) {
         changes++
-        steps += ReportStep("edit", path, status, detail)
+        plan.steps += ReportStep("edit", path, status, detail)
     }
 
     private fun current(path: String): String? = root.resolve(path).takeIf { it.exists() }?.readText()
@@ -61,19 +61,15 @@ internal class Update(
         text: String,
         detail: String,
     ) {
-        if (!dryRun) {
-            val file = root.resolve(path)
-            Files.createDirectories(file.parent)
-            Files.writeString(file, text)
-        }
-        step(path, if (dryRun) "planned" else "done", detail)
+        changes++
+        plan.change(path, text.toByteArray(), detail)
     }
 
     private fun gone(path: String) {
         val current = current(path) ?: return
         if (untouched(path, current)) {
-            if (!dryRun) Files.delete(root.resolve(path))
-            step(path, if (dryRun) "planned" else "done", "removed: it is no longer generated")
+            changes++
+            plan.remove(path, "removed: it is no longer generated")
         } else {
             val why = "it is no longer generated, and it was changed after it was: remove it, or what it says of what is gone"
             step(path, BY_HAND, why)

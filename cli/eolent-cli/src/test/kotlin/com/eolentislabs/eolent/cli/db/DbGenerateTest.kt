@@ -106,6 +106,36 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `a second run that is stopped by a conflict writes and deletes nothing`() {
+        answer()
+        switchWritingOn()
+        assertEquals(0, generate(), output)
+        val record = GeneratedRecord.parse(read("import/Shop.generated.json"), "record")
+        val mine = record.files.keys.single { it.endsWith("/Product.kt") && "-application" in it }
+        put(mine, "// kept by hand\n" + read(mine))
+        // Writing off takes files away, the column changes others, and the changed file gets a patch.
+        change { report ->
+            report.entities.single { it.name == "Product" }.writing = ReportWriting(false, "no", "no")
+            report.tables.single { it.table == "products" }.columns +=
+                ReportColumn(column = "note", databaseType = "text", nullable = true, use = "field", property = "note", type = "string")
+        }
+        val settings = read("settings.gradle.kts")
+        put("settings.gradle.kts", "// the anchor line is gone\n")
+        val before = texts()
+
+        assertTrue(generate() != 0, output)
+
+        assertTrue("nothing was written" in output, output)
+        assertEquals(before, texts(), output)
+
+        // With the line back the same run does all of it.
+        put("settings.gradle.kts", settings)
+        assertEquals(0, generate(), output)
+        assertTrue(app.resolve("import/Shop.patch").exists(), output)
+        assertTrue(record.files.keys.any { !app.resolve(it).exists() }, output)
+    }
+
+    @Test
     fun `a generated file that a person removed stays removed and gets no patch`() {
         answer()
         assertEquals(0, generate(), output)
