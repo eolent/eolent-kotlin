@@ -32,3 +32,25 @@ create table sales_line_number (
     tenant_id binary(16) not null,
     number varchar(30) null
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
+
+create table sales_deal (
+    id binary(16) not null primary key,
+    tenant_id binary(16) not null,
+    owner_user_id binary(16) null,
+    title varchar(100) not null
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
+
+create table sales_project (
+    id binary(16) not null primary key,
+    tenant_id binary(16) not null,
+    owner_user_id binary(16) null,
+    title varchar(100) not null,
+    version bigint not null
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;
+
+create table sales_project_note (
+    id binary(16) not null primary key,
+    tenant_id binary(16) not null,
+    project_id binary(16) not null,
+    constraint fk_sales_project_note foreign key (project_id) references sales_project (id)
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_bin;

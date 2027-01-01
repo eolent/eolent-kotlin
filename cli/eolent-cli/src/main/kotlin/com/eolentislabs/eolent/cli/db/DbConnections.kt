@@ -150,13 +150,16 @@ internal object DbConnections {
     }
 
     /**
-     * [message] without any value of the connection URL: the host, the user, the database, every parameter's value, and a
-     * password of any length. A value shorter than [SHORTEST_PART] is removed where it stands as a whole word, so that
-     * it does not take letters out of the other words.
+     * [message] without any value of the connection URL: the host, the user, every parameter's value, and a password of
+     * any length. With [keepDatabase], for a message in the command's own words, the name of the database stays unless it
+     * is also a password: it is no secret, and a message about a module of the same name says nothing without it. A value
+     * shorter than [SHORTEST_PART] is removed where it stands as a whole word, so that it does not take letters out of the
+     * other words.
      */
     fun scrub(
         message: String,
         url: String?,
+        keepDatabase: Boolean = false,
     ): String {
         val text = url.orEmpty()
         val values = mutableListOf<String>()
@@ -182,16 +185,36 @@ internal object DbConnections {
         val hosts = authority.substringAfterLast('@')
         add(hosts)
         hosts.split(',').forEach { add(it.substringBeforeLast(':')) }
-        add(rest.substringAfter('/', "").substringBefore('?'))
+        // What else the URL holds: a user or a host of the database's name is taken out all the same.
+        val others = mutableSetOf<String>()
+        if ('@' in authority) others += authority.substringBeforeLast('@').split(':')
+        others += hosts.split(',').flatMap { listOf(it, it.substringBeforeLast(':')) }
+        val databases = mutableSetOf(rest.substringAfter('/', "").substringBefore('?'))
+        add(databases.first())
         rest.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.forEach {
             val name = it.substringBefore('=').lowercase()
+            if (name in DATABASE_KEYS) databases += it.substringAfter('=', "") else others += it.substringAfter('=', "")
             add(it.substringAfter('=', it), secret = "password" in name || "pwd" in name)
         }
         // Whatever the form of the URL, and also when it is none: every piece between its separators.
         SEPARATORS.split(text).forEach { add(it.substringAfter('=').trim('"', '\'', ' ')) }
 
+        // A password that the pieces above do not show as one: in a string that is no URL, before another key without a
+        // separator, or in quotes.
+        PASSWORDS.flatMap { it.findAll(text) }.forEach { add(it.groupValues[1], secret = true) }
+
+        return removed(message, values, secrets, kept = if (keepDatabase) databases - others else emptySet())
+    }
+
+    private fun removed(
+        message: String,
+        values: List<String>,
+        secrets: Set<String>,
+        kept: Set<String>,
+    ): String {
+        val shown = kept.flatMap { listOfNotNull(it, decode(it)) }.map { it.lowercase() }.toSet()
         return values
-            .filterNot { it.lowercase() in NOT_SECRET }
+            .filterNot { it.lowercase() in NOT_SECRET || (it.lowercase() in shown && it !in secrets) }
             .distinct()
             .sortedByDescending { it.length }
             .fold(message) { result, value ->
@@ -206,8 +229,17 @@ internal object DbConnections {
     private const val SHORTEST_PART = 3
     private const val NOT_AFTER_WORD = "(?<![\\p{L}\\p{N}_])"
     private const val NOT_BEFORE_WORD = "(?![\\p{L}\\p{N}_])"
+    private val PASSWORDS =
+        listOf(
+            Regex("""(?:password|pwd|psw)\s*=\s*([^;&"'\s]+)""", RegexOption.IGNORE_CASE),
+            Regex("""(?:password|pwd|psw)\s*=\s*["']([^"';&]+)""", RegexOption.IGNORE_CASE),
+            // The password of the address of a URL, also of one that is none.
+            Regex("""//[^/:;\s@]*:([^/;\s]+)@"""),
+            Regex(""":([^:@/;\s]+)@"""),
+        )
     private val SEPARATORS = Regex("[;&,()/?@:]")
     private val NOT_SECRET = setOf("", "jdbc", "mysql", "postgresql")
+    private val DATABASE_KEYS = setOf("database", "databasename", "dbname")
 
     private fun decode(value: String): String? =
         try {

@@ -14,11 +14,16 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestReader
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
+import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
+import jakarta.persistence.ElementCollection
 import jakarta.persistence.Embedded
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.PrimaryKeyJoinColumn
+import jakarta.persistence.SecondaryTable
 import jakarta.persistence.Table
 import jakarta.persistence.Version
 import org.hibernate.annotations.Filter
@@ -31,6 +36,8 @@ import org.testcontainers.containers.JdbcDatabaseContainer
 import org.testcontainers.mysql.MySQLContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.nio.ByteBuffer
+import java.sql.Connection
+import java.sql.DriverManager
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -109,6 +116,19 @@ open class NoteDeletions(
 open class ContractCounter(
     @field:Id open var id: UUID = UUID(0, 0),
     @field:Column(nullable = false) open var hits: Int = 0,
+) : TenantScopedEntity()
+
+/** A tenant-scoped entity kept in more than its own table: a second table and the table of a collection. */
+@Entity
+@Table(name = "contract_card")
+@SecondaryTable(name = "contract_card_more", pkJoinColumns = [PrimaryKeyJoinColumn(name = "card_id")])
+open class ContractCard(
+    @field:Id open var id: UUID = UUID(0, 0),
+    @field:Column(table = "contract_card_more", nullable = false, length = 50) open var number: String = "",
+    @field:ElementCollection
+    @field:CollectionTable(name = "contract_card_tag", joinColumns = [JoinColumn(name = "card_id")])
+    @field:Column(name = "tag", nullable = false, length = 50)
+    open var tags: MutableList<String> = mutableListOf(),
 ) : TenantScopedEntity()
 
 /** A tenant-scoped entity, as a module declares one. */
@@ -207,6 +227,10 @@ object ContractDatabase {
             }
         db.also { it.start() }
     }
+
+    /** A connection of the database's owner, who on MySQL alone may make a trigger. */
+    fun owner(): Connection =
+        DriverManager.getConnection(container.jdbcUrl, if (isMySql) "root" else container.username, container.password)
 
     fun register(registry: DynamicPropertyRegistry) {
         registry.add("spring.datasource.url") { container.jdbcUrl }

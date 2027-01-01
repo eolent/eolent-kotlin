@@ -254,7 +254,7 @@
                 ]
               },
               "type": {
-                "description": "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
+                "description": "One of string, text, int, long, decimal, bool, date, datetime, guid, secret. A text is a long text: a textarea on the screens, no column of a list, left out of the items of a list by the API, never the name of a row and no key; it takes no values. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
                 "type": [
                   "string",
                   "null"
@@ -268,7 +268,7 @@
                 ]
               },
               "length": {
-                "description": "The longest text, for a string field (default 100).",
+                "description": "The longest text, for a string field (default 100) or a text field (default 20000, at most 40000).",
                 "type": [
                   "integer",
                   "null"
@@ -314,6 +314,27 @@
               },
               "server": {
                 "description": "True for a field that only the module writes (a status it sets, a reference the other side gave, the last error): it is in the answer and in no create or update request, validator, generated sample body or web form; with values and default a new row starts at the default. Not for a secret, a reference (ref) or the field that names a row; the --field form server.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "group": {
+                "description": "The title of a section of the form and of the record page that holds the field, such as Billing address: letters, digits and single spaces, starting with a letter. Fields with the same title are one section, after the fields without one; the server does not change. Not for a server field; the --field form group=Title.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sortable": {
+                "description": "True: the list can be sorted by the field, with an index. Required fields only; not a text or a secret; the --sortable option.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "filterable": {
+                "description": "True: the list can be filtered by the field, with an index. Not a text or a secret; a reference is filterable without it; the --filterable option.",
                 "type": [
                   "boolean",
                   "null"
@@ -654,7 +675,7 @@
                 ]
               },
               "type": {
-                "description": "One of string, int, long, decimal, bool, date, datetime, guid, secret. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
+                "description": "One of string, text, int, long, decimal, bool, date, datetime, guid, secret. A text is a long text: a textarea on the screens, no column of a list, left out of the items of a list by the API, never the name of a row and no key; it takes no values. A secret is a value of the record that is written and never read (hub spec/settings.md section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes no other field option but required, it is not for a lookup entity, and with ui the call is refused; the tool checks these and refuses the call before anything is written.",
                 "type": [
                   "string",
                   "null"
@@ -668,7 +689,7 @@
                 ]
               },
               "length": {
-                "description": "The longest text, for a string field (default 100).",
+                "description": "The longest text, for a string field (default 100) or a text field (default 20000, at most 40000).",
                 "type": [
                   "integer",
                   "null"
@@ -714,6 +735,27 @@
               },
               "server": {
                 "description": "True for a field that only the module writes (a status it sets, a reference the other side gave, the last error): it is in the answer and in no create or update request, validator, generated sample body or web form; with values and default a new row starts at the default. Not for a secret, a reference (ref) or the field that names a row; the --field form server.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "group": {
+                "description": "The title of a section of the form and of the record page that holds the field, such as Billing address: letters, digits and single spaces, starting with a letter. Fields with the same title are one section, after the fields without one; the server does not change. Not for a server field; the --field form group=Title.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sortable": {
+                "description": "True: the list can be sorted by the field, with an index. Required fields only; not a text or a secret; the --sortable option.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "filterable": {
+                "description": "True: the list can be filtered by the field, with an index. Not a text or a secret; a reference is filterable without it; the --filterable option.",
                 "type": [
                   "boolean",
                   "null"
@@ -962,6 +1004,129 @@
     }
   },
   {
+    "name": "import_database",
+    "description": "Reads the schema of an existing database without writing to it (eolent db import) and writes, as files under import/, the report, the adoption script and the rollback script of a module; with generate, writes the module from the report and asks nothing of the database. A repeat keeps the answers in the report and says what changed in the database; after generate, a file that a person changed is left as it is and its difference is written as a patch. The connection string is read from an environment variable of this server and is never an argument.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module\u0027s name, starting with a capital letter.",
+          "type": "string"
+        },
+        "provider": {
+          "description": "postgresql (default) or sqlserver.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "schema": {
+          "description": "The database schema to read (default: that of the report there is, else public or dbo).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "tables": {
+          "description": "The tables to import; omit for all of the schema.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default": null
+        },
+        "describe": {
+          "description": "A file with the names and texts to use, in the folder of the server.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "connection": {
+          "description": "The name of the environment variable that holds the connection string (default EOLENT_DB_CONNECTION).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "driver": {
+          "description": "With sqlserver: a built application that has the driver (Host.dll), in the folder of the server; omit to have it found.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "generate": {
+          "description": "Write the module from the report instead of reading the database.",
+          "type": "boolean",
+          "default": false
+        },
+        "prefix": {
+          "description": "With generate: the first part of the project names.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "external": {
+          "description": "With generate: the module takes Eolent from the package feed (default: true outside the Eolent repository).",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "host": {
+          "description": "With generate: the host project.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "ui": {
+          "description": "With generate: also the screens of the new entities.",
+          "type": "boolean",
+          "default": false
+        },
+        "web": {
+          "description": "With ui: the folder of the web project.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dryRun": {
+          "description": "List the steps without doing them.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "module"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    }
+  },
+  {
     "name": "list_modules",
     "description": "The modules of the application: folder, prefix, manifest name and version, entities and dependencies.",
     "inputSchema": {
@@ -1146,6 +1311,54 @@
       "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "show_adoption",
+    "description": "Shows the statements of the adoption script of an imported module, or of its rollback or maintenance window script, and the server and database they would run on (eolent db adopt without --apply). It runs none of them and no other tool does: a person runs eolent db adopt with --apply.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "description": "The module\u0027s name, starting with a capital letter.",
+          "type": "string"
+        },
+        "rollback": {
+          "description": "Show the script that takes away what the adoption added.",
+          "type": "boolean",
+          "default": false
+        },
+        "window": {
+          "description": "Show the steps that need a maintenance window.",
+          "type": "boolean",
+          "default": false
+        },
+        "connection": {
+          "description": "The name of the environment variable that holds the connection string (default EOLENT_DB_CONNECTION).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "driver": {
+          "description": "With SQL Server: a built application that has the driver (Host.dll), in the folder of the server; omit to have it found.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "module"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
       "readOnlyHint": true
     }
   },

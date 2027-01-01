@@ -106,6 +106,32 @@ class LoadContractTest : LoadHarness() {
         assertThat(stopped.counted("Sales.Invoice")).isEqualTo(INVOICES)
     }
 
+    // A connection that is gone, and a server that shuts down: neither says that it did not commit.
+    @ParameterizedTest
+    @ValueSource(strings = ["08006", "57P01"])
+    fun `a batch whose commit arrived before its answer was lost is not written again`(state: String) {
+        val whole = host()
+        val cut = host(extra = listOf(LosingCommits::class.java))
+        writeSample()
+        run(whole)
+        var creates = 0
+        // The commit of the second batch.
+        cut.switches.before = { _ -> if (++creates == 11) LostAnswer.armed.set(true) }
+        LostAnswer.lost.set(0)
+        LostAnswer.state = state
+
+        assertThatThrownBy { run(cut) }.isInstanceOf(LoadFailedException::class.java)
+
+        assertThat(LostAnswer.lost.get()).isEqualTo(1)
+        cut.switches.before = null
+        val result = run(cut)
+        assertThat(result.rejected).isEmpty()
+        assertThat(result.entries.first().created).isEqualTo(CUSTOMERS - 20)
+        assertThat(cut.state()).isEqualTo(whole.state())
+        assertThat(cut.counted("Sales.Customer")).isEqualTo(CUSTOMERS)
+        assertThat(cut.counted("Sales.Invoice")).isEqualTo(INVOICES)
+    }
+
     @Test
     fun `a cancelled run goes on and an emptied database gets the same ids`() {
         val host = host()
@@ -123,7 +149,7 @@ class LoadContractTest : LoadHarness() {
 
     @Test
     fun `a second run writes nothing and lists a changed row`() {
-        val host = host()
+        val host = host(properties = mapOf("sales.updates" to "false"))
         writeSample()
         run(host)
         val first = host.state()
@@ -199,6 +225,29 @@ class LoadContractTest : LoadHarness() {
             assertThat(written).doesNotContainIgnoringCase(secret)
         }
         assertThat(result.rejected.joinToString()).doesNotContain("oldshop")
+    }
+
+    @Test
+    fun `a row that the writer leaves out is listed, writes nothing and is asked again`() {
+        val host = host()
+        write("clients", clients())
+        val bills = bills(4)
+        bills.take(2).forEach {
+            it["net"] = 0
+            it["tax"] = "0"
+        }
+        write("bills", bills)
+
+        val first = run(host)
+        val second = run(host)
+
+        for (result in listOf(first, second)) {
+            assertThat(result.listed.map { "${it.legacyId} ${it.code}" }).containsExactly("oldshop:bills:1 Sales.Invoices.NothingToBill")
+            assertThat(result.rejected.map { it.code }).containsExactly("Sales.Invoices.Empty")
+            assertThat(result.entries[1].leftOut).isEqualTo(1)
+        }
+        assertThat(listOf(first.entries[1].created, second.entries[1].unchanged)).containsExactly(2, 2)
+        assertThat(host.count("sales_invoice")).isEqualTo(2)
     }
 
     @Test
@@ -287,5 +336,17 @@ class LoadContractTest : LoadHarness() {
         assertThatThrownBy {
             SpringApplicationBuilder(SalesApp::class.java, EolentLoadConfiguration::class.java).run(*settings.toTypedArray()).close()
         }.hasStackTraceContaining("A web application does not load old data")
+    }
+
+    @Test
+    fun `a host that runs its migrations separately does not start without the kernel's tables`() {
+        val separately = mapOf("eolent.data.migrate" to "false")
+
+        assertThatThrownBy { host(properties = separately) }
+            .hasStackTraceContaining("The table eolent_load_mark is missing")
+
+        val migrated = host()
+        migrated.close()
+        host(migrated.url, separately)
     }
 }

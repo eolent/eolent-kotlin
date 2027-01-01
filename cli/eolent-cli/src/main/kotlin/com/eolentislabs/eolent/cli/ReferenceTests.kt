@@ -153,6 +153,9 @@ internal object DefinitionReader {
                         reference = field["reference"]?.asString(),
                         values = field["values"]?.toList()?.map { it.asString() }.orEmpty(),
                         default = field["default"]?.asString(),
+                        // Read-only is the number of --number: no request holds it, and it names the row.
+                        server = field["readOnly"]?.asBoolean() == true,
+                        numbered = field["readOnly"]?.asBoolean() == true,
                     )
                 withPrecision(read, store)
             }

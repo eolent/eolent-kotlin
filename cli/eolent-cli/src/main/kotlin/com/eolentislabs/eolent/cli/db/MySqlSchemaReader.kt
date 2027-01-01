@@ -119,10 +119,12 @@ internal class MySqlSchemaReader(
                 comment = comment,
                 addedBy = AdoptionMarks.addedBy(name, comment),
             )
+        column.changesItself = "on update current_timestamp" in extra
         column.unsigned = "unsigned" in lower
         column.collation = collation
         column.maintained = (dataType == "timestamp" || dataType == "datetime") && MAINTAINED in extra
-        if (dataType == "enum") column.codes = enumValues(type)
+        // The values of an enum are of its type and not of the rows; those of a column that names a person are not listed either.
+        if (dataType == "enum" && !Sensitive.looksPersonalOrSecret(name)) column.codes = enumValues(type)
         return column
     }
 
@@ -138,6 +140,9 @@ internal class MySqlSchemaReader(
             if (names.size != columns.size) return@forEach
             if (index.second == "PRIMARY") table.primaryKey += names else table.uniques += DbUnique(index.second, names, valid = true)
         }
+        // The columns a list can be sorted or filtered by without reading the whole table: each one that leads an index.
+        query(LEADING_COLUMNS, schema) { it.getString(1) to it.getString(2) }
+            .forEach { (table, column) -> tables[table]?.leadingColumns?.add(column) }
 
         val links = linkedMapOf<Pair<String, String>, MutableList<List<String>>>()
         query(FOREIGN_KEYS, schema) { row ->
@@ -185,8 +190,11 @@ internal class MySqlSchemaReader(
             }
         if (!mayRead) {
             result.notes +=
-                "triggers may be missing from this report: MySQL shows them only to a user with the TRIGGER privilege. " +
-                "Check them with SHOW TRIGGERS as the owner of the database."
+                DbNote(
+                    null,
+                    "triggers may be missing from this report: MySQL shows them only to a user with the TRIGGER privilege. " +
+                        "Check them with SHOW TRIGGERS as the owner of the database.",
+                )
         }
     }
 
@@ -200,14 +208,16 @@ internal class MySqlSchemaReader(
             val open = table.columns.filter { question(it) != null && !it.zeroDates }
             if (tooLarge(table)) {
                 if (open.isNotEmpty()) {
+                    val asked = open.joinToString(", ") { "${question(it)} in ${it.name}" }
                     result.unchecked +=
-                        "${table.name}: too many rows to read through, so it was not checked for " +
-                        open.joinToString(", ") { "${question(it)} in ${it.name}" }
+                        DbNote(table.name, "${table.name}: too many rows to read through, so it was not checked for $asked")
                 }
                 return@forEach
             }
             open.forEach { column ->
-                if (!attempt { check(table.name, column) }) result.notes += "${table.name}.${column.name}: its values could not be checked"
+                if (!attempt { check(table.name, column) }) {
+                    result.notes += DbNote(table.name, "${table.name}.${column.name}: its values could not be checked")
+                }
             }
         }
     }
@@ -254,6 +264,11 @@ internal class MySqlSchemaReader(
             "SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.STATISTICS " +
                 "WHERE TABLE_SCHEMA = ? AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX"
         const val COLUMN = 3
+
+        // A full-text or spatial index serves neither an order nor an equality.
+        const val LEADING_COLUMNS =
+            "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.STATISTICS " +
+                "WHERE TABLE_SCHEMA = ? AND SEQ_IN_INDEX = 1 AND COLUMN_NAME IS NOT NULL AND INDEX_TYPE = 'BTREE'"
 
         const val FOREIGN_KEYS =
             "SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_SCHEMA, REFERENCED_TABLE_NAME, " +

@@ -98,13 +98,13 @@ jobs:
     # afterwards (no command line may be left), and on Linux eolent migrations apply, whose ./gradlew runs on JDK 25 too.
     runs-on: ${{ matrix.os }}
     # The macOS runner is often cancelled by the hosted pool (about half of the recent runs), which says nothing about the
-    # launcher: the leg still runs and shows its result, but it does not decide whether the commit is green. Linux and
-    # Windows do.
+    # launcher, and a pull request should not wait for it: the macOS leg runs on pushes to main only. There it shows its
+    # result but does not decide whether the commit is green. Linux and Windows do, on pull requests too.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     defaults:
       run:
         shell: bash
@@ -284,6 +284,14 @@ jobs:
             --field projectId:guid:ref=Project --field ticketId:guid:required:ref=Ticket --delete --delete-permission Moderate --no-update
           java eolent/Eolent.java entity add Account --module Tracker --no-create --delete
           java eolent/Eolent.java entity add Note --module Tracker --field title:string:required:100 --delete --hard-delete
+          # Long text and a group of fields, and a delete turned soft on an entity whose lists have an item of their own.
+          java eolent/Eolent.java entity add Story --module Tracker --plural Stories --field title:string:required --field text:text \
+            --field 'street:string:group=Billing address' --delete --hard-delete
+          java eolent/Eolent.java entity soft-delete Tracker Story
+          # The import of an entity whose lists have an item of their own: written with the entity, and added to one that exists.
+          java eolent/Eolent.java entity add Article --module Tracker --field title:string:required --field text:text \
+            --field 'street:string:group=Billing address' --delete --import
+          java eolent/Eolent.java import add Tracker --entity Story
           java eolent/Eolent.java module add Vault --entity Source --field name:string:required --field password:secret:required
       - name: eolent job add and client add, per tenant and host, with and without a schedule and a credential (key, bearer, basic; their tests run in the build below)
         working-directory: ${{ runner.temp }}/Tickets

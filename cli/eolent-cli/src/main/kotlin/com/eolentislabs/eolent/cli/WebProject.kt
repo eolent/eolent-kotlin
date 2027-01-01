@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.cli
 
+import com.eolentislabs.eolent.cli.db.Naming
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.JsonNodeFactory
@@ -9,6 +10,55 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+private fun putFields(
+    definition: ObjectNode,
+    fields: List<EntityField>,
+) {
+    val array = definition.putArray("fields")
+    for (field in fields) {
+        val node =
+            array
+                .addObject()
+                .put("name", field.name)
+                .put("type", field.type.name.lowercase(Locale.ROOT))
+                .put("required", field.required)
+        if (field.type == FieldType.STRING) node.put("length", field.length)
+        if (field.long) node.put("long", true)
+        if (field.numbered) node.put("readOnly", true)
+        field.reference?.let { node.put("reference", it) }
+        if (field.values.isNotEmpty()) {
+            val values = node.putArray("values")
+            field.values.forEach { values.add(it) }
+        }
+        field.default?.let { node.put("default", it) }
+    }
+}
+
+// The groups of the screens, in the order their first fields come in; titles that differ only in case are one group.
+private fun putGroups(
+    definition: ObjectNode,
+    fields: List<EntityField>,
+) {
+    val groups = fields.filter { it.group != null }.groupBy { groupName(it.group!!).lowercase(Locale.ROOT) }
+    if (groups.isEmpty()) return
+    val array = definition.putArray("groups")
+    for (members in groups.values) {
+        val title = members.first().group!!
+        val group = array.addObject().put("name", groupName(title))
+        group.putObject("title").put("en", title)
+        val names = group.putArray("fields")
+        members.forEach { names.add(it.name) }
+    }
+}
+
+// The screens then offer Undo, the Deleted view, Restore and Purge instead of saying that the record is gone for good.
+private fun putSoftDelete(
+    definition: ObjectNode,
+    operations: EntityOperations,
+) {
+    if (operations.softDelete) definition.put("softDelete", true)
+}
 
 /**
  * The entity definition of an entity (definition.schema.json of `@eolent/web`): what the web project's screens need to
@@ -73,32 +123,23 @@ internal object EntityDefinitions {
                 .put("idParam", code.route.idParam)
                 .put("operationPrefix", EntityNames.camel(module.kebab) + plural)
         code.name.declareIn(definition)
-        val array = definition.putArray("fields")
         // A server field is left out: the definition (version 2) has no read-only field yet, and the screens would put it
         // into the create and edit forms. The API still answers it.
-        // The owner's property (--owned) is left out too: the definition's `owner` block below says it, and the screens take it from there.
-        for (field in fields.filter { !it.server && !it.owner }) {
-            val node =
-                array
-                    .addObject()
-                    .put("name", field.name)
-                    .put("type", field.type.name.lowercase(Locale.ROOT))
-                    .put("required", field.required)
-            if (field.type == FieldType.STRING) node.put("length", field.length)
-            field.reference?.let { node.put("reference", it) }
-            if (field.values.isNotEmpty()) {
-                val values = node.putArray("values")
-                field.values.forEach { values.add(it) }
-            }
-            field.default?.let { node.put("default", it) }
-        }
+        // The owner's property (--owned) is left out too: the definition's `owner` block below says it, and the screens take
+        // it from there.
+        val written = fields.filter { (!it.server || it.numbered) && !it.owner }
+        putFields(definition, written)
+        putGroups(definition, written)
         code.owned?.let { putOwner(definition, it) }
         definition
             .put("create", operations.create)
             .put("update", operations.update)
             .put("delete", operations.delete)
             .put("deletePermission", operations.deletePermission)
+        putSoftDelete(definition, operations)
         definition.set("references", references)
+        // The list takes `q`: its screen has a search box, and a picker reads the pages of a search.
+        definition.put("search", true)
         return definition to null
     }
 
@@ -152,7 +193,7 @@ internal object EntityDefinitions {
             ?.get("permission")
             ?.asString()
             ?.split('.')
-            ?.getOrNull(1) ?: "${target}s"
+            ?.getOrNull(1) ?: Naming.plural(target)
 
     private fun missing(
         module: ModuleNames,
@@ -169,7 +210,7 @@ internal object EntityDefinitions {
     // other.
     private fun displayOf(definition: JsonNode): String {
         definition["display"]?.let { return it.asString() }
-        val strings = definition["fields"].filter { it["type"].asString() == "string" }
+        val strings = definition["fields"].filter { it["type"].asString() == "string" && it["long"]?.asBoolean() != true }
         val texts = strings.filter { it["values"] == null }.ifEmpty { strings }
         return (texts.firstOrNull { it["required"].asBoolean() } ?: texts.first())["name"].asString()
     }
@@ -191,6 +232,12 @@ internal fun interface ToolRunner {
         command: List<String>,
         folder: Path,
     ): ToolResult
+
+    /** A program that takes as long as it takes, such as a load: it is not stopped after a time. */
+    fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = run(command, folder)
 }
 
 internal object ProcessRunner : ToolRunner {
@@ -202,6 +249,17 @@ internal object ProcessRunner : ToolRunner {
     override fun run(
         command: List<String>,
         folder: Path,
+    ): ToolResult = start(command, folder, TIMEOUT_MINUTES)
+
+    override fun unlimited(
+        command: List<String>,
+        folder: Path,
+    ): ToolResult = start(command, folder, Long.MAX_VALUE)
+
+    private fun start(
+        command: List<String>,
+        folder: Path,
+        minutes: Long,
     ): ToolResult {
         val process =
             runCatching {
@@ -224,7 +282,7 @@ internal object ProcessRunner : ToolRunner {
                 Thread.ofVirtual().start { stdout.append(process.inputStream.bufferedReader().readText()) },
                 Thread.ofVirtual().start { stderr.append(process.errorStream.bufferedReader().readText()) },
             )
-        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+        if (!process.waitFor(minutes, TimeUnit.MINUTES)) {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
             readers.forEach { it.join(Duration.ofSeconds(READER_SECONDS)) }
@@ -245,6 +303,9 @@ internal class WebTool(
     private val runner: ToolRunner,
     private val environment: Map<String, String> = System.getenv(),
 ) {
+    /** The check of a new entity's path against the modules of the application at [root] ([ServedPaths]). */
+    fun servedPaths(root: Path): ServedPaths = ServedPaths(root, runner, environment)
+
     private val windows = System.getProperty("os.name").lowercase(Locale.ROOT).startsWith("windows")
 
     /** The version of the @eolent packages (eolent-react) a web project of this release uses. */
@@ -284,6 +345,35 @@ internal class WebTool(
             "later, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
     }
 
+    /**
+     * Why the screens of [fields] cannot be written with this release's @eolent/web: an older one knows no long text and no
+     * groups, would give the list a column of the whole text and put the fields of a group among the others. Null when it can.
+     */
+    fun fieldsProblem(
+        fields: List<EntityField>,
+        version: String? = CliApp.buildVersions["eolentWeb"],
+    ): String? {
+        val long = fields.firstOrNull { it.long }
+        val what =
+            when {
+                long != null -> "${long.name} is a long text, and the screens of @eolent/web $version would give the list a column of it"
+                fields.any { it.numbered } -> "--number is shown read-only, which the screens of @eolent/web $version do not do"
+                fields.any { it.group != null } -> "group= puts fields into sections of the form, which @eolent/web $version does not do"
+                else -> return null
+            }
+        if (canUse(FIRST_LONG_TEXT_WEB, version)) return null
+        return "$what: the screens need $FIRST_LONG_TEXT_WEB or later. Leave out --ui, use the eolent of a later release, or set " +
+            "EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
+    }
+
+    /** Whether the @eolent/web this release runs has `soft-delete`, which brings written screens to the soft delete. */
+    fun canConvertScreens(version: String? = CliApp.buildVersions["eolentWeb"]): Boolean = canUse(FIRST_SOFT_DELETE_SCREENS_WEB, version)
+
+    private fun canUse(
+        first: String,
+        version: String?,
+    ): Boolean = !environment["EOLENT_WEB_PACKAGE"].isNullOrBlank() || version == null || !isOlder(version, first)
+
     /** Null when Node.js is there and new enough, else what to do about it. */
     fun nodeProblem(folder: Path): String? {
         val result = runner.run(listOf(if (windows) "node.exe" else "node", "--version"), folder)
@@ -307,6 +397,9 @@ internal class WebTool(
         }
     }
 
+    /** The next steps of the commands run that only the tool knows: the words it could not translate. */
+    val next = mutableListOf<String>()
+
     /** Runs `eolent-web <command>` with --json: a `run` step for it, then the steps it reports, and its error. */
     fun run(
         command: String,
@@ -321,6 +414,14 @@ internal class WebTool(
                 val detail = it["detail"]?.takeIf { d -> d.isString }?.asString()
                 ReportStep(it["action"].asString(), it["target"].asString(), it["status"].asString(), detail)
             }
+        // The other next steps of the tool this command says itself.
+        next +=
+            report
+                ?.get("next")
+                ?.values()
+                .orEmpty()
+                .filter { it.isString && "toTranslate" in it.asString() }
+                .map { it.asString() }
         val error =
             when {
                 report == null -> "eolent-web $command did not answer (exit code ${result.exitCode}): ${tail(result.stderr)}"
@@ -401,6 +502,17 @@ internal class WebCommand(
         val arguments =
             listOf("--web", WEB, "--name", app.name, "--eolent-version", tool.kitVersion, "--api-url", API_URL, "--auth", auth)
         val (steps, error) = tool.run("add", arguments, app.root)
+        // With the application's own tokens the login is the application's own; the identity module already answers me/access.
+        val login =
+            listOf(
+                "write the login, POST /api/v1/login, in your application: your accounts and passwords, so it is yours to write. " +
+                    "$WEB/README.md says what the form sends and expects. It answers a token of OwnTokenIssuer with the account's " +
+                    "e-mail, and says it is verified only when it is: an invited person is bound by that address. " +
+                    "The token's subject is the account's id, never one given to another account; " +
+                    "with tenancy multi it carries tenant_id (without it a token is a host operator's). " +
+                    "Do not set eolent.identity.sign-in.principal-id-issuers. " +
+                    "How: https://github.com/eolent/eolent-kotlin/blob/main/docs/own-sign-in.md",
+            ).takeIf { auth == "own" }.orEmpty()
         val next =
             listOf(
                 "cd $WEB && npm install",
@@ -421,7 +533,7 @@ internal class WebCommand(
                         "deploy/.env: COMPOSE_PROFILES=web, WEB_CLIENT_ID and WEB_SCOPE    (Caddy serves the web project, see DEPLOYMENT.md)"
                     }
                 },
-            )
+            ) + login
         return Report("web add", ok = error == null, dryRun = false, steps = steps, error = error, next = next.takeIf { error == null })
     }
 
@@ -476,6 +588,12 @@ internal const val FIRST_PROXY_WEB: String = "0.2.0-alpha.7"
 
 /** The first @eolent/web with `collection-action`, the button of an action on the whole collection. */
 internal const val FIRST_COLLECTION_ACTION_WEB: String = "0.2.0-alpha.14"
+
+/** The first @eolent/web that keeps a long text out of the list, shows the groups of a definition and a read-only field. */
+internal const val FIRST_LONG_TEXT_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web with `soft-delete`. */
+internal const val FIRST_SOFT_DELETE_SCREENS_WEB: String = "0.2.0-alpha.21"
 
 private val PRERELEASES = listOf("alpha", "beta", "rc")
 
