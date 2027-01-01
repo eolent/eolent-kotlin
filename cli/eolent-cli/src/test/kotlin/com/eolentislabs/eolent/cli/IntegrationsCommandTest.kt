@@ -72,6 +72,25 @@ class IntegrationsCommandTest {
     private fun manifest(): JsonNode = mapper.readTree(app.resolve(manifestPath).readText())
 
     @Test
+    fun `add kafka puts the module, a development broker and its dev settings into the application, once`() {
+        val (code, report) = eolent(app, "add", "kafka")
+
+        assertEquals(0, code, report.toString())
+        assertTrue("implementation(libs.eolent.kafka)" in app.resolve("build.gradle.kts").readText())
+        assertTrue("eolent-kafka = { module = " in app.resolve("gradle/libs.versions.toml").readText())
+        assertTrue("image: apache/kafka:4.1.1" in app.resolve("compose.yaml").readText())
+        val properties = app.resolve("src/main/resources/application-dev.properties").readText()
+        assertTrue("eolent.kafka.security-protocol=PLAINTEXT\n" in properties)
+        assertTrue("eolent.kafka.topic-out=events\neolent.kafka.event-types=rates.*\n" in properties)
+
+        val (again, second) = eolent(app, "add", "kafka")
+
+        assertEquals(0, again, second.toString())
+        assertEquals(setOf("skipped"), statuses(second))
+        assertEquals(properties, app.resolve("src/main/resources/application-dev.properties").readText())
+    }
+
+    @Test
     fun `job add writes the class, its registration, its manifest entry with a run permission, and a test`() {
         val (code, report) =
             eolent(
