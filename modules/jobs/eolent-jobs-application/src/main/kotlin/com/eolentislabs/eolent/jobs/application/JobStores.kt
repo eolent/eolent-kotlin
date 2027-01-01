@@ -69,6 +69,30 @@ public interface JobsStore : JobRunStore {
      */
     public fun insertInTransaction(run: JobRunRecord)
 
+    /**
+     * Inserts an entry of a queued job in the active transaction of a unit of work; no lock, entries do not overlap-block.
+     */
+    public fun addEntry(run: JobRunRecord)
+
+    /**
+     * Puts the failed entry [id] of [tenantKey] back in the queue with a new set of attempts, in the active transaction;
+     * false when there is no such failed entry.
+     */
+    public fun requeue(
+        id: UUID,
+        tenantKey: UUID,
+        now: Instant,
+    ): Boolean
+
+    /** The same for at most [batch] entries of [job] that had failed by [failedBy]; returns how many. */
+    public fun requeueFailed(
+        job: String,
+        tenantKey: UUID,
+        failedBy: Instant,
+        now: Instant,
+        batch: Int,
+    ): Int
+
     /** Whether a run with this key exists. */
     public fun exists(
         job: String,

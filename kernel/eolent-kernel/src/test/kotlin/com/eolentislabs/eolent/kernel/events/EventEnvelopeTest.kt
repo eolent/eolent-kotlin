@@ -103,4 +103,14 @@ class EventEnvelopeTest {
         assertFalse(TraceContext.isValidTraceparent("ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"))
         assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", TraceContext("cc-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-x").traceId)
     }
+
+    @Test
+    fun `an outside source may be anything but the application's own, however it is written`() {
+        val own = EventEnvelope.fromJson(example)
+        assertEquals("", own.copy(source = "urn:partner:shop").module)
+        for (source in listOf("urn:eolent:other", "URN:EOLENT:module:x", "urn:eolent%3Amodule:x", "urn%3aeolent:module:x", "")) {
+            assertFailsWith<IllegalArgumentException>(source) { own.copy(source = source) }
+        }
+        assertTrue(EventEnvelope.isReservedSource("%75rn:Eolent%3Amodule:identity"))
+    }
 }

@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "La tarea ya se está ejecutando",
-  "Jobs.Runs.AlreadyRunning.Detail": "La tarea {job} tiene una ejecución en curso. Espere a que termine y vuelva a iniciarla."
+  "Jobs.Runs.AlreadyRunning.Detail": "La tarea {job} tiene una ejecución en curso. Espere a que termine y vuelva a iniciarla.",
+  "Jobs.Runs.QueuedJob.Title": "La tarea trabaja con una cola",
+  "Jobs.Runs.QueuedJob.Detail": "La tarea {job} procesa su cola y no se puede iniciar manualmente.",
+  "Jobs.Runs.NotFailed.Title": "La entrada no ha fallado",
+  "Jobs.Runs.NotFailed.Detail": "Solo se puede volver a ejecutar una entrada que ha fallado."
 }

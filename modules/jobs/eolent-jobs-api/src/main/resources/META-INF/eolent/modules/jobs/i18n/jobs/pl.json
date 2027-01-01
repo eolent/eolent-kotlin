@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "Zadanie jest już uruchomione",
-  "Jobs.Runs.AlreadyRunning.Detail": "Zadanie {job} jest w trakcie wykonywania. Poczekaj, aż się zakończy, a następnie uruchom je ponownie."
+  "Jobs.Runs.AlreadyRunning.Detail": "Zadanie {job} jest w trakcie wykonywania. Poczekaj, aż się zakończy, a następnie uruchom je ponownie.",
+  "Jobs.Runs.QueuedJob.Title": "Zadanie pracuje z kolejką",
+  "Jobs.Runs.QueuedJob.Detail": "Zadanie {job} przetwarza swoją kolejkę i nie można go uruchomić ręcznie.",
+  "Jobs.Runs.NotFailed.Title": "Pozycja nie zakończyła się błędem",
+  "Jobs.Runs.NotFailed.Detail": "Ponownie można uruchomić tylko pozycję zakończoną błędem."
 }

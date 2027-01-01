@@ -72,6 +72,25 @@ class IntegrationsCommandTest {
     private fun manifest(): JsonNode = mapper.readTree(app.resolve(manifestPath).readText())
 
     @Test
+    fun `add kafka puts the module, a development broker and its dev settings into the application, once`() {
+        val (code, report) = eolent(app, "add", "kafka")
+
+        assertEquals(0, code, report.toString())
+        assertTrue("implementation(libs.eolent.kafka)" in app.resolve("build.gradle.kts").readText())
+        assertTrue("eolent-kafka = { module = " in app.resolve("gradle/libs.versions.toml").readText())
+        assertTrue("image: apache/kafka:4.1.1" in app.resolve("compose.yaml").readText())
+        val properties = app.resolve("src/main/resources/application-dev.properties").readText()
+        assertTrue("eolent.kafka.security-protocol=PLAINTEXT\n" in properties)
+        assertTrue("eolent.kafka.topic-out=events\neolent.kafka.event-types=rates.*\n" in properties)
+
+        val (again, second) = eolent(app, "add", "kafka")
+
+        assertEquals(0, again, second.toString())
+        assertEquals(setOf("skipped"), statuses(second))
+        assertEquals(properties, app.resolve("src/main/resources/application-dev.properties").readText())
+    }
+
+    @Test
     fun `job add writes the class, its registration, its manifest entry with a run permission, and a test`() {
         val (code, report) =
             eolent(
@@ -147,6 +166,32 @@ class IntegrationsCommandTest {
     }
 
     @Test
+    fun `a queued job gets queue, its run permission, the port that adds entries and a test, and a repeat changes nothing`() {
+        val words = arrayOf("job", "add", "Offers.Send", "--module", "Rates", "--queue")
+        val (status, report) = eolent(app, *words)
+        assertEquals(0, status, report.toString())
+        val job = manifest()["jobs"][0]
+        assertEquals("Rates.Offers.Send", job["name"].asString())
+        assertTrue(job["queue"].asBoolean())
+        assertFalse(job.has("schedule"))
+        assertEquals("Rates.Jobs.Run", job["runPermission"].asString())
+        val code =
+            app
+                .resolve("modules/rates/rates-application/src/main/kotlin/com/example/tickets/rates/application/OffersSendJob.kt")
+                .readText()
+        assertTrue("context.key" in code, code)
+        val test = app.resolve("src/test/kotlin/com/example/tickets/OffersSendJobTest.kt").readText()
+        assertFalse("{{" in code || "{{" in test, test)
+        assertTrue("eolent-jobs-contracts = " in app.resolve("gradle/libs.versions.toml").readText())
+        val build = app.resolve("modules/rates/rates-application/build.gradle.kts").readText()
+        assertTrue("    api(libs.eolent.jobs.contracts)" in build.lines(), build)
+        assertTrue("entries.add(OffersSendJob.NAME, key)" in report.toString(), report.toString())
+        val (again, repeat) = eolent(app, *words)
+        assertEquals(0, again)
+        assertEquals(setOf("skipped"), statuses(repeat))
+    }
+
+    @Test
     fun `job add checks its input before writing anything`() {
         for (args in listOf(
             listOf("job", "add", "load", "--module", "Rates"),
@@ -157,6 +202,9 @@ class IntegrationsCommandTest {
             listOf("job", "add", "Load", "--module", "Rates", "--cron", "0 6 * * *", "--time-zone", "Mars/Olympus"),
             listOf("job", "add", "Load", "--module", "Rates", "--calendar", "workingDays"),
             listOf("job", "add", "Load", "--module", "Nope"),
+            listOf("job", "add", "Load", "--module", "Rates", "--queue", "--cron", "0 6 * * *"),
+            listOf("job", "add", "Load", "--module", "Rates", "--queue", "--tenancy", "host"),
+            listOf("job", "add", "Load", "--module", "Rates", "--queue", "--no-run-permission"),
         )) {
             val (code, report) = eolent(app, *args.toTypedArray())
             assertEquals(1, code, "$args: $report")

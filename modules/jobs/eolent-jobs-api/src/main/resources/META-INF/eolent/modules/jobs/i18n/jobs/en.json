@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "Job already running",
-  "Jobs.Runs.AlreadyRunning.Detail": "The job {job} has a run in progress. Wait until it ends, then start it again."
+  "Jobs.Runs.AlreadyRunning.Detail": "The job {job} has a run in progress. Wait until it ends, then start it again.",
+  "Jobs.Runs.QueuedJob.Title": "Job works from a queue",
+  "Jobs.Runs.QueuedJob.Detail": "The job {job} works through its queue and cannot be started by hand.",
+  "Jobs.Runs.NotFailed.Title": "Entry has not failed",
+  "Jobs.Runs.NotFailed.Detail": "Only an entry that failed can be run again."
 }

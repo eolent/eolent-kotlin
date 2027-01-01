@@ -230,11 +230,13 @@ class McpServerTest {
         val job = mapOf("module" to "Tracker", "name" to "Cleanup", "cron" to "0 3 * * *", "calendar" to "workingDays:CZ")
         val (jobError, jobReport) = call("add_job", job)
         assertFalse(jobError, jobReport.toString())
+        val (queueError, queued) = call("add_job", mapOf("module" to "Tracker", "name" to "Send", "queue" to true))
+        assertFalse(queueError, queued.toString())
         val (clientError, clientReport) =
             call("add_client", mapOf("module" to "Tracker", "service" to "Cnb", "baseAddress" to "https://cnb.example", "auth" to "key"))
         assertFalse(clientError, clientReport.toString())
         val manifest = call("get_manifest", mapOf("module" to "Tracker")).second!!
-        assertEquals(listOf("Tracker.Cleanup"), manifest["jobs"].toList().map { it["name"].asString() })
+        assertEquals(listOf("Tracker.Cleanup", "Tracker.Send"), manifest["jobs"].toList().map { it["name"].asString() })
         assertTrue(manifest["settings"].toList().any { it["name"].asString() == "Tracker.Cnb.ApiKey" }, manifest.toString())
         val (_, migration) = call("add_migration", mapOf("name" to "AddNote", "provider" to "mysql"))
         // Without --allow-database the tool is not offered, so the step asks the person instead of naming it.

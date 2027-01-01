@@ -173,6 +173,19 @@
       "runPermission": "Widgets.Jobs.Run"
     },
     {
+      "name": "Widgets.Jobs.Queue",
+      "displayName": "Create a widget for each entry",
+      "description": "A queued job (conformance).",
+      "tenancy": "perTenant",
+      "queue": true,
+      "timeout": "PT1M",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT1S"
+      },
+      "runPermission": "Widgets.Jobs.Run"
+    },
+    {
       "name": "Widgets.Jobs.Restricted",
       "tenancy": "perTenant",
       "runPermission": "Widgets.Jobs.Admin"
