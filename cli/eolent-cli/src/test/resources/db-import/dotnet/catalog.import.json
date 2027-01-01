@@ -66,7 +66,9 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "price",
+        "addedOn"
       ],
       "filterBy": [
         "categoryId"
