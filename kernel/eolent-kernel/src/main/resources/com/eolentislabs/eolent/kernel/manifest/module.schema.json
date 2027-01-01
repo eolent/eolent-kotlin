@@ -168,7 +168,7 @@
         },
         {
           "if": { "properties": { "linesOf": { "type": "string" } }, "required": ["linesOf"] },
-          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "history": { "const": false }, "recordAccess": false } }
+          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "history": { "const": false }, "bulk": { "const": false }, "recordAccess": false } }
         },
         {
           "if": { "properties": { "history": { "const": true } }, "required": ["history"] },
@@ -203,6 +203,11 @@
         },
         "history": {
           "description": "A person who may read a record sees its history: GET .../{id}/history (spec/history.md, ADR 0047). The entity is audited tenant data with a read by id, and the module must declare its ReadHistory permission; an implementation refuses a manifest without it (the schema cannot enforce it). Implementations that do not support it must refuse to load a manifest that sets it.",
+          "type": "boolean",
+          "default": false
+        },
+        "bulk": {
+          "description": "Several records can be deleted, changed or restored in one request, all or nothing (spec/many-rows.md, ADR 0051). The entity has a version and a delete or an update, and the module must declare its DeleteMany and ChangeMany permissions; an implementation refuses a manifest without them (the schema cannot enforce it). Implementations that do not support it must refuse to load a manifest that sets it.",
           "type": "boolean",
           "default": false
         },

@@ -179,6 +179,8 @@ public data class ManifestEntity(
     val linesOf: String? = null,
     /** A person who may read a record sees its history, who changed it and when (hub spec/history.md). */
     val history: Boolean = false,
+    /** Several records are deleted, changed or restored in one request, all or nothing (hub `spec/many-rows.md`). */
+    val bulk: Boolean = false,
 )
 
 /** The record access of an entity: whose rows a person sees, and the two tenant permissions that lift the rule. */

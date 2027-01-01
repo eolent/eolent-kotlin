@@ -39,6 +39,7 @@ java eolent/Eolent.java module add <Module> --entity <Entity> --field title:stri
 java eolent/Eolent.java entity add <Entity> --module <Module> --field ... [--delete] [--no-create] [--no-update] [--number <Field>] [--ui]   # (add_entity; --number on the command line only)
 java eolent/Eolent.java entity add <Line> --module <Module> --lines-of <Record> [--total total=quantity*unitPrice] --field ...   # lines saved with their record (add_entity linesOf)
 java eolent/Eolent.java attachments add <Module> <Entity>   # files on its records, or entity add --attachments (add_attachments)
+java eolent/Eolent.java bulk add <Module> <Entity>          # delete, change and restore several records, or entity add --bulk (add_bulk)
 java eolent/Eolent.java history add <Module> <Entity>       # who changed a record and when, or entity add --history (add_history)
 java eolent/Eolent.java import add <Module> --entity <Entity>   # POST .../actions/import, or entity add --import (add_import)
 java eolent/Eolent.java db import --module <Module>   # screens over an existing database: https://github.com/eolent/eolent-kotlin/blob/main/docs/database-first.md

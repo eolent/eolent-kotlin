@@ -85,6 +85,17 @@ public class AuditEntryFactory(
     ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), "import", emptyMap(), count)
 
     /**
+     * The one entry of an operation over several records (hub `spec/many-rows.md` section 5): `kind` `action`, [action], no
+     * resource id, and [count] records.
+     */
+    public fun createMany(
+        resourceType: String,
+        tenantId: UUID?,
+        action: String,
+        count: Int,
+    ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), action, emptyMap(), count)
+
+    /**
      * The audit event of a load of old data (hub `spec/load.md` section 7.1): `kind` `action`, `action` `load`, the
      * entity with no id, and [count] records written.
      */
