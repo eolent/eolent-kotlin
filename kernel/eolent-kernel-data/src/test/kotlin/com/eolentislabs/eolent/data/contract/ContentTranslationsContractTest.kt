@@ -33,23 +33,24 @@ open class TranslationModules {
     @Bean
     open fun translationModuleSet(): ModuleSet =
         ModuleSet.of(
-            listOf(
-                ManifestReader.read(
-                    """
+            ContractApp.CONTRACT_MODULES.manifests +
+                listOf(
+                    ManifestReader.read(
+                        """
                     { "manifestVersion": "0.2", "name": "localization", "version": "1.0.0",
                       "settings": [{ "name": "Localization.ContentLanguages", "valueType": "string", "default": "", "scope": "tenant" }] }
                     """,
-                    "localization",
-                ),
-                ManifestReader.read(
-                    """
+                        "localization",
+                    ),
+                    ManifestReader.read(
+                        """
                     { "manifestVersion": "0.2", "name": "words", "version": "1.0.0",
                       "dependencies": [{ "name": "localization", "versionRange": ">=1.0.0" }],
                       "entities": [{ "name": "Note", "translatedProperties": ["title"] }] }
                     """,
-                    "words",
+                        "words",
+                    ),
                 ),
-            ),
         )
 
     @Bean
