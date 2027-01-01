@@ -94,7 +94,7 @@ class McpServerTest {
         val json = JacksonMcpJsonMapper(mapper)
         val served = mapper.readTree(json.writeValueAsString(server().tools()))
         assertEquals(contract(hub), contract(served))
-        assertEquals(22, served.size())
+        assertEquals(24, served.size())
         val withDatabase = server(allowDatabase = true).tools().map { it.name() }
         assertEquals("apply_migrations", (withDatabase - served.toList().map { it["name"].asString() }.toSet()).single())
         val (refused, _) = call("apply_migrations")
@@ -230,11 +230,13 @@ class McpServerTest {
         val job = mapOf("module" to "Tracker", "name" to "Cleanup", "cron" to "0 3 * * *", "calendar" to "workingDays:CZ")
         val (jobError, jobReport) = call("add_job", job)
         assertFalse(jobError, jobReport.toString())
+        val (queueError, queued) = call("add_job", mapOf("module" to "Tracker", "name" to "Send", "queue" to true))
+        assertFalse(queueError, queued.toString())
         val (clientError, clientReport) =
             call("add_client", mapOf("module" to "Tracker", "service" to "Cnb", "baseAddress" to "https://cnb.example", "auth" to "key"))
         assertFalse(clientError, clientReport.toString())
         val manifest = call("get_manifest", mapOf("module" to "Tracker")).second!!
-        assertEquals(listOf("Tracker.Cleanup"), manifest["jobs"].toList().map { it["name"].asString() })
+        assertEquals(listOf("Tracker.Cleanup", "Tracker.Send"), manifest["jobs"].toList().map { it["name"].asString() })
         assertTrue(manifest["settings"].toList().any { it["name"].asString() == "Tracker.Cnb.ApiKey" }, manifest.toString())
         val (_, migration) = call("add_migration", mapOf("name" to "AddNote", "provider" to "mysql"))
         // Without --allow-database the tool is not offered, so the step asks the person instead of naming it.
@@ -557,7 +559,7 @@ class McpServerTest {
         assertTrue(process.waitFor(STOP_SECONDS, TimeUnit.SECONDS), "the server stops when stdin closes")
         stdout.readLines().forEach { answers.add(mapper.readTree(it)) }
         assertEquals(listOf(1, 2, 3), answers.map { it["id"].asInt() }.sorted(), "every line on stdout is a protocol message")
-        assertEquals(22, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
+        assertEquals(24, answers.single { it["id"].asInt() == 2 }["result"]["tools"].size())
         assertEquals(
             "",
             process.errorStream

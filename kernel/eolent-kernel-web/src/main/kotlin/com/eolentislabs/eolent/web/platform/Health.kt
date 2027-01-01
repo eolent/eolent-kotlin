@@ -30,7 +30,10 @@ public object ReadinessReasons {
     public const val NOT_READY: String = "not_ready"
     public const val DATABASE_UNAVAILABLE: String = "database_unavailable"
     public const val MIGRATIONS_PENDING: String = "migrations_pending"
-    public val ALL: Set<String> = setOf(NOT_READY, DATABASE_UNAVAILABLE, MIGRATIONS_PENDING)
+
+    /** MongoDB, when the application uses it (`eolent-mongodb`), does not answer. */
+    public const val MONGODB_UNREACHABLE: String = "mongodb_unreachable"
+    public val ALL: Set<String> = setOf(NOT_READY, DATABASE_UNAVAILABLE, MIGRATIONS_PENDING, MONGODB_UNREACHABLE)
 }
 
 /** How long the answer of `/health/ready` is kept: an anonymous caller does not make a check run per request. */

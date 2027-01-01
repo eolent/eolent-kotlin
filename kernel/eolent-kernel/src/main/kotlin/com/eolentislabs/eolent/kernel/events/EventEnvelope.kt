@@ -18,7 +18,10 @@ import java.util.UUID
 public data class EventEnvelope(
     /** Unique per event; a redelivery carries the same id. */
     val id: UUID,
-    /** `urn:eolent:module:` and the manifest name of the publishing module. */
+    /**
+     * `urn:eolent:module:` and the manifest name of the publishing module; for a message that came from outside (hub
+     * `spec/kafka.md` section 3) the source it named, which is never an `urn:eolent:` one.
+     */
     val source: String,
     /** The event name declared in the publisher's manifest, for example `identity.user.created`. */
     val type: String,
@@ -33,15 +36,15 @@ public data class EventEnvelope(
     val dataSchema: URI? = null,
 ) {
     init {
-        require(source.startsWith(SOURCE_PREFIX) && source.length > SOURCE_PREFIX.length) {
+        require(isModule(source) || (source.isNotEmpty() && !isReservedSource(source))) {
             "The source \"$source\" does not name a module ($SOURCE_PREFIX<module>)."
         }
         require(type.isNotEmpty()) { "An event has a type." }
         require(dataSchema == null || dataSchema.isAbsolute) { "The dataschema \"$dataSchema\" is not an absolute URI." }
     }
 
-    /** The manifest name of the publishing module. */
-    val module: String get() = source.removePrefix(SOURCE_PREFIX)
+    /** The manifest name of the publishing module; empty for a message that came from outside. */
+    val module: String get() = if (isModule(source)) source.removePrefix(SOURCE_PREFIX) else ""
 
     /** The CloudEvents JSON structured mode (`application/cloudevents+json`) of the event (hub `spec/events.md` section 6). */
     public fun toJson(): String = MAPPER.writeValueAsString(toNode())
@@ -70,6 +73,28 @@ public data class EventEnvelope(
         public const val SOURCE_PREFIX: String = "urn:eolent:module:"
         public const val SPEC_VERSION: String = "1.0"
         public const val DATA_CONTENT_TYPE: String = "application/json"
+
+        // Sources under this name are the application's own: only a module's is one.
+        private const val RESERVED = "urn:eolent:"
+
+        private val ENCODED = Regex("%([0-9a-fA-F]{2})")
+
+        /**
+         * Whether [source] is under `urn:eolent:`, the application's own name, in any letter case and also once
+         * percent-encoded characters are decoded: what a message from outside may never say.
+         */
+        public fun isReservedSource(source: String): Boolean =
+            ENCODED
+                .replace(source) {
+                    it.groupValues[1]
+                        .toInt(HEX)
+                        .toChar()
+                        .toString()
+                }.startsWith(RESERVED, ignoreCase = true)
+
+        private const val HEX = 16
+
+        private fun isModule(source: String): Boolean = source.startsWith(SOURCE_PREFIX) && source.length > SOURCE_PREFIX.length
 
         /** The media type of [toJson]. */
         public const val MEDIA_TYPE: String = "application/cloudevents+json"
@@ -105,12 +130,14 @@ public data class EventEnvelope(
             fun required(name: String): String = requireNotNull(optional(name)) { "\"$name\" is missing" }
             require(required("specversion") == SPEC_VERSION) { "\"specversion\" is not $SPEC_VERSION" }
             require(required("datacontenttype") == DATA_CONTENT_TYPE) { "\"datacontenttype\" is not $DATA_CONTENT_TYPE" }
+            val source = required("source")
+            require(isModule(source)) { "The source \"$source\" does not name a module ($SOURCE_PREFIX<module>)." }
             val data = root.get("data")
             require(data is ObjectNode) { "\"data\" is not a JSON object" }
             val actorType = required("actortype")
             return EventEnvelope(
                 id = UUID.fromString(required("id")),
-                source = required("source"),
+                source = source,
                 type = required("type"),
                 time = Instant.parse(required("time")),
                 data = data,

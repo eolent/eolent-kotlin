@@ -1,10 +1,12 @@
 package com.eolentislabs.eolent.jobs.api
 
+import com.eolentislabs.eolent.jobs.contracts.JobEntries
 import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.events.SystemComponent
 import com.eolentislabs.eolent.kernel.jobs.EolentJob
 import com.eolentislabs.eolent.kernel.jobs.JobRegistration
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
 import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
@@ -44,6 +46,8 @@ object Seen {
     val lines = ConcurrentLinkedQueue<String>()
 
     @Volatile var slowRelease = CountDownLatch(0)
+
+    @Volatile var laterSucceeds = false
 }
 
 @SpringBootConfiguration(proxyBeanMethods = false)
@@ -111,6 +115,25 @@ open class JobsTestApplication {
 
     @Bean
     open fun daily(): JobRegistration = JobRegistration("Widgets.Jobs.Daily", recording("Widgets.Jobs.Daily"))
+
+    /**
+     * A queued job: a key that starts with `fail` fails, one that starts with `later` fails until [Seen.laterSucceeds], and
+     * `chain` adds another entry. It takes [JobEntries], so the code of a job can add entries.
+     */
+    @Bean
+    open fun queue(
+        entries: JobEntries,
+        unitOfWork: UnitOfWork,
+    ): JobRegistration =
+        JobRegistration(
+            "Widgets.Jobs.Queue",
+            EolentJob { context ->
+                val key = context.key.orEmpty()
+                check(!key.startsWith("fail") && !(key.startsWith("later") && !Seen.laterSucceeds)) { "The entry fails." }
+                if (key == "chain") unitOfWork.run { entries.add("Widgets.Jobs.Queue", "chained") }
+                Seen.lines += "queue ${TenantContext.currentTenantId} $key"
+            },
+        )
 
     @Bean
     open fun hostTouch(): JobRegistration = JobRegistration("Widgets.Jobs.HostTouch", recording("Widgets.Jobs.HostTouch"))

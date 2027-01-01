@@ -299,6 +299,7 @@ internal object ProcessRunner : ToolRunner {
  * the one thing the web project needs besides the JDK. EOLENT_WEB_PACKAGE replaces the package (a path to a packed
  * `@eolent/web` tarball, or another version), for a release that is not on npm yet.
  */
+@Suppress("TooManyFunctions") // One function per command of the tool.
 internal class WebTool(
     private val runner: ToolRunner,
     private val environment: Map<String, String> = System.getenv(),
@@ -335,6 +336,14 @@ internal class WebTool(
         }
         return "the button needs @eolent/web $FIRST_COLLECTION_ACTION_WEB or later and this release has $version: " +
             "leave out --ui, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
+    }
+
+    /** Why this release cannot put the import button into written screens (its @eolent/web is too old); null when it can. */
+    fun importButtonProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? {
+        if (!environment["EOLENT_WEB_PACKAGE"].isNullOrBlank() || version == null) return null
+        if (!isOlder(version, FIRST_IMPORT_SCREENS_WEB)) return null
+        return "@eolent/web $version cannot add it: use the eolent of a release with @eolent/web $FIRST_IMPORT_SCREENS_WEB or " +
+            "later, or set EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
     }
 
     /**
@@ -389,6 +398,33 @@ internal class WebTool(
         first: String,
         version: String?,
     ): Boolean = !environment["EOLENT_WEB_PACKAGE"].isNullOrBlank() || version == null || !isOlder(version, first)
+
+    /** Why a definition cannot say that an entity has a history with this release's @eolent/web, or null when it can. */
+    fun historyProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? =
+        if (canUse(FIRST_HISTORY_WEB, version)) {
+            null
+        } else {
+            "the definition for the web project does not say history, because @eolent/web $version cannot show one: the " +
+                "screens need $FIRST_HISTORY_WEB or later"
+        }
+
+    /** Why a definition cannot say that the rows of an entity's list can be chosen with this release's @eolent/web, or null. */
+    fun bulkProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? =
+        if (canUse(FIRST_BULK_WEB, version)) {
+            null
+        } else {
+            "the definition for the web project does not say bulk, because @eolent/web $version cannot choose rows: the " +
+                "screens need $FIRST_BULK_WEB or later"
+        }
+
+    /** Why the screens of a record with lines cannot be written with this release's @eolent/web, or null when they can. */
+    fun linesProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? =
+        if (canUse(FIRST_LINES_WEB, version)) {
+            null
+        } else {
+            "--ui of lines writes the record's screens with its lines, and the screens of @eolent/web $version would leave them " +
+                "out: they need $FIRST_LINES_WEB or later. Leave out --ui, or set EOLENT_WEB_PACKAGE to a package that has it"
+        }
 
     /** Null when Node.js is there and new enough, else what to do about it. */
     fun nodeProblem(folder: Path): String? {
@@ -575,9 +611,12 @@ internal class WebCommand(
             return Report("web sync", ok = false, dryRun = false, steps = listOf(gradleStep), error = "the API description was not written")
         }
         val (steps, error) = tool.run("sync", listOf("--web", WEB, "--openapi", OPENAPI), app.root)
-        val next = listOf("cd $WEB && npm run typecheck && npm test")
-        val all = listOf(gradleStep) + steps
-        return Report("web sync", ok = error == null, dryRun = false, steps = all, error = error, next = next.takeIf { error == null })
+        val buttons = if (error == null) ImportButtonAdder(app.root, tool, dryRun = false).addAll() else ImportButtons()
+        val failure = error ?: buttons.error
+        val next = buttons.notes + "cd $WEB && npm run typecheck && npm test"
+        val all = listOf(gradleStep) + steps + buttons.steps
+        val done = next.takeIf { failure == null }
+        return Report("web sync", ok = failure == null, dryRun = false, steps = all, error = failure, next = done)
     }
 
     private fun gradlew(): String = if (windows) "gradlew.bat" else "./gradlew"
@@ -610,6 +649,15 @@ internal const val FIRST_JSON_WEB: String = "0.2.0-alpha.21"
 
 /** The first @eolent/web with `soft-delete`. */
 internal const val FIRST_SOFT_DELETE_SCREENS_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web whose screens show and edit the lines of a record (`lines` of the definition). */
+internal const val FIRST_LINES_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web that reads `"history": true` of a definition; an older one refuses a property it does not know. */
+internal const val FIRST_HISTORY_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web that reads `"bulk"` of a definition: its lists choose rows. */
+internal const val FIRST_BULK_WEB: String = "0.2.0-alpha.21"
 
 private val PRERELEASES = listOf("alpha", "beta", "rc")
 

@@ -6,5 +6,9 @@
   "Files.Upload.ContentMismatch.Title": "Obsah nezodpovedá typu súboru",
   "Files.Upload.Empty.Detail": "Súbor nemá žiadny obsah.",
   "Files.Upload.TypeNotAllowed.Detail": "Tento typ súboru nie je povolený.",
-  "Files.Upload.ContentMismatch.Detail": "Obsah súboru nie je to, čo hovorí jeho prípona."
+  "Files.Upload.ContentMismatch.Detail": "Obsah súboru nie je to, čo hovorí jeho prípona.",
+  "Files.Public.NotAnImage.Title": "Tento súbor nie je obrázok, ktorý možno zverejniť",
+  "Files.Public.NotAnImage.Detail": "Zverejniť možno len obrázok JPEG alebo PNG.",
+  "Files.Public.ImageTooLarge.Title": "Obrázok je príliš veľký",
+  "Files.Public.ImageTooLarge.Detail": "Obrázok má priveľa pixelov na to, aby sa dal zverejniť."
 }

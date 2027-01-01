@@ -1,6 +1,7 @@
 {
   "Notes.Notes.CodeTaken.Title": "Il codice della nota è già in uso",
   "Notes.Notes.CodeTaken.Detail": "Esiste già una nota con questo codice in questo tenant, eliminata o meno.",
+  "Notes.Notes.Locked.Title": "Una nota con l’etichetta locked non può essere modificata né eliminata",
   "Notes.Notes.ApproverIsCaller.Title": "L'approvatore è chi chiama",
   "Notes.Notes.ApproverIsCaller.Detail": "Una nota non può essere approvata da chi ne chiede l'approvazione."
 }

@@ -540,8 +540,8 @@ internal class EntityCode(
 
     private fun notNull(field: EntityField): String = if (field.required && !field.numbered) " not null" else ""
 
-    // A create records its entry before the series gives the number, so the entry leaves it out instead of saying "". A
-    // JSON field goes into the change set as one value without its secret members.
+    // The column is nullable: a row without a number (one that was there before the series, or a create, which records its
+    // entry first) leaves it out instead of saying "". A JSON field goes in as one value without its secret members.
     private fun auditPut(field: EntityField): String {
         if (field.type == FieldType.JSON) {
             val optional = if (field.required) "" else "?"
@@ -584,7 +584,7 @@ internal class EntityCode(
         return "@field:Column($name$extra)"
     }
 
-    private fun read(
+    internal fun read(
         field: EntityField,
         source: String,
         create: Boolean = false,

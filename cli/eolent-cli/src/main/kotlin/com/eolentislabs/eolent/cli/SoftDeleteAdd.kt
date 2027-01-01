@@ -37,6 +37,17 @@ internal class SoftDeleteAdd(
         val declared =
             manifest["entities"]?.firstOrNull { it["name"]?.asString() == entity }
                 ?: return failed("the module $module has no entity $entity: eolent entity add $entity --module $module first")
+        val again = declared["softDelete"]?.asBoolean() == true
+        // Soft from the start (no migration of this command): nothing to convert, and a migration would add columns the
+        // table has. An entity that this command converted goes on: a repeat is how its screens are changed later.
+        if (again && Migrations.all(app.root).none { it.second == migrationName(names, entity) }) return alreadySoft(names, entity)
+        if (manifest["entities"].values().any { it["linesOf"]?.asString() == "$module.$entity" }) {
+            return failed(
+                "$entity has lines, and this command does not convert a record with lines: add the soft delete to it by hand (the " +
+                    "class, the row, the manifest and the controller as eolent entity add --delete writes them; its restore answers " +
+                    "the record with its lines, ${entity}Lines.of)",
+            )
+        }
         val operations = manifest["operations"]?.filter { it["entity"]?.asString() == entity }.orEmpty()
         val list =
             operations.firstOrNull { it["operationId"]?.asString().orEmpty().endsWith("List") }
@@ -49,7 +60,6 @@ internal class SoftDeleteAdd(
                 ?: return failed("$entity has no delete: it is not given one by this command (eolent entity add $entity --delete)")
         val plural = list["permission"].asString().split('.')[1]
         val path = list["path"].asString().removePrefix("/api/v1/")
-        val again = declared["softDelete"]?.asBoolean() == true
         val plan = FilePlan(workingDirectory, args.dryRun)
         val problems = mutableListOf<String>()
         val deletePermission = delete["permission"].asString().substringAfterLast('.')
@@ -97,7 +107,13 @@ internal class SoftDeleteAdd(
                     "rows deleted before this change were removed for good, there is nothing to restore; a unique key now also counts " +
                         "the deleted rows (a deleted record keeps its value until it is purged)",
                     screens.next(),
-                )
+                ) +
+                    listOfNotNull(
+                        (
+                            "${entity}BulkController.kt was written for the delete for good: delete it and run eolent bulk add $module " +
+                                "$entity again, so that delete-many answers the new versions and restore-many is there"
+                        ).takeIf { declared["bulk"]?.asBoolean() == true },
+                    )
             }
         // The code is written by now, also when the screens could not be changed: the migration is said all the same.
         val steps = plan.steps + ran
@@ -167,6 +183,35 @@ internal class SoftDeleteAdd(
             }
     }
 
+    private fun tableName(
+        names: ModuleNames,
+        entity: String,
+    ): String = (EntityNames.words(names.pascal) + EntityNames.words(entity)).joinToString("_")
+
+    private fun migrationName(
+        names: ModuleNames,
+        entity: String,
+    ): String = "soft_delete_" + tableName(names, entity)
+
+    private fun alreadySoft(
+        names: ModuleNames,
+        entity: String,
+    ) = Report(
+        COMMAND,
+        ok = true,
+        dryRun = args.dryRun,
+        steps =
+            listOf(
+                ReportStep(
+                    "edit",
+                    workingDirectory.relativize(names.manifest).toString(),
+                    "skipped",
+                    "$entity is soft already: a delete keeps the row, and nothing was written",
+                ),
+            ),
+        error = null,
+    )
+
     private fun failed(problem: String) = Report(COMMAND, ok = false, dryRun = args.dryRun, steps = emptyList(), error = problem)
 
     // The manifest: softDelete on the entity, the two permissions after the delete's, the two operations after the delete's.
@@ -225,8 +270,8 @@ internal class SoftDeleteAdd(
         names: ModuleNames,
         entity: String,
     ): Pair<String, String> {
-        val table = (EntityNames.words(names.pascal) + EntityNames.words(entity)).joinToString("_")
-        val name = "soft_delete_$table"
+        val table = tableName(names, entity)
+        val name = migrationName(names, entity)
         val version = Migrations.version(app.root, name)
         for (vendor in Migrations.VENDORS) {
             val sql =
@@ -409,7 +454,8 @@ internal class Code(
                             "import com.eolentislabs.eolent.data.SoftDeleteOperations\nimport com.eolentislabs.eolent.data.SoftDeleteTarget\n" +
                             "import com.eolentislabs.eolent.data.SoftDeleteViews\nimport com.eolentislabs.eolent.data.SoftDeletion\n" +
                             "import com.eolentislabs.eolent.kernel.outbox.Outbox\n" +
-                            "import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException\n",
+                            "import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException\n" +
+                            VersionedRows.IMPORT,
                         what = "the imports",
                     ),
                     FileEdit.Step(
@@ -431,7 +477,7 @@ internal class Code(
                     ),
                     FileEdit.Step(
                         "(\\) : \\w+\\(\\)) \\{\\n",
-                        "\$1,\n    SoftDeletable {\n",
+                        "\$1,\n" + VersionedRows.DECLARATION,
                         regex = true,
                         what = "the base class of the row",
                     ),

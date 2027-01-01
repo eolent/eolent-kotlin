@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.data.OwnedFilters
 import com.eolentislabs.eolent.data.PersonOwnedEntity
 import com.eolentislabs.eolent.data.SoftDeletable
 import com.eolentislabs.eolent.data.SoftDeleteFilters
+import com.eolentislabs.eolent.data.SoftDeleteTarget
 import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.data.TenantScopedEntity
 import com.eolentislabs.eolent.data.UniqueViolations
@@ -57,6 +58,9 @@ open class ContractApp {
     @Bean
     open fun noteDeletions(em: EntityManager): NoteDeletions = NoteDeletions(em)
 
+    @Bean
+    open fun orderTarget(): SoftDeleteTarget<ContractOrder> = SoftDeleteTarget(ContractOrder::class.java, "contract", "Order")
+
     companion object {
         const val NOTE_CREATED = "contract.note.created"
 
@@ -67,7 +71,19 @@ open class ContractApp {
                         """
                         {
                           "manifestVersion": "0.2", "name": "contract", "version": "1.0.0",
-                          "entities": [{ "name": "Note" }],
+                          "permissions": [
+                            { "name": "Contract.Orders.ReadAll" }, { "name": "Contract.Orders.WriteAll" }
+                          ],
+                          "entities": [
+                            { "name": "Note" },
+                            {
+                              "name": "Order", "softDelete": true,
+                              "recordAccess": {
+                                "rule": "person", "readAll": "Contract.Orders.ReadAll", "writeAll": "Contract.Orders.WriteAll"
+                              }
+                            },
+                            { "name": "OrderLine", "linesOf": "Contract.Order" }
+                          ],
                           "events": [{ "name": "$NOTE_CREATED", "direction": "publishes", "entity": "Note" }]
                         }
                         """,

@@ -6,5 +6,9 @@
   "Files.Upload.ContentMismatch.Title": "Obsah neodpovídá typu souboru",
   "Files.Upload.Empty.Detail": "Soubor nemá žádný obsah.",
   "Files.Upload.TypeNotAllowed.Detail": "Tento typ souboru není povolen.",
-  "Files.Upload.ContentMismatch.Detail": "Obsah souboru neodpovídá jeho příponě."
+  "Files.Upload.ContentMismatch.Detail": "Obsah souboru neodpovídá jeho příponě.",
+  "Files.Public.NotAnImage.Title": "Tento soubor není obrázek, který lze zveřejnit",
+  "Files.Public.NotAnImage.Detail": "Zveřejnit lze jen obrázek JPEG nebo PNG.",
+  "Files.Public.ImageTooLarge.Title": "Obrázek je příliš velký",
+  "Files.Public.ImageTooLarge.Detail": "Obrázek má příliš mnoho pixelů na to, aby šel zveřejnit."
 }

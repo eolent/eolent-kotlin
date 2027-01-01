@@ -15,7 +15,8 @@ import com.eolentislabs.eolent.kernel.outbox.Outbox
 {{/Json}}{{#Numbered}}import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 {{/Numbered}}import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
 {{#ValueFilters}}import com.eolentislabs.eolent.kernel.persistence.ValueFilter
-{{/ValueFilters}}import {{Package}}.application.{{Entity}}Query
+{{/ValueFilters}}{{#Soft}}import com.eolentislabs.eolent.kernel.persistence.VersionedRecord
+{{/Soft}}import {{Package}}.application.{{Entity}}Query
 import {{Package}}.application.{{Entity}}Store
 import {{Package}}.domain.{{Entity}}
 import jakarta.persistence.Column
@@ -60,9 +61,18 @@ open class {{Entity}}Row(
     @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
 ) : {{RowBase}}(){{#Soft}},
-    SoftDeletable{{/Soft}}{{#Numbered}},
+    SoftDeletable,
+    VersionedRecord{{/Soft}}{{#Numbered}},
     RequiresNumber{{/Numbered}} {
-{{#Owned}}    // What a caller who is not the owner may change or delete (the base class checks it when the row is saved).
+{{#Soft}}    override val recordVersion: String get() = etag
+
+    // A delete and a restore give the row a new version, which the operations over many records answer (hub
+    // spec/many-rows.md).
+    override fun newRecordVersion() {
+        etag = UUID.randomUUID().toString()
+    }
+
+{{/Soft}}{{#Owned}}    // What a caller who is not the owner may change or delete (the base class checks it when the row is saved).
     override val writeAllPermission: String get() = "{{WriteAll}}"
 
 {{/Owned}}    // Two changes from one read: the second commit finds the row changed and is refused (412).

@@ -66,6 +66,42 @@ subprojects {
     tasks.named("check") { dependsOn(eolentLayers) }
 }
 
+// MongoDB is reached through the tenant collections of eolent-mongodb only (hub spec/mongodb.md section 5): a module's layer
+// declares no MongoDB library of its own, and only the infrastructure and api layers declare eolent-mongodb. `check` fails
+// otherwise.
+subprojects {
+    val layer = listOf("-domain", "-contracts", "-application", "-infrastructure", "-api").firstOrNull { name.endsWith(it) }
+    if (layer == null) return@subprojects
+    val module = path
+    val allowed = if (layer == "-infrastructure" || layer == "-api") "eolent-mongodb" else null
+    val mongo =
+        provider {
+            listOf("api", "implementation", "compileOnly", "runtimeOnly")
+                .mapNotNull { configurations.findByName(it) }
+                .flatMap { configuration ->
+                    configuration.dependencies
+                        .filter { it.name != allowed && (it.group == "org.mongodb" || it.name.contains("mongo")) }
+                        .map { "${configuration.name}(${listOfNotNull(it.group, it.name).joinToString(":")})" }
+                }
+        }
+    val eolentMongoDb =
+        tasks.register("eolentMongoDb") {
+            group = "verification"
+            description = "Fails when this layer depends on a MongoDB library that passes by the tenant collections."
+            inputs.property("mongoDependencies", mongo)
+            doLast {
+                val found = mongo.get()
+                if (found.isNotEmpty()) {
+                    throw GradleException(
+                        "$module depends on ${found.joinToString()}. A module reaches MongoDB through eolent-mongodb's tenant " +
+                            "collections only, in its infrastructure layer.",
+                    )
+                }
+            }
+        }
+    tasks.named("check") { dependsOn(eolentMongoDb) }
+}
+
 // Hibernate makes lazy proxies of entities: their classes and members must be open.
 allOpen {
     annotation("jakarta.persistence.Entity")

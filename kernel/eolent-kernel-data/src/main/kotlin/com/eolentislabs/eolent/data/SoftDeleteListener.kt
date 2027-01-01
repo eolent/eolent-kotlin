@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.data
 
+import com.eolentislabs.eolent.kernel.persistence.VersionedRecord
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import org.hibernate.Hibernate
 import org.hibernate.engine.spi.SessionFactoryImplementor
@@ -53,21 +54,33 @@ public object SoftDeletePurge {
  * entity, the flush writes an `UPDATE` and the version moves. The default listener handles everything else: an entity
  * that is not soft-deletable, a purge, a retention of `0`, and an instance that is not managed (which Hibernate refuses
  * as before). Wraps the listeners Hibernate had, so it must be installed once per session factory ([install]).
+ * A row that really goes takes its lines with it, and the check of lines before a flush is installed here too
+ * (see [RecordLineModel]).
  */
 internal class SoftDeleteListener(
     private val delegates: List<DeleteEventListener>,
     private val retention: SoftDeleteRetention,
     private val clock: Clock,
+    private val lines: RecordLineModel? = null,
 ) : DeleteEventListener {
     override fun onDelete(event: DeleteEvent) {
-        if (!soften(event)) delegates.forEach { it.onDelete(event) }
+        if (soften(event)) return
+        removeLines(event)
+        delegates.forEach { it.onDelete(event) }
     }
 
     override fun onDelete(
         event: DeleteEvent,
         transientEntities: DeleteContext,
     ) {
-        if (!soften(event)) delegates.forEach { it.onDelete(event, transientEntities) }
+        if (soften(event)) return
+        removeLines(event)
+        delegates.forEach { it.onDelete(event, transientEntities) }
+    }
+
+    // The row really goes: its lines go first.
+    private fun removeLines(event: DeleteEvent) {
+        lines?.removeLinesOf(event.session, event.getObject())
     }
 
     private fun soften(event: DeleteEvent): Boolean {
@@ -80,6 +93,7 @@ internal class SoftDeleteListener(
             deletion.isDeleted = true
             deletion.deletedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
             deletion.deletedBy = TenantContext.currentCaller?.id
+            (entity as? VersionedRecord)?.newRecordVersion()
         }
         return true
     }
@@ -102,7 +116,7 @@ internal class SoftDeleteListener(
             @Suppress("DEPRECATION") // No other way to see the listeners that are installed, to wrap them.
             val defaults = group.listeners().toList()
             group.clearListeners()
-            group.appendListener(SoftDeleteListener(defaults, retention, clock))
+            group.appendListener(SoftDeleteListener(defaults, retention, clock, RecordLineModel.install(factory)))
         }
     }
 }

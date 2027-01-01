@@ -243,6 +243,7 @@ internal class ModuleAdd(
                 name == null -> "give the module's name: eolent module add <Name> --entity <Entity>"
                 !name.matches(PASCAL) -> "the module name '$name' must be PascalCase (letters and digits, a capital first)"
                 args.option("entity") == null -> "give the module's first entity: --entity <Entity>"
+                args.option("lines-of") != null -> "give --lines-of to eolent entity add, once the record is there"
                 args.option("number") != null -> "--number is an option of entity add: add the module, then a numbered entity"
                 args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
                 else -> null
@@ -285,7 +286,7 @@ internal class ModuleAdd(
  * existing module: its files in every layer, the migration for both databases' folders with the next free version, a
  * test, and its permissions, entity and four operations in the module's manifest.
  */
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass") // The one command that writes an entity's files.
 internal class EntityAdd(
     private val args: Args,
     private val workingDirectory: Path,
@@ -302,6 +303,10 @@ internal class EntityAdd(
     private val owned = args.option("owned")
     private val attachments = args.flag("attachments")
     private var attachmentsNext: List<String> = emptyList()
+    private val history = args.flag("history")
+    private var historyNext: List<String> = emptyList()
+    private val bulk = args.flag("bulk")
+    private var bulkNext: List<String> = emptyList()
     private var imported = AddedImport()
 
     /**
@@ -355,22 +360,12 @@ internal class EntityAdd(
         // The default of --import is for a new entity only: a repeat of entity add keeps what the entity has.
         val isNew = !Files.exists(workingDirectory.resolve(definitionPath))
         val isolationSeeded = Isolation.seeded(module.app)
-        planFiles(
-            module,
-            manifest,
-            entity,
-            plural,
-            code,
-            rows,
-            isolationSeeded,
-            definition.takeIf {
-                wantsImport(isNew)
-            },
-        )?.let { return failed(it) }
+        val importInto = definition.takeIf { wantsImport(isNew) }
+        planFiles(module, manifest, entity, plural, code, rows, isolationSeeded, importInto, definition!!)?.let { return failed(it) }
         EntityKeys.noteMirror(plan, workingDirectory, module, entity, key, operations)
         owned?.let { EntityKeys.noteOwned(plan, workingDirectory, module, entity, plural, it) }
         val guesses = guesses(module, definitionPath)
-        planDefinition(definitionPath, definition!!)
+        planDefinition(definitionPath, definition)
         plan.commit(command)?.let { return it }
         val next =
             (
@@ -380,7 +375,8 @@ internal class EntityAdd(
                         plural,
                         isolationSeeded,
                         module.app,
-                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + imported.next + jsonNote(entity, fields) + listOfNotNull(paths?.unchecked)
+                    ) + EntityKeys.next(entity, key, operations) + attachmentsNext + historyNext + bulkNext + imported.next +
+                    jsonNote(entity, fields) + listOfNotNull(paths?.unchecked)
             ).distinct()
         return finished(module, entity, definitionPath, next)
     }
@@ -519,6 +515,7 @@ internal class EntityAdd(
         rows: List<Pair<String, String>>,
         isolationSeeded: Isolation.Seeded,
         importInto: ObjectNode?,
+        definition: ObjectNode,
     ): String? {
         val fields = code.fields
         val tests =
@@ -555,6 +552,8 @@ internal class EntityAdd(
                     writeManifest = false,
                 ) { DefinitionReader.referred(module, manifest, it) }
         }
+        extraOperations(module, manifest, ReferredEntity(entity, plural, fields, code.key?.field?.name, owned), definition)
+            ?.let { return it }
         ValueMessages.add(plan, manifest, module, plural, code.valueFields, keyTaken?.messages().orEmpty())
         if (importInto != null) {
             val own = ReferredEntity(entity, plural, fields, code.key?.field?.name, owned)
@@ -592,14 +591,28 @@ internal class EntityAdd(
     ) {
         val file = workingDirectory.resolve(path)
         val there = runCatching { JsonMapper.builder().build().readTree(Files.readString(file)) }.getOrNull() as? ObjectNode
-        if (there?.get("import")?.asBoolean() == true) {
+        there?.let { keep(it, definition) }
+        // --attachments on an entity that exists: the files step marks its definition; no second write of the same file.
+        if (attachments && there != null && there == definition.deepCopy().without("attachments")) return
+        // --history likewise, when the files of the history are planned for an entity that exists.
+        if (history && there != null && there == definition.deepCopy().without("history")) return
+        // --bulk likewise.
+        if (bulk && there != null && there == definition.deepCopy().without("bulk")) return
+        plan.add(path, if (there == definition) Files.readAllBytes(file) else EntityDefinitions.text(definition))
+    }
+
+    // What other commands added to the definition that is there.
+    private fun keep(
+        there: ObjectNode,
+        definition: ObjectNode,
+    ) {
+        if (there.get("import")?.asBoolean() == true) {
             definition.put("import", true)
             there.get("importKey")?.let { definition.put("importKey", it.asString()) }
         }
-        if (there?.get("attachments")?.asBoolean() == true) definition.put("attachments", true)
-        // --attachments on an entity that exists: the files step marks its definition; no second write of the same file.
-        if (attachments && there != null && there == definition.deepCopy().without("attachments")) return
-        plan.add(path, if (there == definition) Files.readAllBytes(file) else EntityDefinitions.text(definition))
+        if (there.get("attachments")?.asBoolean() == true) definition.put("attachments", true)
+        if (there.get("history")?.asBoolean() == true) definition.put("history", true)
+        there.get("bulk")?.let { definition.set("bulk", it) }
     }
 
     // The answer class of an entity with secrets says when and by whom a row was deleted, as the domain class does.
@@ -753,6 +766,71 @@ internal class EntityAdd(
         )
     }
 
+    // The definition on disk is the one this run writes: it is made with history already.
+    private fun planHistory(
+        module: ModuleNames,
+        manifest: ObjectNode,
+        referred: ReferredEntity,
+        definition: ObjectNode,
+    ) {
+        historyNext =
+            Histories.plan(
+                plan,
+                workingDirectory,
+                module,
+                manifest,
+                referred.entity,
+                referred.plural,
+                referred,
+                definition,
+                tool?.historyProblem(),
+                writeManifest = false,
+            ) { DefinitionReader.referred(module, manifest, it) }
+    }
+
+    // --history and --bulk: the problem that stops the command, or null.
+    private fun extraOperations(
+        module: ModuleNames,
+        manifest: ObjectNode,
+        referred: ReferredEntity,
+        definition: ObjectNode,
+    ): String? {
+        if (history) planHistory(module, manifest, referred, definition)
+        return if (bulk) planBulk(module, manifest, referred, definition) else null
+    }
+
+    // The operations over many records, from the manifest and the definition this run makes; the problem that stops it.
+    private fun planBulk(
+        module: ModuleNames,
+        manifest: ObjectNode,
+        referred: ReferredEntity,
+        definition: ObjectNode,
+    ): String? {
+        val (shape, problem) = Bulks.shape(module, manifest, referred.entity, definition)
+        if (shape == null) return problem
+        bulkNext =
+            Bulks.plan(
+                plan,
+                workingDirectory,
+                module,
+                manifest,
+                shape,
+                referred,
+                tool?.bulkProblem(),
+                writeManifest = false,
+            ) { DefinitionReader.referred(module, manifest, it) }
+        if (tool?.bulkProblem() == null) definition.set("bulk", Bulks.block(shape))
+        return null
+    }
+
+    // What the flags of the entity's extras add to its definition.
+    private fun extras(definition: ObjectNode) {
+        // A lookup: its references are a select of all its rows.
+        if (lookup) definition.put("lookup", true)
+        if (attachments) definition.put("attachments", true)
+        if (history && tool?.historyProblem() == null) definition.put("history", true)
+    }
+
     /** The entity's definition, or the problem that stops the command: a missing referenced entity, or --ui without its web project. */
     private fun definition(
         module: ModuleNames,
@@ -776,9 +854,7 @@ internal class EntityAdd(
         uiProblem(module.app)?.let { return null to it }
         if (args.flag("ui")) tool!!.fieldsProblem(fields)?.let { return null to it }
         return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
-            // A lookup: its references are a select of all its rows.
-            if (lookup) it.first?.put("lookup", true)
-            if (attachments) it.first?.put("attachments", true)
+            it.first?.let(::extras)
         }
     }
 
@@ -841,9 +917,17 @@ internal class EntityAdd(
             command == COMMAND && args.option("module") == null -> "give the module: --module <Module>"
             command == COMMAND && args.positional.size > WORDS -> "unexpected '${args.positional[WORDS]}'"
             args.flag("import") && args.flag("no-import") -> "give --import or --no-import, not both"
+            args.option("total") != null -> "--total names what is computed from the lines of a record: give --lines-of too"
             attachments && !operations.update -> "$entity: ${Attachments.NEEDS_UPDATE}"
+            history && !hasAudit() -> "a history is read from the audit log, and the host does not have the audit module"
             else -> fieldProblem ?: operations.problem(args) ?: nameProblem(entity, plural)
         }
+
+    private fun hasAudit(): Boolean {
+        val app = knownModule?.app ?: Application.at(workingDirectory) ?: return true
+        val build = app.root.resolve("build.gradle.kts")
+        return !Files.isRegularFile(build) || "libs.eolent.audit" in Files.readString(build)
+    }
 
     // Only a new entity: one that exists keeps its name, whatever it is.
     private fun nameProblem(

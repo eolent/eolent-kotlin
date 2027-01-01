@@ -152,6 +152,8 @@ private class ManifestMapping(
                 ),
             missedRuns = if (node.textOrNull("missedRuns") == "skip") ManifestJob.MissedRuns.SKIP else ManifestJob.MissedRuns.RUN_ONCE,
             runPermission = node.textOrNull("runPermission"),
+            queue = node.get("queue")?.booleanValue() ?: false,
+            declaresMissedRuns = node.get("missedRuns") != null,
         )
     }
 
@@ -281,8 +283,13 @@ private fun entity(node: JsonNode) =
         softDelete = node.get("softDelete")?.booleanValue() ?: false,
         auditing = node.get("auditing")?.booleanValue() ?: true,
         import = node.get("import")?.booleanValue() ?: false,
+        bulk = node.get("bulk")?.booleanValue() ?: false,
+        publicImages = node.get("publicImages")?.booleanValue() ?: false,
+        linesOf = node.textOrNull("linesOf"),
+        history = node.get("history")?.booleanValue() ?: false,
         auditReads = node.get("auditReads")?.booleanValue() ?: false,
         sensitiveProperties = node.texts("sensitiveProperties"),
+        translatedProperties = node.texts("translatedProperties"),
         recordAccess =
             node.get("recordAccess")?.takeIf { it.isObject }?.let {
                 ManifestRecordAccess(
@@ -329,6 +336,8 @@ private fun error(node: JsonNode) =
         status = node.get("status").decimalValue().intValueExact(),
         description = node.textOrNull("description"),
         arguments = node.texts("arguments"),
+        warning = node.get("warning")?.booleanValue() ?: false,
+        permission = node.textOrNull("permission"),
     )
 
 private fun tenancy(text: String?): ManifestTenancy = if (text == "none") ManifestTenancy.NONE else ManifestTenancy.TENANT_SCOPED

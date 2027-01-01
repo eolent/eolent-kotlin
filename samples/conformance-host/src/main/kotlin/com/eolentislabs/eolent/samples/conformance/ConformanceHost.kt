@@ -94,6 +94,50 @@ object Seed {
             "EOLENT_TOKEN_IM_IMPORTER" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000102"), ALPHA.id),
         )
 
+    /** The principals of the lines category (multi profile only), by the environment variable of their token. */
+    val LINES =
+        linkedMapOf(
+            "EOLENT_TOKEN_LN_READER" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000201"), ALPHA.id),
+            "EOLENT_TOKEN_LN_NONE" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000202"), ALPHA.id),
+            "EOLENT_TOKEN_LN_OWNER" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000203"), ALPHA.id),
+            "EOLENT_TOKEN_LN_OTHER" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000204"), ALPHA.id),
+            "EOLENT_TOKEN_LN_AUDITOR" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000205"), ALPHA.id),
+        )
+
+    /** The principals of the history category (multi profile only), by the environment variable of their token. */
+    val HISTORY =
+        linkedMapOf(
+            "EOLENT_TOKEN_HS_READER" to history("301"),
+            "EOLENT_TOKEN_HS_NOHISTORY" to history("302"),
+            "EOLENT_TOKEN_HS_NOREAD" to history("303"),
+            // An agent that acts for tenant A's user: it holds no Everyone role, so it sees no names.
+            "EOLENT_TOKEN_HS_NONAMES" to history("304").copy(kind = PrincipalKind.AGENT, onBehalfOf = TENANT_A.id),
+            "EOLENT_TOKEN_HS_NOREFERENCE" to history("305"),
+            "EOLENT_TOKEN_HS_OWNER" to history("306"),
+            "EOLENT_TOKEN_HS_OTHER" to history("307"),
+        )
+
+    /** The principals of the category many rows (multi profile only), by the environment variable of their token. */
+    val BULK =
+        linkedMapOf(
+            "EOLENT_TOKEN_BK_NOMANY" to bulk("401"),
+            "EOLENT_TOKEN_BK_NOSINGLE" to bulk("402"),
+            "EOLENT_TOKEN_BK_NORESTORE" to bulk("403"),
+            "EOLENT_TOKEN_BK_OWNER" to bulk("404"),
+            "EOLENT_TOKEN_BK_OTHER" to bulk("405"),
+            "EOLENT_TOKEN_BK_AUDITOR" to bulk("406"),
+        )
+
+    /** The one of the category warnings (multi profile only): may change deals, not confirm the name of another deal. */
+    val WARNINGS =
+        linkedMapOf(
+            "EOLENT_TOKEN_WR_NOCONFIRM" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000501"), ALPHA.id),
+        )
+
+    private fun bulk(suffix: String) = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000$suffix"), ALPHA.id)
+
+    private fun history(suffix: String) = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000$suffix"), ALPHA.id)
+
     val HOST = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f0"))
     val HOST_SWITCH = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f1"))
 
@@ -119,7 +163,7 @@ object Seed {
             "EOLENT_TOKEN_DISABLED_MEMBER" to DISABLED_MEMBER,
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
-        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT
+        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT + LINES + HISTORY + BULK + WARNINGS
 }
 
 /**

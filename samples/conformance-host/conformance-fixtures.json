@@ -86,6 +86,12 @@
     "holder": "tenantA",
     "plain": "tenantALimited"
   },
+  "contentLanguages": {
+    "collectionPath": "/api/v1/widgets",
+    "createBody": {},
+    "property": "name",
+    "otherProperty": "createdAt"
+  },
   "deployment": {
     "capabilities": [
       "audit",
@@ -94,6 +100,9 @@
       "localization",
       "groups",
       "jobs",
+      "workQueue",
+      "kafkaOut",
+      "kafkaIn",
       "secretSettings",
       "webhooks",
       "incomingWebhooks",
@@ -109,10 +118,30 @@
       "peopleLookup",
       "softDelete",
       "import",
-      "moduleForbidden"
+      "moduleForbidden",
+      "publicImages",
+      "contentLanguages",
+      "lines",
+      "history",
+      "bulk",
+      "warnings"
     ],
     "culture": "cs",
     "tenancy": "multi"
+  },
+  "kafka": {
+    "commandEnv": "EOLENT_KAFKA_COMMAND",
+    "outTopic": "eolent.out",
+    "inTopic": "eolent.in",
+    "tenantTopic": "eolent.in.a",
+    "eventType": "widgets.widget.created",
+    "inboundType": "conformance.kafka.received",
+    "effectPath": "/api/v1/widgets?filter[name]={marker}"
+  },
+  "workQueue": {
+    "job": "Widgets.Jobs.Queue",
+    "addPath": "/conformance/queue",
+    "maxAttempts": 3
   },
   "jobs": {
     "succeeds": "Widgets.Jobs.Touch",
@@ -298,6 +327,229 @@
       },
       "importer": {
         "tokenEnv": "EOLENT_TOKEN_IM_IMPORTER"
+      }
+    }
+  },
+  "publicImages": {
+    "collectionPath": "/api/v1/notes",
+    "createBody": { "title": "conformance note with a picture" },
+    "maxSide": 32,
+    "principals": {
+      "noPublish": { "tokenEnv": "EOLENT_TOKEN_SD_PLAIN" }
+    }
+  },
+  "lines": {
+    "collectionPath": "/api/v1/orders",
+    "record": {
+      "title": "conformance order"
+    },
+    "line": {
+      "quantity": 3,
+      "unitPrice": 19.99
+    },
+    "lineCollectionPath": "/api/v1/order-lines",
+    "parentProperty": "orderId",
+    "resourceType": "Sales.Order",
+    "lineResourceType": "Sales.OrderLine",
+    "requiredProperty": "title",
+    "recordChange": {
+      "note": "changed"
+    },
+    "textProperty": "description",
+    "change": {
+      "property": "quantity",
+      "value": 7
+    },
+    "computed": {
+      "record": "total",
+      "line": "amount"
+    },
+    "incompleteWithout": "quantity",
+    "serialProperty": "number",
+    "maxLines": 6,
+    "uniqueLineProperty": {
+      "name": "code"
+    },
+    "principals": {
+      "reader": {
+        "tokenEnv": "EOLENT_TOKEN_LN_READER"
+      },
+      "none": {
+        "tokenEnv": "EOLENT_TOKEN_LN_NONE"
+      }
+    },
+    "plain": {
+      "collectionPath": "/api/v1/quotes",
+      "record": {
+        "title": "conformance quote"
+      },
+      "line": {
+        "quantity": 3,
+        "unitPrice": 19.99
+      },
+      "lineCollectionPath": "/api/v1/quote-lines",
+      "parentProperty": "quoteId",
+      "resourceType": "Sales.Quote",
+      "lineResourceType": "Sales.QuoteLine"
+    },
+    "owned": {
+      "collectionPath": "/api/v1/visits",
+      "record": {
+        "title": "conformance visit"
+      },
+      "line": {
+        "quantity": 3,
+        "unitPrice": 19.99
+      },
+      "lineCollectionPath": "/api/v1/visit-lines",
+      "parentProperty": "visitId",
+      "resourceType": "Sales.Visit",
+      "lineResourceType": "Sales.VisitLine",
+      "principals": {
+        "owner": {
+          "tokenEnv": "EOLENT_TOKEN_LN_OWNER"
+        },
+        "other": {
+          "tokenEnv": "EOLENT_TOKEN_LN_OTHER"
+        },
+        "auditor": {
+          "tokenEnv": "EOLENT_TOKEN_LN_AUDITOR"
+        }
+      }
+    }
+  },
+  "history": {
+    "collectionPath": "/api/v1/orders",
+    "record": {
+      "title": "conformance history order"
+    },
+    "textProperty": "title",
+    "resourceType": "Sales.Order",
+    "sensitiveProperty": "accountNumber",
+    "actorName": "Alpha User",
+    "principals": {
+      "reader": {
+        "tokenEnv": "EOLENT_TOKEN_HS_READER"
+      },
+      "noHistory": {
+        "tokenEnv": "EOLENT_TOKEN_HS_NOHISTORY"
+      },
+      "noRead": {
+        "tokenEnv": "EOLENT_TOKEN_HS_NOREAD"
+      },
+      "noNames": {
+        "tokenEnv": "EOLENT_TOKEN_HS_NONAMES"
+      },
+      "noReference": {
+        "tokenEnv": "EOLENT_TOKEN_HS_NOREFERENCE"
+      }
+    },
+    "reference": {
+      "idProperty": "widgetId",
+      "collectionPath": "/api/v1/widgets",
+      "createBody": {
+        "name": "conformance history widget"
+      },
+      "nameProperty": "name"
+    },
+    "lines": {
+      "line": {
+        "quantity": 3,
+        "unitPrice": 19.99
+      },
+      "textProperty": "description",
+      "resourceType": "Sales.OrderLine"
+    },
+    "plain": {
+      "collectionPath": "/api/v1/quotes",
+      "record": {
+        "title": "conformance history quote"
+      },
+      "textProperty": "title",
+      "resourceType": "Sales.Quote"
+    },
+    "owned": {
+      "collectionPath": "/api/v1/visits",
+      "record": {
+        "title": "conformance history visit"
+      },
+      "textProperty": "title",
+      "resourceType": "Sales.Visit",
+      "principals": {
+        "owner": {
+          "tokenEnv": "EOLENT_TOKEN_HS_OWNER"
+        },
+        "other": {
+          "tokenEnv": "EOLENT_TOKEN_HS_OTHER"
+        }
+      }
+    }
+  },
+  "warnings": {
+    "collectionPath": "/api/v1/deals",
+    "record": { "amount": 10, "state": "open" },
+    "nameProperty": "name",
+    "namesake": { "code": "Deals.Deal.NameExists", "pointer": "/name" },
+    "second": { "code": "Deals.Deal.LargeAmount", "pointer": "/amount", "values": { "amount": 5000 } },
+    "error": { "code": "Deals.Deal.DiscountTooHigh", "pointer": "/discount", "values": { "discount": 90 } },
+    "onDelete": { "code": "Deals.Deal.AlreadyWon", "values": { "state": "won" } },
+    "principals": { "noConfirm": { "tokenEnv": "EOLENT_TOKEN_WR_NOCONFIRM" } },
+    "import": true
+  },
+  "bulk": {
+    "collectionPath": "/api/v1/notes",
+    "record": {},
+    "textProperty": "title",
+    "resourceType": "Notes.Note",
+    "change": {
+      "property": "label",
+      "value": "done"
+    },
+    "lockedRecord": {
+      "label": "locked"
+    },
+    "lockedCode": "Notes.Notes.Locked",
+    "unlistedProperty": "code",
+    "principals": {
+      "noMany": {
+        "tokenEnv": "EOLENT_TOKEN_BK_NOMANY"
+      },
+      "noSingle": {
+        "tokenEnv": "EOLENT_TOKEN_BK_NOSINGLE"
+      },
+      "noRestore": {
+        "tokenEnv": "EOLENT_TOKEN_BK_NORESTORE"
+      }
+    },
+    "plain": {
+      "collectionPath": "/api/v1/stamps",
+      "record": {},
+      "textProperty": "title",
+      "resourceType": "Notes.Stamp",
+      "change": {
+        "property": "label",
+        "value": "done"
+      }
+    },
+    "owned": {
+      "collectionPath": "/api/v1/tickets",
+      "record": {},
+      "textProperty": "title",
+      "resourceType": "Registers.Ticket",
+      "change": {
+        "property": "label",
+        "value": "done"
+      },
+      "principals": {
+        "owner": {
+          "tokenEnv": "EOLENT_TOKEN_BK_OWNER"
+        },
+        "other": {
+          "tokenEnv": "EOLENT_TOKEN_BK_OTHER"
+        },
+        "auditor": {
+          "tokenEnv": "EOLENT_TOKEN_BK_AUDITOR"
+        }
       }
     }
   }

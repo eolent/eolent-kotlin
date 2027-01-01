@@ -511,6 +511,8 @@ java eolent/Eolent.java action add Supply Supplier refresh-availability --respon
 
 `eolent job add <Name> --module <Module> [--cron "<5 fields>"] [--time-zone <IANA>] [--calendar <calendar>]` writes a job, its registration, its manifest entry and a test. The job is a loop over items: it checks for a cancel before each, goes on past a failed item and fails the run at the end, so one bad item does not stop the others. Start it by hand with `POST /api/v1/jobs/<name>/actions/run` and an `Idempotency-Key` header, and read the run at `GET /api/v1/job-runs/{jobRunId}` (a host job: `host-jobs` and `host-job-runs`). In development the `DEV TOKEN` the host prints holds the permissions (and in a `multi` application `DEV HOST TOKEN` the host ones); set the client's settings with it first (`PUT /api/v1/settings/<Module>.<Service>.BaseAddress`). A job is declared in the module's manifest (`jobs`, `spec/jobs.md` section 2) and registered in code:
 
+With `--queue` the command writes a queued job (`spec/jobs.md` section 9), for work that follows a change: the manifest entry has `"queue": true` and a run permission, the class does one entry, identified by `context.key`, and the application layer of the module gets `eolent-jobs-contracts`. A use case adds an entry with `JobEntries.add(job, key)` inside its unit of work, so the entry is saved with the change or not at all; a person holding the run permission runs a failed entry again. It takes no schedule and no `host` tenancy.
+
 ```kotlin
 @Bean
 fun ratesLoad(rates: RatesService) = JobRegistration("Rates.Cnb.Load", EolentJob { context -> rates.loadFor(context.scheduledAt) })
@@ -520,6 +522,30 @@ fun ratesLoad(rates: RatesService) = JobRegistration("Rates.Cnb.Load", EolentJob
 - **A job must be safe to run again for the same occurrence**: upsert by a natural key, or pass the outside service's idempotency key. An attempt that was interrupted (its instance stopped) is taken over and run again after the job's `timeout`.
 - A long job calls `context.checkNotCancelled()` between steps; the attempt is cancelled at its timeout or when another instance took it over.
 - Calendars: `workingDays`, `workingDays:CZ`, `workingDays:US`, an application's own (`CalendarRegistration`), and the tenants' holiday overrides.
+
+## Kafka
+
+Where the other system already works with Apache Kafka, and you (the operator) trust it: the optional module `eolent-kafka` (hub `spec/kafka.md`), added with `eolent add kafka`. Modules publish and subscribe as before. The command adds the dependency, a development broker in `compose.yaml` and `eolent.kafka.*` to `application-dev.properties`; reading a topic is configured by hand.
+
+```properties
+eolent.kafka.brokers=broker.example.com:9093
+# Out: the events of these types (exact names, or a prefix ending .*; there is no "everything").
+eolent.kafka.topic-out=shop.events
+eolent.kafka.event-types=rates.*
+# In: a topic is trusted (the message names its tenant) or speaks for one tenant.
+eolent.kafka.consumer-group=shop
+eolent.kafka.topics-in[0].name=billing.events
+eolent.kafka.topics-in[0].tenant=6b1f0f7e-3b0e-4b8c-8f6f-1a2d6f7c9e10
+# SASL, when the broker asks for it; the password is the global secret setting Kafka.Sasl.Password.
+eolent.kafka.security-protocol=SASL_SSL
+eolent.kafka.sasl-username=shop
+```
+
+- **Out:** an event goes to the topic out at least once, with the key `<tenantid>/<subject>`.
+- **In:** a message is read into an event for the subscribers that name its type; each `source` and `id` has one effect within 7 days (`eolent.kafka.deduplication-window`). A message is refused when, among other things, its `source` is the application's own (`urn:eolent:`, however written) or it carries `data_base64`. A refused message is logged by topic, partition and offset, never with its content, and counted (`eolent.kafka.refused`); it is not kept.
+- **Trust and erasure:** whoever reads the topic out reads the events of all tenants, so it is never a tenant's own system (that gets webhooks). What was written cannot be taken back: set a retention on each topic and do not compact the topic out.
+- **Failures:** sending and handling are the queued jobs `Kafka.Messages.Send` and `Kafka.Messages.Handle`; a failed one is run again with `Kafka.Messages.Retry`.
+- **Deployment:** TLS is required in a production profile. The licences of the client and of what its jars hold: `META-INF/THIRD-PARTY-NOTICES.md` in the `eolent-kafka` jar.
 
 ## Webhooks in
 

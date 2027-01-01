@@ -5,6 +5,7 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import tools.jackson.databind.node.ObjectNode
 import java.util.UUID
 
 /**
@@ -40,6 +41,23 @@ public class AuditTrail(
     }
 
     /**
+     * The entry of a change, as [recordChange] adds it, of a record that waits for a number from a series: [changes] is
+     * asked for after the save has taken the number and before the commit, so the entry holds it. The actor, tenant, time
+     * and trace of the entry are those of this call.
+     */
+    public fun recordChangeAfterNumbering(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        kind: AuditKind,
+        resourceId: String?,
+        changes: () -> List<AuditChange>,
+    ) {
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        outbox.addAfterNumbering(factory.createChange(kind, resourceType, resourceId, tenantId)) { factory.withChanges(it, changes()) }
+    }
+
+    /**
      * Adds the entry of [action] on [entity]: a custom action by the name in its path (`deactivate`), or the
      * `operationId` of another mutating operation that changes no field of the entity itself.
      */
@@ -57,6 +75,45 @@ public class AuditTrail(
     }
 
     /**
+     * Adds the entries of the lines of one record (hub `spec/lines.md` section 8), for the lines [entity] in [module]:
+     * `create` for a line that [after] has and [before] does not, `delete` for the other way round, `update` for a line
+     * whose values differ, and nothing for a line that is the same, even if it moved. Each entry names the record
+     * [recordId] as its `parent`. The values are what the API shows of a line, by the id of the line, without the place of
+     * the line and the id of its record. The entry of the record itself is the use case's: `update` even when only lines
+     * changed, without the lines in its changes. A soft delete, a restore and a purge write no entries for lines.
+     *
+     * @throws IllegalArgumentException the module or entity is not declared, or the entity is not lines.
+     */
+    public fun recordLines(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        recordId: String,
+        before: Map<UUID, ObjectNode>,
+        after: Map<UUID, ObjectNode>,
+    ) {
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        val declared = checkNotNull(modules.find(module)).entities.first { it.name == entity }
+        val parent = requireNotNull(declared.linesOf) { "\"$entity\" of the module \"$module\" is not the lines of an entity." }
+
+        fun add(
+            kind: AuditKind,
+            id: UUID,
+            changes: List<AuditChange>,
+        ) = outbox.add(factory.createLineChange(kind, resourceType, id.toString(), tenantId, changes, parent, recordId))
+        for ((id, value) in after) {
+            val old = before[id]
+            val changes = AuditChanges.between(old, value, declared.sensitiveProperties)
+            if (old == null) {
+                add(AuditKind.CREATE, id, changes)
+            } else if (changes.isNotEmpty()) {
+                add(AuditKind.UPDATE, id, changes)
+            }
+        }
+        before.keys.filter { it !in after }.forEach { add(AuditKind.DELETE, it, emptyList()) }
+    }
+
+    /**
      * Adds the one entry of an import of [count] records of [entity] (`kind` `action`, `action` `import`, no resource id,
      * hub `spec/import.md` section 6); nothing when the entity's manifest turns `auditing` off.
      */
@@ -69,6 +126,23 @@ public class AuditTrail(
         require(count >= 0) { "An import creates no fewer than no records." }
         val (resourceType, tenantId) = audited(module, entity) ?: return
         outbox.add(factory.createImport(resourceType, tenantId, count))
+    }
+
+    /**
+     * Adds the one entry of an operation over [count] records of [entity] (`kind` `action`, `action` `delete-many`,
+     * `change-many` or `restore-many`, no resource id, hub `spec/many-rows.md` section 5); nothing when the entity's manifest
+     * turns `auditing` off.
+     */
+    public fun recordMany(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        action: String,
+        count: Int,
+    ) {
+        require(count >= 0) { "An operation over many records counts no fewer than none." }
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        outbox.add(factory.createMany(resourceType, tenantId, action, count))
     }
 
     /**

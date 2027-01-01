@@ -6,6 +6,10 @@
   "description": "The conformance sample's one tenant-scoped collection.",
   "dependencies": [
     {
+      "name": "localization",
+      "versionRange": ">=0.2.0-alpha.20"
+    },
+    {
       "name": "files",
       "versionRange": ">=0.2.0-alpha.11"
     }
@@ -51,7 +55,8 @@
   ],
   "entities": [
     {
-      "name": "Widget"
+      "name": "Widget",
+      "translatedProperties": ["name"]
     }
   ],
   "operations": [
@@ -161,6 +166,19 @@
       "name": "Widgets.Jobs.Fail",
       "tenancy": "perTenant",
       "timeout": "PT30S",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT1S"
+      },
+      "runPermission": "Widgets.Jobs.Run"
+    },
+    {
+      "name": "Widgets.Jobs.Queue",
+      "displayName": "Create a widget for each entry",
+      "description": "A queued job (conformance).",
+      "tenancy": "perTenant",
+      "queue": true,
+      "timeout": "PT1M",
       "retry": {
         "maxAttempts": 3,
         "backoff": "PT1S"

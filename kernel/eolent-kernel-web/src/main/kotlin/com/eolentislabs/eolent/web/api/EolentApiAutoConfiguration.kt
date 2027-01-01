@@ -1,15 +1,22 @@
 package com.eolentislabs.eolent.web.api
 
 import com.eolentislabs.eolent.kernel.access.AccessEvaluator
+import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.audit.PersonNames
+import com.eolentislabs.eolent.kernel.audit.RecordHistoryReader
+import com.eolentislabs.eolent.kernel.errors.DeclaredWarnings
+import com.eolentislabs.eolent.kernel.errors.Warnings
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.json.KotlinIsPropertyNames
+import com.eolentislabs.eolent.kernel.lines.LineLimit
 import com.eolentislabs.eolent.kernel.localization.DefaultCultures
 import com.eolentislabs.eolent.kernel.localization.MessageLocalizer
 import com.eolentislabs.eolent.kernel.manifest.ManifestPermission
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.EolentProperties
 import com.eolentislabs.eolent.web.ProblemWriter
 import com.eolentislabs.eolent.web.openapi.EolentOpenApiCustomizer
@@ -40,6 +47,7 @@ import java.util.Base64
 /** The API conventions: list requests and their cursors, and `Idempotency-Key`. */
 @AutoConfiguration(after = [EolentSecurityAutoConfiguration::class])
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@Suppress("TooManyFunctions") // One bean for each part of the API.
 public class EolentApiAutoConfiguration {
     private val log: System.Logger = System.getLogger(EolentApiAutoConfiguration::class.java.name)
 
@@ -47,7 +55,7 @@ public class EolentApiAutoConfiguration {
         // A ListRequest is read from the query string by Eolent; the description lists its parameters, not the object.
         // springdoc keeps this rule in a process-wide singleton, which is the only way it offers. Adding it again (each
         // application context does) changes nothing, and it means the same in every context.
-        SpringDocUtils.getConfig().addRequestWrapperToIgnore(ListRequest::class.java)
+        SpringDocUtils.getConfig().addRequestWrapperToIgnore(ListRequest::class.java, HistoryQuery::class.java)
         // The description is made with springdoc's own mapper, which must name properties as the application's does.
         // Its registry is process-wide too, and keeps one module per name.
         ObjectMapperProvider.registerModules(KotlinIsPropertyNames.module())
@@ -56,6 +64,20 @@ public class EolentApiAutoConfiguration {
     /** A Kotlin property `isOpen` is `isOpen` in every request and response (Spring Boot adds each module bean to its mapper). */
     @Bean
     public fun eolentKotlinIsPropertyNames(): JacksonModule = KotlinIsPropertyNames.module()
+
+    /** The warnings that the rules of a module report (hub `spec/warnings.md`). */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentWarnings(
+        modules: ModuleSet,
+        access: AccessEvaluator,
+    ): Warnings =
+        DeclaredWarnings(modules) { permission ->
+            val caller = TenantContext.currentCaller
+            // As the permission of an operation: a host principal holds it within the tenant it acts in.
+            caller != null &&
+                access.holds(caller, if (caller.isHost) TenantContext.currentTenantId else caller.tenantId, PermissionName(permission))
+        }
 
     @Bean
     public fun eolentOperationCustomizer(registry: OperationRegistry): EolentOperationCustomizer = EolentOperationCustomizer(registry)
@@ -96,6 +118,60 @@ public class EolentApiAutoConfiguration {
     @ConditionalOnMissingBean
     public fun eolentSoftDeleteEndpoints(access: AccessEvaluator): SoftDeleteEndpoints = SoftDeleteEndpoints(access)
 
+    /** The operations over several records (hub `spec/many-rows.md`). */
+    @Bean
+    @ConditionalOnMissingBean
+    @Suppress("LongParameterList") // What a batch needs: the unit of work, the audit trail, the manifests and the texts.
+    public fun eolentBulkEndpoints(
+        unitOfWork: ObjectProvider<UnitOfWork>,
+        audit: ObjectProvider<AuditTrail>,
+        modules: ModuleSet,
+        localizer: MessageLocalizer,
+        cultures: DefaultCultures,
+        mapper: ObjectProvider<JsonMapper>,
+        @Value("\${eolent.bulk.max-records:${BulkEndpoints.DEFAULT_MAX_RECORDS}}") maxRecords: Int,
+    ): BulkEndpoints =
+        BulkEndpoints(
+            { unitOfWork.getObject() },
+            { audit.ifAvailable },
+            modules,
+            localizer,
+            cultures,
+            BulkBodies(mapper.getIfAvailable { JsonMapper.builder().build() }, maxRecords),
+        )
+
+    /** The history of a record (hub `spec/history.md`), with the audit module's reader, found when a request needs it. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentRecordHistoryEndpoints(
+        reader: ObjectProvider<RecordHistoryReader>,
+        names: ObjectProvider<PersonNames>,
+        access: AccessEvaluator,
+        cursors: ListCursors,
+        modules: ModuleSet,
+    ): RecordHistoryEndpoints = RecordHistoryEndpoints({ reader.ifAvailable }, { names.ifAvailable }, access, cursors, modules)
+
+    /** A manifest with `history` needs the audit module, else the application does not start (hub `spec/history.md`). */
+    @Bean
+    public fun eolentRecordHistoryCheck(
+        reader: ObjectProvider<RecordHistoryReader>,
+        modules: ModuleSet,
+    ): SmartInitializingSingleton =
+        SmartInitializingSingleton {
+            val entities = modules.manifests.flatMap { m -> m.entities.filter { it.history }.map { "${m.pascalName}.${it.name}" } }
+            check(entities.isEmpty() || reader.ifAvailable != null) {
+                "$entities declare history, which is read from the audit log: add the audit module."
+            }
+        }
+
+    @Bean
+    public fun eolentHistoryQueryResolver(): WebMvcConfigurer =
+        object : WebMvcConfigurer {
+            override fun addArgumentResolvers(resolvers: MutableList<HandlerMethodArgumentResolver>) {
+                resolvers.add(HistoryQueryResolver())
+            }
+        }
+
     @Bean
     public fun eolentListRequestResolver(cursors: ListCursors): WebMvcConfigurer =
         object : WebMvcConfigurer {
@@ -103,6 +179,13 @@ public class EolentApiAutoConfiguration {
                 resolvers.add(ListRequestResolver(cursors))
             }
         }
+
+    /** How many lines one record may have (hub `spec/lines.md` section 9): 500, or what the operator sets up to 2000. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentLineLimit(
+        @Value("\${eolent.lines.max-per-record:${LineLimit.DEFAULT}}") max: Int,
+    ): LineLimit = LineLimit(max)
 
     /** The import operations (hub `spec/import.md`), with the application's unit of work, found when a request needs it. */
     @Bean

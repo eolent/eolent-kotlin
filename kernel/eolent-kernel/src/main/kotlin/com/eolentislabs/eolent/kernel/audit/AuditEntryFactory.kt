@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.kernel.audit
 
+import com.eolentislabs.eolent.kernel.errors.Confirmations
 import com.eolentislabs.eolent.kernel.events.ActorType
 import com.eolentislabs.eolent.kernel.events.EventContext
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
@@ -22,6 +23,7 @@ import java.util.UUID
  * idempotent, and the entry's `traceId` is the trace id of the event's `traceparent`. The audit module's manifest, which
  * declares both events, must be installed.
  */
+@Suppress("TooManyFunctions") // One function per kind of audit entry.
 public class AuditEntryFactory(
     private val events: EventEnvelopeFactory,
     private val ids: IdGenerator,
@@ -49,7 +51,30 @@ public class AuditEntryFactory(
             "An actor carries only x- properties beyond those of the audit log contract: ${actorExtensions.keys}."
         }
         require(kind in CHANGE_KINDS) { "A change is recorded as ${CHANGE_KINDS.joinToString { it.wireName }}, not ${kind.wireName}." }
-        return build(kind, resourceType, resourceId, tenantId, changes, action, actorExtensions)
+        // The warnings that the change of this record passed (hub spec/warnings.md section 4).
+        val confirmed = resourceId?.let(Confirmations::take).orEmpty()
+        return build(kind, resourceType, resourceId, tenantId, changes, action, actorExtensions, confirmed = confirmed)
+    }
+
+    /**
+     * The audit event of a change of one line of a record (hub `spec/lines.md` section 8): a change as [createChange]
+     * writes it, that names in `parent` the record the line belongs to.
+     *
+     * @throws IllegalArgumentException the kind is not create, update or delete, or the tenant is not the current one.
+     */
+    @Suppress("LongParameterList")
+    public fun createLineChange(
+        kind: AuditKind,
+        resourceType: String,
+        resourceId: String?,
+        tenantId: UUID?,
+        changes: List<AuditChange>,
+        parentType: String,
+        parentId: String,
+    ): EventEnvelope {
+        require(kind in LINE_KINDS) { "A line is recorded as ${LINE_KINDS.joinToString { it.wireName }}, not ${kind.wireName}." }
+        requireResourceType(parentType)
+        return build(kind, resourceType, resourceId, tenantId, changes, null, emptyMap(), parent = parentType to parentId)
     }
 
     /**
@@ -61,6 +86,17 @@ public class AuditEntryFactory(
         tenantId: UUID?,
         count: Int,
     ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), "import", emptyMap(), count)
+
+    /**
+     * The one entry of an operation over several records (hub `spec/many-rows.md` section 5): `kind` `action`, [action], no
+     * resource id, and [count] records.
+     */
+    public fun createMany(
+        resourceType: String,
+        tenantId: UUID?,
+        action: String,
+        count: Int,
+    ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), action, emptyMap(), count)
 
     /**
      * The audit event of a load of old data (hub `spec/load.md` section 7.1): `kind` `action`, `action` `load`, the
@@ -93,6 +129,8 @@ public class AuditEntryFactory(
         action: String?,
         actorExtensions: Map<String, String>,
         count: Int? = null,
+        parent: Pair<String, String>? = null,
+        confirmed: Set<String> = emptySet(),
     ): EventEnvelope {
         // Only an action entry names its action, but for the purge of a deleted record (hub spec/soft-delete.md): a delete named `purge`.
         require((kind == AuditKind.ACTION) == (action != null) || (kind == AuditKind.DELETE && action == "purge")) {
@@ -111,14 +149,32 @@ public class AuditEntryFactory(
         actorExtensions.forEach { (name, value) -> actor.put(name, value) }
         val entry = entry(kind, "succeeded", tenantId, actor, context.onBehalfOf)
         entry.set("resource", resource(resourceType, resourceId))
+        parent?.let { (type, id) -> entry.putObject("parent").put("type", type).put("id", id) }
         action?.let { entry.put("action", it) }
         count?.let { entry.put("count", it) }
-        if (changes.isNotEmpty()) {
-            val items = entry.putArray("changes")
-            changes.take(options.maxChanges).forEach { items.add(it.toJson()) }
-            if (changes.size > options.maxChanges) entry.put("changesTruncated", true)
-        }
+        confirmed.forEach { entry.withArrayProperty("confirmed").addObject().put("code", it) }
+        addChanges(entry, changes)
         return publish(entry, tenantId, context)
+    }
+
+    // The entry of a numbered record is made before its number is taken: its changes are said once the record has it.
+    internal fun withChanges(
+        envelope: EventEnvelope,
+        changes: List<AuditChange>,
+    ): EventEnvelope {
+        val data = envelope.data.deepCopy()
+        addChanges(data, changes)
+        return envelope.copy(data = data)
+    }
+
+    private fun addChanges(
+        entry: ObjectNode,
+        changes: List<AuditChange>,
+    ) {
+        if (changes.isEmpty()) return
+        val items = entry.putArray("changes")
+        changes.take(options.maxChanges).forEach { items.add(it.toJson()) }
+        if (changes.size > options.maxChanges) entry.put("changesTruncated", true)
     }
 
     /**
@@ -199,6 +255,8 @@ public class AuditEntryFactory(
 
         /** The event of an entry that has no tenant. */
         public const val HOST_ENTRY_EVENT: String = "audit.host-entry.recorded"
+
+        private val LINE_KINDS = setOf(AuditKind.CREATE, AuditKind.UPDATE, AuditKind.DELETE)
 
         private val CHANGE_KINDS = setOf(AuditKind.CREATE, AuditKind.UPDATE, AuditKind.DELETE, AuditKind.RESTORE, AuditKind.ACTION)
 

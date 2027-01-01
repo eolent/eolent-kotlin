@@ -1,6 +1,7 @@
 {
   "Notes.Notes.CodeTaken.Title": "De notitiecode is al in gebruik",
   "Notes.Notes.CodeTaken.Detail": "Er bestaat al een notitie met deze code in deze tenant, verwijderd of niet.",
+  "Notes.Notes.Locked.Title": "Een notitie met het label locked kan niet worden gewijzigd of verwijderd",
   "Notes.Notes.ApproverIsCaller.Title": "De goedkeurder is de aanroeper",
   "Notes.Notes.ApproverIsCaller.Detail": "Een notitie kan niet worden goedgekeurd door degene die erom vraagt."
 }

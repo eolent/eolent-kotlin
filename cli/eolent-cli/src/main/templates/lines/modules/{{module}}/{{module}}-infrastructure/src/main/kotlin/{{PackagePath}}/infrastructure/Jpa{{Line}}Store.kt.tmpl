@@ -1,0 +1,112 @@
+package {{Package}}.infrastructure
+
+import com.eolentislabs.eolent.data.RecordLineQueries
+import com.eolentislabs.eolent.data.TenantScopedEntity
+import com.eolentislabs.eolent.kernel.lines.LinesOf
+import com.eolentislabs.eolent.kernel.lines.RecordLine
+import com.eolentislabs.eolent.kernel.persistence.ConcurrencyConflictException
+import {{Package}}.application.{{Line}}Query
+import {{Package}}.application.{{Line}}Store
+import {{Package}}.domain.{{Line}}
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EntityManager
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * A line of a {{parentWords}} as it is stored. It declares no filter: the data layer shows it only where its
+ * {{parentWords}} is shown, and removes it with a {{parentWords}} that goes for good.
+ */
+@Entity
+@Table(name = "{{table}}")
+@LinesOf({{Parent}}Row::class, module = "{{moduleName}}", entity = "{{Line}}")
+open class {{Line}}Row(
+    @field:Id override var id: UUID = UUID(0, 0),
+    @field:Column(name = "{{parentColumn}}", nullable = false) override var recordId: UUID = UUID(0, 0),
+    @field:Column(nullable = false) override var position: Int = 0,
+{{RowColumns}}
+{{#Total}}    @field:Column(nullable = false, precision = 19, scale = 4) open var amount: BigDecimal = BigDecimal.ZERO,
+{{/Total}}) : TenantScopedEntity(),
+    RecordLine {
+    open fun to{{Line}}(): {{Line}} = {{Line}}(id, recordId, position, {{RowFields}}{{#Total}}, amount{{/Total}})
+
+    open fun assign({{line}}: {{Line}}) {
+        position = {{line}}.position
+{{RowUpdates}}
+{{#Total}}        amount = {{line}}.amount
+{{/Total}}    }
+}
+
+/** The lines of the current tenant; those of a {{parentWords}} the caller does not see do not exist for them. */
+class Jpa{{Line}}Store(
+    private val em: EntityManager,
+) : {{Line}}Store {
+    override fun of({{parent}}Id: UUID): List<{{Line}}> =
+        RecordLineQueries.of(em, {{Line}}Row::class.java, {{parent}}Id).map { it.to{{Line}}() }
+
+    override fun save(
+        {{parent}}Id: UUID,
+        lines: List<{{Line}}>,
+{{#Total}}        {{total}}: BigDecimal,
+{{/Total}}    ) {
+        val record = em.find({{Parent}}Row::class.java, {{parent}}Id) ?: throw ConcurrencyConflictException()
+        val rows = RecordLineQueries.of(em, {{Line}}Row::class.java, {{parent}}Id).associateBy { it.id }
+        lines.forEach { line ->
+            val row = rows[line.id]
+            if (row == null) {
+                em.persist({{Line}}Row(line.id, {{parent}}Id, line.position, {{NewRowArguments}}{{#Total}}, line.amount{{/Total}}))
+            } else {
+                row.assign(line)
+            }
+        }
+        val kept = lines.map { it.id }.toSet()
+        rows.values.filter { it.id !in kept }.forEach(em::remove)
+{{#Total}}        record.{{total}} = {{total}}
+{{/Total}}        // A change of a line is a change of the record: the flush gives it its new version.
+        em.flush()
+    }
+
+    override fun list(query: {{Line}}Query): List<{{Line}}> {
+        val (where, parameters) = where(query, withPosition = true)
+        val direction = if (query.descending) "desc" else "asc"
+        val select =
+            em.createQuery("select l from {{Line}}Row l$where order by l.recordId $direction, l.position, l.id", {{Line}}Row::class.java)
+        parameters.forEach { (name, value) -> select.setParameter(name, value) }
+        return select.setMaxResults(query.limit).resultList.map { it.to{{Line}}() }
+    }
+
+    override fun count(query: {{Line}}Query): Long {
+        val (where, parameters) = where(query, withPosition = false)
+        val count = em.createQuery("select count(l) from {{Line}}Row l$where", Long::class.javaObjectType)
+        parameters.forEach { (name, value) -> count.setParameter(name, value) }
+        return count.singleResult
+    }
+{{StoreReferences}}
+    private fun where(
+        query: {{Line}}Query,
+        withPosition: Boolean,
+    ): Pair<String, Map<String, Any>> {
+        val conditions = mutableListOf<String>()
+        val parameters = mutableMapOf<String, Any>()
+        if (query.records.isNotEmpty()) {
+            conditions += "l.recordId in :records"
+            parameters["records"] = query.records
+        }
+        val after = query.after
+        if (withPosition && after != null) {
+            val beyond = if (query.descending) "<" else ">"
+            conditions +=
+                "(l.recordId $beyond :record or (l.recordId = :record and " +
+                "(l.position > :position or (l.position = :position and l.id > :id))))"
+            parameters["record"] = after.{{parent}}Id
+            parameters["position"] = after.position
+            parameters["id"] = after.id
+        }
+        return (if (conditions.isEmpty()) "" else " where " + conditions.joinToString(" and ")) to parameters
+    }
+}

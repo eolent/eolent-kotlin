@@ -58,6 +58,8 @@
     { "operationId": "jobsJobsResume", "method": "POST", "path": "/api/v1/jobs/{jobName}/actions/resume", "permission": "Jobs.Schedules.Manage", "entity": "JobSchedule" },
     { "operationId": "jobsJobRunsList", "method": "GET", "path": "/api/v1/job-runs", "permission": "Jobs.Runs.Read", "entity": "JobRun" },
     { "operationId": "jobsJobRunsGet", "method": "GET", "path": "/api/v1/job-runs/{jobRunId}", "permission": "Jobs.Runs.Read", "entity": "JobRun" },
+    { "operationId": "jobsJobsRetryFailed", "method": "POST", "path": "/api/v1/jobs/{jobName}/actions/retry-failed", "permission": "Jobs.Runs.Read", "entity": "JobSchedule" },
+    { "operationId": "jobsJobRunsRetry", "method": "POST", "path": "/api/v1/job-runs/{jobRunId}/actions/retry", "permission": "Jobs.Runs.Read", "entity": "JobRun" },
     { "operationId": "jobsHostJobsList", "method": "GET", "path": "/api/v1/host-jobs", "permission": "Jobs.HostRuns.Read", "tenancy": "none" },
     { "operationId": "jobsHostJobsRun", "method": "POST", "path": "/api/v1/host-jobs/{jobName}/actions/run", "permission": "Jobs.HostRuns.Read", "tenancy": "none", "entity": "HostJobSchedule" },
     { "operationId": "jobsHostJobsPause", "method": "POST", "path": "/api/v1/host-jobs/{jobName}/actions/pause", "permission": "Jobs.HostSchedules.Manage", "tenancy": "none", "entity": "HostJobSchedule" },
@@ -69,7 +71,9 @@
     { "operationId": "jobsHolidaysDelete", "method": "DELETE", "path": "/api/v1/holidays/{holidayId}", "permission": "Jobs.Calendars.Manage", "entity": "Holiday" }
   ],
   "errors": [
-    { "code": "Jobs.Runs.AlreadyRunning", "status": 409, "description": "The job has a run in progress in this tenant.", "arguments": ["job"] }
+    { "code": "Jobs.Runs.AlreadyRunning", "status": 409, "description": "The job has a run in progress in this tenant.", "arguments": ["job"] },
+    { "code": "Jobs.Runs.QueuedJob", "status": 409, "description": "A queued job works through its entries and cannot be started by hand.", "arguments": ["job"] },
+    { "code": "Jobs.Runs.NotFailed", "status": 409, "description": "Only a failed entry of a queued job can be run again." }
   ],
   "localization": {
     "defaultCulture": "en",

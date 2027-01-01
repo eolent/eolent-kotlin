@@ -1,4 +1,8 @@
 {
   "Jobs.Runs.AlreadyRunning.Title": "作业已在运行",
-  "Jobs.Runs.AlreadyRunning.Detail": "作业 {job} 有一次运行正在进行。请等它结束后再次启动。"
+  "Jobs.Runs.AlreadyRunning.Detail": "作业 {job} 有一次运行正在进行。请等它结束后再次启动。",
+  "Jobs.Runs.QueuedJob.Title": "此作业处理队列",
+  "Jobs.Runs.QueuedJob.Detail": "作业 {job} 依次处理其队列，无法手动启动。",
+  "Jobs.Runs.NotFailed.Title": "该条目未失败",
+  "Jobs.Runs.NotFailed.Detail": "只能重新运行失败的条目。"
 }
