@@ -1,9 +1,9 @@
 package com.eolentislabs.eolent.kafka
 
+import com.eolentislabs.eolent.data.EolentSchema
 import com.eolentislabs.eolent.data.EolentSettingsAutoConfiguration
 import com.eolentislabs.eolent.data.EolentUnitOfWorkAutoConfiguration
 import com.eolentislabs.eolent.data.ModuleSchema
-import com.eolentislabs.eolent.data.SqlVendor
 import com.eolentislabs.eolent.jobs.api.JobsAutoConfiguration
 import com.eolentislabs.eolent.jobs.api.JobsProperties
 import com.eolentislabs.eolent.jobs.contracts.JobEntries
@@ -63,8 +63,8 @@ public class KafkaAutoConfiguration(
     @Bean
     internal fun eolentKafkaStore(
         dataSource: DataSource,
-        vendor: ObjectProvider<SqlVendor>,
-    ): JdbcKafkaStore = JdbcKafkaStore(JdbcClient.create(dataSource), vendor.getIfAvailable { SqlVendor.of(dataSource) })
+        schema: EolentSchema,
+    ): JdbcKafkaStore = JdbcKafkaStore(JdbcClient.create(dataSource), schema.vendor)
 
     @Bean
     internal fun eolentKafkaSender(settings: ObjectProvider<Settings>): ClientKafkaSender =
