@@ -37,10 +37,15 @@ public class JdbcLoadErasure(
                     "select m.legacy_key from eolent_load_map m where m.tenant_id = ? and m.entity = ? and m.new_id = ?)",
             ).params(listOf(tenant, entity, tenant, entity, record))
             .update()
-        jdbc
-            .sql("delete from eolent_load_map where tenant_id = ? and entity = ? and new_id = ?")
-            .params(listOf(tenant, entity, record))
-            .update()
+        val forgotten =
+            jdbc
+                .sql("delete from eolent_load_map where tenant_id = ? and entity = ? and new_id = ?")
+                .params(listOf(tenant, entity, record))
+                .update()
+        // A passed check no longer holds: the new side has a record less than it saw, and close reads its verdict.
+        if (forgotten > 0) {
+            jdbc.sql("update eolent_load_state set passed = ? where tenant_id = ?").params(listOf(false, tenant)).update()
+        }
         jdbc
             .sql("delete from eolent_load_mark where tenant_id = ? and entity = ? and record_id = ?")
             .params(listOf(tenant, entity, record))

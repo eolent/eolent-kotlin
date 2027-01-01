@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.load.contract
 
 import com.eolentislabs.eolent.kernel.access.RecordScopes
+import com.eolentislabs.eolent.kernel.loading.LoadErasure
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.load.FolderLoadSource
@@ -10,6 +11,7 @@ import com.eolentislabs.eolent.load.LoadCheckSum
 import com.eolentislabs.eolent.load.LoadCloseRequest
 import com.eolentislabs.eolent.load.LoadFailedException
 import com.eolentislabs.eolent.load.LoadMapping
+import com.eolentislabs.eolent.load.LoadRecords
 import com.eolentislabs.eolent.load.LoadRefusedException
 import com.eolentislabs.eolent.load.LoadReport
 import com.eolentislabs.eolent.load.LoadRequest
@@ -92,7 +94,7 @@ class LoadCheckContractTest : LoadHarness() {
         host: Host,
         mapping: String = CHECKED,
         accepted: String? = null,
-        report: Path? = null,
+        report: Path? = folder.resolve("checked"),
     ): LoadReport =
         runner(host).check(
             LoadCheckRequest(LoadMapping.parse(mapping), FolderLoadSource(folder), TENANT_A, accepted, report, "1.2.3"),
@@ -123,7 +125,9 @@ class LoadCheckContractTest : LoadHarness() {
         entity: String,
         legacyId: String,
         reason: String,
-    ): Map<String, String> = mapOf("entity" to entity, "legacyId" to legacyId, "reason" to reason)
+        code: String? = null,
+    ): Map<String, String> =
+        listOfNotNull("entity" to entity, "legacyId" to legacyId, code?.let { "code" to it }, "reason" to reason).toMap()
 
     private fun inSystem(
         host: Host,
@@ -175,11 +179,147 @@ class LoadCheckContractTest : LoadHarness() {
         assertThat(html.indexOf("PASSED")).isBetween(0, html.indexOf("<table"))
         assertThat(html).contains("personal data", "Date: ____")
         if ("posix" in FileSystems.getDefault().supportedFileAttributeViews()) {
+            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(written))).isEqualTo("rwx------")
             listOf("report.html", "report.json").forEach {
                 assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(written.resolve(it)))).isEqualTo("rw-------")
             }
         }
         assertThat(output.all).doesNotContain("Novakova", "oldshop:")
+    }
+
+    @Test
+    fun `a check that writes no report does not count as passed`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+
+        assertThat(check(host, report = null).verdict).isEqualTo("passed")
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("no check")
+    }
+
+    @Test
+    fun `a check that writes no report leaves an earlier pass if it passes and takes it away if it fails`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+        assertThat(check(host).verdict).isEqualTo("passed")
+
+        // A failed one takes the pass away, although it wrote nothing.
+        write("bills", bills().dropLast(1))
+        assertThat(check(host, report = null).verdict).isEqualTo("failed")
+        write("bills", bills())
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
+
+        assertThat(check(host).verdict).isEqualTo("passed")
+        // A passed one records nothing: close still goes by the check before, and by its mapping.
+        assertThat(check(host, "$CHECKED ", report = null).verdict).isEqualTo("passed")
+        assertThatThrownBy { close(host, "$CHECKED ") }.hasMessageContaining("mapping")
+        close(host)
+    }
+
+    @Test
+    fun `a check that records nothing takes a pass away when it fails`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+        assertThat(check(host).verdict).isEqualTo("passed")
+
+        write("bills", bills().dropLast(1))
+        val dry = LoadCheckRequest(LoadMapping.parse(CHECKED), FolderLoadSource(folder), TENANT_A, record = false)
+        assertThat(runner(host).check(dry).verdict).isEqualTo("failed")
+
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
+    }
+
+    @Test
+    fun `a moment with a space and a zone in the old database has its month`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+        write("bills", listOf(oneBill().also { it["issued"] = "2024-03-05 10:00:00+02:00" }))
+
+        val months = check(host).sums.filter { it.check == "Billed per month" }
+
+        assertThat(months.map { it.group }).containsExactly("2024-03")
+    }
+
+    @Test
+    fun `an erasure makes the next check differ, since the old row is still there`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+        assertThat(check(host).verdict).isEqualTo("passed")
+        val erased =
+            host
+                .sql("select new_id from eolent_load_map where entity = 'Sales.Customer' and legacy_id = 'oldshop:clients:4'") {
+                    host.uuid(it.getObject(1))
+                }.single()
+        inSystem(host) { host.context.getBean(LoadErasure::class.java).forget("Sales.Customer", erased) }
+
+        // The pass was of the data before the erasure.
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
+
+        val report = check(host)
+
+        assertThat(report.verdict).isEqualTo("failed")
+        assertThat(differences(report).filter { it.startsWith("Customers ") }).containsExactly("Customers  25 24 -1 false")
+    }
+
+    @Test
+    fun `the records of a check are read page by page, without the deleted ones`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+        val gone =
+            host
+                .sql("select new_id from eolent_load_map where entity = 'Sales.Customer' and legacy_id = 'oldshop:clients:4'") {
+                    host.uuid(it.getObject(1))
+                }.single()
+        inSystem(host) { host.entities.remove(host.entities.find(Customer::class.java, gone)) }
+        val pages = mutableListOf<List<UUID>>()
+
+        inSystem(host) { LoadRecords(host.entities).pages(Customer::class, 5) { page -> pages += page.map { it.first } } }
+
+        assertThat(pages.map { it.size }).containsExactly(5, 5, 5, 5, 4)
+        assertThat(pages.flatten()).doesNotHaveDuplicates().doesNotContain(gone)
+    }
+
+    @Test
+    fun `a record deleted in the application is not part of the new side of a check`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", listOf(oneBill()))
+        run(host, mapping = CHECKED)
+        val gone =
+            host
+                .sql("select new_id from eolent_load_map where entity = 'Sales.Customer' and legacy_id = 'oldshop:clients:4'") {
+                    host.uuid(it.getObject(1))
+                }.single()
+        inSystem(host) { host.entities.remove(host.entities.find(Customer::class.java, gone)) }
+
+        assertThat(differences(check(host)).filter { it.startsWith("Customers ") }).containsExactly("Customers  25 24 -1 false")
+    }
+
+    @Test
+    fun `a check whose report cannot be written does not count as passed`() {
+        val host = host()
+        write("clients", clients())
+        write("bills", bills())
+        run(host, mapping = CHECKED)
+        // A file where the folder of the report would be.
+        val taken = folder.resolve("taken").also { Files.writeString(it, "x") }
+
+        assertThatThrownBy { check(host, report = taken) }.isInstanceOf(Exception::class.java)
+        assertThatThrownBy { close(host) }.isInstanceOf(LoadRefusedException::class.java).hasMessageContaining("did not pass")
+
+        assertThat(check(host, report = folder.resolve("report")).verdict).isEqualTo("passed")
+        close(host)
     }
 
     @Test
@@ -256,15 +396,20 @@ class LoadCheckContractTest : LoadHarness() {
         assertThat(report.verdict).isEqualTo("failed")
         assertThat(report.rejected.single().legacyId).isEqualTo("oldshop:bills:2")
         assertThat(report.conflicts.single().legacyId).isEqualTo("oldshop:clients:1")
-        val accepted =
-            check(
-                host,
-                mapping,
-                acceptance(
-                    ofRow("Sales.Invoice", "oldshop:bills:2", "typed again by hand"),
-                    ofRow("Sales.Customer", "oldshop:clients:1", "ours is right"),
-                ),
-            )
+        val code = report.rejected.single().code
+        val conflict = ofRow("Sales.Customer", "oldshop:clients:1", "ours is right")
+
+        fun bill2(code: String?) = ofRow("Sales.Invoice", "oldshop:bills:2", "typed again by hand", code)
+
+        // A rejected row is accepted only by a line with the code of its rejection.
+        for (line in listOf(bill2(null), bill2("$code.Other"))) {
+            val refused = check(host, mapping, acceptance(line, conflict))
+            assertThat(refused.verdict).isEqualTo("failed")
+            assertThat(refused.rejected.single().accepted).isFalse()
+            assertThat(refused.listed.single { it.code == "unused-acceptance" }.legacyId).isEqualTo("oldshop:bills:2")
+        }
+
+        val accepted = check(host, mapping, acceptance(bill2(code), conflict))
         assertThat(accepted.verdict).isEqualTo("passed")
         assertThat(accepted.rejected.single().accepted).isTrue()
     }
@@ -329,6 +474,55 @@ class LoadCheckContractTest : LoadHarness() {
                     ),
             ).verdict,
         ).isEqualTo("passed")
+    }
+
+    @Test
+    fun `a check of an unknown kind or a sum without a field is refused when the mapping is read`() {
+        assertThatThrownBy { LoadMapping.parse(CHECKED.replace(""""kind": "count"""", """"kind": "Sum"""")) }
+            .isInstanceOf(LoadRefusedException::class.java)
+            .hasMessageContaining("/checks/0/kind")
+        assertThatThrownBy { LoadMapping.parse(CHECKED.replace(""", "field": "total" } },""", " } },")) }
+            .isInstanceOf(LoadRefusedException::class.java)
+            .hasMessageContaining("field")
+    }
+
+    @Test
+    fun `a new value of a sum that is not a number is counted apart and not as zero alone`() {
+        val host = host()
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host)
+        val text =
+            CHECKED.replace(
+                """"columns": ["net", "tax"], "target": { "entity": "Sales.Invoice", "field": "total" }""",
+                """"columns": ["id"], "target": { "entity": "Sales.Invoice", "field": "number" }""",
+            )
+
+        // Without "by" the report names no group, so the second line is the count of the unreadable values.
+        assertThat(differences(check(host, text)).filter { it.startsWith("Amounts billed ") })
+            .containsExactly("Amounts billed  1 0 -1 false", "Amounts billed  0 1 1 false")
+    }
+
+    @Test
+    fun `rows left out by where are a difference until the check says only`() {
+        val host = host()
+        write("clients", clients(2))
+        write("bills", listOf(oneBill()))
+        val some =
+            CHECKED.replace(
+                """"from": "clients", """,
+                """"from": "clients", "where": [{ "column": "code", "equals": "C001" }], """,
+            )
+        run(host, mapping = some)
+
+        assertThat(differences(check(host, some)).filter { it.startsWith("Customers ") }).containsExactly("Customers  2 1 -1 false")
+
+        val only =
+            some.replace(
+                """"table": "clients", """,
+                """"table": "clients", "only": { "column": "code", "equals": "C001" }, """,
+            )
+        assertThat(differences(check(host, only)).filter { it.startsWith("Customers ") }).isEmpty()
     }
 
     @Test

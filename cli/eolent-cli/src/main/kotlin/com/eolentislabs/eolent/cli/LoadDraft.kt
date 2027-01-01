@@ -60,6 +60,8 @@ internal data class OldColumn(
     val use: String?,
     val property: String?,
     val references: String?,
+    /** The module that imported the referred table, where it is another one. */
+    val referencedModule: String?,
     /** The portable type of the report; null when only names are known. */
     val type: String?,
     /** Value to name; a code without a name has null. */
@@ -97,7 +99,10 @@ internal data class OldDatabase(
         /** What a proposed names file says where a person decides; left as it is, it says nothing. */
         const val UNKNOWN = "?"
 
-        /** A names file over a report: what it says of a table or a column goes before what the report reads. */
+        /**
+         * A names file over a report: what it says of a table or a column goes before what the report reads. A key is a
+         * table's name, or `<Module>.<table>` where the reports of two modules have a table of one name.
+         */
         fun named(
             report: OldDatabase,
             names: JsonNode,
@@ -106,7 +111,7 @@ internal data class OldDatabase(
             val entities = report.entities.associateBy { it.root }.toMutableMap()
             val tables =
                 report.tables.map { table ->
-                    val about = described[table.name] ?: return@map table
+                    val about = described["${report.module}.${table.name}"] ?: described[table.name] ?: return@map table
                     text(about, "entity")?.let { name ->
                         entities[table.name] = entities[table.name]?.copy(name = name) ?: OldEntity(name, table.name, hasParts = false)
                     }
@@ -114,7 +119,12 @@ internal data class OldDatabase(
                         columns =
                             table.columns.map { column ->
                                 val said = about["columns"]?.get(column.name) ?: return@map column
-                                val codes = said["codes"]?.properties().orEmpty().map { it.key to it.value.asString() }
+                                // A code left as "?" keeps the name that the report has for it, and its value.
+                                val codes =
+                                    said["codes"]?.properties().orEmpty().map { (value, name) ->
+                                        val reported = column.codes.firstOrNull { it.first == value }?.second
+                                        value to (name.asString().takeIf { it != UNKNOWN } ?: reported)
+                                    }
                                 column.copy(
                                     property = text(said, "property") ?: column.property,
                                     codes = codes.ifEmpty { column.codes },
@@ -146,8 +156,12 @@ internal data class OldDatabase(
                                     use = null,
                                     property = text(about, "property"),
                                     references = null,
+                                    referencedModule = null,
                                     type = null,
-                                    codes = about["codes"]?.properties().orEmpty().map { it.key to it.value.asString() },
+                                    codes =
+                                        about["codes"]?.properties().orEmpty().map {
+                                            it.key to it.value.asString().takeIf { name -> name != UNKNOWN }
+                                        },
                                 )
                             },
                     )
@@ -167,6 +181,7 @@ internal data class OldDatabase(
                         text(column, "use"),
                         text(column, "property"),
                         column["references"]?.takeUnless(JsonNode::isNull)?.let { text(it, "table") },
+                        column["references"]?.takeUnless(JsonNode::isNull)?.let { text(it, "module") },
                         text(column, "type"),
                         all(column["codes"]).map { requireNotNull(text(it, "value")) { "a code without a value" } to text(it, "name") },
                     )
@@ -220,8 +235,9 @@ internal class LoadDrafting(
     // Named whether or not a table of the description is theirs: such an entity must not be silently missing.
     private val gaps = unreadable.map { "${it.module}.${it.entity} is not loaded: ${it.reason}." }.toMutableList()
 
-    // Table of the old database and the entity it becomes.
-    private val targets = HashMap<String, LoadEntity>()
+    // The module of a report and a table of the old database, and the entity it becomes: two reports may have a table of
+    // one name.
+    private val targets = HashMap<Pair<String, String>, LoadEntity>()
     private val chosen = ArrayList<Chosen>()
 
     fun draft(databases: List<OldDatabase>): LoadDraft {
@@ -240,7 +256,7 @@ internal class LoadDrafting(
             if (target == null) {
                 gaps += notMatched(table, entity, matches.isEmpty())
             } else {
-                targets[table.name] = target
+                targets[database.module to table.name] = target
                 chosen += Chosen(database, table, target)
                 if (entity.hasParts) {
                     gaps +=
@@ -278,7 +294,7 @@ internal class LoadDrafting(
         }
         if (namesOnly) gaps += "table $from: the description names no key; \"$key\" is assumed."
         val taken = HashSet<String>()
-        val fields = table.columns.mapNotNull { field(from, key, target, it, taken) }
+        val fields = table.columns.mapNotNull { field(from, key, target, it, taken, one.database) }
         target.fields.filterNot { it.name in taken }.forEach {
             val why = if (it.required) " and the create requires it: give it a rule, or every row is rejected" else ""
             gaps += "${target.full}.${it.name} has no column$why."
@@ -296,6 +312,7 @@ internal class LoadDrafting(
         target: LoadEntity,
         column: OldColumn,
         taken: MutableSet<String>,
+        database: OldDatabase,
     ): Field? {
         if (column.use == "secret") {
             secrets += "$from.${column.name}"
@@ -309,10 +326,10 @@ internal class LoadDrafting(
             return null
         }
         val rule = nodes.objectNode()
-        val referred = column.references ?: guessed(field)
+        val (referred, named) = referredBy(field, column, database)
         var full: String? = null
         if (referred != null) {
-            val other = targets[referred]
+            val other = named
             if (other == null || chosen.all { it.target != other || it.table.key == null }) {
                 gaps += "column $from.${column.name} refers to $referred, which is not loaded: ${target.full}.${field.name} is left out."
                 return null
@@ -349,8 +366,22 @@ internal class LoadDrafting(
     }
 
     // A column without a foreign key whose field refers to an entity that is loaded.
-    private fun guessed(field: LoadField): String? =
-        field.reference?.let { reference -> chosen.firstOrNull { plain(it.target.name) == plain(reference) }?.table?.name }
+    // The table a column refers to and the entity it becomes. Without a reference in the report the name of the field
+    // may say it: the table of this report before one of another.
+    private fun referredBy(
+        field: LoadField,
+        column: OldColumn,
+        database: OldDatabase,
+    ): Pair<String?, LoadEntity?> {
+        column.references?.let { return it to referredEntity(targets, database, column.referencedModule, it) }
+        val guessed =
+            field.reference?.let { reference ->
+                chosen
+                    .filter { plain(it.target.name) == plain(reference) }
+                    .minByOrNull { if (it.database === database) 0 else 1 }
+            }
+        return guessed?.table?.name to guessed?.target
+    }
 
     private fun codes(
         from: String,
@@ -529,12 +560,21 @@ internal fun namesProposal(
                     val table = database.tables.firstOrNull { it.name == entity.root && it.imported }
                     table?.let { Triple(database, entity, it) }
                 }
-            }.distinctBy { it.third.name }
+            }.distinctBy { it.first.module to it.third.name }
+    // Table names are unique in a schema only: a name that two modules import is written with its module, also where one
+    // of the tables is not the root of an entity, since a plain name is of every table of that name.
+    val shared =
+        databases
+            .flatMap { database -> database.tables.filter { it.imported }.map { it.name to database.module } }
+            .distinct()
+            .groupBy { it.first }
+            .filterValues { it.size > 1 }
+            .keys
     for ((database, entity, table) in roots) {
         val matches = app.filter { sameName(it.name, entity.name) }
         val target = matches.firstOrNull { it.module.pascal == database.module } ?: matches.singleOrNull()
         open = open || target == null
-        val about = tables.putObject(table.name)
+        val about = tables.putObject(if (table.name in shared) "${database.module}.${table.name}" else table.name)
         about.put("entity", target?.name ?: OldDatabase.UNKNOWN)
         about.put("readAs", entity.name)
         proposedColumns(about.putObject("columns"), table, target)
@@ -552,6 +592,44 @@ internal fun namesProposal(
         .enable(SerializationFeature.INDENT_OUTPUT)
         .build()
         .writeValueAsString(proposal) + "\n"
+}
+
+/** What a names file says of no table and no column of the reports, each as a gap. */
+internal fun unmatchedNames(
+    databases: List<OldDatabase>,
+    names: JsonNode,
+): List<String> = names["tables"]?.properties().orEmpty().flatMap { (key, about) -> unmatched(databases, names, key, about) }
+
+// The key is applied to these tables: a plain name is of each module's table of that name, unless the file names that
+// one with its module.
+private fun unmatched(
+    databases: List<OldDatabase>,
+    names: JsonNode,
+    key: String,
+    about: JsonNode,
+): List<String> {
+    val tables =
+        databases.flatMap { database ->
+            database.tables
+                .filter {
+                    val qualified = "${database.module}.${it.name}"
+                    key == qualified || (key == it.name && names["tables"]?.get(qualified) == null)
+                }.map { database.module to it }
+        }
+    if (tables.isEmpty()) {
+        val known = databases.any { database -> database.tables.any { it.name == key } }
+        return if (known) emptyList() else listOf("names file: the reports have no table $key, so what it says of it is not used.")
+    }
+    // A table that a report skips has no columns to speak of where another report imports it.
+    val read = tables.filter { it.second.imported }.ifEmpty { tables }
+    return read.flatMap { (module, table) ->
+        val where = if (read.size > 1) "the report of $module" else "the reports"
+        about["columns"]
+            ?.properties()
+            .orEmpty()
+            .filterNot { said -> table.columns.any { it.name == said.key } }
+            .map { "names file: the table $key has no column ${it.key} in $where, so it is not used." }
+    }
 }
 
 private fun proposedColumns(
@@ -572,6 +650,22 @@ private fun proposedColumns(
                 .put("readAs", column.property ?: column.name)
         }
 }
+
+// The entity that a referred table becomes. A reference names the module when another one imported the table; else the
+// table is of this report, and only a table that the report does not list at all is looked for in the others, where one
+// alone has it.
+private fun referredEntity(
+    targets: Map<Pair<String, String>, LoadEntity>,
+    database: OldDatabase,
+    module: String?,
+    table: String,
+): LoadEntity? =
+    targets[(module ?: database.module) to table]
+        ?: targets.entries
+            .takeIf { module == null && database.tables.none { it.name == table } }
+            ?.filter { it.key.second == table }
+            ?.singleOrNull()
+            ?.value
 
 private fun sameName(
     one: String,

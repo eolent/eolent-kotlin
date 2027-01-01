@@ -19,13 +19,15 @@ internal class LoadSecondRun(
         if (request.overwrite.isEmpty() && !request.deleteGone) return LoadConfirmation(0, 0)
         var overwritten = 0
         var deleted = 0
+        var deletedLeftOut = 0
         for (entry in plan.entries) {
             val keys = HashSet<UUID>()
+            val leftOut = HashSet<UUID>()
             val batch = mutableListOf<PreparedRow>()
             val overwrites = entry.writer.update != null && entry.entity in request.overwrite
             // An entry of which nothing is counted is not read for it.
             if (!overwrites && !(request.deleteGone && entry.writer.delete != null)) continue
-            run.readRows(snapshot, entry, null) { row, rows ->
+            run.readRows(snapshot, entry, null, leftOut) { row, rows ->
                 row.legacyKey?.let { keys.add(LegacyIds.shortOfKey(it)) }
                 if (overwrites && whole(row, rows)) {
                     batch += row
@@ -36,13 +38,15 @@ internal class LoadSecondRun(
                 }
             }
             if (batch.isNotEmpty()) overwritten += changedHere(entry, batch)
-            deleted += deletable(entry, keys)
+            val deletable = deletable(entry, keys)
+            deleted += deletable.size
+            deletedLeftOut += deletable.count { LegacyIds.shortOfKey(it.legacyKey) in leftOut }
         }
-        val counts = LoadConfirmation(overwritten, deleted)
+        val counts = LoadConfirmation(overwritten, deleted, deletedLeftOut)
         if (!counts.isEmpty && request.confirm?.invoke(counts) != true) {
             throw LoadRefusedException(
-                "The run would overwrite $overwritten records that were changed in the application and delete $deleted; " +
-                    "it was not confirmed, and nothing was written.",
+                "The run would overwrite $overwritten records that were changed in the application and delete " +
+                    "$deleted${counts.cases()}; it was not confirmed, and nothing was written.",
             )
         }
         return counts
@@ -76,12 +80,12 @@ internal class LoadSecondRun(
     private fun deletable(
         entry: PlanEntry,
         keys: Set<UUID>,
-    ): Int {
-        if (!request.deleteGone || entry.writer.delete == null) return 0
-        return gone(entry, keys).chunked(request.batchSize).sumOf { chunk ->
+    ): List<MapRow> {
+        if (!request.deleteGone || entry.writer.delete == null) return emptyList()
+        return gone(entry, keys).chunked(request.batchSize).flatMap { chunk ->
             val records = run.records(entry, chunk.map { it.newId })
             val held = held(entry, chunk)
-            chunk.count { untouched(records[it.newId], it) && it.newId !in held }
+            chunk.filter { untouched(records[it.newId], it) && it.newId !in held }
         }
     }
 
@@ -97,7 +101,8 @@ internal class LoadSecondRun(
         row: MapRow,
     ): Boolean = row.version != null && record != null && !record.deleted && record.version == row.version
 
-    // The map rows of the entry that no row of it has the key of any more.
+    // The map rows of the entry that no row it reads and keeps has the key of (the load specification, section 9.2). A
+    // row that `where` leaves out is one of them: an old row that the old application marked as deleted is gone.
     private fun gone(
         entry: PlanEntry,
         keys: Set<UUID>,
@@ -117,11 +122,14 @@ internal class LoadSecondRun(
      * Lists the records whose old row is gone and deletes at most [confirmed] of them. Records that refer are handled
      * before the records they refer to. Answers how many were deleted.
      */
-    fun gone(confirmed: Int): Int {
+    fun gone(
+        confirmed: Int,
+        results: List<LoadEntryResult>,
+    ): Int {
         var deleted = 0
-        for (entry in plan.entries.asReversed()) {
+        for ((entry, result) in plan.entries.zip(results).asReversed()) {
             gone(entry, run.seen[entry].orEmpty()).chunked(request.batchSize).forEach { chunk ->
-                deleted += goneBatch(entry, chunk, confirmed - deleted)
+                deleted += goneBatch(entry, result, chunk, confirmed - deleted)
             }
         }
         return deleted
@@ -130,6 +138,7 @@ internal class LoadSecondRun(
     @Suppress("CyclomaticComplexMethod")
     private fun goneBatch(
         entry: PlanEntry,
+        result: LoadEntryResult,
         rows: List<MapRow>,
         left: Int,
     ): Int {
@@ -140,6 +149,10 @@ internal class LoadSecondRun(
         for (row in rows) {
             val record = records[row.newId]
             val here = record != null && !record.deleted
+            // Counted whether it is deleted now or kept; one that was deleted before is not.
+            if (here) {
+                if (LegacyIds.shortOfKey(row.legacyKey) in run.leftOutKeys[entry].orEmpty()) result.goneLeftOut++ else result.goneAbsent++
+            }
             val free = deletes && row.newId !in held && untouched(record, row)
             if (free && delete.size < left) {
                 delete += row
@@ -170,6 +183,10 @@ internal class LoadSecondRun(
         return delete.size - kept.size
     }
 
+    // The map row stays after the delete. A record that the application deleted is left so and listed (the load
+    // specification, section 9.2): a later run lists it as `deleted`, whether its old row is still gone or has come
+    // back, and never loads or deletes it again. Without the row, an old row that came back would make the record anew.
+    // Only an erasure removes the row, and leaves a tombstone instead (section 9.3).
     private fun delete(
         scope: LoadScope,
         entry: PlanEntry,

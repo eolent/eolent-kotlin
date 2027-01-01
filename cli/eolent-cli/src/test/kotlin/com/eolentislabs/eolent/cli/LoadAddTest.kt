@@ -10,6 +10,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.Base64
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -17,6 +18,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val REPORT = """
@@ -115,7 +117,9 @@ class LoadAddTest {
         val runner =
             ToolRunner { command, _ ->
                 commands += command
-                ToolResult(if (command.first().contains("/bin/")) exit else 0, "answer\n", "")
+                // The path has the separators of the machine.
+                val program = command.first().replace('\\', '/')
+                ToolResult(if ("/bin/" in program) exit else 0, "answer\n", "")
             }
         val stream = PrintStream(out, true)
         return CliApp(stream, stream, runner, webEnvironment = emptyMap()).run(words.toList(), root)
@@ -152,6 +156,152 @@ class LoadAddTest {
 
         val mapping = mapper.readTree(read("load/mapping.json"))
         assertEquals(listOf("Sales.Order"), ids(mapping["entities"], "target"))
+    }
+
+    @Test
+    fun `tables of one name in two modules are named and decided apart`() {
+        val foreign = REPORT.replace("\"name\": \"Order\"", "\"name\": \"Objednavka\"")
+        write("import/Sales.import.json", foreign)
+        write("import/Shop.import.json", foreign.replace("\"module\": \"Sales\"", "\"module\": \"Shop\""))
+
+        assertEquals(0, run("load", "add", "--source", "oldshop"), out.toString())
+
+        val tables = mapper.readTree(read("load/names.json"))["tables"]
+        assertEquals("?", tables["Sales.orders"]["entity"].asString())
+        assertEquals("?", tables["Shop.orders"]["entity"].asString())
+        assertNull(tables["orders"])
+        root.resolve("load/mapping.json").deleteIfExists()
+        write(
+            "names.json",
+            """{"tables": {
+               "Shop.orders": {"entity": "Order", "columns": {"number": {"property": "number"}, "nope": {"property": "x"}}},
+               "Gone.orders": {"entity": "Order"}, "invoices": {"entity": "Order"}}}""",
+        )
+        out.reset()
+
+        assertEquals(0, run("load", "add", "--source", "oldshop", "--describe", "names.json"), out.toString())
+
+        val entries = mapper.readTree(read("load/mapping.json"))["entities"]
+        assertEquals(1, ids(entries, "target").count { it == "Sales.Order" })
+        val said = out.toString()
+        assertTrue("no table invoices" in said, said)
+        assertTrue("no table Gone.orders" in said, said)
+        assertTrue("Shop.orders has no column nope" in said, said)
+    }
+
+    @Test
+    fun `a reference goes to the table of its own report when another report has one of the name`() {
+        write("import/Sales.import.json", REPORT)
+        write(
+            "import/Shop.import.json",
+            """{ "formatVersion": 1, "module": "Shop", "database": "postgresql", "schema": "public",
+              "entities": [ { "name": "OrderLine", "plural": "OrderLines", "root": "orders" } ],
+              "tables": [ { "table": "orders", "decision": "import", "key": { "column": "id" },
+                "columns": [ { "column": "id", "use": "key" }, { "column": "amount", "property": "Amount" } ] } ] }""",
+        )
+
+        assertEquals(0, run("load", "add"), out.toString())
+
+        val entries = mapper.readTree(read("load/mapping.json"))["entities"]
+        val refs =
+            (0 until entries.size()).mapNotNull {
+                entries[it]["fields"]["orderId"]?.get("ref")?.asString()
+            }
+        assertEquals(listOf("Sales.Order"), refs)
+    }
+
+    @Test
+    fun `a table of one name is named with its module also where it is no entity's root`() {
+        val foreign = REPORT.replace("\"name\": \"Order\"", "\"name\": \"Objednavka\"")
+        write("import/Sales.import.json", foreign)
+        write(
+            "import/Shop.import.json",
+            """{ "formatVersion": 1, "module": "Shop", "database": "postgresql", "schema": "shop", "entities": [],
+              "tables": [ { "table": "orders", "decision": "import", "key": { "column": "id" }, "columns": [] } ] }""",
+        )
+
+        assertEquals(0, run("load", "add"), out.toString())
+
+        val tables = mapper.readTree(read("load/names.json"))["tables"]
+        assertEquals("?", tables["Sales.orders"]["entity"].asString())
+        assertNull(tables["orders"])
+    }
+
+    @Test
+    fun `a code that a names file leaves open is no name`() {
+        write("import/Sales.import.json", REPORT)
+        write(
+            "names.json",
+            """{"tables": {"orders": {"columns": {"state": {"codes": {"1": "?"}}}}}}""",
+        )
+
+        assertEquals(0, run("load", "add", "--describe", "names.json"), out.toString())
+
+        val entries = mapper.readTree(read("load/mapping.json"))["entities"]
+        val order = (0 until entries.size()).map { entries[it] }.single { it["target"].asString() == "Sales.Order" }
+        val map = order["fields"]["state"]["map"]
+        // The report's name for 1 stays.
+        assertEquals("Open", map["1"].asString())
+        assertFalse("?" in map.toString(), map.toString())
+    }
+
+    @Test
+    fun `a column that one module's table lacks is told for that module`() {
+        write("import/Sales.import.json", REPORT)
+        write(
+            "import/Shop.import.json",
+            """{ "formatVersion": 1, "module": "Shop", "database": "postgresql", "schema": "shop", "entities": [],
+              "tables": [ { "table": "orders", "decision": "import", "key": { "column": "id" },
+                "columns": [ { "column": "id", "use": "key" } ] } ] }""",
+        )
+        write("names.json", """{"tables": {"orders": {"columns": {"number": {"property": "number"}}}}}""")
+
+        assertEquals(0, run("load", "add", "--describe", "names.json"), out.toString())
+
+        assertTrue("orders has no column number in the report of Shop" in out.toString(), out.toString())
+        assertFalse("in the report of Sales" in out.toString(), out.toString())
+    }
+
+    @Test
+    fun `a names file that a person removed is not proposed again where no table matches`() {
+        write(
+            "import/Sales.import.json",
+            REPORT
+                .replace("\"name\": \"Order\"", "\"name\": \"Objednavka\"")
+                .replace("\"name\": \"OrderLine\"", "\"name\": \"Polozka\""),
+        )
+        assertEquals(0, run("load", "add"), out.toString())
+        root.resolve("load/names.json").toFile().delete()
+
+        assertEquals(1, run("load", "add"), out.toString())
+
+        assertFalse(root.resolve("load/names.json").exists())
+    }
+
+    @Test
+    fun `a names file that a person removed is not proposed again beside the load project`() {
+        write("import/Sales.import.json", REPORT)
+        assertEquals(0, run("load", "add"), out.toString())
+        assertTrue(root.resolve("load/names.json").exists())
+        root.resolve("load/names.json").toFile().delete()
+        out.reset()
+
+        assertEquals(0, run("load", "add"), out.toString())
+
+        assertFalse(root.resolve("load/names.json").exists())
+        assertFalse("names of no entity" in out.toString(), out.toString())
+    }
+
+    @Test
+    fun `nothing is proposed after a step that failed`() {
+        write("import/Sales.import.json", REPORT)
+        write("gradle/libs.versions.toml", "")
+
+        assertEquals(1, run("load", "add"), out.toString())
+
+        assertFalse(root.resolve("load/names.json").exists())
+        assertFalse(root.resolve("load/added.txt").exists())
+        assertFalse("names of no entity" in out.toString(), out.toString())
     }
 
     @Test

@@ -98,17 +98,28 @@ internal class LoadRecords(
         }
     }
 
+    /** The class of the values of [property]. */
+    fun propertyType(
+        type: KClass<*>,
+        property: String,
+    ): Class<*> =
+        factory.jpaMetamodel
+            .entity(type.java)
+            .getAttribute(property)
+            .javaType
+
     /** The unique indexes of the table of [type]. */
-    fun uniqueIndexes(type: KClass<*>): List<UniqueIndex> {
-        val persister = persister(type) as? AbstractEntityPersister ?: return emptyList()
+    fun uniques(type: KClass<*>): TableUniques {
+        val persister = persister(type) as? AbstractEntityPersister ?: return TableUniques(emptyList(), emptySet(), emptySet(), emptySet())
         val read = ReturningWork { connection: Connection -> LoadIndexes.read(persister, connection) }
         return em.unwrap(Session::class.java).doReturningWork(read)
     }
 
-    /** The values of [properties] of every record that holds all of them, the deleted ones included. */
+    /** The values of [properties] of every record that holds all of them, with [withDeleted] the deleted ones too. */
     fun holders(
         type: KClass<*>,
         properties: List<String>,
+        withDeleted: Boolean,
         row: (UUID, List<Any>) -> Unit,
     ) {
         val id = checkNotNull(persister(type)).identifierPropertyName
@@ -118,14 +129,17 @@ internal class LoadRecords(
         val present = properties.joinToString(" and ") { "e.$it is not null" }
         var after: UUID? = null
         while (true) {
-            val page =
-                SoftDeleteViews.including(em) {
-                    val next = if (after == null) "" else " and e.$id > :after"
-                    val query =
-                        em.createQuery("select e.$id, $selected from $entity e where $present$next order by e.$id", Array<Any?>::class.java)
-                    after?.let { query.setParameter("after", it) }
-                    query.setMaxResults(PAGE).resultList
-                }
+            fun read(): List<Array<Any?>> {
+                val next = if (after == null) "" else " and e.$id > :after"
+                val query =
+                    em.createQuery(
+                        "select e.$id, $selected from $entity e where $present$next order by e.$id",
+                        Array<Any?>::class.java,
+                    )
+                after?.let { query.setParameter("after", it) }
+                return query.setMaxResults(PAGE).resultList
+            }
+            val page = if (withDeleted) SoftDeleteViews.including(em) { read() } else read()
             page.forEach { found -> row(found[0] as UUID, found.drop(1).map { it!! }) }
             if (page.size < PAGE) return
             after = page.last()[0] as UUID
@@ -134,11 +148,12 @@ internal class LoadRecords(
 
     /**
      * Every record of the tenant that is not deleted, a page at a time: the answer of one query is held in memory, and a
-     * load has as many records as the old system had rows. A record is let go after its page. Call it inside a unit of
-     * work.
+     * load has as many records as the old system had rows. The session is cleared after each page, so call it inside a
+     * unit of work that only reads.
      */
     fun pages(
         type: KClass<*>,
+        size: Int = PAGE,
         page: (List<Pair<UUID, Any>>) -> Unit,
     ) {
         val id = checkNotNull(persister(type)).identifierPropertyName
@@ -148,12 +163,12 @@ internal class LoadRecords(
             val next = if (after == null) "" else " where e.$id > :after"
             val query = em.createQuery("select e from $entity e$next order by e.$id", Any::class.java)
             after?.let { query.setParameter("after", it) }
-            val records = query.setMaxResults(PAGE).resultList
+            val records = query.setMaxResults(size).resultList
             if (records.isEmpty()) return
             val found = records.map { (factory.persistenceUnitUtil.getIdentifier(it) as UUID) to it }
             page(found)
-            records.forEach(em::detach)
-            if (records.size < PAGE) return
+            em.clear()
+            if (records.size < size) return
             after = found.last().first
         }
     }
@@ -169,6 +184,8 @@ internal class LoadRecords(
         return ids
             .distinct()
             .chunked(IDS)
+            // A query, unlike a find, lets Hibernate flush what is pending of this entity first. A create or update
+            // flushes in its own unit of work, so nothing is; what were, the commit of the item would flush as well.
             .flatMap { wanted ->
                 SoftDeleteViews.including(em) {
                     em
@@ -239,8 +256,12 @@ internal class LoadRecords(
 
         override fun onPostUpdate(event: PostUpdateEvent) {
             val scope = LoadScope.current ?: return
-            val version = event.persister.versionMapping ?: return
             val id = event.id as? UUID ?: return
+            // A create may give the record its owner after the insert: what was saved says it as it is now.
+            scope.saved
+                ?.takeIf { it.type == event.entity.javaClass }
+                ?.let { scope.inserted(id, SavedRecord(it.type, it.version, isUnowned(event.entity))) }
+            val version = event.persister.versionMapping ?: return
             val at = version.versionAttribute.stateArrayPosition
             val from = event.oldState?.get(at)?.toString() ?: return
             val to = event.state[at]?.toString() ?: return

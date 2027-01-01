@@ -4,17 +4,25 @@ import com.eolentislabs.eolent.kernel.access.RecordScopes
 import com.eolentislabs.eolent.kernel.loading.LoadErasure
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.load.FolderLoadSource
+import com.eolentislabs.eolent.load.LoadCheckRequest
 import com.eolentislabs.eolent.load.LoadConfirmation
 import com.eolentislabs.eolent.load.LoadEntryResult
 import com.eolentislabs.eolent.load.LoadFailedException
+import com.eolentislabs.eolent.load.LoadMapping
+import com.eolentislabs.eolent.load.LoadRead
 import com.eolentislabs.eolent.load.LoadRefusedException
 import com.eolentislabs.eolent.load.LoadResult
+import com.eolentislabs.eolent.load.LoadRunnerFactory
+import com.eolentislabs.eolent.load.LoadSnapshot
+import com.eolentislabs.eolent.load.LoadSource
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
+import java.time.Duration
 import java.util.UUID
 import kotlin.concurrent.thread
 
@@ -33,6 +41,10 @@ internal val PROJECTS =
     { "mappingVersion": "1", "source": "oldshop", "timeZone": "UTC",
       "entities": [{ "target": "Sales.Project", "from": "projects", "key": ["id"], "fields": { "title": { "column": "title" } } }] }
     """.trimIndent()
+
+// Only projects that are not closed are read and kept.
+private val OPEN_PROJECTS =
+    PROJECTS.replace(""""key": ["id"],""", """"key": ["id"], "where": [{ "column": "state", "equals": "open" }],""")
 
 /** The second run (hub `spec/load.md` section 9) and the fields of `later`. */
 @Suppress("FunctionNaming", "MaxLineLength", "LargeClass")
@@ -275,6 +287,34 @@ class LoadSecondRunContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a record that a later row of its batch changed follows its old row`() {
+        val host = host()
+        write("clients", listOf(person(1), person(2)))
+        write("deals", emptyList())
+        run(host, mapping = PEOPLE)
+        write("clients", listOf(person(1, "new-1"), person(2, "new-2")))
+        val (first, second) = listOf(1, 2).map { idOf("Sales.Customer", "oldshop:clients:$it") }
+        host.switches.alsoChanges = { id -> first.takeIf { id == second } }
+
+        val result = run(host, mapping = PEOPLE)
+
+        assertThat(counts(result.entries[0])).containsExactly(2, 0, 2, 0, 0, 0, 0)
+        assertThat(behind(host)).isEmpty()
+    }
+
+    @Test
+    fun `a record that its create gives an owner afterwards has no mark of a missing one`() {
+        val host = host()
+        host.switches.adoptedBy = UUID.randomUUID()
+        write("projects", listOf(old(1, "one")))
+
+        val result = run(host, mapping = PROJECTS)
+
+        assertThat(result.marked).isEmpty()
+        assertThat(marks(host)).isEmpty()
+    }
+
+    @Test
     fun `fields of later are filled in a second pass also in a circle`() {
         val host = host()
         write("clients", listOf(person(1, referrer = 2), person(2, referrer = 1), person(3, referrer = 99)))
@@ -433,6 +473,106 @@ class LoadSecondRunContractTest : LoadHarness() {
         assertThat(listed(result)).containsExactly("projects:1 gone", "projects:2 gone")
         assertThat(projects(host)).containsExactly("locked", "noted")
     }
+
+    @Test
+    fun `a record deleted as gone is listed as deleted by later runs and never loaded again`() {
+        val host = host()
+        write("projects", listOf(old(1, "one")))
+        run(host, mapping = PROJECTS)
+        write("projects", emptyList())
+        assertThat(deleteGone(host).deletedGone).isOne()
+
+        val still = deleteGone(host)
+        assertThat(still.deletedGone).isZero()
+        assertThat(listed(still)).containsExactly("projects:1 deleted")
+
+        write("projects", listOf(old(1, "one again")))
+        val back = deleteGone(host)
+        assertThat(back.deletedGone).isZero()
+        assertThat(listed(back)).containsExactly("projects:1 deleted")
+        assertThat(projects(host)).isEmpty()
+    }
+
+    @Test
+    fun `a row that where leaves out now is gone and delete-gone deletes its record`() {
+        val host = host()
+        val open = old(1, "one") + ("state" to "open")
+        val other = old(2, "two") + ("state" to "open")
+        write("projects", listOf(open, other))
+        run(host, mapping = OPEN_PROJECTS)
+
+        write("projects", listOf(open, other + ("state" to "closed")))
+        val listedOnly = run(host, mapping = OPEN_PROJECTS)
+        assertThat(listed(listedOnly)).containsExactly("projects:2 gone")
+        assertThat(projects(host)).containsExactly("one", "two")
+
+        val result = run(host, mapping = OPEN_PROJECTS, deleteGone = true, confirm = { true })
+
+        assertThat(result.deletedGone).isOne()
+        assertThat(projects(host)).containsExactly("one")
+    }
+
+    @Test
+    fun `an absent old row and a left out one are counted apart`() {
+        val host = host()
+        val rows = listOf(1 to "one", 2 to "two", 3 to "three").map { (id, title) -> old(id, title) + ("state" to "open") }
+        write("projects", rows)
+        run(host, mapping = OPEN_PROJECTS)
+        write("projects", listOf(rows[0], rows[1] + ("state" to "closed")))
+
+        val listedOnly = run(host, mapping = OPEN_PROJECTS)
+        assertThat(listedOnly.entries.single().let { it.goneAbsent to it.goneLeftOut }).isEqualTo(1 to 1)
+
+        var asked: LoadConfirmation? = null
+        val result =
+            run(host, mapping = OPEN_PROJECTS, deleteGone = true, confirm = {
+                asked = it
+                true
+            })
+
+        assertThat(asked).isEqualTo(LoadConfirmation(0, 2, 1))
+        assertThat(result.deletedGone).isEqualTo(2)
+        assertThat(result.entries.single().let { it.goneAbsent to it.goneLeftOut }).isEqualTo(1 to 1)
+        assertThat(projects(host)).containsExactly("one")
+
+        // The check, a command of its own, reads the counts of the run again.
+        val folder = Files.createTempDirectory("report")
+        val report =
+            host.context.getBean(LoadRunnerFactory::class.java).runner().check(
+                LoadCheckRequest(LoadMapping.parse(OPEN_PROJECTS), FolderLoadSource(this.folder), TENANT_A, null, folder, "1.2.3"),
+            )
+        assertThat(report.counts.single().let { it.goneAbsent to it.goneLeftOut }).isEqualTo(1 to 1)
+        assertThat(folder.resolve("report.json").toFile().readText()).contains("\"goneAbsent\" : 1", "\"goneLeftOut\" : 1")
+        assertThat(folder.resolve("report.html").toFile().readText()).contains("Old row not there", "Old row left out")
+    }
+
+    @Test
+    fun `a left out row with a key of an unsupported type stops nothing`() {
+        val host = host()
+        write("projects", listOf(old(1, "one") + ("state" to "open"), old(2, "two") + ("state" to "closed")))
+        val source = oddKeys(FolderLoadSource(folder))
+
+        val first = run(host, mapping = OPEN_PROJECTS, source = source).entries.single()
+        val again = run(host, mapping = OPEN_PROJECTS, source = source, deleteGone = true, confirm = { true }).entries.single()
+
+        assertThat(listOf(first.read, first.created, first.leftOut)).containsExactly(2, 1, 1)
+        assertThat(listOf(again.read, again.unchanged, again.leftOut)).containsExactly(2, 1, 1)
+        assertThat(projects(host)).containsExactly("one")
+    }
+
+    // Gives the rows whose state is "closed" a key of a type that cannot be one.
+    private fun oddKeys(inner: LoadSource) =
+        LoadSource {
+            val snapshot = inner.open()
+            object : LoadSnapshot by snapshot {
+                override fun read(
+                    read: LoadRead,
+                    row: (List<Any?>) -> Unit,
+                ) = snapshot.read(read) { values ->
+                    row(if ("closed" in values) listOf<Any?>(Duration.ofDays(1)) + values.drop(1) else values)
+                }
+            }
+        }
 
     @Test
     fun `a change made while a record is being deleted keeps the record`() {

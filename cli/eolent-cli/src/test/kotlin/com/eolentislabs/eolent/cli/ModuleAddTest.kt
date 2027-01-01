@@ -58,15 +58,57 @@ class ModuleAddTest {
         val command =
             listOf(java, "-Duser.home=${work.resolve("home")}", "-Deolent.repository=${repository.toUri()}", launcher) + args + "--json"
         val out = work.resolve("out.json")
-        val process =
+        val builder =
             ProcessBuilder(
                 command,
-            ).directory(folder.toFile()).redirectOutput(out.toFile()).redirectError(work.resolve("err.txt").toFile()).start()
+            ).directory(folder.toFile()).redirectOutput(out.toFile()).redirectError(work.resolve("err.txt").toFile())
+        // The applications here are of a version that no repository has: the path check reads their own modules only.
+        builder.environment()[ServedPaths.CHECK] = ServedPaths.SOURCES_ONLY
+        val process = builder.start()
         check(process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "eolent did not finish" }
         return process.exitValue() to mapper.readTree(out.readText())
     }
 
     private fun statuses(report: JsonNode) = (0 until report["steps"].size()).map { report["steps"][it]["status"].asString() }.toSet()
+
+    @Test
+    fun `a new entity gets an English plural, and one that is there keeps its own`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Category").first)
+        assertEquals(0, eolent(app, "entity", "add", "VATClass", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Day", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Quiz", "--module", "Tracker").first)
+        assertEquals(0, eolent(app, "entity", "add", "Box", "--module", "Tracker", "--plural", "Boxs").first)
+        assertEquals(0, eolent(app, "entity", "add", "Person", "--module", "Tracker", "--plural", "People").first)
+        val (code, repeat) = eolent(app, "entity", "add", "Box", "--module", "Tracker")
+        assertEquals(0, code, repeat.toString())
+        assertEquals(setOf("skipped"), statuses(repeat))
+        val plurals =
+            listOf("Category", "VATClass", "Day", "Quiz", "Box").map {
+                mapper.readTree(app.resolve("modules/tracker/entities/$it.json").readText())["plural"].asString()
+            }
+        assertEquals(listOf("Categories", "VATClasses", "Days", "Quizzes", "Boxs"), plurals)
+
+        // It is read from the controller where the definition is gone.
+        for (entity in listOf("Box", "Person")) {
+            val definition = app.resolve("modules/tracker/entities/$entity.json")
+            val written = definition.readText()
+            Files.delete(definition)
+            assertEquals(0, eolent(app, "entity", "add", entity, "--module", "Tracker").first)
+            assertEquals(written, definition.readText())
+        }
+    }
+
+    @Test
+    fun `an entity with long text keeps its plural where the definition is gone`() {
+        assertEquals(0, eolent(app, "module", "add", "Tracker", "--entity", "Ticket").first)
+        val words = arrayOf("entity", "add", "Person", "--field", "note:text", "--module", "Tracker")
+        assertEquals(0, eolent(app, *words, "--plural", "People").first)
+        val definition = app.resolve("modules/tracker/entities/Person.json")
+        val written = definition.readText()
+        Files.delete(definition)
+        assertEquals(0, eolent(app, *words).first)
+        assertEquals(written, definition.readText())
+    }
 
     @Test
     fun `writes the five layers, the migration for both databases and the test, and wires the module in`() {
@@ -583,9 +625,10 @@ class ModuleAddTest {
             pg.contains("title varchar(120) not null,") && pg.contains("cost numeric(10, 2),") &&
                 pg.contains("closed_at timestamp(6) with time zone,"),
         )
-        assertTrue(pg.contains("create index ix_tracker_ticket_title on tracker_ticket (tenant_id, title);"))
+        assertTrue(pg.contains("create index ix_tracker_ticket_title on tracker_ticket (tenant_id, title, id);"))
+        assertTrue(pg.contains("create index ix_tracker_ticket_project_id on tracker_ticket (tenant_id, project_id);"), pg)
         val mysql = app.resolve("src/main/resources/db/migration/mysql/V2__tracker_ticket.sql").readText().replace("\r\n", "\n")
-        assertTrue(mysql.contains("project_id binary(16),") && mysql.contains("index ix_tracker_ticket_title (tenant_id, title)\n"))
+        assertTrue(mysql.contains("project_id binary(16),") && mysql.contains("index ix_tracker_ticket_title (tenant_id, title, id),"))
         val store =
             app.resolve(
                 "modules/tracker/tracker-infrastructure/src/main/kotlin/com/example/tickets/tracker/infrastructure/JpaTicketStore.kt",
@@ -617,7 +660,7 @@ class ModuleAddTest {
             error("entity", "add", "Ticket", "--module", "Tracker", "--field", "count:int:server")
                 .contains("at least one field a client writes"),
         )
-        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "title:text").contains("is not one of"))
+        assertTrue(error("entity", "add", "Ticket", "--module", "Tracker", "--field", "title:blob").contains("is not one of"))
         assertTrue(
             error(
                 "entity",
@@ -940,6 +983,37 @@ class ModuleAddTest {
         assertFalse(app.resolve("modules/tracker/tracker-domain/src/main/kotlin/com/example/tickets/tracker/domain/Customer.kt").exists())
     }
 
+    @Test
+    fun `long text is left out of the items of a list, and the definition says long and groups`() {
+        val fields =
+            listOf("title:string:required", "body:text:required", "street:string:group=Billing address", "note:text:group=billing address")
+                .flatMap { listOf("--field", it) }
+                .toTypedArray()
+        val (code, report) = eolent(app, "module", "add", "Supply", "--entity", "Memo", *fields, "--delete")
+        assertEquals(0, code, report.toString())
+        val controller = controller("Memos")
+        assertTrue("ListPage<MemoListItem>" in controller, controller)
+        val item = controller.substringAfter("data class MemoListItem(").substringBefore("private fun Memo.listItem()")
+        assertTrue("val title: String," in item && "val street: String?," in item && "val deletedAt: Instant?," in item, item)
+        assertFalse("body" in item || "note" in item, item)
+        val mysql = app.resolve("src/main/resources/db/migration/mysql/V1__supply_memo.sql").readText()
+        assertTrue("body mediumtext not null," in mysql && "note mediumtext," in mysql, mysql)
+        val definition = definition("Memo")
+        assertEquals(listOf("body", "note"), definition["fields"].filter { it["long"] != null }.map { it["name"].asString() })
+        assertEquals(20000, definition["fields"][1]["length"].asInt())
+        assertEquals(
+            """[{"name":"billingAddress","title":{"en":"Billing address"},"fields":["street","note"]}]""",
+            definition["groups"].toString(),
+        )
+    }
+
+    @Test
+    fun `an entity whose only text is long is named by a display that is not the long text`() {
+        val (code, report) = eolent(app, "module", "add", "Supply", "--entity", "Memo", "--field", "body:text:required")
+        assertEquals(0, code, report.toString())
+        assertEquals("id", definition("Memo")["display"].asString())
+    }
+
     private fun module(path: String): String = app.resolve("modules/supply/$path").readText()
 
     private fun store(entity: String) =
@@ -1001,7 +1075,10 @@ class ModuleAddTest {
 
         // A number key names the row: searched as text, listed by it.
         assertTrue(store("Movement").contains("cast(r.number as String) like :search"), store("Movement"))
-        assertTrue(controller("Movements").contains("defaultSort = \"number\""), controller("Movements"))
+        assertTrue(
+            controller("Movements").contains("sortable = [\"createdAt\", \"number\"], defaultSort = \"-createdAt\""),
+            controller("Movements"),
+        )
         assertEquals("number", definition("Movement")["display"].asString())
 
         // A guid key says nothing to a person: the short id names the row, and the key keeps its unique index.
@@ -1029,10 +1106,70 @@ class ModuleAddTest {
 
         assertEquals(null, definition("Remark")["display"])
         val remarks = controller("Remarks")
-        // An optional text filters and searches, but a page cannot start after a missing value: it does not sort.
-        assertTrue(remarks.contains("sortable = [\"createdAt\"]") && remarks.contains("ListFilter(\"note\")"), remarks)
+        // An optional text is searched, but a page cannot start after a missing value: it does not sort. No list filters
+        // by the text that names a row: q finds it.
+        assertTrue(remarks.contains("sortable = [\"createdAt\"]") && !remarks.contains("ListFilter(\"note\")"), remarks)
         assertEquals("id", definition("Booking")["display"].asString())
         assertEquals(null, definition("Supplier")["display"])
+    }
+
+    @Test
+    fun `a list sorts and filters by what was asked for, with its indexes`() {
+        addOrderLine()
+        add(
+            "Visit",
+            "--field",
+            "title:string:required",
+            "--field",
+            "state:string:required:values=Open|Closed:default=Open",
+            "--field",
+            "due:date:required:sortable",
+            "--field",
+            "cost:decimal",
+            "--field",
+            "orderLineId:guid:ref=OrderLine",
+            "--filterable",
+            "cost",
+            "--filterable",
+            "due",
+            "--delete",
+        )
+
+        val visits = controller("Visits")
+        assertTrue(visits.contains("""sortable = ["createdAt", "title", "due"], defaultSort = "-createdAt""""), visits)
+        assertTrue(visits.contains("ListFilter(\"orderLineId\", ListFilterType.UUID)"), visits)
+        assertTrue(visits.contains("ListFilter(\"state\", ListFilterType.TEXT)"), visits)
+        assertTrue(visits.contains("ListFilter(\"due\", ListFilterType.DATE, range = true)"), visits)
+        assertTrue(visits.contains("ListFilter(\"cost\", ListFilterType.NUMBER, range = true)"), visits)
+        assertFalse(visits.contains("ListFilter(\"title\""), visits)
+        assertTrue(store("Visit").contains("filterBy(\"cost\", it, conditions, parameters)"), store("Visit"))
+        val migration = app.resolve("src/main/resources/db/migration/postgresql/V2__supply_visit.sql").readText()
+        for (index in listOf("(tenant_id, title, id)", "(tenant_id, due, id)", "(tenant_id, cost)", "(tenant_id, order_line_id)")) {
+            assertTrue(migration.contains(index), migration)
+        }
+        // A field of few values is filtered without an index, and the sort's index serves the filter by due.
+        assertFalse(migration.contains("(tenant_id, state)") || migration.contains("(tenant_id, due)"), migration)
+        assertEquals(true, definition("Visit")["search"].asBoolean())
+    }
+
+    @Test
+    fun `a field that cannot be sorted or filtered by is refused`() {
+        addOrderLine()
+        for (
+        (field, why) in
+        listOf(
+            "note:string:sortable" to "add :required",
+            "body:text:required:sortable" to "long text",
+            "body:text:filterable" to "long text",
+            "note:string:501:filterable" to "into an index",
+            "done:bool:required:sortable" to "no order",
+        )
+        ) {
+            val (code, report) = eolent(app, "entity", "add", "Refused", "--module", "Supply", "--field", field)
+            assertTrue(code != 0 && report["error"].asString().contains(why), report.toString())
+        }
+        val (code, report) = eolent(app, "entity", "add", "Refused", "--module", "Supply", "--sortable", "missing")
+        assertTrue(code != 0 && report["error"].asString().contains("names no field"), report.toString())
     }
 
     private companion object {

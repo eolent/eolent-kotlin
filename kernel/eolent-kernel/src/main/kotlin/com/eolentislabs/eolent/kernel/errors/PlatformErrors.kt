@@ -23,6 +23,12 @@ public object PlatformErrors {
 
     /** A change of roles, grants or role assignments where the deployment takes grants from an external source (hub ADR 0016). */
     public val EXTERNALLY_MANAGED: ErrorType = t("Eolent.ExternallyManaged", 409)
+
+    /** A unique rule of the data refused a save and the module has no answer of its own (hub spec/error-format.md section 4a). */
+    public val DUPLICATE: ErrorType = t("Eolent.Duplicate", 409)
+
+    /** A rule of an existing database refused a write to a table of an imported entity (spec/error-format.md section 4b). */
+    public val REFUSED_BY_DATABASE: ErrorType = t("Eolent.RefusedByDatabase", 409)
     public val PRECONDITION_FAILED: ErrorType = t("Eolent.PreconditionFailed", 412)
     public val PAYLOAD_TOO_LARGE: ErrorType = t("Eolent.PayloadTooLarge", 413)
     public val UNSUPPORTED_MEDIA_TYPE: ErrorType = t("Eolent.UnsupportedMediaType", 415)
@@ -49,6 +55,8 @@ public object PlatformErrors {
             METHOD_NOT_ALLOWED,
             NOT_ACCEPTABLE,
             EXTERNALLY_MANAGED,
+            DUPLICATE,
+            REFUSED_BY_DATABASE,
             PRECONDITION_FAILED,
             PAYLOAD_TOO_LARGE,
             UNSUPPORTED_MEDIA_TYPE,

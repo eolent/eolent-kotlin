@@ -7,7 +7,7 @@ The load is a program of its own, the Gradle project `loader/`, on the applicati
 ## Start
 
 1. Describe the old database: `eolent db import` writes `import/<Module>.import.json` where the command line has it; without a report, write a description file that names tables, entities and columns.
-2. `eolent load add [--source <name>] [--describe <names.json>]` makes `loader/`, `load/mapping.json` and the load key in `load/load-key.env`. With a report, a names file says which entity and field a table or column is, before what the report reads. When no table has the name of an entity of the application, `load add` writes nothing but a proposal, `load/names.json`: the names as the tool reads them and `"?"` where you decide. Fill it in and run `load add --describe load/names.json`; what stays `"?"` is not loaded.
+2. `eolent load add [--source <name>] [--describe <names.json>]` makes `loader/`, `load/mapping.json` and the load key in `load/load-key.env`. With a report, a names file says which entity and field a table or column is, before what the report reads. A table is named as it is, or `<Module>.<table>` where the reports of two modules have a table of one name. A name that is no table or column of the reports is listed in what `load add` answers. When no table has the name of an entity of the application, `load add` writes nothing but a proposal, `load/names.json`: the names as the tool reads them and `"?"` where you decide. Fill it in and run `load add --describe load/names.json`; what stays `"?"` is not loaded. A proposal that you delete is not made again: `load/added.txt` remembers it.
 3. Read `load/gaps.md`: every table, column and required field the command could not fill in. Finish the mapping by hand; add the writers that are missing to `loader/.../LoadWriters.kt`.
 
 The tables of a load (`eolent_load_*`) come with the kernel's migrations. An application that applies its migrations apart from its start applies them first, as for every new version.
@@ -45,11 +45,11 @@ A MySQL source needs the MySQL driver, which no Eolent artifact brings: add `run
 |---|---|
 | `eolent load plan` | Reads and transforms everything, writes nothing, and says what would be rejected, marked, merged and left out, which entities have no `"import"` in their manifest, and whether the source user can write. |
 | `eolent load duplicates` | Writes `load/merge.csv`: groups of duplicates by the mapping's `merge` rules. A person confirms them in the file. |
-| `eolent load run` | Loads. `--overwrite <Module.Entity>` and `--delete-gone` change or delete what a second run would otherwise keep; without a terminal they also need `--confirm-changes`. |
-| `eolent load check` | Compares old and new, and writes `load/report/report.html` and `report.json`. A difference fails until it is accepted in `load/accepted.json` with its amount and a reason. |
+| `eolent load run` | Loads. `--overwrite <Module.Entity>` and `--delete-gone` change or delete what a second run would otherwise keep; without a terminal they also need `--confirm-changes`. A record is gone when no old row that the mapping reads and keeps has its key: a row that `where` now leaves out counts too, so check the list of `gone` records of a run before you add `--delete-gone`, above all after you narrowed a `where`. The confirmation and the report count the two cases apart: an old row that is no longer there, and one that is there but left out. |
+| `eolent load check` | Compares old and new, and writes `load/report/report.html` and `report.json`. A difference fails until it is accepted in `load/accepted.json` with its amount and a reason; a rejected row with its `entity`, `legacyId` and the `code` of the rejection; a conflict with `entity` and `legacyId`. The old side of a check reads its table itself: an entry's `where` does not apply to it, so say with the check's `only` which old rows it counts. |
 | `eolent load close` | Ends the load after a passed check; asks for a yes, or `--confirm`. A later run needs `--reopen`. |
 
-Each takes `--json`; `--dry-run` writes nothing (`run --dry-run` is a plan; a dry check does not count for a close). The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
+Each takes `--json`; `--dry-run` writes nothing, with one exception: a `check --dry-run` that fails takes the pass of an earlier check away. (`run --dry-run` is a plan; a dry check does not count for a close.) The `eolent` command passes no terminal on, so it cannot ask: run the program itself to be asked (`./gradlew :loader:installDist`, then `loader/build/install/loader/bin/loader close`). Run that way, the program writes the answer to standard output and the application's log to standard error.
 
 A run that stops goes on when it is started again. When a commit fails and the database did not say that it refused it (a lost connection, a server that shuts down), the load does not write that batch again, because it may have arrived: the run stops, and the next one finds what did.
 
@@ -61,19 +61,38 @@ A command that stops says the type of the error, the code of the database and wh
 
 ## Unique values
 
-`plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected because the row they refer to is. It reads the unique indexes of the tables and `LoadWriter.unique`, where a writer declares what its module checks in code. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.
+`plan` names the rows that a unique rule will refuse: two old rows with one value of a property that only one record may hold, and a value that a record of the application holds already. It lists the entity, the fields, the code of the rule and the old rows, never the value, and it counts the rows that would be rejected only because the row they refer to is. For each unique rule it reads the records of the entity that the application already holds once more, page by page. There is no option that loads such rows anyway: merge them (a rule in `merge`, then `duplicates`, then confirm the groups), or map the field so that the values differ.
+
+The rules it knows are the unique indexes of the database over columns of fields that a mapping sets, and the rules that a writer declares for what a module checks in its code:
+
+```kotlin
+LoadWriter(
+    // ...
+    unique = listOf(LoadUniqueRule(listOf("taxNumber"), "Parties.Company.TaxNumberExists") { it.replace(" ", "").uppercase() }),
+)
+```
+
+An index with a condition is read only when the condition is made of "is not null" and "not deleted" (`is_deleted = false`) parts joined by AND; one that leaves deleted records out is compared with the records that are not deleted. Texts are compared as the columns compare them: on MySQL without case, and without accents, where the collation of the column says so.
 
 ## A create can run twice
 
 The load writes a batch of rows in one transaction. When a row of it fails, the whole batch is rolled back and written again with each row on its own, so that the bad row is rejected alone. The application's create therefore runs again for the rows of such a batch. What it changes in the database is rolled back with the batch; what it does outside the database (a file, a call to another service, a value kept in memory) is registered to be undone with `BatchRollback`, or is left out while `LoadScope.isActive`.
 
+## Erased records
+
+A row that refers to a record that was erased here is rejected with `Eolent.Load.ReferenceErased` and the name of the field, also when the record had been merged into the erased one. It tells an erasure apart from a reference that the mapping gets wrong (`Eolent.Validation.UnknownValue`).
+
 ## Personal data
 
 `load/users.csv`, `load/merge.csv` and `load/report/` hold personal data: they are readable by their owner only and `load add` puts them in `.gitignore`. The load writes no value of an old record to a log.
 
+The database also keeps legacy identifiers: in the load map, until the record is erased, and in `eolent_load_line`, with what the last run said about old rows. A rejected row has no record, so no erasure removes its line: it stays until the next run of the source, also after the load is closed, because `check` reads it.
+
+An erasure of a loaded record takes a passed check away: the check saw a record that is gone. Run `check` again before `close`; the old row is still there, so accept the difference.
+
 ## Large databases
 
-Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,000 customers and 200,000 invoices, four fifths of them with a paid date. The machine was a laptop with 10 processor cores, busy with other work (load average 30 to 90), and PostgreSQL in a container with 8 GB. Memory is the peak of the whole process, the runtime included; the heap was at most 512 MB.
+Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,000 customers and 200,000 invoices, four fifths of them with a paid date. The machine was a laptop with 10 processor cores, busy with other work (load average 30 to 90), and PostgreSQL in a container with 8 GB. The times are those of one run: do not compare them with the figures of an earlier version of this page, which were taken under another load on the machine. Memory is the peak of the whole process, the runtime included; the heap was at most 512 MB.
 
 | Command | Time | Memory (heap) |
 |---|---|---|
@@ -86,7 +105,7 @@ Measured on PostgreSQL with `tools/measure-load.sh`: a test application with 20,
 
 - The first run waits for the database: every record is created by the application's own create, one row at a time. A batch is written without a savepoint per row and the load's own tables once per batch, so an invoice of this test application costs about 3 round trips (its create's own statements). A run with nothing changed does not read record by record.
 - Memory grows little with the rows: the tool keeps a short key of each row, not the row and not the load map.
-- What does grow: `duplicates` keeps the rows of the entities that have a merge rule, and the report and `check` keep the rows that were marked or rejected.
+- What does grow: `duplicates` keeps the rows of the entities that have a merge rule; `plan`, `run` and `check` keep what they report about single rows (rejected, marked, listed), `plan` also each reference of a `later` field until everything is read and, for each unique rule, the values with the rows that hold them, and `check` the merged rows of an entity it compares.
 
 ## Nobody writes during a check
 

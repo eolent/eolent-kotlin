@@ -77,6 +77,7 @@ class LoadMergeContractTest : LoadHarness() {
         host: Host,
         mapping: String = MERGING,
         deleteGone: Boolean = false,
+        batchSize: Int = 10,
     ): LoadResult =
         runner(host).run(
             LoadRequest(
@@ -84,6 +85,7 @@ class LoadMergeContractTest : LoadHarness() {
                 FolderLoadSource(folder),
                 TENANT_A,
                 KEY,
+                batchSize = batchSize,
                 mergeFile = mergeFile,
                 deleteGone = deleteGone,
                 confirm = { true },
@@ -149,6 +151,21 @@ class LoadMergeContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a merged row that cannot be loaded is rejected and listed`() {
+        val host = host()
+        writeCompanies()
+        duplicates(host)
+        confirmAll()
+        write("clients", listOf(company(1, "Acme s.r.o."), company(2, "ACME, sro") + ("code" to "C\u0000"), company(3, "Beta")))
+
+        val run = mergingRun(host)
+
+        assertThat(listOf(run.entries[0].created, run.entries[0].merged, run.entries[0].rejected)).containsExactly(2, 0, 1)
+        assertThat(run.rejected.map { "${it.legacyId} ${it.field}" }).containsExactly("$SECOND code")
+        assertThat(check(host, MERGING).rejected.map { it.legacyId }).containsExactly(SECOND)
+    }
+
+    @Test
     fun `a confirmed group becomes one record with the children of all and every key in the map`() {
         val host = host()
         writeCompanies()
@@ -171,7 +188,8 @@ class LoadMergeContractTest : LoadHarness() {
 
         // Again, and with the file gone: what is merged stays merged and writes nothing.
         Files.delete(mergeFile)
-        val again = mergingRun(host)
+        // One row a page: the merged rows of earlier runs are read page by page.
+        val again = mergingRun(host, batchSize = 1)
         assertThat(listOf(again.entries[0].unchanged, again.entries[0].updated, again.entries[0].merged)).containsExactly(2, 0, 1)
         assertThat(companies(host)).containsExactly("C1 INV-1+INV-2", "C3")
 
@@ -219,6 +237,36 @@ class LoadMergeContractTest : LoadHarness() {
 
         val billed = report.sums.single { it.check == "Billed" }
         assertThat(listOf(billed.source, billed.target, billed.difference, billed.merged)).containsExactly("30", "10", "-20", "-20")
+    }
+
+    @Test
+    fun `a reference to a merged row whose survivor was erased says so`() {
+        val host = host()
+        write("clients", listOf(company(1, "Acme s.r.o.")))
+        write("bills", emptyList())
+        mergingRun(host)
+        TenantContext.inTenant(TENANT_A) {
+            RecordScopes.runAsSystem {
+                host.context.getBean(UnitOfWork::class.java).run {
+                    host.context
+                        .getBean(LoadErasure::class.java)
+                        .forget("Sales.Customer", KEY.idOf(TENANT_A, "Sales.Customer", FIRST))
+                }
+            }
+        }
+        writeCompanies()
+        duplicates(host)
+        confirmAll()
+        // The merged row is gone from the old data, so it got no tombstone of its own; a bill still names it.
+        write("clients", listOf(company(1, "Acme s.r.o."), company(3, "Beta")))
+
+        val result = mergingRun(host)
+
+        assertThat(result.rejected.map { "${it.legacyId} ${it.field} ${it.code}" })
+            .containsExactlyInAnyOrder(
+                "oldshop:bills:1 customerId Eolent.Load.ReferenceErased",
+                "oldshop:bills:2 customerId Eolent.Load.ReferenceErased",
+            )
     }
 
     @Test

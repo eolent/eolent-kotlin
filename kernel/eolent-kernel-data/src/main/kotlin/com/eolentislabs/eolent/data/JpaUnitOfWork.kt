@@ -163,10 +163,12 @@ public class JpaUnitOfWork(
     override fun <T> runBatch(
         keep: (T) -> Boolean,
         work: (UnitOfWorkBatch) -> T,
-    ): T = batches?.run(keep, savepoints = true, work) ?: super.runBatch(keep, work)
+    ): T = batches?.run(keep, savepoints = true, work = work) ?: super.runBatch(keep, work)
 
-    override fun <T> runBatchWithoutSavepoints(work: (UnitOfWorkBatch) -> T): T =
-        batches?.run({ true }, savepoints = false, work) ?: super.runBatch({ true }, work)
+    override fun <T> runBatchWithoutSavepoints(
+        committing: () -> Unit,
+        work: (UnitOfWorkBatch) -> T,
+    ): T = batches?.run({ true }, savepoints = false, committing, work) ?: super.runBatch({ true }, work)
 
     private fun <T> attempt(
         template: TransactionTemplate,
@@ -182,6 +184,8 @@ public class JpaUnitOfWork(
         var written = false
         var claims = emptyList<JdbcIdempotencyStore.Claim>()
         batch?.inUnit = true
+        ImportedWrites.start()
+        var workDone = false
         try {
             val body = {
                 val result = work(outbox)
@@ -199,6 +203,7 @@ public class JpaUnitOfWork(
                 // whole work is rolled back with the refused claim.
                 // Inside an item of a batch they wait: the claim belongs to the request, not to one item.
                 claims = if (batch == null || batch.items == 0) idempotency?.saveClaims().orEmpty() else emptyList()
+                workDone = true
                 Box(result)
             }
             if (batch == null) {
@@ -218,7 +223,7 @@ public class JpaUnitOfWork(
             // The claims were rolled back with the commit: a repeated attempt saves them again.
             if (claims.isNotEmpty()) idempotency?.restore(claims)
             // Every failure goes on, typed where the data layer knows what it means.
-            throw typed(failure, serializableAttempt = template === serializable)
+            throw typed(failure, serializableAttempt = template === serializable, atCommit = workDone)
         } finally {
             DeletionRecorder.stop()
             outbox.clear()
@@ -279,12 +284,14 @@ public class JpaUnitOfWork(
     private fun typed(
         failure: RuntimeException,
         serializableAttempt: Boolean,
+        atCommit: Boolean,
     ): RuntimeException {
         val causes = generateSequence<Throwable>(failure) { it.cause }.toList()
         causes.firstOrNull { it is IdempotencyConflictException }?.let { return it as IdempotencyConflictException }
         causes.firstOrNull { it is TenantRequiredException }?.let { return it as TenantRequiredException }
         if (causes.any { it is ConcurrencyConflictException }) return failure
         UniqueViolations.read(failure)?.let { return it }
+        DatabaseRefusals.read(failure, entityManager.entityManagerFactory, atCommit, ImportedWrites.happened())?.let { return it }
         val stale =
             causes.any {
                 it is OptimisticLockException || it is StaleStateException || it is ObjectOptimisticLockingFailureException

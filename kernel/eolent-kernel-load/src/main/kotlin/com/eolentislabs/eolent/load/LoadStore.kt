@@ -107,6 +107,25 @@ internal class LoadStore(
             .list()
             .filterNotNull()
 
+    /**
+     * The merged rows of [entity] whose legacy identifier starts with [prefix], at most [limit] of them after the key
+     * [after]. The match can be one without case, so the caller compares again.
+     */
+    fun mergedPage(
+        entity: String,
+        prefix: String,
+        after: String,
+        limit: Int,
+    ): List<MapRow> =
+        jdbc
+            .sql(
+                "$SELECT where tenant_id = ? and entity = ? and state = ? and legacy_id like ? escape '!' " +
+                    "and legacy_key > ? order by legacy_key limit $limit",
+            ).params(listOf(tenant(), entity, "merged", prefix.replace(LIKE, "!$0") + "%", after))
+            .query { rs, _ -> read(entity, rs) }
+            .list()
+            .filterNotNull()
+
     fun insertMarks(
         entity: String,
         id: UUID,
@@ -476,6 +495,9 @@ internal class LoadStore(
     private companion object {
         const val CHUNK = 1000
         const val INSERTED = 200
+
+        // What `like` reads as more than itself, and the escape.
+        val LIKE = Regex("[!%_]")
         const val PAGE = 5000
         const val SELECT = "select legacy_key, legacy_id, full_key, new_id, hash, version, state from eolent_load_map"
     }
