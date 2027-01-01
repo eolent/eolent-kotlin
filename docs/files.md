@@ -29,7 +29,7 @@ A JPEG or PNG among a record's files can be published at an address that opens w
 
 - What is published is a new copy made with the JDK's image reader and writer (the module `java.desktop` of the runtime): turned upright, in sRGB, scaled to `Files.Public.MaxSide` (1600), with no metadata of the original. A JPEG in CMYK is refused.
 - The address ends when the picture is taken back, its file removed or its record deleted; a soft delete hides it until the record is restored. A browser or a proxy may keep it for `Files.Public.CacheSeconds` (3600).
-- `eolent.files.public.base-url` (https, no path) gives pictures a host name of their own, which then answers nothing else. `eolent.files.public.requests-per-minute` (600) limits one client address, counted by each instance for itself; behind a proxy, set the forwarded headers so that the address is the client's.
+- `eolent.files.public.base-url` (https, no path) gives pictures a host name of their own, which then answers nothing else. `eolent.files.public.requests-per-minute` (600) limits one client address, counted by each instance for itself; behind a proxy, set `server.forward-headers-strategy=native` so that the address is the client's (the deployment kit of `eolent new` does; in an application made before, add `SERVER_FORWARDHEADERSSTRATEGY: native` to the `host` service of `deploy/compose.yaml`).
 - **After a restore of the database**, publications withdrawn since the backup are public again: withdraw them once more.
 
 ## Files from another module's code
