@@ -305,7 +305,9 @@ internal class ImportDescriptions(
 private fun filtersByReferences(entity: GenEntity) = entity.references.all { reference -> entity.filters.any { it.reference == reference } }
 
 // Whether the screens put a section of the entity under the records it refers to. Every row of an entity over the root alone
-// may also be a record of an entity over a part, whose section shows it already: a second one would list the same records again.
+// is also a record of an entity over one of its parts, whose section shows it: a second section would list the same records
+// again. It is left out only when each part of the root has an entity of just that part with such a section, and no row is
+// without a part: otherwise some rows would be in no section.
 private fun hasSections(
     module: GenModule,
     entity: GenEntity,
@@ -314,8 +316,15 @@ private fun hasSections(
     val root = entity.source.root
     if (!entity.source.rootOnly || entity.references.isEmpty() || module.report.table(root)?.rowsWithoutPart != 0L) return true
     val own = entity.references.map { it.property.column.source.column }
-    return module.entities.none { other ->
-        other !== entity && other.source.root == root && filtersByReferences(other) &&
-            other.references.map { it.property.column.source.column }.containsAll(own)
-    }
+    val over = module.entities.filter { it.source.root == root && !it.source.rootOnly }
+    val parts = over.flatMap { it.source.requiredParts.take(1) + it.source.optionalParts.map { part -> part.table } }.distinct()
+    val shown =
+        parts.isNotEmpty() &&
+            parts.all { part ->
+                over.any { other ->
+                    other.source.requiredParts == listOf(part) && filtersByReferences(other) &&
+                        other.references.map { it.property.column.source.column }.containsAll(own)
+                }
+            }
+    return !shown
 }

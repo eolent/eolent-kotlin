@@ -169,19 +169,27 @@ internal object ImportModel {
 
     // Without an entity there is nothing to write; a table belongs to one module, so say which tables another one holds.
     private fun nothingToGenerate(report: ImportReport): String {
-        val held = listOf("imported by the module ", "listed by the module ")
-        val others =
-            report.tables
-                .filter { it.decision == "skip" }
-                .mapNotNull { table ->
-                    val reason = table.reason.orEmpty()
-                    held.firstOrNull(reason::startsWith)?.let { reason.removePrefix(it).substringBefore(',') to table.table }
-                }.groupBy({ it.first }, { it.second })
-                .map { (module, tables) -> "the module $module already holds ${tables.joinToString(", ")}" }
-        val none = "no entity has all its tables imported"
-        if (others.isEmpty()) return none
-        return "$none: ${others.joinToString("; ")}. A table belongs to one module: choose other tables here (--tables), " +
-            "or import into that module (--module)"
+        fun of(
+            start: String,
+            say: (String, String) -> String,
+        ) = report.tables
+            .filter { it.decision == "skip" && it.reason.orEmpty().startsWith(start) }
+            .groupBy({ it.reason.orEmpty().removePrefix(start).substringBefore(',') }, { it.table })
+            .map { (module, tables) -> say(module, tables.joinToString(", ")) }
+
+        val held = of("imported by the module ") { module, tables -> "the module $module already holds $tables" }
+        // A table that another module only lists is in no entity there: importing into that module alone would change nothing.
+        val listed =
+            of("listed by the module ") { module, tables ->
+                "the module $module lists $tables and holds them in no entity: give them an entity in the report of $module, " +
+                    "or set their decision to skip there"
+            }
+        var why = "no entity has all its tables imported"
+        if (held.isNotEmpty()) {
+            why += ": ${held.joinToString("; ")}. A table belongs to one module: choose other tables here (--tables), " +
+                "or import into that module (--module)"
+        }
+        return (listOf(why) + listed).joinToString(". ")
     }
 
     /** What keeps a module from being generated, in the order of the report; empty when the report is answered. */
