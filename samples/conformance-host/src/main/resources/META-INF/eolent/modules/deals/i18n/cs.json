@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "Obchody",
+  "Deals.Deal.NameExists.Title": "Jiný obchod má tento název",
+  "Deals.Deal.NameExists.Detail": "Jiný obchod má stejný název.",
+  "Deals.Deal.LargeAmount.Title": "Vysoká částka",
+  "Deals.Deal.LargeAmount.Detail": "Částka je vyšší než 1000.",
+  "Deals.Deal.AlreadyWon.Title": "Obchod je vyhraný",
+  "Deals.Deal.AlreadyWon.Detail": "Mažete vyhraný obchod.",
+  "Deals.Deal.DiscountTooHigh.Title": "Příliš vysoká sleva",
+  "Deals.Deal.DiscountTooHigh.Detail": "Sleva je vyšší než 50."
+}

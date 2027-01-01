@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "Negócios",
+  "Deals.Deal.NameExists.Title": "Outro negócio tem este nome",
+  "Deals.Deal.NameExists.Detail": "Outro negócio tem o mesmo nome.",
+  "Deals.Deal.LargeAmount.Title": "Valor alto",
+  "Deals.Deal.LargeAmount.Detail": "O valor é maior que 1000.",
+  "Deals.Deal.AlreadyWon.Title": "O negócio está ganho",
+  "Deals.Deal.AlreadyWon.Detail": "Um negócio ganho está sendo excluído.",
+  "Deals.Deal.DiscountTooHigh.Title": "Desconto alto demais",
+  "Deals.Deal.DiscountTooHigh.Detail": "O desconto é maior que 50."
+}

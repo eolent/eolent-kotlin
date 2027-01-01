@@ -35,24 +35,36 @@ public sealed interface ProblemLocation {
  * validation error is the localized message `<code>.Detail`, formatted with [arguments]; a message whose argument is
  * missing or null is left out. Unlike the arguments of an [EolentException], they do not become properties of the
  * response. A module lists the names in the `arguments` of the code in its manifest. [detail] is used only for
- * `Eolent.PermissionNotHeld`, where it is the permission's name.
+ * `Eolent.PermissionNotHeld`, where it is the permission's name. [confirm] is set on a warning that the caller may
+ * confirm (hub `spec/warnings.md`): the key that does it.
  */
 public data class ValidationItem(
     val code: ErrorCode,
     val location: ProblemLocation = ProblemLocation.Request,
     val detail: String? = null,
     val arguments: Map<String, Any?> = emptyMap(),
+    val confirm: String? = null,
 ) {
+    /** For modules compiled before items had [confirm]: they call this constructor of the compiled class. */
+    @Deprecated("Kept for compiled code only.", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        code: ErrorCode,
+        location: ProblemLocation = ProblemLocation.Request,
+        detail: String? = null,
+        arguments: Map<String, Any?> = emptyMap(),
+    ) : this(code, location, detail, arguments, null)
+
     /** For modules compiled before items had [arguments]: they call this constructor of the compiled class. */
     @Deprecated("Kept for compiled code only.", level = DeprecationLevel.HIDDEN)
     public constructor(
         code: ErrorCode,
         location: ProblemLocation = ProblemLocation.Request,
         detail: String? = null,
-    ) : this(code, location, detail, emptyMap())
+    ) : this(code, location, detail, emptyMap(), null)
 
     /** Names the arguments without their values, so an item that is logged does not put them in the log. */
-    override fun toString(): String = "ValidationItem(code=$code, location=$location, detail=$detail, arguments=${arguments.keys})"
+    override fun toString(): String =
+        "ValidationItem(code=$code, location=$location, detail=$detail, arguments=${arguments.keys}, warning=${confirm != null})"
 }
 
 /**
@@ -109,8 +121,8 @@ public class ValidationException(
         require(items.isNotEmpty()) { "A validation error has at least one item." }
     }
 
-    /** The items in the response: at most [MAX_ITEMS]. */
-    public val items: List<ValidationItem> = items.take(MAX_ITEMS)
+    /** The items in the response: at most [MAX_ITEMS]; where the list is cut, the errors stay before the warnings. */
+    public val items: List<ValidationItem> = items.sortedBy { it.confirm != null }.take(MAX_ITEMS)
 
     /** True when [items] was capped and omits some violations; the response then carries `errorsTruncated: true`. */
     public val truncated: Boolean = items.size > MAX_ITEMS

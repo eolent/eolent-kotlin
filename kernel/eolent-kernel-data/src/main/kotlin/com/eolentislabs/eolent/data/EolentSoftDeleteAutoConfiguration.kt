@@ -2,7 +2,9 @@ package com.eolentislabs.eolent.data
 
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
+import com.eolentislabs.eolent.kernel.persistence.DeletedRecords
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.persistence.VersionedRecord
 import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
 import jakarta.persistence.EntityManagerFactory
@@ -47,6 +49,20 @@ public class EolentSoftDeleteAutoConfiguration {
     ): SoftDeleteOperations =
         SoftDeleteOperations(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), audit.ifAvailable)
 
+    /** The deleted records, for the operations over many records (hub `spec/many-rows.md`). */
+    @Bean
+    @ConditionalOnMissingBean(DeletedRecords::class)
+    public fun eolentDeletedRecords(
+        entityManagerFactory: EntityManagerFactory,
+        unitOfWork: ObjectProvider<UnitOfWork>,
+        targets: ObjectProvider<SoftDeleteTarget<*>>,
+    ): JpaDeletedRecords =
+        JpaDeletedRecords(
+            SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory),
+            { unitOfWork.getObject() },
+            { targets.orderedStream().toList() },
+        )
+
     /** Fails the start when the targets and the manifests disagree about which entities soft-delete. */
     @Bean
     @ConditionalOnMissingBean
@@ -69,6 +85,12 @@ public class EolentSoftDeleteAutoConfiguration {
                     !entity.softDelete -> {
                         problems +=
                             "${target.module}.${target.entity} has a soft delete target but its manifest does not set softDelete"
+                    }
+
+                    entity.bulk && !VersionedRecord::class.java.isAssignableFrom(target.type) -> {
+                        problems +=
+                            "${target.module}.${target.entity} sets bulk, so ${target.type.simpleName} must implement VersionedRecord: " +
+                            "a delete and a restore move the record's version"
                     }
                 }
             }

@@ -10,6 +10,10 @@ reads 879.00) and `"grouping": false` for an `int` or `long` key that people use
 import` also says `"menu": false` for the entity over a shared table whose rows are all records of the entities over its
 parts. A web project needs `@eolent/web` from `0.2.0-alpha.21`; an earlier one reads the definition as before.
 
+**Added (public pictures, hub ADR 0053):**
+- A JPEG or PNG among the files of a record can be published at an address that opens without sign-in: a copy without metadata, made by the JDK (no new library; the runtime needs `java.desktop`). An entity opts in with `publicImages` and the permission `.PublishImages` (`docs/files.md`). The files module has a new migration (`eolent_public_images`), two settings and the public operation `filesPublicImageGet`, which every application with files now serves (404 until something is published). After a restore of the database, withdraw again what was withdrawn since the backup.
+- **Changed:** `RecordFilesApi` and `FileItem` have the new members `publications` and `publicUrl`.
+
 **Fixed (loads of old data):** `load add` gives an entry a short `alias` when `<source>:<table>:` is longer than the 35
 characters `load plan` allows. A count check on an entry with a `query` no longer fails when the key of the entry names a
 column only its query has (a sum check of such an entry with merged rows still needs the key in
@@ -36,6 +40,7 @@ of the mapping compares.
 
 **Changed:**
 - **The default plural of a new entity is English:** a name ending in `s`, `x`, `z`, `ch` or `sh` gets `es` (`VATClass`: `VATClasses`), one ending in a vowel and `z` doubles it (`Quiz`: `Quizzes`), one ending in a consonant and `y` gets `ies` (`Category`: `Categories`), any other `s`. It was always `s`. An entity that is there keeps the plural it has; `--plural` still names another.
+
 **Fixed:**
 - The one-shot migration (`eolent.data.migrate-only`, `./gradlew eolentMigrate`, `eolent migrations apply`) no longer starts the job scheduler. It could still hold a connection while the application closed, and MySQL's driver then logged a "Communications link failure" although the migration had succeeded. The export of the API description, which must not reach a database, does not start it either.
 
@@ -65,6 +70,9 @@ of the mapping compares.
 Upgrade: a cursor made before is refused once (`400`, `cursor`), so a client starts from the first page again. Entities you have already generated keep their code: their list keeps its `filter` by the name of a row and its order. A list generated from now on has no such filter (use `q`). To give an older entity the new list, generate it again in a scratch application and copy what you want of the list; an index is a migration of your own.
 
 **Added:**
+- **A warning can be confirmed (hub `spec/warnings.md`, ADR 0052).** A manifest error with `"warning": true` (and, if wanted, a `permission`) is a refusal whose item carries a key, `confirm`; the same request with `Eolent-Confirm: <keys>` is done, the rules being run again, and the audit entry lists what was confirmed (`confirmed`). Rules report warnings with `Warnings.add`; `@EolentWarns` puts the header into the OpenAPI description. `Eolent-Confirm` is part of a request with `Idempotency-Key`. Nothing is confirmed in an import, a request on many records, a job or an incoming message. The command line does not generate warnings.
+  **Upgrade:** nothing to do, and no migration.
+- **Delete, change and restore several records at once (hub `spec/many-rows.md`, ADR 0051).** A manifest entity with `bulk: true` has `POST /api/v1/<things>/actions/delete-many`, `change-many` and, with soft delete, `restore-many`: all records or none, each through the same code as one record, every wrong one named by its row, with a permission of their own on top of that for one record, at most `eolent.bulk.max-records` (200) and one audit entry with the count. `BulkEndpoints`, `@EolentBulk`, `DeletedRecords` and `VersionedRecord` are the kernel part; `eolent bulk add <Module> <Entity>` (MCP `add_bulk`) and `entity add --bulk` (`bulk` of `add_entity`) write it for a generated entity.
 - **MongoDB beside the relational data (hub `spec/mongodb.md`, ADR 0055).** A new optional artifact, `eolent-mongodb`: `TenantCollections` whose every call is limited to the current tenant (without one it fails), with refusals for what could leave the tenant, indexes that start with `tenantId`, the readiness reason `mongodb_unreachable` and the test kit `TenantIsolationCheck`. A generated application's `check` fails when a module's layer declares a MongoDB library of its own. See docs/mongodb.md.
 - **Kafka (hub `spec/kafka.md`, ADR 0049).** The optional module `eolent-kafka` writes chosen events to a topic and reads topics into events for the subscribers that name their type, through two queued jobs; with no topic configured it does nothing. `eolent add kafka` puts it into an application with a development broker ([integrations](docs/integrations.md#kafka)). A new migration of two tables comes with the module.
 - An `EventEnvelope` may now have a `source` of outside the application (any non-empty one that does not begin `urn:eolent:`, however written); its `module` is then `""`. `fromJson` still requires the source of a module.

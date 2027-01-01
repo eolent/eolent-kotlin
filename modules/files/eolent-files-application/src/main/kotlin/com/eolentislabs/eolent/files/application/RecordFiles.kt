@@ -55,6 +55,7 @@ public class RecordFiles(
     private val ids: IdGenerator,
     private val clock: Clock,
     private val logger: System.Logger = System.getLogger(RecordFiles::class.java.name),
+    private val publications: PublicImagePublications? = null,
 ) {
     /** A page of the files of [owner]. */
     public fun list(
@@ -195,6 +196,8 @@ public class RecordFiles(
         files: List<StoredFile>,
         outbox: Outbox,
     ) {
+        // A publication ends with its file, in the same unit of work.
+        publications?.end(files, outbox)
         rows.remove(files, clock.instant())
         files.forEach { record(outbox, it, AuditKind.DELETE) }
     }

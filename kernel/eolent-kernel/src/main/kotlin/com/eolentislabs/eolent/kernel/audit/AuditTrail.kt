@@ -129,6 +129,23 @@ public class AuditTrail(
     }
 
     /**
+     * Adds the one entry of an operation over [count] records of [entity] (`kind` `action`, `action` `delete-many`,
+     * `change-many` or `restore-many`, no resource id, hub `spec/many-rows.md` section 5); nothing when the entity's manifest
+     * turns `auditing` off.
+     */
+    public fun recordMany(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        action: String,
+        count: Int,
+    ) {
+        require(count >= 0) { "An operation over many records counts no fewer than none." }
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        outbox.add(factory.createMany(resourceType, tenantId, action, count))
+    }
+
+    /**
      * Adds the one entry of a load of [count] records of [entity] (`kind` `action`, `action` `load`, no resource id, hub
      * `spec/load.md` section 7.1); nothing when the entity's manifest turns `auditing` off.
      */

@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.kernel.manifest.ManifestOperation
 import com.eolentislabs.eolent.kernel.manifest.ManifestTenancy
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.tenancy.Tenancy
+import com.eolentislabs.eolent.web.api.EolentBulk
 import org.springframework.http.server.PathContainer
 import org.springframework.web.method.HandlerMethod
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo
@@ -66,7 +67,7 @@ public class OperationRequirements(
 
 /** The operations of the installed modules, by `operationId`, and the check that the handlers match them. */
 public class OperationRegistry(
-    modules: ModuleSet,
+    private val modules: ModuleSet,
 ) {
     /** The ids of the operations marked idempotent among [handlers]. */
     public fun idempotent(handlers: Collection<HandlerMethod>): List<String> =
@@ -151,6 +152,34 @@ public class OperationRegistry(
                 annotation.alsoRequires
                     .firstOrNull { it !in declared }
                     ?.let { "$method also requires the permission $it, which no installed module declares" }
+                    ?: bulkProblem(method, annotation, operation)
+            }
+        }
+    }
+
+    // An operation over many records (hub spec/many-rows.md): what each request checks again, said at start.
+    private fun bulkProblem(
+        method: HandlerMethod,
+        annotation: EolentOperation,
+        operation: ManifestOperation,
+    ): String? {
+        if (!method.hasMethodAnnotation(EolentBulk::class.java)) return null
+        val entities = modules.find(moduleOf.getValue(operation.operationId))?.entities.orEmpty()
+        return when {
+            BULK_SUFFIXES.none(operation.operationId::endsWith) -> {
+                "$method is marked @EolentBulk, but ${operation.operationId} does not end with one of $BULK_SUFFIXES"
+            }
+
+            annotation.alsoRequires.isEmpty() -> {
+                "$method is an operation over many records and names no permission of the operation for one record in alsoRequires"
+            }
+
+            entities.none { it.name == operation.entity && it.bulk } -> {
+                "$method is an operation over many records, but its entity ${operation.entity} does not declare bulk"
+            }
+
+            else -> {
+                null
             }
         }
     }
@@ -180,4 +209,8 @@ public class OperationRegistry(
 
     // A request path for an operation path: each {variable} becomes a value, so a pattern can be matched against it.
     private fun sample(path: String): String = path.replace(Regex("\\{[^}]+}"), "eolent-sample")
+
+    private companion object {
+        val BULK_SUFFIXES = listOf("DeleteMany", "ChangeMany", "RestoreMany")
+    }
 }

@@ -1,1 +1,2 @@
 com.eolentislabs.eolent.files.api.FilesAutoConfiguration
+com.eolentislabs.eolent.files.api.FilesPublicImagesAutoConfiguration

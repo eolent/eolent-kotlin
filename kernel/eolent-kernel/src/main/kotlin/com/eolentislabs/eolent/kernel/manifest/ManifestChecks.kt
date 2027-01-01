@@ -81,6 +81,7 @@ internal object ManifestChecks {
                     "403 (a rule of the module), 409 or 422, " +
                     "every other status uses its platform code (spec/error-format.md section 2)"
             }
+            WarningChecks.problem(manifest, error)?.let { problems += "error code \"${error.code}\" $it" }
         }
         for (event in manifest.events.filter { it.direction == ManifestEvent.Direction.PUBLISHES }) {
             if (!event.name.startsWith(manifest.name + ".")) {
@@ -302,6 +303,7 @@ internal object ManifestChecks {
             }
         }
         checkHistory(manifest, tenantPermissions, problems)
+        BulkChecks(manifest, tenantPermissions, problems).run()
         val entities = manifest.entities.map { it.name }.toSet()
         for (event in manifest.events) {
             if (event.entity != null && event.entity !in entities) {

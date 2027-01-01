@@ -75,6 +75,7 @@ data class Register(
 data class Ticket(
     val id: UUID,
     val title: String,
+    val label: String?,
     val ownerUserId: UUID?,
     val version: String,
     val createdAt: Instant,
@@ -125,7 +126,10 @@ open class TicketRow(
     @field:Column(name = "lock_version", nullable = false)
     open var lockVersion: Long = 0
 
-    open fun toTicket(): Ticket = Ticket(id, title, ownerUserId, etag, createdAt, updatedAt)
+    @field:Column(length = 60)
+    open var label: String? = null
+
+    open fun toTicket(): Ticket = Ticket(id, title, label, ownerUserId, etag, createdAt, updatedAt)
 }
 
 private const val CREATED = 201
@@ -436,10 +440,12 @@ class TicketsController(
     ): Ticket {
         // The owner is the caller, whatever the body says: the entity's base class writes it.
         val title = text(body, "title", required = true, max = MAX_TITLE)!!
+        val label = text(body, "label", required = false, max = MAX_NUMBER)
         val ticket =
             unitOfWork.run { outbox ->
                 val now = now(clock)
                 val row = TicketRow(ids.next(), title, UUID.randomUUID().toString(), now, now)
+                row.label = label
                 em.persist(row)
                 audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), AuditChanges.between(null, shown(row)))
                 row.toTicket()
@@ -469,24 +475,57 @@ class TicketsController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): Ticket {
-        val changed =
-            unitOfWork.run { outbox ->
-                val row = find(ticketId)
-                Versions.requireIfMatch(request, row.etag)
-                val before = shown(row)
-                if ("title" in patch) row.title = text(patch, "title", required = true, max = MAX_TITLE)!!
-                row.etag = UUID.randomUUID().toString()
-                row.updatedAt = now(clock)
-                audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, row.id.toString(), AuditChanges.between(before, shown(row)))
-                row.toTicket()
-            }
+        val changed = change(ticketId, patch) { Versions.requireIfMatch(request, it) }
         Versions.setETag(response, changed.version)
         return changed
+    }
+
+    @DeleteMapping("/api/v1/tickets/{ticketId}")
+    @EolentOperation("registersTicketsDelete", ifMatch = true)
+    fun delete(
+        @PathVariable ticketId: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        remove(ticketId) { Versions.requireIfMatch(request, it) }
+        response.status = NO_CONTENT
+    }
+
+    /** Changes a ticket; [check] sees the version it has before anything else is looked at. */
+    fun change(
+        ticketId: String,
+        patch: Map<String, Any?>,
+        check: (String) -> Unit,
+    ): Ticket =
+        unitOfWork.run { outbox ->
+            val row = find(ticketId)
+            check(row.etag)
+            val before = shown(row)
+            if ("title" in patch) row.title = text(patch, "title", required = true, max = MAX_TITLE)!!
+            if ("label" in patch) row.label = text(patch, "label", required = false, max = MAX_NUMBER)
+            row.etag = UUID.randomUUID().toString()
+            row.updatedAt = now(clock)
+            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, row.id.toString(), AuditChanges.between(before, shown(row)))
+            row.toTicket()
+        }
+
+    /** Removes a ticket; [check] as of [change]. */
+    fun remove(
+        ticketId: String,
+        check: (String) -> Unit,
+    ) {
+        unitOfWork.run { outbox ->
+            val row = find(ticketId)
+            check(row.etag)
+            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.DELETE, row.id.toString(), AuditChanges.between(shown(row), null))
+            em.remove(row)
+        }
     }
 
     private fun shown(row: TicketRow): ObjectNode =
         shown(JsonNodeFactory.instance.objectNode().put("id", row.id.toString()), row.title, row.createdAt)
             .put("ownerUserId", row.ownerUserId?.toString())
+            .put("label", row.label)
 
     private fun find(ticketId: String): TicketRow = em.find(TicketRow::class.java, id(ticketId)) ?: throw NotFoundException()
 

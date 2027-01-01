@@ -21,6 +21,7 @@ import com.eolentislabs.eolent.kernel.modules.ModuleSet
 import com.eolentislabs.eolent.kernel.tenancy.BoundTenantProvider
 import com.eolentislabs.eolent.kernel.tenancy.BuiltInTenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenancyOptions
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
 import com.eolentislabs.eolent.web.EolentKernelAutoConfiguration

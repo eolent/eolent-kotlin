@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "Deals",
+  "Deals.Deal.NameExists.Title": "Another deal has this name",
+  "Deals.Deal.NameExists.Detail": "Another deal has the name of this one.",
+  "Deals.Deal.LargeAmount.Title": "Large amount",
+  "Deals.Deal.LargeAmount.Detail": "The amount is above 1000.",
+  "Deals.Deal.AlreadyWon.Title": "The deal is won",
+  "Deals.Deal.AlreadyWon.Detail": "A won deal is being deleted.",
+  "Deals.Deal.DiscountTooHigh.Title": "Discount too high",
+  "Deals.Deal.DiscountTooHigh.Detail": "The discount is above 50."
+}

@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.kernel.audit
 
+import com.eolentislabs.eolent.kernel.errors.Confirmations
 import com.eolentislabs.eolent.kernel.events.ActorType
 import com.eolentislabs.eolent.kernel.events.EventContext
 import com.eolentislabs.eolent.kernel.events.EventEnvelope
@@ -50,7 +51,9 @@ public class AuditEntryFactory(
             "An actor carries only x- properties beyond those of the audit log contract: ${actorExtensions.keys}."
         }
         require(kind in CHANGE_KINDS) { "A change is recorded as ${CHANGE_KINDS.joinToString { it.wireName }}, not ${kind.wireName}." }
-        return build(kind, resourceType, resourceId, tenantId, changes, action, actorExtensions)
+        // The warnings that the change of this record passed (hub spec/warnings.md section 4).
+        val confirmed = resourceId?.let(Confirmations::take).orEmpty()
+        return build(kind, resourceType, resourceId, tenantId, changes, action, actorExtensions, confirmed = confirmed)
     }
 
     /**
@@ -85,6 +88,17 @@ public class AuditEntryFactory(
     ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), "import", emptyMap(), count)
 
     /**
+     * The one entry of an operation over several records (hub `spec/many-rows.md` section 5): `kind` `action`, [action], no
+     * resource id, and [count] records.
+     */
+    public fun createMany(
+        resourceType: String,
+        tenantId: UUID?,
+        action: String,
+        count: Int,
+    ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), action, emptyMap(), count)
+
+    /**
      * The audit event of a load of old data (hub `spec/load.md` section 7.1): `kind` `action`, `action` `load`, the
      * entity with no id, and [count] records written.
      */
@@ -116,6 +130,7 @@ public class AuditEntryFactory(
         actorExtensions: Map<String, String>,
         count: Int? = null,
         parent: Pair<String, String>? = null,
+        confirmed: Set<String> = emptySet(),
     ): EventEnvelope {
         // Only an action entry names its action, but for the purge of a deleted record (hub spec/soft-delete.md): a delete named `purge`.
         require((kind == AuditKind.ACTION) == (action != null) || (kind == AuditKind.DELETE && action == "purge")) {
@@ -137,6 +152,7 @@ public class AuditEntryFactory(
         parent?.let { (type, id) -> entry.putObject("parent").put("type", type).put("id", id) }
         action?.let { entry.put("action", it) }
         count?.let { entry.put("count", it) }
+        confirmed.forEach { entry.withArrayProperty("confirmed").addObject().put("code", it) }
         addChanges(entry, changes)
         return publish(entry, tenantId, context)
     }

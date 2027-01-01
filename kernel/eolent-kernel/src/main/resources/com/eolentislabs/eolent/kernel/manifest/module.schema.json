@@ -168,7 +168,7 @@
         },
         {
           "if": { "properties": { "linesOf": { "type": "string" } }, "required": ["linesOf"] },
-          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "history": { "const": false }, "recordAccess": false } }
+          "then": { "properties": { "softDelete": { "const": false }, "import": { "const": false }, "history": { "const": false }, "bulk": { "const": false }, "recordAccess": false } }
         },
         {
           "if": { "properties": { "history": { "const": true } }, "required": ["history"] },
@@ -206,10 +206,20 @@
           "type": "boolean",
           "default": false
         },
+        "bulk": {
+          "description": "Several records can be deleted, changed or restored in one request, all or nothing (spec/many-rows.md, ADR 0051). The entity has a version and a delete or an update, and the module must declare its DeleteMany and ChangeMany permissions; an implementation refuses a manifest without them (the schema cannot enforce it). Implementations that do not support it must refuse to load a manifest that sets it.",
+          "type": "boolean",
+          "default": false
+        },
         "linesOf": {
           "description": "The entity is the lines of this entity of the same module, written as the module's PascalCase name, a dot and the entity name. Its records are written only through the parent's create and update; it has a list and no other operation and no permissions of its own (spec/lines.md, ADR 0046). Implementations that do not support it must refuse to load a manifest that sets it.",
           "type": "string",
           "pattern": "^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$"
+        },
+        "publicImages": {
+          "description": "A person with the entity's PublishImages permission can publish a JPEG or PNG among the files of a record at a public address (spec/files.md section 8, ADR 0053). The entity's records have files, and the module must declare the permission; an implementation refuses a manifest without it (the schema cannot enforce it).",
+          "type": "boolean",
+          "default": false
         },
         "auditing": { "type": "boolean", "default": true },
         "auditReads": {
@@ -303,6 +313,10 @@
     "error": {
       "type": "object",
       "required": ["code", "status"],
+      "allOf": [
+        { "if": { "required": ["warning"], "properties": { "warning": { "const": true } } }, "then": { "properties": { "status": { "const": 400 } } } },
+        { "if": { "required": ["permission"], "properties": { "permission": true } }, "then": { "required": ["warning"], "properties": { "warning": { "const": true } } } }
+      ],
       "additionalProperties": false,
       "properties": {
         "code": {
@@ -317,6 +331,16 @@
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
           "uniqueItems": true
+        },
+        "warning": {
+          "description": "The refusal is a warning that a person may confirm (spec/warnings.md, ADR 0052). The code is that of a validation item, so status is 400. Implementations that do not support it must refuse to load a manifest that sets it.",
+          "type": "boolean",
+          "default": false
+        },
+        "permission": {
+          "description": "Only with warning: the permission of scope tenant, declared by the module, that a caller needs to confirm it.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$"
         }
       }
     },

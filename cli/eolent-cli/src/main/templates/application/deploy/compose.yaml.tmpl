@@ -95,6 +95,8 @@ services:
       # The migrate service did it: the host only checks.
       SPRING_FLYWAY_ENABLED: "false"
       EOLENT_DATA_MIGRATE: "false"
+      # Only Caddy reaches the host: a client's address is the one Caddy reports (the limit of public pictures counts by it).
+      SERVER_FORWARDHEADERSSTRATEGY: native
     # A key of its own replaces the one of x-host: the key ring again, then the files.
     volumes:
       - ./keys:/run/eolent/keys:ro

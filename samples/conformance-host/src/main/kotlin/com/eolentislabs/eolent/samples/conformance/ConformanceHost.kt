@@ -117,6 +117,25 @@ object Seed {
             "EOLENT_TOKEN_HS_OTHER" to history("307"),
         )
 
+    /** The principals of the category many rows (multi profile only), by the environment variable of their token. */
+    val BULK =
+        linkedMapOf(
+            "EOLENT_TOKEN_BK_NOMANY" to bulk("401"),
+            "EOLENT_TOKEN_BK_NOSINGLE" to bulk("402"),
+            "EOLENT_TOKEN_BK_NORESTORE" to bulk("403"),
+            "EOLENT_TOKEN_BK_OWNER" to bulk("404"),
+            "EOLENT_TOKEN_BK_OTHER" to bulk("405"),
+            "EOLENT_TOKEN_BK_AUDITOR" to bulk("406"),
+        )
+
+    /** The one of the category warnings (multi profile only): may change deals, not confirm the name of another deal. */
+    val WARNINGS =
+        linkedMapOf(
+            "EOLENT_TOKEN_WR_NOCONFIRM" to Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000501"), ALPHA.id),
+        )
+
+    private fun bulk(suffix: String) = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000$suffix"), ALPHA.id)
+
     private fun history(suffix: String) = Caller(PrincipalKind.USER, UUID.fromString("0192f000-0000-7000-8000-000000000$suffix"), ALPHA.id)
 
     val HOST = Caller(PrincipalKind.HOST, UUID.fromString("0192f000-0000-7000-8000-0000000000f0"))
@@ -144,7 +163,7 @@ object Seed {
             "EOLENT_TOKEN_DISABLED_MEMBER" to DISABLED_MEMBER,
             "EOLENT_TOKEN_HOST" to HOST,
             "EOLENT_TOKEN_HOST_SWITCH" to HOST_SWITCH,
-        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT + LINES + HISTORY
+        ) + RECORD_ACCESS + SIGN_IN_RESET + SOFT_DELETE + IMPORT + LINES + HISTORY + BULK + WARNINGS
 }
 
 /**
