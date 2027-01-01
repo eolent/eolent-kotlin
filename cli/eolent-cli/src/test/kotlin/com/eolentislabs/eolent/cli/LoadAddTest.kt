@@ -139,7 +139,7 @@ class LoadAddTest {
         assertEquals(0, run("load", "add", "--source", "the-old-application-of-company"), out.toString())
 
         val mapping = JsonMapper.builder().build().readTree(read("load/mapping.json"))
-        assertEquals(listOf("ord"), mapping["entities"].map { it["alias"].asString() }.distinct())
+        assertEquals(listOf("ord"), ids(mapping["entities"], "alias").distinct())
     }
 
     @Test
