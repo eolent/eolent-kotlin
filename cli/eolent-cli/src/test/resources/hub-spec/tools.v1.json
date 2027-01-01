@@ -464,7 +464,7 @@
           "default": null
         },
         "linesOf": {
-          "description": "Make the entity the lines of this entity of the same module (an order\u0027s lines; hub spec/lines.md): saved, read and deleted only with their record, in its create and change, with a preview and a list of their own. The lines entity takes tenancy, delete and ownership from the record, so it takes no delete, no noCreate or noUpdate, no lookup, key, owned, attachments, import or ui, and its fields no secret, long text or group.",
+          "description": "Make the entity the lines of this entity of the same module (an order\u0027s lines; hub spec/lines.md): saved, read and deleted only with their record, in its create and change, with a preview and a list of their own. The lines entity takes tenancy, delete and ownership from the record, so it takes no delete, no noCreate or noUpdate, no lookup, key, owned, attachments or import, and its fields no secret, long text or group.",
           "type": [
             "string",
             "null"
