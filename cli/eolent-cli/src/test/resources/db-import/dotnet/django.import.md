@@ -12,7 +12,7 @@ postgresql 18.7, schema `public`, a Django application. Written by `eolent db im
 - directory_organisation.trade_no: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - directory_party.title: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - directory_party.party_type: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
-- directory_party.party_type: name the codes IN, OR
+- directory_party.party_type: name the codes IN, OR (each name one PascalCase word, as SaoPaulo)
 - directory_party.date_created: is it the time of create (timestamp.confirmed: true or false)?
 - directory_party.date_created: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.
 - directory_party.date_modified: is it the time of change (timestamp.confirmed: true or false)?

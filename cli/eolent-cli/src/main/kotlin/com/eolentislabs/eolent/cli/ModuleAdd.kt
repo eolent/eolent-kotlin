@@ -78,6 +78,9 @@ internal class FilePlan(
     private val files = mutableListOf<Triple<String, ByteArray, Int>>()
     val steps = mutableListOf<ReportStep>()
 
+    // Each file to delete with the index of its step.
+    private val removals = mutableListOf<Pair<String, Int>>()
+
     /** A new file. With [whenMissing] (a guide its author is asked to edit) an existing one is kept as it is. */
     fun add(
         path: String,
@@ -119,6 +122,18 @@ internal class FilePlan(
             )
         files += Triple(path, content, steps.lastIndex)
     }
+
+    /** A file that is there and is to go: deleted by [commit], like every other write only when nothing is in conflict. */
+    fun remove(
+        path: String,
+        detail: String,
+    ) {
+        steps += ReportStep("edit", path, if (dryRun) "planned" else "done", detail)
+        removals += path to steps.lastIndex
+    }
+
+    /** Every new file of this plan with what it writes there, in the order of the plan. */
+    fun contents(): Map<String, ByteArray> = files.filter { steps[it.third].status != "skipped" }.associate { it.first to it.second }
 
     /** The content this plan writes to [path], or null when it writes nothing there. */
     fun planned(path: String): ByteArray? = files.lastOrNull { it.first == path && steps[it.third].status != "skipped" }?.second
@@ -200,6 +215,7 @@ internal class FilePlan(
                 Files.createDirectories(path.parent)
                 Files.write(path, content)
             }
+            removals.filter { steps[it.second].status == "done" }.forEach { Files.delete(root.resolve(it.first)) }
         }
         return null
     }

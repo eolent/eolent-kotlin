@@ -6,6 +6,7 @@ import org.testcontainers.utility.MountableFile
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,9 +34,10 @@ internal class PostgreSqlDbAdoptionTest : DbAdoptionContract() {
     }
 
     override fun import(vararg words: String) {
-        val connection = url(database) + "?user=${container.username}&password=${container.password}"
-        assertEquals(0, run.run(connection, "--module", "Shop", "--schema", "shop", *words), run.output)
+        assertEquals(0, run.run(connectionString(), "--module", "Shop", "--schema", "shop", *words), run.output)
     }
+
+    override fun connectionString(): String = url(database) + "?user=${container.username}&password=${container.password}"
 
     override fun connect(): Connection = open(database)
 
@@ -64,6 +66,41 @@ internal class PostgreSqlDbAdoptionTest : DbAdoptionContract() {
         assertEquals(before, snapshot())
     }
 
+    @Test
+    fun `a rollback that cannot end leaves everything as it was, and one waits for a table in use`() {
+        newShop()
+        import()
+        run.change { report -> report.compatibility.forEach { it.answer = "safe" } }
+        import()
+        val command = listOf("db", "adopt", "--module", "Shop", "--connection", "SHOP_DB", "--apply")
+        run.typed = database
+        assertEquals(0, run.command(connectionString(), command), run.output)
+        // Somebody else's table now names categories by the identifier: the index of the last table cannot be dropped.
+        execute(listOf("CREATE SCHEMA other", "CREATE TABLE other.links (category uuid REFERENCES shop.categories (eolent_id))"))
+        val adopted = snapshot()
+
+        assertEquals(1, run.command(connectionString(), command + "--rollback"), run.output)
+
+        assertTrue("nothing of the script is applied" in run.output, run.output)
+        assertEquals(adopted, snapshot())
+        // The record has the code of the refusal, not the database's words, which can quote what a row holds.
+        assertTrue("\"outcome\" : \"failed (SQL state 2BP01)\"" in run.read("Shop.applied.json"), run.read("Shop.applied.json"))
+
+        execute(listOf("DROP TABLE other.links"))
+        connect().use { user ->
+            user.autoCommit = false
+            user.createStatement().use { it.execute("SELECT COUNT(*) FROM shop.categories") }
+            var exit = -1
+            val rollback = thread { exit = run.command(connectionString(), command + "--rollback") }
+            rollback.join(HELD_MILLISECONDS)
+            assertTrue(rollback.isAlive, run.output)
+            user.commit()
+            rollback.join()
+            assertEquals(0, exit, run.output)
+        }
+        assertEquals(listOf("0"), values("SELECT COUNT(*) FROM information_schema.columns WHERE column_name = 'eolent_id'"))
+    }
+
     private fun psql(file: String) {
         container.copyFileToContainer(MountableFile.forHostPath(run.path(file)), "/tmp/$file")
         val result =
@@ -83,6 +120,7 @@ internal class PostgreSqlDbAdoptionTest : DbAdoptionContract() {
 
     private companion object {
         const val PORT = 5432
+        const val HELD_MILLISECONDS = 3000L
         val number = AtomicInteger()
         val container: PostgreSQLContainer by lazy { PostgreSQLContainer(TestDatabase.image).also { it.start() } }
     }

@@ -74,6 +74,32 @@ class ImportPlannerTest {
     }
 
     @Test
+    fun `a reference whose table is imported later joins a list of filters that the owner keeps`() {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables += table("customers", "id" to "int4", "name" to "varchar")
+        schema.tables += table("places", "id" to "int4", "name" to "varchar")
+        val orders = table("orders", "id" to "int4", "customer_id" to "int4", "place_id" to "int4")
+        orders.foreignKeys += DbForeignKey("a", listOf("customer_id"), "shop", "customers", listOf("id"), true)
+        orders.foreignKeys += DbForeignKey("b", listOf("place_id"), "shop", "places", listOf("id"), true)
+        schema.tables += orders
+
+        fun planned(
+            previous: ImportReport?,
+            vararg tables: String,
+        ) = ImportPlanner.plan(PlanInput("Sales", schema, tables.toList(), previous, null, emptyMap()))
+
+        val first = planned(null, "customers", "orders")
+        assertEquals(listOf("customerId"), first.order().filterBy)
+
+        val again = planned(first, "customers", "orders", "places")
+        assertEquals(listOf("customerId", "placeId"), again.order().filterBy!!.sorted())
+
+        // What the owner takes out of the list afterwards stays out.
+        again.order().filterBy = listOf("customerId")
+        assertEquals(listOf("customerId"), planned(again, "customers", "orders", "places").order().filterBy)
+    }
+
+    @Test
     fun `a whole number key without a name is asked about, and the columns are chosen by what they say`() {
         val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
         schema.tables += table("customers", "id" to "int4", "name" to "varchar")

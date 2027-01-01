@@ -180,6 +180,7 @@ internal class ImportWriteTestGenerator(
         if (one.entity.versioned) one.optional?.let { cases += removedOrAdded(one, it) }
         one.unheld.forEach { cases += missing(one, it) + gone(one, it) }
         one.parts.getOrNull(1)?.let { cases += failedInsert(one, it) }
+        if (one.entity.deletable) cases += deleted(one)
         return cases.joinToString("")
     }
 
@@ -430,6 +431,41 @@ internal class ImportWriteTestGenerator(
             |                execute(${ImportGenerator.literal(drop)})
             |            }
             |            assertEquals(before, value(${ImportGenerator.literal(count)}))
+            |        }
+            |
+            """.trimMargin()
+    }
+
+    // The rows of the record go, in the tables it has a row in, and only at the version that was read.
+    private fun deleted(one: Writing): String {
+        val name = one.name
+        val counts =
+            one.parts.joinToString("\n") {
+                "                    ${ImportGenerator.literal("SELECT COUNT(*) FROM ${one.tableName(it)}")},"
+            }
+        val stale =
+            if (one.entity.versioned) {
+                "\n            assertEquals(428, send(HttpMethod.DELETE, \"${one.path}/${'$'}id\").status)" +
+                    "\n            execute(${ImportGenerator.literal(one.update(one.parts.first()))} + key$name(id))" +
+                    "\n            assertEquals(412, send(HttpMethod.DELETE, \"${one.path}/${'$'}id\", ifMatch = version).status)"
+            } else {
+                ""
+            }
+        val now = if (one.entity.versioned) ", ifMatch = read(id, \"${one.path}\").tag" else ""
+        return """
+            |
+            |        @Test
+            |        fun `$name is deleted with all its rows and only at the version that was read`() {
+            |            val tables =
+            |                listOf(
+            |$counts
+            |                )
+            |            val before = tables.map { value(it) }
+            |            val (id, ${if (one.entity.versioned) "version" else "_"}) = made$name()$stale
+            |            assertEquals(204, send(HttpMethod.DELETE, "${one.path}/${'$'}id"$now).status)
+            |            assertEquals(404, read(id, "${one.path}").status)
+            |            assertEquals(before, tables.map { value(it) })
+            |            assertEquals(404, send(HttpMethod.DELETE, "${one.path}/${'$'}id", ifMatch = "*").status)
             |        }
             |
             """.trimMargin()

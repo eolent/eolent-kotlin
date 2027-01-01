@@ -10,11 +10,11 @@ postgresql 18.7, schema `Odd Schema`. Written by `eolent db import`: do not edit
 - `compatibility.copiesByPosition` (safe or breaks): Does any report, ETL job or replication copy these tables by column position or with a fixed column list?
 - `compatibility.triggers` (safe or breaks): Are there triggers on these tables that filling the new column would fire with an effect that matters?
 - tbl_check.id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
-- tbl_check.kind: name the codes a, b
+- tbl_check.kind: name the codes a, b (each name one PascalCase word, as SaoPaulo)
 - tbl_marked.id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
 - tbl_members.member_id: do people use this key as a number (an order number)? Answer `key.shown.answer` of the table with yes or no; without an answer the key stays on the server. After yes every record shows it as the read-only property `number`, which names the record and can be searched, sorted and filtered by. A running number tells whoever reads it how many records there are.
-- tbl_Äpfel.Größe: name the codes x
-- tbl_Äpfel.c: name the codes b
+- tbl_Äpfel.Größe: name the codes x (each name one PascalCase word, as SaoPaulo)
+- tbl_Äpfel.c: name the codes b (each name one PascalCase word, as SaoPaulo)
 - tbl_Äpfel.createdat: is it the time of create (timestamp.confirmed: true or false)?
 - tbl_Äpfel.updated_at: is it the time of change (timestamp.confirmed: true or false)?
 - tbl_Äpfel.ie_qty_nr: where does its value come from on create (request, fixed, timeOfCreate, timeOfChange)? Needed to switch writing on.

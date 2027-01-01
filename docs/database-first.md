@@ -9,7 +9,7 @@ Read this before you switch writing on.
 - **Both applications writing the same record.** Eolent refuses to save over a change made since the record was read (`412`). The other application checks nothing: a form it opened before your change saves over it, silently. Let one program write a table.
 - **Business rules stay in the other application.** Eolent knows the constraints of the database, not the checks, the calculations and the follow-up writes (totals, stock, e-mails) of the other application's code. Switch writing on only for a table where a plain insert or update is all the other application would do, too.
 - **No history of the other application's changes.** The audit log holds what was done through Eolent only.
-- **Nothing is deleted** through Eolent.
+- **Nothing is deleted** through Eolent unless you switch delete on for an entity (`delete`, only where writing is on). A delete removes the record from all its tables for good: the database's foreign keys can refuse it (`409`), and it does not know what else the other application does when it deletes.
 - A list and a record show the database as it was when they were loaded.
 
 ## 1. A user that may only read
@@ -164,4 +164,4 @@ Sign in with `admin@shop.example` and the password you chose.
 ## Later
 
 - A new column or table in the other application's database is not picked up by itself: run `db import` again. A module that exists is never rewritten, so a new field is added by hand or the module is generated anew from a clean folder.
-- Restrict what people see with permissions: `<Module>.<Plural>.Read`, and `.Create` and `.Update` where writing is on.
+- Restrict what people see with permissions: `<Module>.<Plural>.Read`, and `.Create` and `.Update` where writing is on, and `.Delete` where delete is on.
