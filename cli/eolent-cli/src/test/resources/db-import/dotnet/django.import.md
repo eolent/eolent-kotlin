@@ -30,6 +30,17 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 | Vendor (Vendors) | directory_party + directory_vendor; directory_individual when partyType = IN; directory_organisation when partyType = OR | off | off | title |  |
 | Party (Parties) | directory_party | never | off | title | every row of the root, read-only, for references to the record itself |
 
+## Names on the screens
+
+The screens use these names as they are. An entity is named after its table and its plural is made the English way, so read them over and correct `entities[].name` and `plural` before `--generate`. A field is labelled with its property name (the column Field under Tables): change `property` where it does not read well. Where a record is named by a short code of its identifier, set `entities[].displayField` to a text of it, or answer `key.shown` with yes where people use its number.
+
+| One | Many | A record is named by |
+|---|---|---|
+| Address | Addresses | street |
+| Client | Clients | title |
+| Vendor | Vendors | title |
+| Party | Parties | title |
+
 ## Lists
 
 The columns of each list after the one that names the record (chosen for you: a code of the record, then references with a name, codes and states, amounts and dates; to change them write `entities[].columns`, a list of property names and `createdAt` in your order), and what the list is sorted and filtered by besides the identifier (`entities[].sortBy` and `filterBy`: property names, `createdAt`, `updatedAt`). The screens filter only by columns that they show. `q` searches the text that names a record, or its number, and the columns under Searched (chosen for you: text columns of the list that are a code or a number by their name or unique alone, never a number of a person; a column with a list of values is never searched, filter by it; to change them write `entities[].searchBy`, a list of property names). A search for a part of a text reads every row, also with an ordinary index. What is typed goes into the address of the request, which servers log.
@@ -37,7 +48,7 @@ The columns of each list after the one that names the record (chosen for you: a 
 | Entity | Columns | Sorted by | Filtered by | Searched |
 |---|---|---|---|---|
 | Address | partyId | street | partyId | street |
-| Client | partyType, creditLimit, born, tradeNo | title, createdAt | partyType | title |
+| Client | partyType, creditLimit, born, tradeNo | title, creditLimit, createdAt | partyType | title |
 | Vendor | partyType, born, paymentDays, tradeNo | title, createdAt | partyType | title |
 | Party | partyType, createdAt | title, createdAt | partyType | title |
 
@@ -46,6 +57,7 @@ No index of the database starts with these columns, so sorting or filtering by t
 - directory_address.street (Address)
 - directory_address.party_id_id (Address)
 - directory_party.title (Client)
+- directory_client.credit_limit (Client)
 - directory_party.date_created (Client)
 - directory_party.party_type (Client)
 - directory_party.title (Vendor)

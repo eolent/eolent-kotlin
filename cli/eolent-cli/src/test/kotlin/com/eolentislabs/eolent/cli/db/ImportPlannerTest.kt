@@ -182,4 +182,27 @@ class ImportPlannerTest {
         person.searchBy = listOf("city", "name")
         assertEquals(listOf("city"), ImportSearch.columns(report, person))
     }
+
+    @Test
+    fun `a list is sorted by the dates and amounts that every record has`() {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables +=
+            table("orders", "id" to "int4", "name" to "varchar", "due_on" to "date", "total" to "numeric", "discount" to "numeric")
+
+        val report = ImportPlanner.plan(PlanInput("Sales", schema, null, null, null, emptyMap()))
+
+        assertEquals(listOf("name", "dueOn", "total"), report.entities.single().sortBy)
+    }
+
+    @Test
+    fun `a module with nothing to generate says which tables another one holds`() {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        schema.tables += table("orders", "id" to "int4", "name" to "varchar")
+        val earlier = mapOf("orders" to EarlierTable("Sales", "Order", "id"))
+
+        val report = ImportPlanner.plan(PlanInput("Stock", schema, null, null, null, earlier))
+
+        val open = ImportModel.open(report)
+        assertTrue(open.any { "the module Sales already holds orders" in it }, open.toString())
+    }
 }

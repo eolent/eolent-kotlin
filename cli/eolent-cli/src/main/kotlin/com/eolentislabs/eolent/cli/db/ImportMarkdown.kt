@@ -24,6 +24,7 @@ internal object ImportMarkdown {
             if (!forLoad) {
                 unreachable(report)
                 entities(report)
+                names(report)
                 lists(report)
             }
             tables(report, forLoad)
@@ -110,6 +111,26 @@ internal object ImportMarkdown {
                 "| ${entity.name} (${entity.plural}) | ${cell(tables)} | $writing | $delete | ${named(report, entity)} | " +
                     "${cell(entity.note)} |",
             )
+        }
+        line()
+    }
+
+    private fun StringBuilder.names(report: ImportReport) {
+        line("## Names on the screens")
+        line()
+        line(
+            "The screens use these names as they are. An entity is named after its table and its plural is made the English way, " +
+                "so read them over and correct `entities[].name` and `plural` before `--generate`. A field is labelled with its " +
+                "property name (the column Field under Tables): change `property` where it does not read well. Where a record is " +
+                "named by a short code of its identifier, set `entities[].displayField` to a text of it, or answer `key.shown` " +
+                "with yes where people use its number.",
+        )
+        line()
+        line("| One | Many | A record is named by |")
+        line("|---|---|---|")
+        report.entities.forEach {
+            val by = named(report, it).ifEmpty { "a short code of its identifier" }
+            line("| ${it.name} | ${it.plural} | ${cell(by)} |")
         }
         line()
     }
