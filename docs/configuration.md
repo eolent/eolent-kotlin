@@ -97,6 +97,7 @@ With the jobs module installed (hub ADR 0019, `spec/jobs.md`).
 | `eolent.jobs.poll-interval` | `15s` | how often the scheduler looks for due occurrences, due attempts and stopped instances' attempts |
 | `eolent.jobs.run-retention` | `30d` | ended runs older than this are removed by the host job `Jobs.Runs.Prune` |
 | `eolent.jobs.max-concurrent-attempts` | `16` | attempts this instance runs at the same time |
+| `eolent.jobs.max-concurrent-entries` | `16` | entries of queued jobs this instance works on at the same time, a share of its own beside the attempts above |
 | `eolent.jobs.instance-name` | a random name | names this instance in the runs it owns (the `owner` of a running attempt) |
 
 ## Outgoing calls: `eolent.outgoing-addresses.*`

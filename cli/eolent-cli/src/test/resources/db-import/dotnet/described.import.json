@@ -84,7 +84,9 @@
       },
       "delete": false,
       "displayField": null,
-      "sortBy": [],
+      "sortBy": [
+        "orderedAt"
+      ],
       "filterBy": [
         "customerId",
         "status"
@@ -117,7 +119,9 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "registeredOn",
+        "creditLimit"
       ],
       "filterBy": [
         "kind"
@@ -150,7 +154,8 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "registeredOn"
       ],
       "filterBy": [
         "kind"
@@ -171,7 +176,8 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "registeredOn"
       ],
       "filterBy": [
         "kind"
@@ -192,7 +198,9 @@
       "delete": false,
       "displayField": "name",
       "sortBy": [
-        "name"
+        "name",
+        "price",
+        "addedOn"
       ],
       "filterBy": [
         "categoryId"

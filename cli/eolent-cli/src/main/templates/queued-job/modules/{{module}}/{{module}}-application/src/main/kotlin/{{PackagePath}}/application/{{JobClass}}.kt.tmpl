@@ -1,0 +1,33 @@
+package {{Package}}.application
+
+import com.eolentislabs.eolent.kernel.jobs.EolentJob
+import com.eolentislabs.eolent.kernel.jobs.JobContext
+
+/**
+ * The queued job {{JobName}} of the {{Module}} module ({{Tenancy}}, spec/jobs.md section 9): one entry is one run, with a key
+ * that says what to work on, in the tenant of the entry (context.tenantId): never loop over tenants here. Code adds an
+ * entry with JobEntries (com.eolentislabs.eolent.jobs.contracts) in the unit of work of the change that causes it.
+ *
+ * Do the work through the module's use cases, so validation, events and audit apply. It must be safe to run again for
+ * the same key (upsert by a natural key, or pass the outside service's idempotency key): an interrupted attempt runs
+ * again, and a person may run a failed entry again. Entries have no order among themselves. A failed attempt is an
+ * exception; after the last one the entry stays failed. Call context.checkNotCancelled() between long steps.
+ */
+class {{JobClass}} : EolentJob {
+    override fun run(context: JobContext) {
+        context.checkNotCancelled()
+        val key = checkNotNull(context.key) { "$NAME is a queued job: it runs one entry, which has a key." }
+        handle(key)
+    }
+
+    // The work of one entry: ask for the module's use cases in the constructor (and pass them in the job's
+    // configuration). A record that is gone by now is not a failure.
+    private fun handle(key: String) {
+        check(key.isNotBlank()) { "an entry of $NAME has no key" }
+    }
+
+    companion object {
+        /** The job's name, as the module's manifest declares it. */
+        const val NAME = "{{JobName}}"
+    }
+}

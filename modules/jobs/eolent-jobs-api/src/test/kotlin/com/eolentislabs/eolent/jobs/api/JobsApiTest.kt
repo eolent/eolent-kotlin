@@ -1,6 +1,13 @@
 package com.eolentislabs.eolent.jobs.api
 
+import com.eolentislabs.eolent.jobs.contracts.JobEntries
+import com.eolentislabs.eolent.jobs.contracts.JobStarter
+import com.eolentislabs.eolent.kernel.errors.ModuleException
+import com.eolentislabs.eolent.kernel.loading.LoadScope
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.security.Caller
+import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.kernel.tenancy.TenantRequiredException
 import com.eolentislabs.eolent.web.platform.OwnTokenIssuer
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
@@ -16,6 +23,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -39,6 +47,9 @@ class JobsApiTest
         private val client: RestTestClient,
         private val tokens: OwnTokenIssuer,
         private val jdbc: JdbcTemplate,
+        private val entries: JobEntries,
+        private val unitOfWork: UnitOfWork,
+        private val starter: JobStarter,
         private val retention: com.eolentislabs.eolent.data.SoftDeleteRetention,
     ) {
         private val mapper = JsonMapper.builder().build()
@@ -61,6 +72,7 @@ class JobsApiTest
             jdbc.update("delete from eolent_job_holiday")
             jdbc.update("delete from eolent_outbox")
             Seen.lines.clear()
+            Seen.laterSucceeds = false
         }
 
         private fun call(
@@ -246,7 +258,14 @@ class JobsApiTest
         fun `the jobs list shows the tenant's jobs with their schedule, and pause and resume change it`() {
             val jobs = call("GET", "/api/v1/jobs").body!!.get("items").elements()
             assertEquals(
-                listOf("Widgets.Jobs.Daily", "Widgets.Jobs.Fail", "Widgets.Jobs.Restricted", "Widgets.Jobs.Slow", "Widgets.Jobs.Touch"),
+                listOf(
+                    "Widgets.Jobs.Daily",
+                    "Widgets.Jobs.Fail",
+                    "Widgets.Jobs.Queue",
+                    "Widgets.Jobs.Restricted",
+                    "Widgets.Jobs.Slow",
+                    "Widgets.Jobs.Touch",
+                ),
                 jobs.map { it.get("name").stringValue() },
             )
             val daily = jobs.first()
@@ -254,6 +273,13 @@ class JobsApiTest
             assertNotNull(daily.get("nextOccurrenceAt").stringValue())
             assertFalse(daily.get("canBeStarted").booleanValue())
             assertTrue(jobs.single { it.get("name").stringValue() == "Widgets.Jobs.Touch" }.get("canBeStarted").booleanValue())
+            // The job declares a run permission this caller does not hold.
+            assertFalse(jobs.single { it.get("name").stringValue() == "Widgets.Jobs.Restricted" }.get("canBeStarted").booleanValue())
+            val queued = jobs.single { it.get("name").stringValue() == "Widgets.Jobs.Queue" }
+            assertFalse(queued.get("canBeStarted").booleanValue())
+            assertTrue(queued.get("queue").booleanValue())
+            assertTrue(queued.get("canRetry").booleanValue())
+            assertFalse(daily.has("queue") || daily.has("canRetry"))
             val paused = call("POST", "/api/v1/jobs/Widgets.Jobs.Daily/actions/pause")
             assertEquals(200, paused.status, paused.body.toString())
             assertTrue(paused.body!!.get("paused").booleanValue())
@@ -301,6 +327,108 @@ class JobsApiTest
             assertEquals(404, call("DELETE", "/api/v1/holidays/$id").status)
         }
 
+        private fun add(vararg keys: String) {
+            TenantContext.run(TENANT_A.id, USER_A) { unitOfWork.run { keys.forEach { entries.add(QUEUE, it) } } }
+        }
+
+        private fun entriesOf(caller: Caller = USER_A): List<JsonNode> =
+            call("GET", "/api/v1/job-runs?filter[job]=$QUEUE", caller).body!!.get("items").elements()
+
+        private fun entry(key: String): JsonNode = entriesOf().single { it.get("key").stringValue() == key }
+
+        private fun status(key: String): String = entry(key).get("status").stringValue()
+
+        @Test
+        fun `entries are added with their change and run once each in the tenant`() {
+            add("one", "two", "chain")
+            assertFailsWith<IllegalStateException> {
+                TenantContext.run(TENANT_A.id, USER_A) {
+                    unitOfWork.run {
+                        entries.add(QUEUE, "never")
+                        error("The change is refused.")
+                    }
+                }
+            }
+            awaitUntil { entriesOf().count { it.get("status").stringValue() == "succeeded" } == 4 }
+            assertEquals(setOf("one", "two", "chain", "chained"), entriesOf().map { it.get("key").stringValue() }.toSet())
+            assertTrue(entriesOf().all { it.get("trigger").stringValue() == "queue" })
+            assertEquals(
+                listOf("chain", "chained", "one", "two").map { "queue ${TENANT_A.id} $it" },
+                Seen.lines.sorted(),
+            )
+            assertEquals(emptyList(), entriesOf(USER_B))
+        }
+
+        @Test
+        fun `a load of old data adds no entry`() {
+            LoadScope.run { TenantContext.inTenant(TENANT_A.id) { unitOfWork.run { entries.add(QUEUE, "loaded") } } }
+            assertEquals(emptyList(), entriesOf())
+        }
+
+        @Test
+        fun `an entry needs a unit of work, a tenant, a queued job and a key`() {
+            TenantContext.run(TENANT_A.id, USER_A) {
+                assertFailsWith<IllegalStateException> { entries.add(QUEUE, "outside") }
+                unitOfWork.run {
+                    assertFailsWith<IllegalArgumentException> { entries.add("Widgets.Jobs.Touch", "x") }
+                    assertFailsWith<IllegalArgumentException> { entries.add(QUEUE, " ") }
+                    assertFailsWith<IllegalArgumentException> { entries.add(QUEUE, "x".repeat(201)) }
+                }
+                assertFailsWith<ModuleException> { starter.start(QUEUE) }
+            }
+            assertFailsWith<TenantRequiredException> { entries.add(QUEUE, "x") }
+            val started = start(QUEUE)
+            assertEquals(409, started.status)
+            assertEquals("Jobs.Runs.QueuedJob", started.body!!.get("code").stringValue())
+        }
+
+        @Test
+        fun `a failed entry is run again with its id, one or all, by who holds the run permission in its tenant`() {
+            add("fail-always", "later-one", "later-two", "fine")
+            awaitUntil { entriesOf().count { it.get("status").stringValue() == "failed" } == 3 }
+            awaitUntil { status("fine") == "succeeded" }
+            val id = entry("later-one").get("id").stringValue()
+            val event = jdbc.queryForList("select json from eolent_outbox where type = 'jobs.run.failed'", String::class.java)
+            assertEquals(
+                setOf("fail-always", "later-one", "later-two"),
+                event
+                    .map {
+                        mapper
+                            .readTree(it)
+                            .get("data")
+                            .get("key")
+                            .stringValue()
+                    }.toSet(),
+            )
+
+            assertEquals(404, call("POST", "/api/v1/job-runs/$id/actions/retry", USER_B).status)
+            val succeeded = entry("fine").get("id").stringValue()
+            val refused = call("POST", "/api/v1/job-runs/$succeeded/actions/retry")
+            assertEquals(409, refused.status)
+            assertEquals("Jobs.Runs.NotFailed", refused.body!!.get("code").stringValue())
+
+            Seen.laterSucceeds = true
+            val again = call("POST", "/api/v1/job-runs/$id/actions/retry")
+            assertEquals(202, again.status, again.body.toString())
+            assertEquals(id, again.body!!.get("id").stringValue())
+            assertEquals("queued", again.body.get("status").stringValue())
+            awaitUntil { status("later-one") == "succeeded" }
+            assertEquals("failed", status("later-two"))
+
+            assertEquals(0, call("POST", "/api/v1/jobs/$QUEUE/actions/retry-failed", USER_B).body!!.get("count").intValue())
+            val all = call("POST", "/api/v1/jobs/$QUEUE/actions/retry-failed")
+            assertEquals(202, all.status)
+            assertEquals(2, all.body!!.get("count").intValue())
+            awaitUntil { status("later-two") == "succeeded" && status("fail-always") == "failed" }
+            assertEquals(404, call("POST", "/api/v1/jobs/Widgets.Jobs.Touch/actions/retry-failed").status)
+            val actions =
+                jdbc
+                    .queryForList("select json from eolent_outbox where type = 'audit.entry.recorded'", String::class.java)
+                    .map { mapper.readTree(it).get("data") }
+                    .filter { it.get("resource").get("id").stringValue() == QUEUE }
+            assertEquals(3, actions.size, actions.toString())
+        }
+
         private fun awaitUntil(condition: () -> Boolean) {
             val until = System.nanoTime() + 10_000_000_000L
             while (!condition()) {
@@ -310,6 +438,8 @@ class JobsApiTest
         }
 
         companion object {
+            const val QUEUE = "Widgets.Jobs.Queue"
+
             @JvmStatic
             @DynamicPropertySource
             fun database(registry: DynamicPropertyRegistry) = TestDatabase.register(registry)

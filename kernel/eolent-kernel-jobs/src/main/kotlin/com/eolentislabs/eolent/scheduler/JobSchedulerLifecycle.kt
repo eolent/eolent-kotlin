@@ -20,8 +20,9 @@ public class JobSchedulerLifecycle(
 
     override fun start() {
         running = true
-        threads += Thread.ofVirtual().name("eolent-job-rounds").start { loop(pollInterval, scheduler::round) }
-        threads += Thread.ofVirtual().name("eolent-job-supervision").start { loop(superviseInterval, scheduler::supervise) }
+        threads += Thread.ofVirtual().name("eolent-job-rounds").start { loop(pollInterval, scheduler::round, scheduler::awaitWork) }
+        threads +=
+            Thread.ofVirtual().name("eolent-job-supervision").start { loop(superviseInterval, scheduler::supervise) { Thread.sleep(it) } }
     }
 
     override fun stop() {
@@ -39,6 +40,7 @@ public class JobSchedulerLifecycle(
     private fun loop(
         interval: Duration,
         step: () -> Unit,
+        pause: (Duration) -> Unit,
     ) {
         while (running) {
             try {
@@ -47,7 +49,7 @@ public class JobSchedulerLifecycle(
                 logger.log(System.Logger.Level.ERROR, "A scheduler step failed; it runs again after $interval", exception)
             }
             try {
-                Thread.sleep(interval)
+                pause(interval)
             } catch (_: InterruptedException) {
                 return
             }

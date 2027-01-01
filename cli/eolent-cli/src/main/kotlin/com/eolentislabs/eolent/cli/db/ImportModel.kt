@@ -167,6 +167,36 @@ internal object ImportModel {
 
     private val CODE_NAME = Regex("^[A-Z][A-Za-z0-9]*$")
 
+    // Without an entity there is nothing to write; a table belongs to one module, so say which tables another one holds.
+    private fun nothingToGenerate(report: ImportReport): String {
+        fun of(
+            start: String,
+            say: (String, String) -> String,
+        ) = report.tables
+            .filter { it.decision == "skip" && it.reason.orEmpty().startsWith(start) }
+            .groupBy({
+                it.reason
+                    .orEmpty()
+                    .removePrefix(start)
+                    .substringBefore(',')
+            }, { it.table })
+            .map { (module, tables) -> say(module, tables.joinToString(", ")) }
+
+        val held = of("imported by the module ") { module, tables -> "the module $module already holds $tables" }
+        // A table that another module only lists is in no entity there: importing into that module alone would change nothing.
+        val listed =
+            of("listed by the module ") { module, tables ->
+                "the module $module lists $tables and holds them in no entity: give them an entity in the report of $module, " +
+                    "or set their decision to skip there"
+            }
+        var why = "no entity has all its tables imported"
+        if (held.isNotEmpty()) {
+            why += ": ${held.joinToString("; ")}. A table belongs to one module: choose other tables here (--tables), " +
+                "or import into that module (--module)"
+        }
+        return (listOf(why) + listed).joinToString(". ")
+    }
+
     /** What keeps a module from being generated, in the order of the report; empty when the report is answered. */
     fun open(report: ImportReport): List<String> {
         val open = report.problems.filterNot(ImportPlanner::isLeftOut).toMutableList()
@@ -174,7 +204,7 @@ internal object ImportModel {
             open += "compatibility.${it.id} (safe or breaks): ${it.question}"
         }
         val entities = report.usable()
-        if (entities.isEmpty()) open += "no entity has all its tables imported"
+        if (entities.isEmpty()) open += nothingToGenerate(report)
         for (table in entities.flatMap { it.allTables() }.distinct().map { report.table(it)!! }) {
             table.columns.filter { it.timestamp != null && it.timestamp?.confirmed == null }.forEach { column ->
                 val what = if (column.timestamp!!.role == "createdAt") "create" else "change"
@@ -405,8 +435,8 @@ internal object ImportModel {
                 }
         val built = GenEntity(entity, report.schema, parts, properties, references, created, updated, display)
         return built.copy(
-            sorts = sorts(built),
-            filters = filters(built),
+            sorts = sorts(report, built),
+            filters = filters(report, built),
             columns = columns(report, built),
             searched = searched(report, built),
         )
@@ -488,9 +518,30 @@ internal object ImportModel {
         return GenListed(if (stamp) name else property.name, property, entity.references.firstOrNull { it.property == property })
     }
 
-    private fun sorts(entity: GenEntity): List<GenListed> {
+    // A column that is named and not shown (left out, a fixed value, a time that was not confirmed) is passed over.
+    private fun shown(
+        report: ImportReport,
+        entity: GenEntity,
+        names: List<String>,
+    ): List<String> {
+        val known =
+            entity.source
+                .allTables()
+                .flatMap { report.table(it)!!.columns }
+                .mapNotNull { it.property }
+                .toSet()
+        return names.filter { name ->
+            name == "createdAt" || name == "updatedAt" || name !in known ||
+                entity.properties.any { it.column.source.property == name }
+        }
+    }
+
+    private fun sorts(
+        report: ImportReport,
+        entity: GenEntity,
+    ): List<GenListed> {
         val sorts =
-            (entity.source.sortBy.orEmpty() + always(entity))
+            (shown(report, entity, entity.source.sortBy.orEmpty()) + always(entity))
                 .distinct()
                 .map { listed(entity, it, "sortBy") }
         sorts.firstOrNull { !sortable(it) }?.let {
@@ -517,9 +568,12 @@ internal object ImportModel {
             property.type in SORTABLE_TYPES
     }
 
-    private fun filters(entity: GenEntity): List<GenListed> {
+    private fun filters(
+        report: ImportReport,
+        entity: GenEntity,
+    ): List<GenListed> {
         val filters =
-            (entity.source.filterBy.orEmpty() + always(entity))
+            (shown(report, entity, entity.source.filterBy.orEmpty()) + always(entity))
                 .distinct()
                 .map { listed(entity, it, "filterBy") }
         filters

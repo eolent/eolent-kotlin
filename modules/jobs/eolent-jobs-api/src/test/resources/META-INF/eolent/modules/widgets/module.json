@@ -11,6 +11,7 @@
   ],
   "jobs": [
     { "name": "Widgets.Jobs.Touch", "tenancy": "perTenant", "runPermission": "Widgets.Jobs.Run" },
+    { "name": "Widgets.Jobs.Queue", "tenancy": "perTenant", "queue": true, "retry": { "maxAttempts": 2, "backoff": "PT1S" }, "runPermission": "Widgets.Jobs.Run" },
     { "name": "Widgets.Jobs.Slow", "tenancy": "perTenant", "runPermission": "Widgets.Jobs.Run" },
     { "name": "Widgets.Jobs.Fail", "tenancy": "perTenant", "retry": { "maxAttempts": 2, "backoff": "PT1S" }, "runPermission": "Widgets.Jobs.Run" },
     { "name": "Widgets.Jobs.Restricted", "tenancy": "perTenant", "runPermission": "Widgets.Jobs.Admin" },

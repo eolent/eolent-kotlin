@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":modules:localization:eolent-localization"))
     implementation(project(":modules:identity:eolent-identity"))
     implementation(project(":modules:jobs:eolent-jobs"))
+    implementation(project(":modules:kafka:eolent-kafka"))
     implementation(project(":modules:settings:eolent-settings"))
     implementation(project(":modules:webhooks:eolent-webhooks"))
     implementation(project(":modules:files:eolent-files"))

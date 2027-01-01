@@ -1,0 +1,50 @@
+package {{AppPackage}}
+
+import com.eolentislabs.eolent.kernel.jobs.JobCancelledException
+import com.eolentislabs.eolent.kernel.jobs.JobContext
+import com.eolentislabs.eolent.kernel.jobs.JobTrigger
+import {{Package}}.application.{{JobClass}}
+import java.time.Instant
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertFailsWith
+
+/** One entry of the queued job {{JobName}} run directly, the way the scheduler runs one attempt. */
+class {{JobClass}}Test {
+    private val added = Instant.parse("2026-01-05T08:00:00Z")
+
+    // What the scheduler passes: the job's name, the run, the tenant of the entry (wrap the call in
+    // TenantContext.inTenant when the work reads tenant data), when the entry was added, the attempt, the deadline of the
+    // attempt's timeout, the key, and whether the attempt was cancelled.
+    private fun context(
+        key: String?,
+        attempt: Int = 1,
+        cancelled: Boolean = false,
+    ) = JobContext(
+        {{JobClass}}.NAME,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        added,
+        JobTrigger.QUEUE,
+        attempt,
+        added.plusSeconds(600),
+        key,
+    ) { cancelled }
+
+    @Test
+    fun `an entry runs, and a second attempt for the same key too`() {
+        for (attempt in 1..2) {
+            {{JobClass}}().run(context("key-1", attempt))
+        }
+    }
+
+    @Test
+    fun `a run without a key fails`() {
+        assertFailsWith<IllegalStateException> { {{JobClass}}().run(context(null)) }
+    }
+
+    @Test
+    fun `a cancelled attempt stops before any work`() {
+        assertFailsWith<JobCancelledException> { {{JobClass}}().run(context("key-1", cancelled = true)) }
+    }
+}
