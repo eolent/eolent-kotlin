@@ -41,10 +41,14 @@ internal class ServedPaths(
                 "or a longer name of the entity)"
         }
 
-    /** The same for several new paths at once, listing the libraries once; [remedy] says how to change a taken one. */
+    /**
+     * The same for several new paths at once, listing the libraries once; [remedy] says how to change a taken one. The
+     * manifest of the module [own] (its directory under modules/) is not another module's and is not read.
+     */
     fun check(
         segments: List<String>,
         dryRun: Boolean,
+        own: String? = null,
         remedy: (String) -> String,
     ): Result {
         if (segments.isEmpty()) return Result(null, null)
@@ -54,7 +58,7 @@ internal class ServedPaths(
                 dryRun -> onlyOwnModules("a dry run does not list the libraries")
                 else -> libraryManifests()
             }
-        val manifests = sourceManifests() + libraries
+        val manifests = sourceManifests().filterNot { own != null && it.name.startsWith("modules/$own/") } + libraries
         val problem =
             segments.firstNotNullOfOrNull { segment -> manifests.firstNotNullOfOrNull { taken(it, segment, remedy) } }
         return Result(problem, unchecked)

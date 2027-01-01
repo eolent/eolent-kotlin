@@ -146,7 +146,7 @@ internal class DbGenerate(
                     "refers to the table ${it.table}, which has no entity: the module has no property for it",
                 )
         }
-        val unchecked = servedPaths(app, name, added)
+        val unchecked = servedPaths(app, names, added)
         val readiness = liveness(app)
         val generatedFiles = if (record == null) render(model).keys else emptySet()
         plan.commit(COMMAND)?.let { return it }
@@ -175,12 +175,12 @@ internal class DbGenerate(
     // why the installed modules were not read, where they were not.
     private fun servedPaths(
         app: Application,
-        name: String,
+        names: ModuleNames,
         added: List<GenEntity>,
     ): String? {
         val result =
-            tool.servedPaths(app.root).check(added.map { ApiNames.apiPath(it.plural) }, args.dryRun) {
-                "Give that entity another name or plural in import/$name.import.json and run the import again"
+            tool.servedPaths(app.root).check(added.map { ApiNames.apiPath(it.plural) }, args.dryRun, names.kebab) {
+                "Give that entity another name or plural in import/${names.pascal}.import.json and run the import again"
             }
         result.problem?.let { throw ImportException(it) }
         return result.unchecked
