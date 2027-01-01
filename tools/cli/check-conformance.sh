@@ -34,7 +34,8 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$app"
-EOLENT_REPOSITORY="$staging" java eolent/Eolent.java module add Widgets --entity Widget --json > "$work/module.json"
+EOLENT_REPOSITORY="$staging" java eolent/Eolent.java module add Widgets --entity Widget \
+  --field name:string:required:200 --field attributes:json:5000 --json > "$work/module.json"
 jq -e .ok "$work/module.json" > /dev/null || { cat "$work/module.json"; exit 1; }
 python3 "$here/conformance/patch-widgets.py" "$app"
 ./gradlew --no-daemon -q bootJar -Peolent.repository="$staging"
@@ -151,7 +152,8 @@ cat > "$work/fixtures.json" <<JSON
     "createBody": { "name": "conformance widget" },
     "updateBody": { "name": "conformance widget, changed" },
     "permission": "Widgets.Widgets.Create",
-    "sortProperty": "name"
+    "sortProperty": "name",
+    "jsonField": { "property": "attributes", "maxLength": 5000 }
   },
   "deployment": {
     "tenancy": "single",
@@ -178,7 +180,8 @@ cat > "$work/fixtures.json" <<JSON
     "createBody": { "name": "conformance widget" },
     "updateBody": { "name": "conformance widget, changed" },
     "permission": "Widgets.Widgets.Create",
-    "sortProperty": "name"
+    "sortProperty": "name",
+    "jsonField": { "property": "attributes", "maxLength": 5000 }
   },
   "deployment": {
     "capabilities": ["audit", "concurrency", "idempotency", "localization", "jobs", "secretSettings", "webhooks", "incomingWebhooks"],

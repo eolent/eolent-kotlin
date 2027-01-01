@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.load
 
+import com.eolentislabs.eolent.kernel.json.JsonField
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
@@ -148,9 +149,16 @@ public class FolderLoadSource(
         private fun value(node: JsonNode): Any? =
             when {
                 node.isNull -> null
+
                 node.isString -> node.asString().let { if (Text.isStorable(it)) it else LoadBadValue }
+
                 node.isBoolean -> node.booleanValue()
+
                 node.isNumber -> node.decimalValue()
+
+                // An object is a value of a JSON field and of nothing else (hub spec/load.md).
+                node.isObject -> JsonField.of(node).takeIf { it.isAcceptable } ?: LoadBadValue
+
                 else -> LoadBadValue
             }
 

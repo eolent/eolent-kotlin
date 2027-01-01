@@ -1,5 +1,6 @@
 package com.eolentislabs.eolent.kernel.audit
 
+import com.eolentislabs.eolent.kernel.json.AuditedObject
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ObjectNode
 
@@ -12,6 +13,9 @@ import tools.jackson.databind.node.ObjectNode
  * only the secret properties inside are redacted and the others are recorded. A value that is recorded whole (a
  * property of a create, an array, or a value whose type changes) is redacted whole when it contains a secret property
  * at any depth, so a nested password is never recorded either way.
+ *
+ * The value of a JSON field ([com.eolentislabs.eolent.kernel.json.JsonField.audited]) is one value: it is recorded
+ * whole, before and after, without its secret members.
  */
 public object AuditChanges {
     /**
@@ -51,7 +55,8 @@ public object AuditChanges {
             val new: JsonNode? = after.get(name)
             val path = "$prefix/${escape(name)}"
             when {
-                old is ObjectNode && new is ObjectNode && !AuditRedaction.isSecret(name, sensitive) -> {
+                old is ObjectNode && new is ObjectNode && old !is AuditedObject && new !is AuditedObject &&
+                    !AuditRedaction.isSecret(name, sensitive) -> {
                     compare(path, old, new, sensitive, changes)
                 }
 
@@ -81,6 +86,10 @@ public object AuditChanges {
         sensitive: Collection<String>,
     ): Boolean =
         when {
+            node is AuditedObject -> {
+                false
+            }
+
             node.isObject -> {
                 node.properties().any { (name, value) ->
                     AuditRedaction.isSecret(name, sensitive) ||

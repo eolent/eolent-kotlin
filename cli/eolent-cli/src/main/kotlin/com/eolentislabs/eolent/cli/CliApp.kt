@@ -74,6 +74,7 @@ class CliApp internal constructor(
             "add kafka" -> KafkaAdd(args, workingDirectory).run()
             "client add" -> ClientAdd(args, workingDirectory).run()
             "history add" -> HistoryAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
+            "bulk add" -> BulkAdd(args, workingDirectory, WebTool(runner, webEnvironment)).run()
             else -> AttachmentsAdd(args, workingDirectory).run()
         }
 
@@ -281,7 +282,16 @@ class CliApp internal constructor(
 
     companion object {
         private val INTEGRATION_COMMANDS =
-            setOf("action add", "job add", "client add", "attachments add", "history add", "import add", "add kafka")
+            setOf(
+                "action add",
+                "job add",
+                "client add",
+                "attachments add",
+                "history add",
+                "import add",
+                "bulk add",
+                "add kafka",
+            )
 
         private const val USAGE_ERROR = "usage"
 
@@ -313,13 +323,14 @@ class CliApp internal constructor(
               module add <Name> --entity <Entity> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--ui] [--import|--no-import] [operations]
                          In an application: a module in modules/<name>/ (the five layers of hub ADR 0004), its manifest,
                          wired into settings.gradle.kts and the host's build, and its first entity as entity add writes it.
-              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--number <Field>] [--ui] [--owned person|department] [--history] [--import|--no-import] [operations]
+              entity add <Entity> --module <Module> [--plural <Plural>] [--field <field>]... [--sortable <field>]... [--filterable <field>]... [--number <Field>] [--ui] [--owned person|department] [--history] [--bulk] [--import|--no-import] [operations]
               entity add <Line> --module <Module> --lines-of <Record> [--total name=a*b] [--plural <Plural>] [--field <field>]... [--ui]
                          An entity in a module: list, create, get and change over the API, its permissions and operations
                          in the manifest, the migration for both databases' folders, and a test.
                          A field is name:type[:required|:server|:sortable|:filterable|:<length>|:precision=P,S|:ref=Entity|:values=A|B:default=A|
                          :group=Title], type one of string, text (long text: 20000 characters, or a length up to 40000, a
-                         textarea, not in the items of a list, never the name of a row), int, long, decimal, bool, date, datetime, guid, secret (a value that is
+                         textarea, not in the items of a list, never the name of a row), int, long, decimal, bool, date, datetime, guid, json (an object of any shape, at most 20000 characters or the
+                         length given, up to 40000: not in the items of a list), secret (a value that is
                          written and never read back; its name ends in Password, Secret, Token, ApiKey or PrivateKey,
                          required is its only option and --ui is refused) (default:
                          name:string:required:200). group=Title puts a field into a section of that title on the form and
@@ -372,6 +383,12 @@ class CliApp internal constructor(
                          and .WriteAll, that lift the rule (the tenant administrator holds both); a row that is not visible is
                          a 404. Not for a lookup; --owned department needs the native create (the client names the department).
 
+              bulk add <Module> <Entity>
+                         Several records of an existing entity deleted, changed and restored in one request (hub
+                         spec/many-rows.md): POST /api/v1/<plural>/actions/delete-many, change-many and restore-many, all
+                         records or none. Each takes <Module>.<Plural>.DeleteMany or .ChangeMany and the permission for one
+                         record. Writes a controller and its test, the permissions and "bulk": true in the manifest and in the
+                         definition for the web project. entity add --bulk does the same for a new entity.
               history add <Module> <Entity>
                          A history on every record of an entity that exists (hub spec/history.md): GET
                          /api/v1/<plural>/{id}/history says who changed the record and when, newest first, with the old and new
@@ -536,6 +553,7 @@ internal data class Args(
                 "--queue",
                 "--attachments",
                 "--history",
+                "--bulk",
                 "--confirm-migrations",
                 "--no-wait",
                 "--include-large",

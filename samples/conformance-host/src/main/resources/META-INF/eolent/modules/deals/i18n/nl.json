@@ -1,0 +1,11 @@
+{
+  "Deals.Deals.Title": "Deals",
+  "Deals.Deal.NameExists.Title": "Een andere deal heeft deze naam",
+  "Deals.Deal.NameExists.Detail": "Een andere deal heeft dezelfde naam.",
+  "Deals.Deal.LargeAmount.Title": "Hoog bedrag",
+  "Deals.Deal.LargeAmount.Detail": "Het bedrag is hoger dan 1000.",
+  "Deals.Deal.AlreadyWon.Title": "De deal is gewonnen",
+  "Deals.Deal.AlreadyWon.Detail": "Een gewonnen deal wordt verwijderd.",
+  "Deals.Deal.DiscountTooHigh.Title": "Korting te hoog",
+  "Deals.Deal.DiscountTooHigh.Detail": "De korting is hoger dan 50."
+}

@@ -29,6 +29,7 @@ import com.eolentislabs.eolent.kernel.errors.ValidationItem
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UniqueViolationException
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import com.eolentislabs.eolent.kernel.persistence.VersionedRecord
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
 import com.eolentislabs.eolent.web.api.EolentList
@@ -79,8 +80,9 @@ import java.util.concurrent.Executors
 /** A note, as the API represents it; a deleted one (only in the list of deleted records) shows when and by whom. */
 data class Note(
     val id: UUID,
-    val code: String,
+    val code: String?,
     val title: String,
+    val label: String?,
     val version: String,
     val createdAt: Instant,
     val updatedAt: Instant,
@@ -92,6 +94,7 @@ data class Note(
 data class Stamp(
     val id: UUID,
     val title: String,
+    val label: String?,
     val version: String,
     val createdAt: Instant,
     val updatedAt: Instant,
@@ -103,13 +106,23 @@ data class Stamp(
 @Filter(name = SoftDeleteFilters.NAME)
 open class NoteRow(
     @field:Id open var id: UUID = UUID(0, 0),
-    @field:Column(nullable = false, length = 60) open var code: String = "",
+    @field:Column(length = 60) open var code: String? = null,
     @field:Column(nullable = false, length = 200) open var title: String = "",
     @field:Column(nullable = false, length = 64) open var etag: String = "",
     @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
 ) : TenantScopedEntity(),
-    SoftDeletable {
+    SoftDeletable,
+    VersionedRecord {
+    @field:Column(length = 60)
+    open var label: String? = null
+
+    override val recordVersion: String get() = etag
+
+    override fun newRecordVersion() {
+        etag = UUID.randomUUID().toString()
+    }
+
     @field:Version
     @field:Column(name = "lock_version", nullable = false)
     open var lockVersion: Long = 0
@@ -117,7 +130,7 @@ open class NoteRow(
     @field:Embedded
     override var deletion: SoftDeletion = SoftDeletion()
 
-    open fun toNote(): Note = Note(id, code, title, etag, createdAt, updatedAt, deletion.deletedAt, deletion.deletedBy)
+    open fun toNote(): Note = Note(id, code, title, label, etag, createdAt, updatedAt, deletion.deletedAt, deletion.deletedBy)
 }
 
 /** A stamp as it is stored: tenant-scoped and removed for good. */
@@ -134,7 +147,10 @@ open class StampRow(
     @field:Column(name = "lock_version", nullable = false)
     open var lockVersion: Long = 0
 
-    open fun toStamp(): Stamp = Stamp(id, title, etag, createdAt, updatedAt)
+    @field:Column(length = 60)
+    open var label: String? = null
+
+    open fun toStamp(): Stamp = Stamp(id, title, label, etag, createdAt, updatedAt)
 }
 
 private const val CREATED = 201
@@ -168,7 +184,7 @@ private fun id(raw: String): UUID = runCatching { UUID.fromString(raw) }.getOrNu
 
 /** The notes of the current tenant: a deleted one is hidden by the data layer and is listed, restored and purged by the actions. */
 @RestController
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "TooManyFunctions") // The operations on one note, and what those on many call.
 class NotesController(
     private val ids: IdGenerator,
     private val clock: Clock,
@@ -206,7 +222,14 @@ class NotesController(
                 }
             }
         val q = request.search?.lowercase()
-        val matching = all.filter { q == null || it.code.lowercase().contains(q) || it.title.lowercase().contains(q) }
+        val matching =
+            all.filter {
+                q == null ||
+                    it.code
+                        .orEmpty()
+                        .lowercase()
+                        .contains(q) || it.title.lowercase().contains(q)
+            }
         val descending = request.sort.first().descending
         val ascending = compareBy<Note>({ it.createdAt }, { it.id })
         val sorted = matching.sortedWith(if (descending) ascending.reversed() else ascending)
@@ -250,14 +273,16 @@ class NotesController(
         @RequestBody body: Map<String, Any?>,
         response: HttpServletResponse,
     ): Note {
-        // A note without a code gets one of its own: the suite's "public images" category posts the same body again and again.
-        val code = text(body, "code", required = false, max = MAX_CODE) ?: UUID.randomUUID().toString()
+        val code = text(body, "code", required = false, max = MAX_CODE)
         val title = text(body, "title", required = true, max = MAX_TEXT)!!
+        val label = text(body, "label", required = false, max = MAX_CODE)
         val note =
             taken {
                 unitOfWork.run { outbox ->
                     val now = now(clock)
-                    val row = NoteRow(ids.next(), code, title, UUID.randomUUID().toString(), now, now).also(em::persist)
+                    val row = NoteRow(ids.next(), code, title, UUID.randomUUID().toString(), now, now)
+                    row.label = label
+                    em.persist(row)
                     audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), AuditChanges.between(null, shown(row)))
                     row.toNote()
                 }
@@ -287,27 +312,7 @@ class NotesController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): Note {
-        val changed =
-            taken {
-                unitOfWork.run { outbox ->
-                    val row = find(noteId)
-                    Versions.requireIfMatch(request, row.etag)
-                    val before = shown(row)
-                    if ("title" in patch) row.title = text(patch, "title", required = true, max = MAX_TEXT)!!
-                    if ("code" in patch) row.code = text(patch, "code", required = true, max = MAX_CODE)!!
-                    row.etag = UUID.randomUUID().toString()
-                    row.updatedAt = now(clock)
-                    audit.recordChange(
-                        outbox,
-                        MODULE,
-                        ENTITY,
-                        AuditKind.UPDATE,
-                        row.id.toString(),
-                        AuditChanges.between(before, shown(row)),
-                    )
-                    row.toNote()
-                }
-            }
+        val changed = change(noteId, patch) { Versions.requireIfMatch(request, it) }
         Versions.setETag(response, changed.version)
         return changed
     }
@@ -319,14 +324,51 @@ class NotesController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ) {
+        remove(noteId) { Versions.requireIfMatch(request, it) }
+        response.status = NO_CONTENT
+    }
+
+    /** Changes a note; [check] sees the version it has before anything else is looked at. */
+    fun change(
+        noteId: String,
+        patch: Map<String, Any?>,
+        check: (String) -> Unit,
+    ): Note =
+        taken {
+            unitOfWork.run { outbox ->
+                val row = find(noteId)
+                check(row.etag)
+                refuseLocked(row)
+                val before = shown(row)
+                if ("title" in patch) row.title = text(patch, "title", required = true, max = MAX_TEXT)!!
+                // A note may be made without a code; one that a change names is not taken away.
+                if ("code" in patch) row.code = text(patch, "code", required = true, max = MAX_CODE)!!
+                if ("label" in patch) row.label = text(patch, "label", required = false, max = MAX_CODE)
+                row.etag = UUID.randomUUID().toString()
+                row.updatedAt = now(clock)
+                audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, row.id.toString(), AuditChanges.between(before, shown(row)))
+                row.toNote()
+            }
+        }
+
+    /** Deletes a note; [check] as of [change]. */
+    fun remove(
+        noteId: String,
+        check: (String) -> Unit,
+    ) {
         unitOfWork.run { outbox ->
             val row = find(noteId)
-            Versions.requireIfMatch(request, row.etag)
+            check(row.etag)
+            refuseLocked(row)
             audit.recordChange(outbox, MODULE, ENTITY, AuditKind.DELETE, row.id.toString(), AuditChanges.between(shown(row), null))
             // The data layer turns this into the flag: the row stays, hidden, with who and when.
             em.remove(row)
         }
-        response.status = NO_CONTENT
+    }
+
+    // The module's rule: a note labelled "locked" can be neither changed nor deleted.
+    private fun refuseLocked(row: NoteRow) {
+        if (row.label == LOCKED_LABEL) throw ModuleException(LOCKED, "The note is locked.")
     }
 
     @PostMapping("/api/v1/notes/{noteId}/actions/restore")
@@ -335,16 +377,19 @@ class NotesController(
         @PathVariable noteId: String,
         response: HttpServletResponse,
     ): Note {
-        val restored =
-            unitOfWork.run { outbox ->
-                val row = softDelete.restore(target, id(noteId), outbox)
-                row.etag = UUID.randomUUID().toString()
-                row.updatedAt = now(clock)
-                row.toNote()
-            }
+        val restored = bringBack(noteId)
         Versions.setETag(response, restored.version)
         return restored
     }
+
+    /** Restores a deleted note. */
+    fun bringBack(noteId: String): Note =
+        unitOfWork.run { outbox ->
+            val row = softDelete.restore(target, id(noteId), outbox)
+            row.etag = UUID.randomUUID().toString()
+            row.updatedAt = now(clock)
+            row.toNote()
+        }
 
     @PostMapping("/api/v1/notes/{noteId}/actions/purge")
     @EolentOperation("notesNotesPurge")
@@ -362,6 +407,7 @@ class NotesController(
             .put("id", row.id.toString())
             .put("code", row.code)
             .put("title", row.title)
+            .put("label", row.label)
             .put("createdAt", row.createdAt.toString())
 
     private fun find(noteId: String): NoteRow = em.find(NoteRow::class.java, id(noteId)) ?: throw NotFoundException()
@@ -382,6 +428,8 @@ class NotesController(
         const val PURGE = "Notes.Notes.Purge"
         const val CODE_CONSTRAINT = "ux_note_code"
         val CODE_TAKEN = ErrorType(ErrorCode.module("Notes", "Notes", "CodeTaken"), 409)
+        const val LOCKED_LABEL = "locked"
+        val LOCKED = ErrorType(ErrorCode.module("Notes", "Notes", "Locked"), 409)
         val APPROVER_IS_CALLER = ErrorType(ErrorCode.module("Notes", "Notes", "ApproverIsCaller"), 403)
     }
 }
@@ -455,6 +503,7 @@ class StampsController(
     private val clock: Clock,
     private val unitOfWork: UnitOfWork,
     private val em: EntityManager,
+    private val audit: AuditTrail,
 ) {
     @PostMapping("/api/v1/stamps")
     @EolentOperation("notesStampsCreate")
@@ -463,10 +512,15 @@ class StampsController(
         response: HttpServletResponse,
     ): Stamp {
         val title = text(body, "title", required = true, max = MAX_TEXT)!!
+        val label = text(body, "label", required = false, max = MAX_CODE)
         val stamp =
-            unitOfWork.run {
+            unitOfWork.run { outbox ->
                 val now = now(clock)
-                StampRow(ids.next(), title, UUID.randomUUID().toString(), now, now).also(em::persist).toStamp()
+                val row = StampRow(ids.next(), title, UUID.randomUUID().toString(), now, now)
+                row.label = label
+                em.persist(row)
+                audit.recordChange(outbox, MODULE, ENTITY, AuditKind.CREATE, row.id.toString(), AuditChanges.between(null, shown(row)))
+                row.toStamp()
             }
         response.status = CREATED
         response.setHeader("Location", "/api/v1/stamps/${stamp.id}")
@@ -485,6 +539,19 @@ class StampsController(
         return stamp
     }
 
+    @PatchMapping("/api/v1/stamps/{stampId}", consumes = ["application/merge-patch+json"])
+    @EolentOperation("notesStampsUpdate", ifMatch = true)
+    fun update(
+        @PathVariable stampId: String,
+        @RequestBody patch: Map<String, Any?>,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ): Stamp {
+        val changed = change(stampId, patch) { Versions.requireIfMatch(request, it) }
+        Versions.setETag(response, changed.version)
+        return changed
+    }
+
     @DeleteMapping("/api/v1/stamps/{stampId}")
     @EolentOperation("notesStampsDelete", ifMatch = true)
     fun delete(
@@ -492,15 +559,55 @@ class StampsController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ) {
-        unitOfWork.run {
-            val row = find(stampId)
-            Versions.requireIfMatch(request, row.etag)
-            em.remove(row)
-        }
+        remove(stampId) { Versions.requireIfMatch(request, it) }
         response.status = NO_CONTENT
     }
 
+    /** Changes a stamp; [check] sees the version it has before anything else is looked at. */
+    fun change(
+        stampId: String,
+        patch: Map<String, Any?>,
+        check: (String) -> Unit,
+    ): Stamp =
+        unitOfWork.run { outbox ->
+            val row = find(stampId)
+            check(row.etag)
+            val before = shown(row)
+            if ("title" in patch) row.title = text(patch, "title", required = true, max = MAX_TEXT)!!
+            if ("label" in patch) row.label = text(patch, "label", required = false, max = MAX_CODE)
+            row.etag = UUID.randomUUID().toString()
+            row.updatedAt = now(clock)
+            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.UPDATE, row.id.toString(), AuditChanges.between(before, shown(row)))
+            row.toStamp()
+        }
+
+    /** Removes a stamp for good; [check] as of [change]. */
+    fun remove(
+        stampId: String,
+        check: (String) -> Unit,
+    ) {
+        unitOfWork.run { outbox ->
+            val row = find(stampId)
+            check(row.etag)
+            audit.recordChange(outbox, MODULE, ENTITY, AuditKind.DELETE, row.id.toString(), AuditChanges.between(shown(row), null))
+            em.remove(row)
+        }
+    }
+
+    private fun shown(row: StampRow): ObjectNode =
+        JsonNodeFactory.instance
+            .objectNode()
+            .put("id", row.id.toString())
+            .put("title", row.title)
+            .put("label", row.label)
+            .put("createdAt", row.createdAt.toString())
+
     private fun find(stampId: String): StampRow = em.find(StampRow::class.java, id(stampId)) ?: throw NotFoundException()
+
+    private companion object {
+        const val MODULE = "notes"
+        const val ENTITY = "Stamp"
+    }
 }
 
 /** The notes have files (they go with the row at a purge) and are the target of restore, purge and the purge job. */

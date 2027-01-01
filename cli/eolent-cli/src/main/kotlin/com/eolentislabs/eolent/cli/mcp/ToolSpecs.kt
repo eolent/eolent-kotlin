@@ -20,7 +20,7 @@ internal object ToolSpecs {
             "call or with what arguments. The tools and the command line do the same work (new_application = eolent new, add_module = " +
             "eolent module add, add_entity = eolent entity add, add_migration = eolent migrations add, add_web_project = eolent web " +
             "add, sync_web_client = eolent web sync, add_action = eolent action add, add_job = eolent job add, add_client = " +
-            "eolent client add, add_attachments = eolent attachments add, add_history = eolent history add, " +
+            "eolent client add, add_attachments = eolent attachments add, add_history = eolent history add, add_bulk = eolent bulk add, " +
             "add_import = eolent import add, " +
             "soft_delete_entity = eolent entity soft-delete, " +
             "login_status = eolent login status, deploy = eolent deploy, import_database = eolent db import, " +
@@ -103,21 +103,25 @@ internal object ToolSpecs {
                             "name" to optional("The field name: letters and digits, starting with a letter.", "string"),
                             "type" to
                                 optional(
-                                    "One of string, text, int, long, decimal, bool, date, datetime, guid, secret. text " +
-                                        "is long text: a textarea on the form, left out of the items of a list by the API, " +
-                                        "never the name of a row and never a key. A secret " +
-                                        "is a value of the record that is written and never read (hub spec/settings.md " +
-                                        "section 2a): its name ends in Password, Secret, Token, ApiKey or PrivateKey, " +
-                                        "ignoring case (or is one of these), it takes no other field option but required, " +
-                                        "it is not for a lookup entity, and with ui the call is refused; the tool checks " +
+                                    "One of string, text, json, int, long, decimal, bool, date, datetime, guid, secret. " +
+                                        "A json is a JSON field (spec/api-conventions.md section 4): an object of any shape, " +
+                                        "a text area of JSON on the screens, left out of the items of a list, never sorted " +
+                                        "or filtered, never the name of a row and no key; it takes no values. A text is a long " +
+                                        "text: a textarea on the screens, no column of a list, left out of the items of a list " +
+                                        "by the API, never the name of a row and no key; it takes no values. A secret is a " +
+                                        "value of the record that is written " +
+                                        "and never read (hub spec/settings.md section 2a): its name ends in Password, " +
+                                        "Secret, Token, ApiKey or PrivateKey, ignoring case (or is one of these), it takes " +
+                                        "no other field option but required, it is not for a lookup entity, and with ui the " +
+                                        "call is refused; the tool checks " +
                                         "these and refuses the call before anything is written.",
                                     "string",
                                 ),
                             "required" to optional("True when a value is required (default false).", "boolean"),
                             "length" to
                                 optional(
-                                    "The longest text, for a string field (default 100) or a text field (default 20000, at " +
-                                        "most 40000).",
+                                    "The longest text, for a string field (default 100), a text field or a json field " +
+                                        "(default 20000, at most 40000).",
                                     "integer",
                                 ),
                             "precision" to optional("The number of digits of a decimal field (default 18).", "integer"),
@@ -432,6 +436,11 @@ internal object ToolSpecs {
                             ),
                         "history" to
                             flag("Give every record a history, who changed it and when, as add_history does for an entity that exists."),
+                        "bulk" to
+                            flag(
+                                "Delete, change and restore several records in one request, as add_bulk does for an " +
+                                    "entity that exists: needs delete or an update. Not with linesOf.",
+                            ),
                         "lookup" to lookup,
                         "rows" to rows,
                         "key" to
@@ -515,6 +524,26 @@ internal object ToolSpecs {
                     mapOf(
                         "module" to text("The module of the entity."),
                         "entity" to text("The entity whose records get files; it must exist (add_entity)."),
+                        "prefix" to prefix,
+                        "dryRun" to flag(DRY_RUN),
+                    ),
+                    listOf("module", "entity"),
+                ),
+                Kind.WRITE,
+            ),
+            tool(
+                "add_bulk",
+                "Lets several records of an existing entity be deleted, changed and restored in one request " +
+                    "(spec/many-rows.md): POST /api/v1/<plural>/actions/delete-many, change-many and restore-many, those the " +
+                    "entity has the operation for one record of, all records or none. Each takes " +
+                    "<Module>.<Plural>.DeleteMany or .ChangeMany and the permission of the operation for one record; " +
+                    "change-many sets the properties of the update without the unique key and secrets. Writes " +
+                    "<Entity>BulkController.kt and its test, sets bulk and the permissions in the manifest. A new entity " +
+                    "gets the same with bulk of add_entity. Lines have no such operations.",
+                schema(
+                    mapOf(
+                        "module" to text("The module of the entity."),
+                        "entity" to text("The entity; it must exist (add_entity) with a delete or an update."),
                         "prefix" to prefix,
                         "dryRun" to flag(DRY_RUN),
                     ),

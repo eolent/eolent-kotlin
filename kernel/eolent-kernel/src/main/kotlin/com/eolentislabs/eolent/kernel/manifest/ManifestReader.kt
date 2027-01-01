@@ -283,6 +283,7 @@ private fun entity(node: JsonNode) =
         softDelete = node.get("softDelete")?.booleanValue() ?: false,
         auditing = node.get("auditing")?.booleanValue() ?: true,
         import = node.get("import")?.booleanValue() ?: false,
+        bulk = node.get("bulk")?.booleanValue() ?: false,
         publicImages = node.get("publicImages")?.booleanValue() ?: false,
         linesOf = node.textOrNull("linesOf"),
         history = node.get("history")?.booleanValue() ?: false,
@@ -335,6 +336,8 @@ private fun error(node: JsonNode) =
         status = node.get("status").decimalValue().intValueExact(),
         description = node.textOrNull("description"),
         arguments = node.texts("arguments"),
+        warning = node.get("warning")?.booleanValue() ?: false,
+        permission = node.textOrNull("permission"),
     )
 
 private fun tenancy(text: String?): ManifestTenancy = if (text == "none") ManifestTenancy.NONE else ManifestTenancy.TENANT_SCOPED

@@ -1,0 +1,20 @@
+package {{Package}}.api
+
+{{BulkImports}}
+
+/**
+ * Several {{pluralWords}} in one request (hub spec/many-rows.md): all of them or none. The kernel checks the request, the
+ * permissions, the limit and the audit entry; this says how one record is done, through the use case of one record.
+ */
+@RestController
+class {{Entity}}BulkController(
+    private val {{plural}}: {{Plural}},
+    private val bulk: BulkEndpoints,
+{{#Soft}}    private val deleted: DeletedRecords,
+{{/Soft}}) {
+{{BulkOperations}}
+    private companion object {
+        const val MODULE = "{{moduleName}}"
+        const val ENTITY = "{{Entity}}"
+    }
+}

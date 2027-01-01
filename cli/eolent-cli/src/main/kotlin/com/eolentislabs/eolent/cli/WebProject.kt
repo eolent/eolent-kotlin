@@ -23,7 +23,7 @@ private fun putFields(
                 .put("name", field.name)
                 .put("type", field.type.name.lowercase(Locale.ROOT))
                 .put("required", field.required)
-        if (field.type == FieldType.STRING) node.put("length", field.length)
+        if (field.type == FieldType.STRING || field.type == FieldType.JSON) node.put("length", field.length)
         if (field.long) node.put("long", true)
         if (field.numbered) node.put("readOnly", true)
         field.reference?.let { node.put("reference", it) }
@@ -299,6 +299,7 @@ internal object ProcessRunner : ToolRunner {
  * the one thing the web project needs besides the JDK. EOLENT_WEB_PACKAGE replaces the package (a path to a packed
  * `@eolent/web` tarball, or another version), for a release that is not on npm yet.
  */
+@Suppress("TooManyFunctions") // One function per command of the tool.
 internal class WebTool(
     private val runner: ToolRunner,
     private val environment: Map<String, String> = System.getenv(),
@@ -353,6 +354,7 @@ internal class WebTool(
         fields: List<EntityField>,
         version: String? = CliApp.buildVersions["eolentWeb"],
     ): String? {
+        jsonProblem(fields, version)?.let { return it }
         val long = fields.firstOrNull { it.long }
         val what =
             when {
@@ -364,6 +366,29 @@ internal class WebTool(
         if (canUse(FIRST_LONG_TEXT_WEB, version)) return null
         return "$what: the screens need $FIRST_LONG_TEXT_WEB or later. Leave out --ui, use the eolent of a later release, or set " +
             "EOLENT_WEB_PACKAGE to an @eolent/web package that has it"
+    }
+
+    // An @eolent/web that does not know the type json refuses the definition.
+    private fun jsonProblem(
+        fields: List<EntityField>,
+        version: String?,
+    ): String? {
+        val json = fields.firstOrNull { it.type == FieldType.JSON } ?: return null
+        if (canUse(FIRST_JSON_WEB, version)) return null
+        return "${json.name} is a JSON field, and the screens of @eolent/web $version cannot show it: the screens need " +
+            "$FIRST_JSON_WEB or later. Leave out --ui, use the eolent of a later release, or set EOLENT_WEB_PACKAGE to an " +
+            "@eolent/web package that has it"
+    }
+
+    /** What to say of a written definition with a JSON field that this release's @eolent/web cannot read; null when it can. */
+    fun jsonNote(
+        entity: String,
+        fields: List<EntityField>,
+        version: String? = CliApp.buildVersions["eolentWeb"],
+    ): String? {
+        if (fields.none { it.type == FieldType.JSON && !it.server } || canUse(FIRST_JSON_WEB, version)) return null
+        return "the definition of $entity has a field of the type json, which @eolent/web $version does not know: it writes no " +
+            "screens of $entity (and leaves its section off other records) until the application is on $FIRST_JSON_WEB or later"
     }
 
     /** Whether the @eolent/web this release runs has `soft-delete`, which brings written screens to the soft delete. */
@@ -381,6 +406,15 @@ internal class WebTool(
         } else {
             "the definition for the web project does not say history, because @eolent/web $version cannot show one: the " +
                 "screens need $FIRST_HISTORY_WEB or later"
+        }
+
+    /** Why a definition cannot say that the rows of an entity's list can be chosen with this release's @eolent/web, or null. */
+    fun bulkProblem(version: String? = CliApp.buildVersions["eolentWeb"]): String? =
+        if (canUse(FIRST_BULK_WEB, version)) {
+            null
+        } else {
+            "the definition for the web project does not say bulk, because @eolent/web $version cannot choose rows: the " +
+                "screens need $FIRST_BULK_WEB or later"
         }
 
     /** Why the screens of a record with lines cannot be written with this release's @eolent/web, or null when they can. */
@@ -610,6 +644,9 @@ internal const val FIRST_COLLECTION_ACTION_WEB: String = "0.2.0-alpha.14"
 /** The first @eolent/web that keeps a long text out of the list, shows the groups of a definition and a read-only field. */
 internal const val FIRST_LONG_TEXT_WEB: String = "0.2.0-alpha.21"
 
+/** The first @eolent/web that knows the field type `json`. */
+internal const val FIRST_JSON_WEB: String = "0.2.0-alpha.21"
+
 /** The first @eolent/web with `soft-delete`. */
 internal const val FIRST_SOFT_DELETE_SCREENS_WEB: String = "0.2.0-alpha.21"
 
@@ -618,6 +655,9 @@ internal const val FIRST_LINES_WEB: String = "0.2.0-alpha.21"
 
 /** The first @eolent/web that reads `"history": true` of a definition; an older one refuses a property it does not know. */
 internal const val FIRST_HISTORY_WEB: String = "0.2.0-alpha.21"
+
+/** The first @eolent/web that reads `"bulk"` of a definition: its lists choose rows. */
+internal const val FIRST_BULK_WEB: String = "0.2.0-alpha.21"
 
 private val PRERELEASES = listOf("alpha", "beta", "rc")
 

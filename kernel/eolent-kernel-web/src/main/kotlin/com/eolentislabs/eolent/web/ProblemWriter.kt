@@ -124,6 +124,7 @@ public class ProblemWriter(
             val errors = body.putArray("errors")
             for (item in problem.items) {
                 val node = errors.addObject().put("code", item.code.value)
+                item.confirm?.let { node.put("confirm", it) }
                 when (val location = item.location) {
                     is ProblemLocation.Pointer -> node.put("pointer", location.pointer)
                     is ProblemLocation.Parameter -> node.put("parameter", location.name)

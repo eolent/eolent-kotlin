@@ -193,7 +193,7 @@ internal class ActionAdd(
             if (problem != null) return emptyList<EntityField>() to "--request: $problem"
             if (!plain(field!!)) {
                 return emptyList<EntityField>() to
-                    "--request: the field ${field.name} takes required, a length or precision=P,S only (no secret, ref=, values=, group= or server)"
+                    "--request: the field ${field.name} takes required, a length or precision=P,S only (no secret, json, ref=, values=, group= or server)"
             }
             if (fields.any { it.name.equals(field.name, ignoreCase = true) }) {
                 return emptyList<EntityField>() to
@@ -398,7 +398,9 @@ internal class ActionAdd(
 
         // A request field is a plain value: no secret (a credential is a setting), reference, fixed values, default or server.
         fun plain(field: EntityField): Boolean =
-            field.type != FieldType.SECRET && field.reference == null && field.values.isEmpty() && field.default == null && !field.server &&
+            field.type != FieldType.SECRET && field.type != FieldType.JSON && field.reference == null && field.values.isEmpty() &&
+                field.default == null &&
+                !field.server &&
                 field.group == null
     }
 }
