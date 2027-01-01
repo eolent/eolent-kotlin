@@ -355,7 +355,8 @@ internal class DbGenerate(
             }
         }
         if (model.entities.any { entity -> entity.number?.column?.asText == true }) {
-            // The record says in the description that the number is a string of digits.
+            // The pattern of the number shows in the API's description; nothing validates with it, so the annotations
+            // alone are enough and no implementation of Bean Validation is added.
             append(
                 target,
                 "modules/${names.kebab}/${names.kebab}-application/build.gradle.kts",

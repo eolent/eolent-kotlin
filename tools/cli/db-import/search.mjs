@@ -29,9 +29,18 @@ if (shown) {
   assert.deepEqual(await ids(`q=${order.number}`), [order.id]);
   assert.deepEqual(await ids(`q=${order.number}0`), []);
   assert.deepEqual(await ids(`q=${short}`), []);
+  // Only as it is written.
+  assert.deepEqual(await ids(`q=00${order.number}`), []);
+  assert.deepEqual(await ids(`q=%2B${order.number}`), []);
   assert.deepEqual(await ids(`filter[number]=${order.number}`), [order.id]);
   const down = (await items('sort=-number&limit=100')).map((item) => item.number);
-  assert.deepEqual(down, [...numbers].sort((first, second) => (BigInt(second) > BigInt(first) ? 1 : -1)));
+  assert.deepEqual(down, [...numbers].sort((first, second) => Number(BigInt(second) > BigInt(first)) - Number(BigInt(second) < BigInt(first))));
+  // The API's description gives the pattern of the string.
+  const description = await (await fetch(`${process.env.EOLENT_BASE_URL}/openapi/v1.json`, {
+    headers: { Authorization: `Bearer ${process.env.EOLENT_TOKEN_TENANT_A}` },
+  })).json();
+  const patterns = Object.values(description.components.schemas).map((schema) => schema.properties?.number?.pattern);
+  assert.ok(patterns.includes('^(0|-?[1-9][0-9]*)$'), JSON.stringify(patterns));
   console.log('search: an order is found by its number, and the list is sorted and filtered by it');
 } else {
   assert.ok(orders.every((item) => !('number' in item)), 'the key is not shown');

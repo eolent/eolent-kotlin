@@ -254,7 +254,14 @@ internal class ImportGenerator(
         val members = mutableListOf("    val id: UUID,")
         entity.properties.forEach { property ->
             val omit = if (property.omit && property.nullable) "    @get:JsonInclude(JsonInclude.Include.NON_NULL)\n" else ""
-            val digits = if (property.column.asText) "    @field:jakarta.validation.constraints.Pattern(regexp = $DIGITS)\n" else ""
+            // The annotation is read for the API's description only: the record is an answer, and nothing validates it.
+            val digits =
+                if (property.column.asText) {
+                    "    // For the API's description only: nothing validates an answer.\n" +
+                        "    @field:jakarta.validation.constraints.Pattern(regexp = $DIGITS)\n"
+                } else {
+                    ""
+                }
             val type = if (property.column.asText) "String" else declared(property)
             members += "$omit$digits    val ${backtick(property.name)}: $type,"
         }
@@ -625,7 +632,9 @@ internal class ImportGenerator(
         texts: List<String>,
     ): String {
         val key = "${number.part.alias}.${number.column.member}"
-        val parse = "text.trim().takeIf { it.removePrefix(\"-\").all { c -> c in '0'..'9' } }?.to${number.column.type}OrNull()"
+        // Only the way the number is written out finds it: not 007, +7 or -0.
+        val type = number.column.type
+        val parse = "text.trim().let { asked -> asked.to${type}OrNull()?.takeIf { it.toString() == asked } }"
         val start =
             """
             |        filter.searchText?.takeIf { it.isNotBlank() }?.let { text ->

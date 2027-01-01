@@ -500,7 +500,11 @@ class DbGenerateTest {
         assertTrue("\"display\" : \"number\"" in definition, definition)
         val store = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaOrderStore.kt")
         // The key of this table has 64 bits: the API gives the number as a string of its digits.
-        assertTrue("r.key = :number" in store && "number = r.key.toString()" in store && "toLongOrNull()" in store, store)
+        assertTrue(
+            "r.key = :number" in store && "number = r.key.toString()" in store &&
+                "toLongOrNull()?.takeIf { it.toString() == asked }" in store,
+            store,
+        )
         assertTrue("it.number.toString()" !in store, store)
         val controller = read("modules/shop/shop-api/src/main/kotlin/com/example/tickets/shop/api/OrdersController.kt")
         assertTrue("ListFilter(\"number\"" in controller && "\"number\"" in controller.substringAfter("sortable = ["), controller)
@@ -527,7 +531,7 @@ class DbGenerateTest {
         val record = read("modules/shop/shop-application/src/main/kotlin/com/example/tickets/shop/application/Order.kt")
         assertTrue("val number: Int," in record && "Pattern" !in record, record)
         val store = read("modules/shop/shop-infrastructure/src/main/kotlin/com/example/tickets/shop/infrastructure/JpaOrderStore.kt")
-        assertTrue("it.number.toString()" in store && "toIntOrNull()" in store, store)
+        assertTrue("it.number.toString()" in store && "toIntOrNull()?.takeIf { it.toString() == asked }" in store, store)
         assertTrue("jakarta.validation" !in read("modules/shop/shop-application/build.gradle.kts"))
     }
 
