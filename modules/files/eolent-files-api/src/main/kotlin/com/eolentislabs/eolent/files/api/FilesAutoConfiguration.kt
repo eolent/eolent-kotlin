@@ -127,6 +127,8 @@ public data class S3Properties(
  */
 @AutoConfiguration(after = [EolentUnitOfWorkAutoConfiguration::class, EolentSettingsAutoConfiguration::class])
 @EnableConfigurationProperties(FilesProperties::class)
+// One function for each bean.
+@Suppress("TooManyFunctions")
 public class FilesAutoConfiguration {
     @Bean
     public fun eolentFilesSchema(): ModuleSchema = ModuleSchema("files")
