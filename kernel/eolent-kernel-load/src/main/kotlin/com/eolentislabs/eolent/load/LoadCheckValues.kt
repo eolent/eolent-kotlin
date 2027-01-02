@@ -22,6 +22,9 @@ private const val VALUE_BATCH = 500
 // The count of the rows that differ is in the comparison; this many of them are named, per entity.
 private const val NAMED = 1000
 private const val DIFFERS = "value-differs"
+private val MAPPER = JsonMapper.builder().build()
+private val NUMBERS = setOf(BigDecimal::class, Int::class, Long::class, Short::class, Double::class, Float::class)
+private val MOMENTS = setOf(Instant::class, OffsetDateTime::class, ZonedDateTime::class)
 
 /** One comparison of values: the id it has in the report, the old side and the new one. */
 internal data class ValueSum(
@@ -53,7 +56,6 @@ internal class LoadValueCheck(
     private val writer = entries.first().writer
     private val properties = HashMap<KClass<*>, Map<String, KProperty1<out Any, *>>>()
     private val differing = mutableListOf<LoadReportListed>()
-    private val mapper = JsonMapper.builder().build()
 
     // How one field of the request is found in the record.
     private class Comparison(
@@ -80,34 +82,14 @@ internal class LoadValueCheck(
         snapshot: LoadSnapshot,
         lines: List<LineRow>,
     ): ComparedValues {
-        val uncompared = sortedSetOf<String>()
-        for (field in entries.flatMap { it.fields }.distinctBy { it.name }) {
-            val part = writer.parts.firstOrNull { it.field == field.name }
-            // A user is matched by a file of the load, which a check does not read.
-            val stored = if (field.rule.user == null) storedOf(field) else null
-            when {
-                part != null -> parts += PartComparison(part)
-                stored != null -> comparisons += Comparison(field, stored)
-                else -> uncompared += field.name
-            }
-        }
-
-        // A merged row has the values of the survivor, and a row without a record is counted by the comparison of the rows.
-        val skipped =
-            context.store
-                .mergedRows(entity)
-                .map { it.legacyId }
-                .toMutableSet()
-        lines
-            .filter { it.entity == entity }
-            .filter { it.kind == "rejected" || (it.kind == "listed" && it.code !in LoadChecker.WITH_RECORD) }
-            .forEach { skipped += it.legacyId }
+        val uncompared = fields()
+        val skipped = skipped(lines)
         val seen = HashSet<UUID>()
         for (entry in entries) {
             var batch = mutableListOf<PreparedRow>()
             rowsOf(snapshot, plan, source, entry, emptyMap(), null) { row, _ ->
-                val id = row.legacyId
-                if (row.rejection != null || id == null || id in skipped || !seen.add(LegacyIds.short(id))) return@rowsOf
+                val id = row.legacyId.takeIf { row.rejection == null } ?: return@rowsOf
+                if (id in skipped || !seen.add(LegacyIds.short(id))) return@rowsOf
                 batch.add(row)
                 if (batch.size == VALUE_BATCH) {
                     compare(batch)
@@ -124,8 +106,35 @@ internal class LoadValueCheck(
                     listOf(ValueSum("rows:$id", part.oldItems.toBigDecimal(), part.newItems.toBigDecimal())) +
                         part.part.numbers.mapIndexed { i, number -> ValueSum("sum:$id.$number", part.old[i], part.now[i]) }
                 }
-        return ComparedValues(comparisons.map { it.field.name } + parts.map { it.part.field }, uncompared.toList(), sums, differing)
+        return ComparedValues(comparisons.map { it.field.name } + parts.map { it.part.field }, uncompared, sums, differing)
     }
+
+    // What is compared of each field the entries fill, and the fields that cannot be.
+    private fun fields(): List<String> {
+        val uncompared = sortedSetOf<String>()
+        for (field in entries.flatMap { it.fields }.distinctBy { it.name }) {
+            val part = writer.parts.firstOrNull { it.field == field.name }
+            // A user is matched by a file of the load, which a check does not read.
+            val stored = if (field.rule.user == null) storedOf(field) else null
+            when {
+                part != null -> parts += PartComparison(part)
+                stored != null -> comparisons += Comparison(field, stored)
+                else -> uncompared += field.name
+            }
+        }
+        return uncompared.toList()
+    }
+
+    // A merged row has the values of the survivor, and a row without a record is counted by the comparison of the rows.
+    private fun skipped(lines: List<LineRow>): Set<String> =
+        context.store
+            .mergedRows(entity)
+            .map { it.legacyId }
+            .toSet() +
+            lines
+                .filter { it.entity == entity }
+                .filter { it.kind == "rejected" || (it.kind == "listed" && it.code !in LoadChecker.WITH_RECORD) }
+                .map { it.legacyId }
 
     private fun compare(rows: List<PreparedRow>) {
         context.unitOfWork.run {
@@ -157,12 +166,11 @@ internal class LoadValueCheck(
         targets: Map<Pair<String, String>, UUID>,
     ) {
         val references = row.references.associate { (field, id) -> field.name to (checkNotNull(field.target).entity to id) }
-        for (comparison in comparisons) {
+        for (comparison in comparisons.filterNot { it.field.name in row.erased }) {
             val name = comparison.field.name
-            if (name in row.erased) continue
             val reference = references[name]
             // Nothing in the old row: what the module puts there is its own.
-            val old = if (reference != null) targets[reference] ?: UUID(0, 0) else row.values[name] ?: continue
+            val old = (if (reference != null) targets[reference] ?: UUID(0, 0) else row.values[name]) ?: continue
             comparison.compared++
             if (same(old, comparison.stored(record))) comparison.same++ else differs(row, name)
         }
@@ -174,7 +182,7 @@ internal class LoadValueCheck(
     ) {
         val stored = part.part.read(found.map { it.second })
         for ((row, id) in found) {
-            val old = items(row.values[part.part.field])
+            val old = listed(row.values[part.part.field])
             val now = stored[id].orEmpty()
             part.oldItems += old.size
             part.newItems += now.size
@@ -197,28 +205,6 @@ internal class LoadValueCheck(
         if (differing.size < NAMED) differing += LoadReportListed(entity, checkNotNull(row.legacyId), DIFFERS, field)
     }
 
-    // The items of a list of the request: a JSON array, as text or as the value of a JSON column.
-    private fun items(value: Any?): List<JsonNode> {
-        val text = (value as? JsonField)?.text ?: value as? String ?: return emptyList()
-        val node =
-            try {
-                mapper.readTree(text)
-            } catch (
-                @Suppress("SwallowedException") bad: JacksonException,
-            ) {
-                return emptyList()
-            }
-        return if (node.isArray) node.values().toList() else emptyList()
-    }
-
-    private fun number(node: JsonNode?): BigDecimal =
-        when {
-            node == null -> BigDecimal.ZERO
-            node.isNumber -> node.decimalValue()
-            node.isString -> node.asString().toBigDecimalOrNull() ?: BigDecimal.ZERO
-            else -> BigDecimal.ZERO
-        }
-
     // The way a value of the request is read from the record; null where there is none, or the two cannot be compared.
     private fun storedOf(field: PlanField): ((Any) -> Any?)? {
         writer.stored[field.name]?.let { return it }
@@ -239,44 +225,61 @@ internal class LoadValueCheck(
 
     private fun properties(type: KClass<*>): Map<String, KProperty1<out Any, *>> =
         properties.getOrPut(type) { type.memberProperties.onEach { it.isAccessible = true }.associateBy { it.name } }
-
-    private fun kind(type: KClass<*>?): String? =
-        when {
-            type == null -> null
-            type == String::class || type.java.isEnum -> "text"
-            type == Boolean::class -> "bool"
-            type == UUID::class -> "id"
-            type in NUMBERS -> "number"
-            type in MOMENTS -> "moment"
-            type.java.name.startsWith("java.time.") -> type.java.name
-            else -> null
-        }
-
-    private fun same(
-        old: Any,
-        now: Any?,
-    ): Boolean =
-        when {
-            now == null -> false
-            old is Enum<*> || now is Enum<*> -> name(old).equals(name(now), ignoreCase = true)
-            old is String && now is String -> old.trim() == now.trim()
-            old is Number && now is Number -> BigDecimal(old.toString()).compareTo(BigDecimal(now.toString())) == 0
-            else -> moment(old) == moment(now)
-        }
-
-    private fun name(value: Any): String = (value as? Enum<*>)?.name ?: value.toString()
-
-    // The databases keep a moment to the microsecond.
-    private fun moment(value: Any): Any =
-        when (value) {
-            is Instant -> value.truncatedTo(ChronoUnit.MICROS)
-            is OffsetDateTime -> value.toInstant().truncatedTo(ChronoUnit.MICROS)
-            is ZonedDateTime -> value.toInstant().truncatedTo(ChronoUnit.MICROS)
-            else -> value
-        }
-
-    private companion object {
-        val NUMBERS = setOf(BigDecimal::class, Int::class, Long::class, Short::class, Double::class, Float::class)
-        val MOMENTS = setOf(Instant::class, OffsetDateTime::class, ZonedDateTime::class)
-    }
 }
+
+// The items of a list of the request: a JSON array, as text or as the value of a JSON column.
+private fun listed(value: Any?): List<JsonNode> {
+    val text = (value as? JsonField)?.text ?: value as? String ?: return emptyList()
+    val node =
+        try {
+            MAPPER.readTree(text)
+        } catch (
+            @Suppress("SwallowedException") bad: JacksonException,
+        ) {
+            return emptyList()
+        }
+    return if (node.isArray) node.values().toList() else emptyList()
+}
+
+private fun number(node: JsonNode?): BigDecimal =
+    when {
+        node == null -> BigDecimal.ZERO
+        node.isNumber -> node.decimalValue()
+        node.isString -> node.asString().toBigDecimalOrNull() ?: BigDecimal.ZERO
+        else -> BigDecimal.ZERO
+    }
+
+private fun kind(type: KClass<*>?): String? =
+    when {
+        type == null -> null
+        type == String::class || type.java.isEnum -> "text"
+        type == Boolean::class -> "bool"
+        type == UUID::class -> "id"
+        type in NUMBERS -> "number"
+        type in MOMENTS -> "moment"
+        type.java.name.startsWith("java.time.") -> type.java.name
+        else -> null
+    }
+
+private fun same(
+    old: Any,
+    now: Any?,
+): Boolean =
+    when {
+        now == null -> false
+        old is Enum<*> || now is Enum<*> -> name(old).equals(name(now), ignoreCase = true)
+        old is String && now is String -> old.trim() == now.trim()
+        old is Number && now is Number -> BigDecimal(old.toString()).compareTo(BigDecimal(now.toString())) == 0
+        else -> moment(old) == moment(now)
+    }
+
+private fun name(value: Any): String = (value as? Enum<*>)?.name ?: value.toString()
+
+// The databases keep a moment to the microsecond.
+private fun moment(value: Any): Any =
+    when (value) {
+        is Instant -> value.truncatedTo(ChronoUnit.MICROS)
+        is OffsetDateTime -> value.toInstant().truncatedTo(ChronoUnit.MICROS)
+        is ZonedDateTime -> value.toInstant().truncatedTo(ChronoUnit.MICROS)
+        else -> value
+    }

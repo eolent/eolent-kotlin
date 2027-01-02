@@ -49,6 +49,7 @@ internal class RecordState(
 )
 
 /** What the load asks the application's data model and records. */
+@Suppress("TooManyFunctions") // Each reads the records another way.
 internal class LoadRecords(
     private val em: EntityManager,
 ) {

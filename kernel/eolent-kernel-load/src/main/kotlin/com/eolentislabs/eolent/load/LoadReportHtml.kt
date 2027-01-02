@@ -139,7 +139,12 @@ internal object LoadReportHtml {
             report.marked.map { listOf(it.entity, it.legacyId, it.field, say(it.code)) },
         )
         table(page, "Merged", listOf("Records", "Old row", "Now part of"), report.merged.map { listOf(it.entity, it.legacyId, it.into) })
-        table(page, "Also noted", listOf("Records", "Old row", "What"), report.listed.map { row -> listOf(row.entity, row.legacyId, listOfNotNull(row.field, say(row.code)).joinToString(": ")) })
+        table(
+            page,
+            "Also noted",
+            listOf("Records", "Old row", "What"),
+            report.listed.map { listOf(it.entity, it.legacyId, listOfNotNull(it.field, say(it.code)).joinToString(": ")) },
+        )
         table(
             page,
             "Values that were changed on the way",
