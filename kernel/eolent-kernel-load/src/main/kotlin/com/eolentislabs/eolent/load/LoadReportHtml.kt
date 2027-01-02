@@ -50,12 +50,13 @@ internal object LoadReportHtml {
             .append(STYLE)
             .append("</style></head><body>\n")
         val headline =
-            if (report.verdict == "passed") {
-                "PASSED: the old and the new data agree"
-            } else {
-                "NOT PASSED: the old and the new data do not agree yet"
+            when {
+                report.verdict != "passed" -> "NOT PASSED: the old and the new data do not agree yet"
+                report.notCompared.isEmpty() -> "PASSED: the old and the new data agree"
+                else -> "PASSED: what was compared agrees"
             }
         page.append("<h1 class=\"${report.verdict}\">$headline</h1>\n")
+        report.notCompared.forEach { page.append("<p><strong>${encode(LoadSaid.notCompared(it))}</strong></p>\n") }
         page.append("<p><strong>${report.holdsIf}</strong></p>\n")
         page.append("<p><strong>This report holds personal data.</strong> Keep it where only those who need it can read it.</p>\n")
         compared(page, report)

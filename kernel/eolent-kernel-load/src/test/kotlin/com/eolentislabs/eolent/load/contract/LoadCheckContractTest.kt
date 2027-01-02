@@ -61,6 +61,16 @@ open class StoredBalance {
 }
 
 @Configuration(proxyBeanMethods = false)
+open class InvoicesCompared {
+    @Bean
+    open fun invoices(): LoadCheck = LoadCheck("Invoices", compares = listOf("Sales.Invoice")) { emptyList() }
+}
+
+// No check names the invoices, and their total is one column as it is.
+private val UNCHECKED = WRONG.substringBefore(""",
+    { "id": "Amounts billed""") + " ] }"
+
+@Configuration(proxyBeanMethods = false)
 open class BrokenCheck {
     @Bean
     open fun broken(): LoadCheck = LoadCheck("Broken") { throw IllegalArgumentException("The value '$VALUE' is not allowed.") }
@@ -474,6 +484,46 @@ class LoadCheckContractTest : LoadHarness() {
                     ),
             ).verdict,
         ).isEqualTo("passed")
+    }
+
+    @Test
+    fun `an entity that no check names is compared by its rows and its numbers and the report says so`() {
+        val host = host()
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host, mapping = UNCHECKED)
+        val written = folder.resolve("uncompared")
+
+        val report = check(host, UNCHECKED, report = written)
+
+        assertThat(report.verdict).isEqualTo("passed")
+        assertThat(report.sums.map { "${it.check} ${it.source} ${it.target}" })
+            .containsExactly("Customers 1 1", "rows:Sales.Invoice 1 1", "sum:Sales.Invoice.total 101.5 101.5")
+        assertThat(report.notCompared.map { it.entity to it.summed }).containsExactly("Sales.Invoice" to listOf("total"))
+        val json = JsonMapper().readTree(Files.readString(written.resolve("report.json")))
+        assertThat(json.get("notCompared").get(0).get("entity").asString()).isEqualTo("Sales.Invoice")
+        assertThat(Files.readString(written.resolve("report.html")))
+            .contains("PASSED: what was compared agrees", "The values of Sales.Invoice were not compared by a check")
+
+        host.sql("select new_id from eolent_load_map where entity = 'Sales.Invoice'") { host.uuid(it.getObject(1)) }.single().let { id ->
+            inSystem(host) { host.entities.remove(host.entities.find(Invoice::class.java, id)) }
+        }
+
+        assertThat(differences(check(host, UNCHECKED)))
+            .containsExactly("rows:Sales.Invoice  1 0 -1 false", "sum:Sales.Invoice.total  101.5 0 -101.5 false")
+    }
+
+    @Test
+    fun `a check in code that says it compares an entity stands for the checks of the mapping`() {
+        val host = host(extra = listOf(InvoicesCompared::class.java))
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host, mapping = UNCHECKED)
+
+        val report = check(host, UNCHECKED)
+
+        assertThat(report.notCompared).isEmpty()
+        assertThat(report.sums.map { it.check }).containsExactly("Customers")
     }
 
     @Test
