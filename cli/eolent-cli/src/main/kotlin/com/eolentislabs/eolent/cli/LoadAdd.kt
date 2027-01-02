@@ -9,6 +9,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 
 /**
  * `eolent load add`: the load project of an application (hub spec/load.md) and its mapping, filled in from the
@@ -89,7 +90,8 @@ internal class LoadAdd(
                 noteProposed(app.root, args.dryRun)?.let(steps::add)
             }
         }
-        return report(draft.gaps, databases.third, partly = proposal != null)
+        val again = unreadable.filter { "without a loading operation" in it.reason }.map { "${it.module}.${it.entity}: ${it.reason}" }
+        return report(draft.gaps, databases.third + again, partly = proposal != null)
     }
 
     // The reports of `eolent db import`, or the description file alone; true when only names are known. The last are the
@@ -330,7 +332,124 @@ internal class LoadEntities(
         return found to unreadable
     }
 
+    private companion object {
+        /** A create that takes a body: a record with lines has its parameters on lines of their own. */
+        val CREATE = Regex("""fun create\(\s*body\b""")
+        val PROPERTY = Regex("""^val (\w+): (\w+)(\??)(?: = [^,]+)?,?$""")
+
+        /** The types of the properties of the request of a line's load, as a definition names them. */
+        val LINE_TYPES =
+            mapOf(
+                "String" to "string",
+                "Int" to "int",
+                "Long" to "long",
+                "BigDecimal" to "decimal",
+                "Boolean" to "bool",
+                "LocalDate" to "date",
+                "Instant" to "datetime",
+                "UUID" to "guid",
+                "JsonField" to "json",
+            )
+    }
+
+    // Lines have no definition of their own: the manifest names them, and their loading operation says what they take.
+    private fun lines(folder: Path) {
+        // The folder has the name in kebab case; the mapping names a module in PascalCase, as the definitions do.
+        val pascal =
+            folder.fileName
+                .toString()
+                .split('-')
+                .joinToString("") { word -> word.replaceFirstChar { it.uppercase(Locale.ROOT) } }
+        val module = ModuleNames(pascal, app)
+        val manifest = runCatching { mapper.readTree(Files.readString(module.manifest)) }.getOrNull() ?: return
+        val moduleName = manifest["name"]?.asString() ?: module.kebab
+        manifest["entities"]
+            ?.toList()
+            .orEmpty()
+            .mapNotNull { entity ->
+                val parent = entity["linesOf"]?.asString()?.substringAfterLast('.')
+                val name = entity["name"]?.asString()
+                if (parent == null || name == null) null else name to parent
+            }.forEach { (name, parent) -> line(module, moduleName, name, parent) }
+    }
+
+    @Suppress("ReturnCount")
+    private fun line(
+        module: ModuleNames,
+        manifest: String,
+        name: String,
+        parent: String,
+    ) {
+        fun refuse(reason: String) {
+            unreadable += Unreadable(module.kebab, name, reason)
+        }
+        val loading =
+            source(module, "application", "${name}Loading.kt")
+                ?: return refuse(
+                    "its lines were generated without a loading operation: run `eolent entity add $name --module " +
+                        "${module.pascal} --lines-of $parent` again, with the --field and --total of the first time, " +
+                        "and then this command",
+                )
+        val fields = lineFields(name, loading) ?: return refuse("the class ${name}Load of ${name}Loading.kt could not be read")
+        if (source(module, "infrastructure", "Jpa${parent}Store.kt") == null ||
+            source(module, "infrastructure", "Jpa${name}Store.kt")?.contains("class ${name}Row(") != true
+        ) {
+            return refuse("there is no class ${name}Row in Jpa${name}Store.kt")
+        }
+        found +=
+            LoadEntity(
+                module,
+                manifest,
+                name,
+                name,
+                fields,
+                validates = true,
+                updates = true,
+                deletes = false,
+                lineOf = parent,
+            )
+    }
+
+    // The properties of the request of the load, each with what the comments above it say.
+    @Suppress("ReturnCount")
+    private fun lineFields(
+        name: String,
+        loading: String,
+    ): List<LoadField>? {
+        val text = loading.replace("\r\n", "\n")
+        val declared = text.substringAfter("data class ${name}Load(\n", "").substringBefore("\n)")
+        var reference: String? = null
+        var values = emptyList<String>()
+        val fields = ArrayList<LoadField>()
+        for (line in declared.lines().map(String::trim).filter(String::isNotEmpty)) {
+            val property = PROPERTY.find(line)
+            when {
+                line.startsWith("// ref ") -> {
+                    reference = line.removePrefix("// ref ").trim()
+                }
+
+                line.startsWith("// one of ") -> {
+                    values = line.removePrefix("// one of ").trim().split('|')
+                }
+
+                property != null -> {
+                    val (field, kotlin, nullable) = property.destructured
+                    val type = LINE_TYPES[kotlin] ?: return null
+                    fields += LoadField(field, type, nullable.isEmpty(), defaulted = false, reference, values)
+                    reference = null
+                    values = emptyList()
+                }
+
+                !line.startsWith("//") && !line.startsWith("/*") && !line.startsWith("*") -> {
+                    return null
+                }
+            }
+        }
+        return fields.takeIf { it.isNotEmpty() }
+    }
+
     private fun module(folder: Path) {
+        lines(folder)
         val definitions = folder.resolve("entities")
         if (!Files.isDirectory(definitions)) return
         Files
@@ -358,7 +477,7 @@ internal class LoadEntities(
         val fields = fields(definition) ?: return refuse("the fields of the definition of $name could not be read")
         val names = ModuleNames(module, app)
         val useCase = source(names, "application", "$plural.kt")
-        if (useCase == null || "fun create(body" !in useCase) {
+        if (useCase == null || !CREATE.containsMatchIn(useCase)) {
             return refuse("there is no create in $plural.kt beside the definition of $name")
         }
         if (source(names, "infrastructure", "Jpa${name}Store.kt")?.contains("class ${name}Row(") != true) {
@@ -366,6 +485,12 @@ internal class LoadEntities(
         }
         val manifest =
             runCatching { mapper.readTree(Files.readString(names.manifest))["name"]?.asString() }.getOrNull() ?: names.kebab
+        val totals =
+            definition["lines"]
+                ?.get("totals")
+                ?.toList()
+                .orEmpty()
+                .mapNotNull { it["name"]?.asString() }
         found +=
             LoadEntity(
                 names,
@@ -376,6 +501,7 @@ internal class LoadEntities(
                 validates = "fun validateCreate(" in useCase,
                 updates = "fun update(" in useCase,
                 deletes = "fun delete(" in useCase,
+                totals = totals,
             )
     }
 

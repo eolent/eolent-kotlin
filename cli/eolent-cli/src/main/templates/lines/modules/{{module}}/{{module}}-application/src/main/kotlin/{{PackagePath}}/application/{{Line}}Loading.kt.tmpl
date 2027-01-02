@@ -1,0 +1,150 @@
+package {{Package}}.application
+
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.errors.ErrorCode
+import com.eolentislabs.eolent.kernel.errors.NotFoundException
+import com.eolentislabs.eolent.kernel.errors.PlatformErrors
+import com.eolentislabs.eolent.kernel.errors.ProblemLocation
+import com.eolentislabs.eolent.kernel.errors.ValidationException
+import com.eolentislabs.eolent.kernel.errors.ValidationItem
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+{{#Json}}import com.eolentislabs.eolent.kernel.json.JsonField
+{{/Json}}import com.eolentislabs.eolent.kernel.lines.LineLimit
+import com.eolentislabs.eolent.kernel.outbox.Outbox
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import {{Package}}.domain.{{Line}}
+import {{Package}}.domain.{{Parent}}
+{{#Total}}import {{Package}}.domain.{{Parent}}Totals
+{{/Total}}import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
+{{TypeImports}}import java.util.UUID
+
+// `eolent load add` reads this class to write the mapping of a load: a comment above a field says what it refers to.
+
+/**
+ * What a load writes of one line of a {{parentWords}} (hub spec/load.md section 5.5): the {{parentWords}} it belongs to,
+ * its place where the old data has one, and its fields, the server ones included.
+ */
+data class {{Line}}Load(
+    // ref {{Parent}}
+    val {{parent}}Id: UUID,
+    val position: Int?,
+{{LoadProperties}}
+)
+
+/**
+ * The loading operation of the lines of a {{parentWords}}: for a load program only, and no API reaches it. It saves one
+ * line with its {{parentWords}} in one unit of work, with the checks{{#Total}} and the computation{{/Total}} of a save.
+ */
+class {{Line}}Loading(
+    private val records: {{Parent}}Store,
+    private val store: {{Line}}Store,
+    private val unitOfWork: UnitOfWork,
+    private val audit: AuditTrail,
+    private val ids: IdGenerator,
+    private val limit: LineLimit,
+) {
+    /** Reads the values of a line as a save does and writes nothing: a plan of a load asks it. */
+    fun validate(load: {{Line}}Load) {
+        read(load, null, UUID(0, 0), 0)
+    }
+
+    /** Adds the line, at its place or after the last one, and returns its id. */
+    fun create(load: {{Line}}Load): UUID =
+        unitOfWork.run { outbox ->
+            val record = record(load.{{parent}}Id)
+            val existing = store.of(record.id)
+            limit.check(existing.size + 1)
+            val next = (existing.maxOfOrNull { it.position } ?: -1) + 1
+            val line = read(load, null, ids.next(), next)
+{{#References}}            checkReferences(line)
+{{/References}}            write(record, existing, existing + line, outbox)
+            line.id
+        }
+
+    /** Changes a line that a load added. A line stays with its {{parentWords}}. */
+    fun update(
+        id: UUID,
+        load: {{Line}}Load,
+    ) {
+        unitOfWork.run { outbox ->
+            val record = record(load.{{parent}}Id)
+            val existing = store.of(record.id)
+            // A line that is not among the lines of this record was moved to it by the old data.
+            val before = existing.firstOrNull { it.id == id } ?: refuse(PlatformErrors.Items.INVALID, "/{{parent}}Id")
+            val line = read(load, before, id, before.position)
+{{#References}}            checkReferences(line)
+{{/References}}            write(record, existing, existing.map { if (it.id == id) line else it }, outbox)
+        }
+    }
+
+    private fun record(id: UUID): {{Parent}} = records.find(id) ?: throw NotFoundException()
+
+    private fun refuse(
+        code: ErrorCode,
+        pointer: String,
+    ): Nothing = throw ValidationException(listOf(ValidationItem(code, ProblemLocation.Pointer(pointer))))
+
+    private fun read(
+        load: {{Line}}Load,
+        before: {{Line}}?,
+        id: UUID,
+        next: Int,
+    ): {{Line}} {
+        // The place that the old data says, else the one the line has, else after the last one.
+        val position = load.position ?: before?.position ?: next
+        if (position < 0) refuse(PlatformErrors.Items.OUT_OF_RANGE, "/position")
+        val line: Map<String, Any?> = mapOf({{LoadValues}})
+{{LoadReads}}
+        return {{Line}}(
+            id = id,
+            {{parent}}Id = load.{{parent}}Id,
+            position = position,
+{{LoadArguments}}
+{{#Total}}            amount = java.math.BigDecimal.ZERO,
+{{/Total}}        )
+    }
+
+{{#References}}    private fun checkReferences({{line}}: {{Line}}) {
+{{LoadReferenceChecks}}
+    }
+
+{{/References}}    private fun write(
+        record: {{Parent}},
+        before: List<{{Line}}>,
+        lines: List<{{Line}}>,
+        outbox: Outbox,
+    ) {
+{{#Total}}        val ordered = lines.sortedWith(compareBy({ it.position }, { it.id }))
+        val computed = {{Parent}}Totals.of(ordered.map { {{Parent}}Totals.Values({{LoadFirst}}, {{LoadSecond}}) })
+        val saved =
+            ordered.mapIndexed { index, line ->
+                line.copy(amount = computed.amounts[index] ?: refuse(PlatformErrors.Items.OUT_OF_RANGE, "/amount"))
+            }
+        val {{total}} = computed.{{total}}
+        if ({{total}} == null || {{total}}.abs() >= java.math.BigDecimal("1000000000000000")) {
+            refuse(PlatformErrors.Items.OUT_OF_RANGE, "/lines")
+        }
+        store.save(record.id, saved, {{total}})
+{{/Total}}{{^Total}}        val saved = lines
+        store.save(record.id, saved)
+{{/Total}}        audit.recordLines(
+            outbox,
+            MODULE,
+            ENTITY,
+            record.id.toString(),
+            before.associate { it.id to shown(it) },
+            saved.associate { it.id to shown(it) },
+        )
+    }
+
+    private fun shown({{line}}: {{Line}}): ObjectNode =
+        JsonNodeFactory.instance
+            .objectNode()
+{{AuditPuts}}
+
+    private companion object {
+        const val MODULE = "{{moduleName}}"
+        const val ENTITY = "{{Line}}"
+    }
+}

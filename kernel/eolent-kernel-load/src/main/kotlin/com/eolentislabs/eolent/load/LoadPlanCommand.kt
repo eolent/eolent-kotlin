@@ -282,11 +282,15 @@ internal class LoadLook(
     private fun noImport(): List<String> =
         plan.entries
             .filter { entry ->
-                context.modules
-                    .find(entry.writer.module)
-                    ?.entities
-                    ?.first { it.name == entry.writer.entity }
-                    ?.import == false
+                val entities =
+                    context.modules
+                        .find(entry.writer.module)
+                        ?.entities
+                        .orEmpty()
+                val declared = entities.firstOrNull { it.name == entry.writer.entity }
+                // A line declares no "import": it takes it from its record.
+                val record = declared?.linesOf?.substringAfterLast('.')
+                (entities.firstOrNull { it.name == record } ?: declared)?.import == false
             }.map { it.entity }
             .distinct()
 }

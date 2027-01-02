@@ -18,6 +18,10 @@ internal data class LoadEntity(
     val validates: Boolean,
     val updates: Boolean,
     val deletes: Boolean,
+    /** For the lines of a record (hub spec/lines.md): the name of that record's entity; else null. */
+    val lineOf: String? = null,
+    /** The totals that the record computes from its lines. */
+    val totals: List<String> = emptyList(),
 ) {
     val full: String get() = "${module.pascal}.$name"
 }
@@ -245,6 +249,7 @@ internal class LoadDrafting(
         val entries = chosen.mapNotNull(::entry)
         val later = HashMap<Entry, MutableList<String>>()
         val ordered = order(entries, later)
+        gaps += totalNotes(ordered.map { it.target to it.table }, app)
         return LoadDraft(mapping(ordered, later), ordered.map { it.target }, gaps)
     }
 
@@ -295,7 +300,8 @@ internal class LoadDrafting(
         if (namesOnly) gaps += "table $from: the description names no key; \"$key\" is assumed."
         val taken = HashSet<String>()
         val fields = table.columns.mapNotNull { field(from, key, target, it, taken, one.database) }
-        target.fields.filterNot { it.name in taken }.forEach {
+        // A line without a position goes after the last one of its record: nothing to fill in.
+        target.fields.filterNot { it.name in taken || (target.lineOf != null && it.name == POSITION) }.forEach {
             val why = if (it.required) " and the create requires it: give it a rule, or every row is rejected" else ""
             gaps += "${target.full}.${it.name} has no column$why."
         }
@@ -503,6 +509,9 @@ internal class LoadDrafting(
 
 private val WHOLE = setOf("int", "long")
 
+/** The field of a line's load that says its place. */
+internal const val POSITION = "position"
+
 /** The old types whose values are codes of a field of fixed values: whole numbers, text, or not known. */
 private val CODED = WHOLE + "string" + null
 
@@ -702,3 +711,18 @@ private fun aliases(
             index to alias
         }
 }
+
+// A total of a record is computed from its lines by the module, so no rule writes an old one over it.
+private fun totalNotes(
+    entries: List<Pair<LoadEntity, String>>,
+    app: List<LoadEntity>,
+): List<String> =
+    entries.map { it.first }.filter { it.lineOf != null }.flatMap { line ->
+        val record = app.firstOrNull { it.module == line.module && it.name == line.lineOf }
+        val table = entries.firstOrNull { it.first == record }?.let { " of ${it.second}" }.orEmpty()
+        record?.totals.orEmpty().map {
+            "${record?.full}.$it is computed from the lines (${line.full}): where the old data keeps a total of " +
+                "its own, add a check of kind \"sum\" of that column$table with the target ${record?.full}, field $it, " +
+                "to see where the two differ."
+        }
+    }

@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added (loading the lines of a record, hub `spec/load.md` section 5.5):** `entity add --lines-of` writes a loading operation for the lines (`<Line>Loading`), and `load add` writes their writer, mapping entry and checks. A second run updates a line nobody changed, keeps a person's change and lists a deleted one. For lines generated before this release, run the `entity add ... --lines-of` command again: it adds the two missing files and changes no other ([docs/load.md](docs/load.md)).
+
 **Added (screens say how a number is written):** the definition of a web project says the `scale` of a decimal field (879
 reads 879.00) and `"grouping": false` for an `int` or `long` key that people use as a number (1238, not 1,238); `eolent db
 import` also says `"menu": false` for the entity over a shared table whose rows are all records of the entities over its

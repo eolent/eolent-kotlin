@@ -417,11 +417,16 @@ internal class LinesAdd(
     ) {
         val engine = TemplateEngine(values(shape), flags(shape))
         val before = plan.steps.size
+        // Lines that an earlier release wrote have no loading operation: a repeat adds it, and keeps every file that is
+        // there, also one that was changed by hand since.
+        val adding = repeat && !Files.exists(shape.source("application", "${shape.line}Loading.kt"))
         Templates.index("lines").forEach { path ->
             // Without a total there is nothing to compute, and a repeat finds the controller as it left it.
             if (shape.total == null && path.endsWith("Totals.kt.tmpl")) return@forEach
+            val target = engine.render(path).removeSuffix(".tmpl")
+            if (adding && Files.exists(workingDirectory.resolve(target))) return@forEach
             plan.add(
-                engine.render(path).removeSuffix(".tmpl"),
+                target,
                 engine.render(String(Templates.resource("${Templates.ROOT}/lines/$path"), Charsets.UTF_8)).toByteArray(),
             )
         }
@@ -433,6 +438,8 @@ internal class LinesAdd(
         val tests = tests(shape, record)
         return setOfNotNull(
             "Total".takeIf { shape.total != null },
+            "References".takeIf { shape.references.isNotEmpty() },
+            "Json".takeIf { shape.fields.any { it.type == FieldType.JSON } },
             "Soft".takeIf { soft(shape) },
             "Delete".takeIf { deletes(shape) },
             "PlainParent".takeIf { !answersOwnClass(shape) },
@@ -471,7 +478,7 @@ internal class LinesAdd(
         val record = record(shape)
         val department = if (record.owned == EntityField.OWNED_DEPARTMENT) ", \"departmentId\" to department" else ""
         return names(shape) + fieldValues(shape) + columnValues(shape) + totalValues(shape) + answerValues(shape) +
-            testValues(shape, record, tests(shape, record), department)
+            LinesLoading.values(shape) + testValues(shape, record, tests(shape, record), department)
     }
 
     private fun words(name: String): String = EntityNames.words(name).joinToString(" ")
