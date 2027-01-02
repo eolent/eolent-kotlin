@@ -131,7 +131,7 @@ public class LoadRunner internal constructor(
      */
     public fun check(request: LoadCheckRequest): LoadReport =
         inTenant(request.tenantId, {
-            refuseUnknownCompares()
+            context.refuseUnknownCompares()
             build(request.mapping) to LoadAccepted.parse(request.accepted)
         }) { (plan, accepted) ->
             val report = LoadChecker(context, request, plan, accepted).check()
@@ -202,18 +202,6 @@ public class LoadRunner internal constructor(
                 throw stopped(failure)
             }
         }
-    }
-
-    // A wrong name would leave the entity it means to the comparison by rows, and nobody would know.
-    private fun refuseUnknownCompares() {
-        val known = context.modules.manifests.flatMap { module -> module.entities.map { "${module.pascalName}.${it.name}" } }.toSet()
-        val problems =
-            context.checks.flatMap { check ->
-                check.compares
-                    .filterNot { it in known }
-                    .map { "check \"${check.id}\": it says that it compares $it, which no installed module declares" }
-            }
-        if (problems.isNotEmpty()) throw LoadRefusedException(problems)
     }
 
     private fun build(mapping: LoadMapping): LoadPlan =
@@ -319,7 +307,19 @@ internal class LoadContext(
     val users: LoadUserDirectory?,
     val checks: List<LoadCheck>,
     val files: LoadFileAdder? = null,
-)
+) {
+    // A wrong name would leave the entity it means to the comparison by rows, and nobody would know.
+    fun refuseUnknownCompares() {
+        val known = modules.manifests.flatMap { module -> module.entities.map { "${module.pascalName}.${it.name}" } }.toSet()
+        val problems =
+            checks.flatMap { check ->
+                check.compares
+                    .filterNot { it in known }
+                    .map { "check \"${check.id}\": it says that it compares $it, which no installed module declares" }
+            }
+        if (problems.isNotEmpty()) throw LoadRefusedException(problems)
+    }
+}
 
 // An exception and what caused it.
 internal fun causes(failure: Throwable): Sequence<Throwable> = generateSequence(failure) { it.cause }
