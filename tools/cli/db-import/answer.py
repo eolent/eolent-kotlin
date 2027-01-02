@@ -64,6 +64,8 @@ for entity in report["entities"]:
 # An order by a column that may be empty and lies on a part that may be missing, so that the code for it is compiled and run.
 columns = {(t["table"].split(".")[-1], c["column"]): c for t in report["tables"] for c in t["columns"]}
 birth = columns.get(("party_persons", "birth_date"), {}).get("property")
+if report["module"] == "Shop" and not birth:
+    sys.exit("The report has no property for party_persons.birth_date: the sort by a column that may be empty would go untested.")
 for entity in report["entities"]:
     if entity["name"] in ("PartyCustomer", "PartySupplier") and birth:
         entity["sortBy"] = sorted(set((entity.get("sortBy") or []) + [birth]))
