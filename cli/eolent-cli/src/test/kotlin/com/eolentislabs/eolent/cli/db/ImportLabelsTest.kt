@@ -21,7 +21,7 @@ class ImportLabelsTest {
         schema: DbSchema,
         previous: ImportReport? = null,
         description: ImportDescription? = null,
-    ) = ImportPlanner.plan(PlanInput("Sales", schema, description, previous, null, emptyMap()))
+    ) = ImportPlanner.plan(PlanInput("Sales", schema, null, previous, description, emptyMap()))
 
     private fun described(
         entity: String,
@@ -95,13 +95,28 @@ class ImportLabelsTest {
         val read = ReportJson.read(ReportJson.write(first), "Sales.import.json")
         val again = plan(schema, read, described("Customer order", "Subject")).labels!!
 
-        assertEquals("Customer order", again.entities.values.single().one)
-        assertEquals("Customer orders", again.entities.values.single().many)
+        assertEquals(
+            "Customer order",
+            again.entities.values
+                .single()
+                .one,
+        )
+        assertEquals(
+            "Customer orders",
+            again.entities.values
+                .single()
+                .many,
+        )
         assertEquals("Subject", again.fields["orders.name"])
 
         val without = plan(schema, plan(schema, read)).labels!!
 
-        assertEquals("Purchase", without.entities.values.single().one)
+        assertEquals(
+            "Purchase",
+            without.entities.values
+                .single()
+                .one,
+        )
         assertEquals("Name", without.fields["orders.name"])
     }
 
@@ -113,7 +128,12 @@ class ImportLabelsTest {
 
         val again = plan(schema, first, described("Bon d'achat", "Nom"))
 
-        assertEquals("Bon d’achat", again.labels!!.entities.values.single().one)
+        assertEquals(
+            "Bon d’achat",
+            again.labels!!.entities.values
+                .single()
+                .one,
+        )
         assertEquals("Nom de l’article", again.labels!!.fields["orders.name"])
         assertTrue(again.problems.none { it.startsWith("labels") }, again.problems.toString())
     }
