@@ -433,7 +433,7 @@ open class SalesApp {
             parts =
                 if (environment.getProperty("sales.parts") == "true") {
                     val items = listOf(2, 3).map { mapOf("qty" to BigDecimal(it)) }
-                    listOf(LoadPart("profile", listOf("qty")) { ids -> ids.associateWith { items } })
+                    listOf(LoadPart("note", listOf("qty")) { ids -> ids.associateWith { items } })
                 } else {
                     emptyList()
                 },
