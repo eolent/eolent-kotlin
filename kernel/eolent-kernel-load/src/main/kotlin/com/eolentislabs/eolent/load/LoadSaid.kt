@@ -123,8 +123,15 @@ internal object LoadSaid {
 
     /** What a person is told of an entity that no check names. */
     fun notCompared(entity: LoadReportNotCompared): String {
-        val summed = if (entity.summed.isEmpty()) "" else " and the sums of ${entity.summed.joinToString()}"
-        return "The values of ${entity.entity} were not compared by a check: only its rows$summed were."
+        val summed = if (entity.summed.isEmpty()) "" else ", the sums of ${entity.summed.joinToString()}"
+        val values =
+            if (entity.values.isEmpty()) {
+                ""
+            } else {
+                ", and record by record the values of ${entity.values.joinToString()} where the old row has one"
+            }
+        val not = if (entity.uncompared.isEmpty()) "." else ". Not compared: ${entity.uncompared.joinToString()}."
+        return "No check compares ${entity.entity}: that its old rows have records was compared$summed$values$not"
     }
 
     fun of(

@@ -98,6 +98,22 @@ internal class LoadStore(
                     .list()
             }.filterNotNull()
 
+    /** The rows with these keys. */
+    fun byKeys(
+        entity: String,
+        keys: Collection<String>,
+    ): List<MapRow> =
+        keys
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { wanted ->
+                jdbc
+                    .sql("$SELECT where tenant_id = ? and entity = ? and legacy_key in (${wanted.joinToString { "?" }})")
+                    .params(listOf(tenant(), entity) + wanted)
+                    .query { rs, _ -> read(entity, rs) }
+                    .list()
+            }.filterNotNull()
+
     /** The rows that were merged into another. */
     fun mergedRows(entity: String): List<MapRow> =
         jdbc
