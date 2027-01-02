@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.cli.db
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -38,6 +39,57 @@ class ImportPlannerTest {
         again.order().filterBy = emptyList()
         val fixed = plan(again)
         assertTrue(fixed.problems.none { problem in it }, fixed.problems.toString())
+    }
+
+    @Test
+    fun `a sort by a column that may be empty is a problem of the report and nothing is generated`() {
+        fun schema() =
+            DbSchema(DbKind.POSTGRESQL, "18", "shop").also { schema ->
+                val orders = DbTable("orders")
+                orders.columns += DbColumn("id", "integer", "int4")
+                orders.columns += DbColumn("name", "varchar(100)", "varchar", length = 100)
+                orders.columns += DbColumn("issued_on", "date", "date", nullable = true)
+                orders.primaryKey += "id"
+                schema.tables += orders
+            }
+        val first = ImportPlanner.plan(PlanInput("Sales", schema(), null, null, null, emptyMap()))
+        assertTrue(first.problems.none { "sortBy" in it }, first.problems.toString())
+        val order = first.entities.single()
+        order.sortBy = order.sortBy.orEmpty() + "issuedOn"
+
+        val again = ImportPlanner.plan(PlanInput("Sales", schema(), null, first, null, emptyMap()))
+
+        val problem = again.problems.single { "sortBy names issuedOn, which cannot be sorted by" in it }
+        assertEquals(problem, assertFailsWith<ImportException> { ImportModel.build(again) }.message)
+    }
+
+    @Test
+    fun `a reference to a record over two tables has its name and is a column of the list`() {
+        val schema = DbSchema(DbKind.POSTGRESQL, "18", "shop")
+        val people = DbTable("people")
+        people.columns += DbColumn("id", "integer", "int4")
+        people.columns += DbColumn("name", "varchar(100)", "varchar", length = 100)
+        people.primaryKey += "id"
+        val customers = DbTable("customers")
+        customers.columns += DbColumn("person_id", "integer", "int4")
+        customers.columns += DbColumn("credit", "numeric", "numeric")
+        customers.primaryKey += "person_id"
+        val orders = DbTable("orders")
+        orders.columns += DbColumn("id", "integer", "int4")
+        orders.columns += DbColumn("customer_id", "integer", "int4")
+        orders.columns += DbColumn("total", "numeric", "numeric")
+        orders.primaryKey += "id"
+        orders.foreignKeys += DbForeignKey("fk", listOf("customer_id"), "shop", "customers", listOf("person_id"), true)
+        schema.tables += people
+        schema.tables += customers
+        schema.tables += orders
+        schema.sharedKeys += DbSharedKey("customers", "people")
+
+        val report = ImportPlanner.plan(PlanInput("Sales", schema, null, null, null, emptyMap()))
+
+        val order = report.entities.single { it.root == "orders" }
+        assertEquals(listOf("customerId", "total"), ImportListColumns.of(report, order))
+        assertTrue("customerId" in order.filterBy.orEmpty())
     }
 
     @Test

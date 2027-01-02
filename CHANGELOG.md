@@ -5,6 +5,10 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Fixed (what a trial on an existing database found, `db import`):** a `sortBy` on a column that may be empty is said by
+`db import` as a problem of the report, as `--generate` refuses it. A reference to a record over several tables has the
+record's name: it is a column of the list and can be filtered by.
+
 **Added (loading the lines of a record, hub `spec/load.md` section 5.5):** `entity add --lines-of` writes a loading operation for the lines (`<Line>Loading`), and `load add` writes their writer, mapping entry and checks. A second run updates a line nobody changed, keeps a person's change and lists a deleted one. For lines generated before this release, run the `entity add ... --lines-of` command again: it adds the two missing files and changes no other ([docs/load.md](docs/load.md)).
 
 **Fixed (lines and checks of a load):** `entity add --lines-of` refuses a `json` field, which made code that did not

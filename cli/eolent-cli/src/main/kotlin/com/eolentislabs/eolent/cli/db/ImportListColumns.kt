@@ -78,16 +78,13 @@ internal object ImportListColumns {
         column: ReportColumn,
     ): Boolean {
         val to = column.references ?: return false
-        return to.module != null ||
-            report.entities.any { entity ->
-                entity.root == to.table && (
-                    entity.displayField != null || report
-                        .table(entity.root)
-                        ?.key
-                        ?.shown
-                        ?.answer == "yes"
-                )
-            }
+        if (to.module != null) return true
+        val other = ImportPlanner.referred(report.usable(), to.table) ?: return false
+        return other.displayField != null || report
+            .table(other.root)
+            ?.key
+            ?.shown
+            ?.answer == "yes"
     }
 
     private fun isState(property: String): Boolean =

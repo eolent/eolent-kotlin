@@ -283,6 +283,7 @@ internal object ImportModel {
         ImportShownKeys.check(report)
         // The import says it as a problem; this is for a report that was edited after it.
         ImportPlanner.listedWithoutEntity(report).firstOrNull()?.let { throw ImportException(it) }
+        ImportPlanner.unsortable(report).firstOrNull()?.let { throw ImportException(it) }
         val entities = report.usable()
         val wanted = entities.flatMap { it.allTables() }.distinct()
         // The key types first: a column that refers to a table of the module is read with that table's key type.
@@ -624,13 +625,8 @@ internal object ImportModel {
             return GenReference(property, alias, null, module, entity)
         }
         // Every table of a record has the root's key, so a reference to a part is one to the root.
-        val root = all.firstOrNull { target.table in it.allTables() }?.root ?: return null
-        // The entity the reference names: the one the referred table is a required part of, else the read-only one over
-        // the root (every row), else the first over the root.
-        val named =
-            all.firstOrNull { target.table in it.requiredParts }
-                ?: all.filter { it.root == root }.sortedByDescending { it.rootOnly }.first()
-        return GenReference(property, alias, tables.getValue(root), null, named.name)
+        val named = ImportPlanner.referred(all, target.table) ?: return null
+        return GenReference(property, alias, tables.getValue(named.root), null, named.name)
     }
 
     /** The class of a report type as a row holds it: a time without a zone is a local one. */

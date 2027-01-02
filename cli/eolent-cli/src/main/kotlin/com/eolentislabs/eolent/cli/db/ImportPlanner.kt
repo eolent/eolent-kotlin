@@ -27,6 +27,9 @@ internal data class PlanInput(
 internal object ImportPlanner {
     // The uses of a column that the API shows as a value of the record.
     private val SHOWN = setOf("field", "readOnly")
+
+    // The types of the report that a list can be sorted by.
+    private val SORTABLE = setOf("string", "int", "long", "decimal", "date", "datetime")
     private val SORTED_BY_DEFAULT = setOf("date", "datetime", "decimal")
     private val NEXTVAL = Regex("""nextval\('([^']+)'""")
     private const val IDENTIFIER = AdoptionMarks.IDENTIFIER
@@ -726,6 +729,55 @@ internal object ImportPlanner {
         }
     }
 
+    /**
+     * What a list is asked to be sorted by and cannot be: a page starts after the value of the last record of the page
+     * before, so every record needs one. The import says it as a problem, so that `--generate` does not refuse what the
+     * import took.
+     */
+    fun unsortable(report: ImportReport): List<String> =
+        report.usable().flatMap { entity ->
+            val optional = entity.optionalParts.map { it.table }.toSet()
+            val columns =
+                entity
+                    .allTables()
+                    .flatMap { table -> report.table(table)!!.columns.map { it to (table in optional) } }
+                    .filter { it.first.use in SHOWN || it.first.use == REFERENCE }
+            entity.sortBy.orEmpty().distinct().mapNotNull { name ->
+                val (column, part) =
+                    columns.firstOrNull { (column, _) ->
+                        val stamp = column.timestamp?.takeIf { it.confirmed == true }
+                        if (name == "createdAt" || name == "updatedAt") {
+                            stamp?.role == name
+                        } else {
+                            stamp == null && column.property == name
+                        }
+                    } ?: return@mapNotNull null
+                val sorted =
+                    !part && !column.nullable && column.use != REFERENCE && column.codes == null && column.type in SORTABLE
+                if (sorted) {
+                    null
+                } else {
+                    "${entity.name}: sortBy names $name, which cannot be sorted by: a list is sorted by a text, a number, " +
+                        "a date or a time that every record has (a column that may be empty gives no place among the pages), " +
+                        "not by a code or a reference. Take it out of sortBy"
+                }
+            }
+        }
+
+    /**
+     * The entity that a reference to [table] names; null where no entity of the module lies over it. Every table of a record
+     * has the key of its root, so the entity is the one the table is a required part of, else the read-only one over the root
+     * (every row), else the first over the root.
+     */
+    fun referred(
+        entities: List<ReportEntity>,
+        table: String,
+    ): ReportEntity? {
+        val root = entities.firstOrNull { table in it.allTables() }?.root ?: return null
+        return entities.firstOrNull { table in it.requiredParts }
+            ?: entities.filter { it.root == root }.sortedByDescending { it.rootOnly }.first()
+    }
+
     private fun pickList(
         previous: List<String>?,
         auto: List<String>?,
@@ -1203,6 +1255,7 @@ internal object ImportPlanner {
 
         problems += entityProblems(report)
         problems += listedWithoutEntity(report, unheld)
+        problems += unsortable(report)
         problems += keyCycles(report, auto, schema)
         problems += hiddenRows(report, schema)
         notes(report, schema)
