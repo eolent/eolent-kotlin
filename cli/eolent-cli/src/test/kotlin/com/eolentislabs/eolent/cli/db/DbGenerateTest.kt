@@ -321,6 +321,23 @@ class DbGenerateTest {
     }
 
     @Test
+    fun `a list sorted by a column of a part that may be missing has the records without a value last`() {
+        answer()
+        change { report ->
+            val customer = report.entities.single { it.name == "PartyCustomer" }
+            customer.optionalParts = mutableListOf(ReportPart("party_persons", "kind", "P"), ReportPart("party_companies", "kind", "C"))
+            report.entities.removeAll { it.name == "PartyPerson" || it.name == "PartyCompany" }
+            customer.sortBy = customer.sortBy.orEmpty() + "birthDate"
+        }
+
+        assertEquals(0, generate(), output)
+
+        val store = texts().entries.single { it.key.endsWith("JpaPartyCustomerStore.kt") }.value
+        assertTrue("nulls last" in store, store)
+        assertTrue("\"birthDate\"" in store, store)
+    }
+
+    @Test
     fun `a dry run writes nothing`() {
         answer()
         assertEquals(0, generate("--module", "Shop", "--dry-run"), output)

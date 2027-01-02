@@ -730,21 +730,20 @@ internal object ImportPlanner {
     }
 
     /**
-     * What a list is asked to be sorted by and cannot be: a page starts after the value of the last record of the page
-     * before, so every record needs one. The import says it as a problem, so that `--generate` does not refuse what the
-     * import took.
+     * What a list is asked to be sorted by and cannot be: a reference, a code, or a value that has no order. The import
+     * says it as a problem, so that `--generate` does not refuse what the import took. A column that may be empty can be
+     * sorted by: its empty values come last.
      */
     fun unsortable(report: ImportReport): List<String> =
         report.usable().flatMap { entity ->
-            val optional = entity.optionalParts.map { it.table }.toSet()
             val columns =
                 entity
                     .allTables()
-                    .flatMap { table -> report.table(table)!!.columns.map { it to (table in optional) } }
-                    .filter { it.first.use in SHOWN || it.first.use == REFERENCE }
+                    .flatMap { table -> report.table(table)!!.columns }
+                    .filter { it.use in SHOWN || it.use == REFERENCE }
             entity.sortBy.orEmpty().distinct().mapNotNull { name ->
-                val (column, part) =
-                    columns.firstOrNull { (column, _) ->
+                val column =
+                    columns.firstOrNull { column ->
                         val stamp = column.timestamp?.takeIf { it.confirmed == true }
                         if (name == "createdAt" || name == "updatedAt") {
                             stamp?.role == name
@@ -752,14 +751,12 @@ internal object ImportPlanner {
                             stamp == null && column.property == name
                         }
                     } ?: return@mapNotNull null
-                val sorted =
-                    !part && !column.nullable && column.use != REFERENCE && column.codes == null && column.type in SORTABLE
+                val sorted = column.use != REFERENCE && column.codes == null && column.type in SORTABLE
                 if (sorted) {
                     null
                 } else {
                     "${entity.name}: sortBy names $name, which cannot be sorted by: a list is sorted by a text, a number, " +
-                        "a date or a time that every record has (a column that may be empty gives no place among the pages), " +
-                        "not by a code or a reference. Take it out of sortBy"
+                        "a date or a time, not by a code or a reference. Take it out of sortBy"
                 }
             }
         }
