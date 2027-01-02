@@ -125,7 +125,8 @@ internal class LoadValueCheck(
         return uncompared.toList()
     }
 
-    // A merged row has the values of the survivor, and a row without a record is counted by the comparison of the rows.
+    // A merged row has the values of the survivor, a row without a record is counted by the comparison of the rows, and a
+    // conflict is judged by its own line.
     private fun skipped(lines: List<LineRow>): Set<String> =
         context.store
             .mergedRows(entity)
@@ -133,7 +134,9 @@ internal class LoadValueCheck(
             .toSet() +
             lines
                 .filter { it.entity == entity }
-                .filter { it.kind == "rejected" || (it.kind == "listed" && it.code !in LoadChecker.WITH_RECORD) }
+                .filter {
+                    it.kind == "rejected" || it.kind == "conflict" || (it.kind == "listed" && it.code !in LoadChecker.WITH_RECORD)
+                }
                 .map { it.legacyId }
 
     private fun compare(rows: List<PreparedRow>) {
@@ -171,9 +174,19 @@ internal class LoadValueCheck(
             val reference = references[name]
             // Nothing in the old row: what the module puts there is its own.
             val old = (if (reference != null) targets[reference] ?: UUID(0, 0) else row.values[name]) ?: continue
-            comparison.compared++
-            if (same(old, comparison.stored(record))) comparison.same++ else differs(row, name)
+            val now = comparison.stored(record)
+            // A reference to a row that has no record is left empty by the run, which marks or rejects it.
+            if (old != UUID(0, 0) || now != null) count(comparison, row, same(old, now))
         }
+    }
+
+    private fun count(
+        comparison: Comparison,
+        row: PreparedRow,
+        same: Boolean,
+    ) {
+        comparison.compared++
+        if (same) comparison.same++ else differs(row, comparison.field.name)
     }
 
     private fun items(
