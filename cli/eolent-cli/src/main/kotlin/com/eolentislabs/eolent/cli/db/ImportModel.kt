@@ -548,7 +548,7 @@ internal object ImportModel {
         sorts.firstOrNull { !sortable(it) }?.let {
             throw ImportException(
                 "${entity.name}: sortBy names ${it.wire}, which cannot be sorted by: a list is sorted by a text, a number, a date " +
-                    "or a time that every record has, not by a code or a reference",
+                    "or a time, not by a code or a reference",
             )
         }
         return sorts
@@ -565,7 +565,7 @@ internal object ImportModel {
 
     private fun sortable(listed: GenListed): Boolean {
         val property = listed.property
-        return listed.reference == null && !property.nullable && !property.part.optional && property.column.source.codes == null &&
+        return listed.reference == null && property.column.source.codes == null &&
             property.type in SORTABLE_TYPES
     }
 

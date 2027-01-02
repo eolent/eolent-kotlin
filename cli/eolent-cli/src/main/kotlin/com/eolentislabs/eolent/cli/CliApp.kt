@@ -366,8 +366,8 @@ class CliApp internal constructor(
                          hand stops the command before it writes anything.
                          A list is read newest first; it sorts by createdAt and by the field that names a row, and filters
                          by id, each reference and each field of values. sortable (or --sortable <field>) adds a sort by a
-                         required field that is no bool, guid, secret or long text, and filterable (or --filterable
-                         <field>) a filter: a date, time or number takes gte, gt, lte and lt too. Each gets an index,
+                         field that is no bool, guid, secret or long text (records without a value come last, both
+                         ways), and filterable (or --filterable <field>) a filter: a date, time or number takes gte, gt, lte and lt too. Each gets an index,
                          so a text of more than 500 characters is neither.
                          q finds a part of the name of a row and composes with both; no index serves it, so it reads the
                          tenant's rows.

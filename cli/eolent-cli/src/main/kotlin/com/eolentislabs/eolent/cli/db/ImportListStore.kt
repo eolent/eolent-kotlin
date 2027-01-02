@@ -9,6 +9,9 @@ internal class ImportListStore(
 ) {
     private val name = entity.name
 
+    // The sorts that some records have no value of: an empty column, or a part that may be missing.
+    private val optionalSorts: List<GenListed> = entity.sorts.filter { it.property.nullable }
+
     /** The conditions of the filters besides the identifiers and the search. */
     fun conditions(): String = entity.filters.joinToString("", transform = ::condition)
 
@@ -65,6 +68,7 @@ internal class ImportListStore(
         val columns = entity.sorts.joinToString("\n") { "                ${literal(it.wire)} -> ${literal(column(it.property))}" }
         val parsed =
             entity.sorts.joinToString("\n") { "                        ${literal(it.wire)} -> ${parsed(it.property)}" }
+        if (optionalSorts.isNotEmpty()) return optionalOrder(byKey, columns, parsed)
         return """
                 |        val order: String
                 |        if (filter.sortBy == "id") {
@@ -92,11 +96,60 @@ internal class ImportListStore(
             """.trimMargin()
     }
 
+    // The same, where some records have no value of a sort: they come last in both directions, wherever the database
+    // itself puts them, and an empty value in the position says that the last record had none.
+    private fun optionalOrder(
+        byKey: String,
+        columns: String,
+        parsed: String,
+    ): String {
+        val names = optionalSorts.joinToString { literal(it.wire) }
+        val id = "r.${entity.root.identifierMember}"
+        return """
+                |        val order: String
+                |        if (filter.sortBy == "id") {
+                |$byKey
+                |        } else {
+                |            val column =
+                |                when (filter.sortBy) {
+                |$columns
+                |                    else -> return null
+                |                }
+                |            val optional = filter.sortBy in setOf($names)
+                |            if (after != null) {
+                |                parameters["afterId"] = after.id
+                |                if (optional && after.value.isEmpty()) {
+                |                    conditions += "(${'$'}column is null and $id ${'$'}beyond :afterId)"
+                |                } else {
+                |                    val text = if (optional) after.value.removePrefix("=") else after.value
+                |                    val value: Any =
+                |                        runCatching {
+                |                            when (filter.sortBy) {
+                |${parsed.replace("after.value", "text").prependIndent("    ")}
+                |                                else -> null
+                |                            }
+                |                        }.getOrNull() ?: return null
+                |                    val empty = if (optional) " or ${'$'}column is null" else ""
+                |                    conditions += "(${'$'}column ${'$'}beyond :value or (${'$'}column = :value and $id ${'$'}beyond :afterId)${'$'}empty)"
+                |                    parameters["value"] = value
+                |                }
+                |            }
+                |            val last = if (optional) " nulls last" else ""
+                |            order = "${'$'}column ${'$'}direction${'$'}last, $id ${'$'}direction"
+                |        }
+            """.trimMargin()
+    }
+
     // The record the next page starts after, as the row holds its values.
     private fun sortedPosition(items: List<String>): String {
         val values =
             entity.sorts.joinToString("\n") {
                 val row = "(row[${items.indexOf(it.property.part.alias)}] as ${it.property.part.table.rowClass})"
+                if (it.property.nullable) {
+                    val part = if (it.property.part.optional) "${row.dropLast(1)}?)?" else row
+                    return@joinToString "                ${literal(it.wire)} -> " +
+                        "$part.${backtick(it.property.column.member)}?.let { value -> \"=\$value\" }.orEmpty()"
+                }
                 val absent = if (it.property.column.optionalInRow) "!!" else ""
                 val text = if (it.property.column.type == "String") "" else ".toString()"
                 "                ${literal(it.wire)} -> $row.${backtick(it.property.column.member)}$absent$text"

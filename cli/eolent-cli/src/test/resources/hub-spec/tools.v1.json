@@ -161,7 +161,7 @@
   },
   {
     "name": "add_bulk",
-    "description": "Lets several records of an existing entity be deleted, changed and restored in one request (spec/many-rows.md): POST /api/v1/\u003Cplural\u003E/actions/delete-many, change-many and restore-many, those the entity has the operation for one record of, all records or none. Each takes \u003CModule\u003E.\u003CPlural\u003E.DeleteMany or .ChangeMany and the permission of the operation for one record; change-many sets the properties of the update without the unique key and secrets. Writes \u003CEntity\u003EBulk.cs and its tests, maps it, sets bulk and the permissions in the manifest. A new entity gets the same with bulk of add_entity. Lines have no such operations.",
+    "description": "Lets several records of an existing entity be deleted, changed and restored in one request (spec/many-rows.md): POST /api/v1/\u003Cplural\u003E/actions/delete-many, change-many and restore-many, those the entity has the operation for one record of, all records or none. Each takes \u003CModule\u003E.\u003CPlural\u003E.DeleteMany or .ChangeMany and the permission of the operation for one record; change-many sets the properties of the update without the unique key and secrets. Writes the code of these operations and its tests, maps it, sets bulk and the permissions in the manifest. A new entity gets the same with bulk of add_entity. Lines have no such operations.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -367,7 +367,7 @@
                 ]
               },
               "sortable": {
-                "description": "True: the list can be sorted by the field, with an index. Required fields only; not a text or a secret; the --sortable option.",
+                "description": "True: the list can be sorted by the field, with an index; records without a value come last. Not a text or a secret; the --sortable option.",
                 "type": [
                   "boolean",
                   "null"
@@ -859,7 +859,7 @@
                 ]
               },
               "sortable": {
-                "description": "True: the list can be sorted by the field, with an index. Required fields only; not a text or a secret; the --sortable option.",
+                "description": "True: the list can be sorted by the field, with an index; records without a value come last. Not a text or a secret; the --sortable option.",
                 "type": [
                   "boolean",
                   "null"
@@ -1328,7 +1328,7 @@
           "default": false
         },
         "auth": {
-          "description": "How people sign in: oidc (an external identity provider, the default), own (the host issues and checks its own tokens for the application\u0027s accounts: no identity provider, no identity module, a deployment kit with TOKENS_SIGNINGKEY) or proxy (a host like oidc, whose tokens come from your proxy in front of the application, and a web project that signs in at that proxy and holds no token; needs @eolent/web 0.2.0-alpha.7 or later).",
+          "description": "How people sign in: oidc (an external identity provider, the default), own (the host issues and checks its own tokens for the application\u0027s accounts, with no external identity provider; in .NET without the identity module, with a deployment kit with TOKENS_SIGNINGKEY; in Kotlin with the identity module kept, the own login being the issuer of its people, spec/tokens.md section 1) or proxy (a host like oidc, whose tokens come from your proxy in front of the application, and a web project that signs in at that proxy and holds no token; needs @eolent/web 0.2.0-alpha.7 or later).",
           "type": [
             "string",
             "null"
