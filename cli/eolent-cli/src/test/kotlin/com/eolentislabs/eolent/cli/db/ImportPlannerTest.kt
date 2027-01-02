@@ -42,13 +42,14 @@ class ImportPlannerTest {
     }
 
     @Test
-    fun `a sort by a column that may be empty is a problem of the report and nothing is generated`() {
+    fun `a list can be sorted by a column that may be empty and not by a yes or no`() {
         fun schema() =
             DbSchema(DbKind.POSTGRESQL, "18", "shop").also { schema ->
                 val orders = DbTable("orders")
                 orders.columns += DbColumn("id", "integer", "int4")
                 orders.columns += DbColumn("name", "varchar(100)", "varchar", length = 100)
                 orders.columns += DbColumn("issued_on", "date", "date", nullable = true)
+                orders.columns += DbColumn("paid", "boolean", "bool", nullable = true)
                 orders.primaryKey += "id"
                 schema.tables += orders
             }
@@ -57,9 +58,13 @@ class ImportPlannerTest {
         val order = first.entities.single()
         order.sortBy = order.sortBy.orEmpty() + "issuedOn"
 
-        val again = ImportPlanner.plan(PlanInput("Sales", schema(), null, first, null, emptyMap()))
+        val sorted = ImportPlanner.plan(PlanInput("Sales", schema(), null, first, null, emptyMap()))
 
-        val problem = again.problems.single { "sortBy names issuedOn, which cannot be sorted by" in it }
+        assertTrue(sorted.problems.none { "sortBy" in it }, sorted.problems.toString())
+        sorted.entities.single().let { it.sortBy = it.sortBy.orEmpty() + "paid" }
+        val again = ImportPlanner.plan(PlanInput("Sales", schema(), null, sorted, null, emptyMap()))
+
+        val problem = again.problems.single { "sortBy names paid, which cannot be sorted by" in it }
         assertEquals(problem, assertFailsWith<ImportException> { ImportModel.build(again) }.message)
     }
 

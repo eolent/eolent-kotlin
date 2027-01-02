@@ -163,8 +163,8 @@ internal object ToolSpecs {
                                 ),
                             "sortable" to
                                 optional(
-                                    "True: the list can be sorted by the field, with an index. Required fields only; not a " +
-                                        "text or a secret; the --sortable option.",
+                                    "True: the list can be sorted by the field, with an index; records without a value come " +
+                                        "last. Not a text or a secret; the --sortable option.",
                                     "boolean",
                                 ),
                             "filterable" to

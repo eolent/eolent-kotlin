@@ -1153,12 +1153,23 @@ class ModuleAddTest {
     }
 
     @Test
+    fun `a list sorted by a field that may be empty has its empty values last`() {
+        addOrderLine()
+        add("Visit", "--field", "title:string:required", "--field", "code:string:20:sortable")
+
+        val visits = controller("Visits")
+        assertTrue(visits.contains("""sortable = ["createdAt", "title", "code"]"""), visits)
+        val store = store("Visit")
+        assertTrue(store.contains("nulls last"), store)
+        assertTrue(store.contains("""private val EMPTY_LAST = setOf("code")"""), store)
+    }
+
+    @Test
     fun `a field that cannot be sorted or filtered by is refused`() {
         addOrderLine()
         for (
         (field, why) in
         listOf(
-            "note:string:sortable" to "add :required",
             "body:text:required:sortable" to "long text",
             "body:text:filterable" to "long text",
             "note:string:501:filterable" to "into an index",
