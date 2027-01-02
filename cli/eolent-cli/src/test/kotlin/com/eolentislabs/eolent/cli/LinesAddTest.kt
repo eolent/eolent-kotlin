@@ -133,6 +133,33 @@ class LinesAddTest {
     }
 
     @Test
+    fun `a field that names an add-on's record is a plain guid that the definition names`() {
+        order("--field", "companyId:guid:required:ref=Parties.Company")
+        val (code, report) = lines("--field", "productId:guid:ref=Invoicing.Product")
+        assertEquals(0, code, report.toString())
+
+        val definition = mapper.readTree(file("entities/Order.json").readText())
+        assertEquals("Company", definition["references"]["companyId"]["entity"].asString())
+        assertEquals("Parties", definition["references"]["companyId"]["module"].asString())
+        val product = definition["lines"]["references"]["productId"]
+        assertEquals("Invoicing.Catalog.Read", product["readPermission"].asString())
+        assertFalse(product["page"].asBoolean())
+        assertTrue(product["whole"].asBoolean())
+        assertFalse(source("application", "OrderLines.kt").readText().contains("existsProduct"))
+    }
+
+    @Test
+    fun `a reference to an add-on that cannot work is refused`() {
+        order()
+        listOf(
+            "productId:guid:ref=Invoicing.Nothing",
+            "productId:string:ref=Invoicing.Product",
+            "productId:guid:server:ref=Invoicing.Product",
+        ).forEach { assertTrue(lines("--field", it).first != 0, it) }
+        assertFalse(source("domain", "OrderLine.kt").exists())
+    }
+
+    @Test
     fun `the same command again changes nothing`() {
         order()
         assertEquals(0, lines().first)

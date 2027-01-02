@@ -264,6 +264,9 @@ internal class LinesAdd(
         }
         val longest = "ix_${shape.table(shape.line)}_${LineEdits.column(shape.parentRoute.variable + "Id")}"
         if (longest.length > MAX_INDEX_NAME) return "the index $longest would be longer than $MAX_INDEX_NAME characters: use shorter names"
+        AddOnReference
+            .problem(shape.module.app.root, { Manifests.hasEntity(shape.manifest, it) }, shape.line, shape.fields, args.flag("ui"))
+            ?.let { return it }
         return if (args.flag("ui")) uiProblem(shape) else null
     }
 
@@ -280,7 +283,7 @@ internal class LinesAdd(
             }
 
             else -> {
-                tool.linesProblem() ?: if (args.dryRun) null else tool.nodeProblem(app.root)
+                tool.linesProblem() ?: tool.addOnProblem(shape.fields) ?: if (args.dryRun) null else tool.nodeProblem(app.root)
             }
         }
     }

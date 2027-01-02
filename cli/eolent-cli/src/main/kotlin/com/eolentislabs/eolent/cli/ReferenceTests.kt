@@ -150,7 +150,11 @@ internal object DefinitionReader {
                         type = FieldType.valueOf(field["type"].asString().uppercase(Locale.ROOT)),
                         required = field["required"].asBoolean(),
                         length = field["length"]?.asInt() ?: EntityField.DEFAULT_LENGTH,
-                        reference = field["reference"]?.asString(),
+                        // An add-on's record is a plain guid here: the module has no such entity.
+                        reference =
+                            field["reference"]
+                                ?.asString()
+                                ?.takeIf { definition["references"]?.get(field["name"].asString())?.get("module") == null },
                         values = field["values"]?.toList()?.map { it.asString() }.orEmpty(),
                         default = field["default"]?.asString(),
                         // Read-only is the number of --number: no request holds it, and it names the row.
