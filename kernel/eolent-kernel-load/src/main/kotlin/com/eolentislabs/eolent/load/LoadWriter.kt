@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
+import java.math.BigDecimal
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -61,6 +62,23 @@ public class LoadRecord(
 }
 
 /**
+ * A field of a request that holds a list (a JSON array of objects, or its text) whose items are kept in another table.
+ * `load check` compares the number of items and the sum of each of [numbers] over the records, with what [read] finds
+ * stored.
+ */
+public class LoadPart(
+    /** The field of the request (`lines`). */
+    public val field: String,
+    /** The members of an item that are added up (`quantity`). */
+    public val numbers: List<String>,
+    /**
+     * The stored items of the records with these ids, each as the values of [numbers]. It reads and writes nothing; it runs
+     * for the tenant of the check.
+     */
+    public val read: (List<UUID>) -> Map<UUID, List<Map<String, BigDecimal?>>>,
+)
+
+/**
  * How a load writes one entity; a load program declares each as a bean. A module without a loading operation is loaded by
  * its ordinary create (hub `spec/load.md` section 5.4).
  */
@@ -110,6 +128,15 @@ public class LoadWriter<T : Any>(
      * erased record rejects the row.
      */
     public val resolvesErased: List<String> = emptyList(),
+    /**
+     * How `load check` reads back a value of the request that the record does not hold in a property of the same name, by
+     * the name of the field: `deactivated` from a status, a name from the printed copy of a party. It is used where no
+     * check of the mapping names the entity (hub `spec/load.md` section 12.2); a field without a property and without an
+     * entry here is reported as not compared.
+     */
+    public val stored: Map<String, (Any) -> Any?> = emptyMap(),
+    /** The values of the request that are kept in other tables, such as the lines of a document, which `load check` adds up. */
+    public val parts: List<LoadPart> = emptyList(),
 ) {
     // What the request and the writer's own validation say, for a plan, which creates nothing.
     internal fun look(body: Any) {

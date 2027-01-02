@@ -157,6 +157,9 @@ public data class LoadReportListed(
     val entity: String,
     val legacyId: String,
     val code: String,
+    /** The field, where it is of one value, as for `value-differs`. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val field: String? = null,
 )
 
 /** Records of an entity that no load made. */
@@ -165,10 +168,15 @@ public data class LoadReportUnloaded(
     val count: Int,
 )
 
-/** An entity that no check names; [summed] are the fields of its `sum:` comparisons. */
+/**
+ * An entity that no check names: [summed] are the fields of its `sum:` comparisons, [values] those whose values were
+ * compared record by record, [uncompared] those that were not compared at all.
+ */
 public data class LoadReportNotCompared(
     val entity: String,
     val summed: List<String>,
+    val values: List<String> = emptyList(),
+    val uncompared: List<String> = emptyList(),
 )
 
 /** One record side by side. */

@@ -177,6 +177,24 @@ internal class LoadRecords(
         }
     }
 
+    /** The records with these ids that are not deleted. Call it inside a unit of work. */
+    fun live(
+        type: KClass<*>,
+        ids: Collection<UUID>,
+    ): Map<UUID, Any> {
+        val key = checkNotNull(persister(type)).identifierPropertyName
+        val entity = factory.jpaMetamodel.entity(type.java).name
+        return ids
+            .distinct()
+            .chunked(IDS)
+            .flatMap { wanted ->
+                em
+                    .createQuery("select e from $entity e where e.$key in :ids", Any::class.java)
+                    .setParameter("ids", wanted)
+                    .resultList
+            }.associateBy { factory.persistenceUnitUtil.getIdentifier(it) as UUID }
+    }
+
     /** The records with these ids, the deleted ones included. Call it inside a unit of work. */
     fun read(
         type: KClass<*>,

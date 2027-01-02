@@ -29,6 +29,7 @@ internal object LoadReportHtml {
             "unmatched-user" to "an old user has no user here",
             "inexact-time" to "a time did not exist or existed twice in the time zone",
             "outside-series" to "a number does not have the shape of its series",
+            "value-differs" to "a value of the record is not the one of the old row",
             "unused-acceptance" to "an accepted difference that no longer matches anything",
             "trimmed" to "spaces at the ends removed",
             "blank" to "a text of spaces became empty",
@@ -138,7 +139,7 @@ internal object LoadReportHtml {
             report.marked.map { listOf(it.entity, it.legacyId, it.field, say(it.code)) },
         )
         table(page, "Merged", listOf("Records", "Old row", "Now part of"), report.merged.map { listOf(it.entity, it.legacyId, it.into) })
-        table(page, "Also noted", listOf("Records", "Old row", "What"), report.listed.map { listOf(it.entity, it.legacyId, say(it.code)) })
+        table(page, "Also noted", listOf("Records", "Old row", "What"), report.listed.map { row -> listOf(row.entity, row.legacyId, listOfNotNull(row.field, say(row.code)).joinToString(": ")) })
         table(
             page,
             "Values that were changed on the way",
