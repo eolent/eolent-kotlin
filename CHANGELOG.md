@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Changed (entities that no check names, hub `spec/load.md` section 12.2):** `load check` now compares the rows of such an entity (`rows:<Module.Entity>`) and the numbers that a plain column fills (`sum:<Module.Entity>.<field>`), so a check that passed before may now fail until the difference is accepted. The report and `--json` have `notCompared`, and the verdict names those entities. A check in code says what it compares with `LoadCheck(id, compares = ...)`; `LoadCheck(id) { ... }` stays as it was.
+
 **Fixed (clearing a setting could answer `500`):** `DELETE` of a setting read whether it was set from the database and its
 old value from the cache, and failed when the two disagreed: two requests clearing it at once, a value written by another
 instance, or a stored value of another type. Both now come from one read of the database, and the audit entry of a set
