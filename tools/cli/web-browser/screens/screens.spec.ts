@@ -80,9 +80,9 @@ test("a taken code is said on the form", async ({ admin: page }) => {
   await dialog.getByLabel("Code", { exact: true }).fill("HAR");
   await dialog.getByLabel("Priority", { exact: true }).selectOption({ label: "Low" });
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  // The key of the import (import add) has its own error, 409 Work.Projects.codeTaken, and the form shows what the host says.
-  await expect(dialog.getByRole("alert")).toContainText("This code is taken");
-  await expect(dialog.getByRole("alert")).toContainText("Another Project has the code HAR.");
+  // The key has its own error, 409 Work.Projects.codeTaken, and the form shows what the host says.
+  await expect(dialog.getByRole("alert")).toContainText("The code is already used");
+  await expect(dialog.getByRole("alert")).toContainText("A project with this code already exists.");
 });
 
 test("edit and save", async ({ admin: page }) => {
