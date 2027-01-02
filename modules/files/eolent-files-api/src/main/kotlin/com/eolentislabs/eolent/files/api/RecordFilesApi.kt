@@ -221,8 +221,7 @@ public class RecordFilesApi(
         val address =
             try {
                 unitOfWork.run { outbox ->
-                    // Removed while the copy was made: nothing to publish.
-                    present(owner, file.id)
+                    hold(owner, file.id)
                     publications.publish(prepared, outbox)
                 }
             } catch (taken: UniqueViolationException) {
@@ -258,6 +257,14 @@ public class RecordFilesApi(
         val id = parse(fileId)
         if (!unitOfWork.run { outbox -> files.remove(owner, id, outbox) }) throw NotFoundException()
         response.status = HttpServletResponse.SC_NO_CONTENT
+    }
+
+    // Removed while the copy was made: nothing to publish. Held, it is not removed before the publication commits.
+    private fun hold(
+        owner: FileOwner,
+        fileId: UUID,
+    ) {
+        if (!files.lock(owner, fileId)) throw NotFoundException()
     }
 
     private fun present(

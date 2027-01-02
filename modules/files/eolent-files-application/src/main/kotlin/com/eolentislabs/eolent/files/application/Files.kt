@@ -133,6 +133,13 @@ public fun interface FileScanner {
 
 /** The rows of the files module. Writes join the caller's transaction (the unit of work). */
 public interface FileRows {
+    /** Locks the file's row until the caller's transaction ends; false when there is no such file. */
+    public fun lock(
+        tenantId: UUID,
+        owner: FileOwner,
+        id: UUID,
+    ): Boolean
+
     public fun list(
         tenantId: UUID,
         owner: FileOwner,

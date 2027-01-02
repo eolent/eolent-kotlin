@@ -37,6 +37,20 @@ public class JdbcPublicImageRows(
                 .list()
         }
 
+    override fun findToEnd(
+        tenantId: UUID,
+        fileIds: Collection<UUID>,
+    ): List<PublicImage> =
+        if (fileIds.isEmpty()) {
+            emptyList()
+        } else {
+            jdbc
+                .sql("$SELECT where tenant_id = ? and file_id in (${fileIds.joinToString(",") { "?" }}) for update")
+                .params(listOf(vendor.uuid(tenantId)) + fileIds.map { vendor.uuid(it) })
+                .query { rs, _ -> image(rs) }
+                .list()
+        }
+
     override fun publish(image: PublicImage) {
         jdbc
             .sql(
