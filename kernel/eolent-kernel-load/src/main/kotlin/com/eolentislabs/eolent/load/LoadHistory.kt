@@ -324,7 +324,7 @@ internal class LoadCarry(
                 change.legacyKey in there -> result.unchanged++
                 key in erased -> result.erased++
                 row == null -> result.notLoaded++
-                record == null || record.deleted -> result.deleted++
+                record?.deleted != false -> result.deleted++
                 else -> kept(history, result, change, row.newId, oldest)?.let(ready::add)
             }
         }
