@@ -102,12 +102,10 @@ internal object ImportLabels {
         val tables = schema.tables.associateBy { it.name }
         val given = ReportGiven()
 
-        fun described(table: String): TableDescription? = description?.tables?.let { it["${report.module}.$table"] ?: it[table] }
-
         for (entity in report.entities) {
             // The table that makes the entity what it is: its last required part, else the root.
             val own = entity.requiredParts.lastOrNull() ?: entity.root
-            val label = entityLabel(entity, described(own), tables[own]?.verboseName, said)
+            val label = entityLabel(entity, described(description, report, own), tables[own]?.verboseName, said)
             labels.entities[entity.name] = label
             val plain = entityLabel(entity, null, null, said)
             if (label.one != plain.one || label.many != plain.many) {
@@ -116,17 +114,32 @@ internal object ImportLabels {
         }
 
         for (table in report.tables.filter { it.decision == ImportReport.IMPORT }) {
-            val own = described(table.table)
-            for (column in table.columns) {
-                val comment = tables[table.table]?.columns?.find { it.name == column.column }?.comment
-                val label = fieldLabel(column, own, comment) ?: continue
-                labels.fields[key(table.table, column.column)] = label
-                if (label != fieldLabel(column, null, null)) given.fields[key(table.table, column.column)] = label
-            }
+            proposeFields(table, described(description, report, table.table), tables[table.table], labels, given)
         }
 
         labels.given = given.takeIf { it.entities.isNotEmpty() || it.fields.isNotEmpty() }
         return labels
+    }
+
+    private fun described(
+        description: ImportDescription?,
+        report: ImportReport,
+        table: String,
+    ): TableDescription? = description?.tables?.let { it["${report.module}.$table"] ?: it[table] }
+
+    private fun proposeFields(
+        table: ReportTable,
+        described: TableDescription?,
+        found: DbTable?,
+        labels: ReportLabels,
+        given: ReportGiven,
+    ) {
+        for (column in table.columns) {
+            val comment = found?.columns?.find { it.name == column.column }?.comment
+            val label = fieldLabel(column, described, comment) ?: continue
+            labels.fields[key(table.table, column.column)] = label
+            if (label != fieldLabel(column, null, null)) given.fields[key(table.table, column.column)] = label
+        }
     }
 
     private fun entityLabel(
