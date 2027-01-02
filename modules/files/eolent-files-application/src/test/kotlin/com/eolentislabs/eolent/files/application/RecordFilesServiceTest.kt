@@ -74,6 +74,12 @@ class RecordFilesServiceTest {
             id: UUID,
         ) = of(tenantId, owner).firstOrNull { it.id == id }
 
+        override fun lock(
+            tenantId: UUID,
+            owner: FileOwner,
+            id: UUID,
+        ) = find(tenantId, owner, id) != null
+
         override fun all(
             tenantId: UUID,
             owner: FileOwner,

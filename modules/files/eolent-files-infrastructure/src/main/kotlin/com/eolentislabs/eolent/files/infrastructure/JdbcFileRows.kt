@@ -77,6 +77,18 @@ public class JdbcFileRows(
             .optional()
             .orElse(null)
 
+    override fun lock(
+        tenantId: UUID,
+        owner: FileOwner,
+        id: UUID,
+    ): Boolean =
+        jdbc
+            .sql("select 1 from eolent_files where id = ? and tenant_id = ? and owner_type = ? and owner_id = ? for update")
+            .args(listOf(vendor.uuid(id), vendor.uuid(tenantId), owner.type, owner.id))
+            .query(Int::class.java)
+            .optional()
+            .isPresent
+
     override fun all(
         tenantId: UUID,
         owner: FileOwner,

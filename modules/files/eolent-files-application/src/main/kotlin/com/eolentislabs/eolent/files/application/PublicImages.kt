@@ -89,6 +89,12 @@ public interface PublicImageRows {
         fileIds: Collection<UUID>,
     ): List<PublicImage>
 
+    /** [findByFiles] as last committed, for ending them: a locking read. */
+    public fun findToEnd(
+        tenantId: UUID,
+        fileIds: Collection<UUID>,
+    ): List<PublicImage>
+
     /** Inserts the publication and the row of its content. */
     public fun publish(image: PublicImage)
 
@@ -198,7 +204,7 @@ public class PublicImagePublications(
         outbox: Outbox,
     ) {
         if (files.isEmpty()) return
-        for (image in rows.findByFiles(files.first().tenantId, files.map { it.id })) {
+        for (image in rows.findToEnd(files.first().tenantId, files.map { it.id })) {
             rows.end(image, clock.instant())
             record(outbox, image, published = false)
         }

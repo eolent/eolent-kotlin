@@ -150,6 +150,12 @@ class FolderStoreAndCleanupTest {
             id: UUID,
         ): StoredFile? = error("not used")
 
+        override fun lock(
+            tenantId: UUID,
+            owner: FileOwner,
+            id: UUID,
+        ): Boolean = error("not used")
+
         override fun all(
             tenantId: UUID,
             owner: FileOwner,
