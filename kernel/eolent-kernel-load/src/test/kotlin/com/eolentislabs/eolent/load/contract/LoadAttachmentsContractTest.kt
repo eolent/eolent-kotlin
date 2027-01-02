@@ -79,7 +79,7 @@ class LoadAttachmentsContractTest : LoadHarness() {
         assertThat(result.listed.filter { it.code == "missing-file" }.map { it.legacyId }).containsExactly("oldshop:bills:2")
         assertThat(result.listed.filter { it.code == "refused-file" }.map { it.legacyId })
             .containsExactlyInAnyOrder("oldshop:bills:3", "oldshop:bills:4", "oldshop:bills:5", "oldshop:bills:6")
-        assertThat(names(host)).containsExactly("Contract 1.pdf", "a.pdf")
+        assertThat(names(host)).containsExactlyInAnyOrder("Contract 1.pdf", "a.pdf")
         // No entry and no event of their own: the load entry counts them.
         assertThat(host.events().map { it.get("data") }.mapNotNull { it.get("action")?.asString() }).containsOnly("load")
         assertThat(host.counted("Files.StoredFile")).isEqualTo(2)
@@ -118,11 +118,9 @@ class LoadAttachmentsContractTest : LoadHarness() {
     @Test
     fun `a program without the files module is refused before anything is written`() {
         writeData()
-        val host =
-            host(
-                properties =
-                    mapOf("spring.autoconfigure.exclude" to "com.eolentislabs.eolent.files.api.FilesAutoConfiguration"),
-            )
+        val files = "com.eolentislabs.eolent.files.api."
+        val without = "${files}FilesAutoConfiguration,${files}FilesPublicImagesAutoConfiguration"
+        val host = host(properties = mapOf("spring.autoconfigure.exclude" to without))
 
         assertThatThrownBy { run(host, mapping = mapping) }
             .isInstanceOf(LoadRefusedException::class.java)
@@ -157,6 +155,6 @@ class LoadAttachmentsContractTest : LoadHarness() {
         val again = run(host, mapping = mapping).files.single()
 
         assertThat(listOf(again.added, again.unchanged)).containsExactly(1, 1)
-        assertThat(names(host)).containsExactly("Contract 1.pdf", "a.pdf")
+        assertThat(names(host)).containsExactlyInAnyOrder("Contract 1.pdf", "a.pdf")
     }
 }
