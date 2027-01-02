@@ -496,7 +496,7 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
-    fun `an entity that no check names is compared by its rows and its numbers and the report says so`() {
+    fun `an entity that no check names is compared by its rows, numbers and values and the report says so`() {
         val host = host()
         write("clients", clients(1))
         write("bills", listOf(oneBill()))
@@ -507,7 +507,9 @@ class LoadCheckContractTest : LoadHarness() {
 
         assertThat(report.verdict).isEqualTo("passed")
         assertThat(report.sums.map { "${it.check} ${it.source} ${it.target}" })
-            .containsExactly("Customers 1 1", "rows:Sales.Invoice 1 1", "sum:Sales.Invoice.total 101.5 101.5")
+            .contains("Customers 1 1", "rows:Sales.Invoice 1 1", "sum:Sales.Invoice.total 101.5 101.5", "values:Sales.Invoice.total 1 1")
+        assertThat(report.sums).allMatch { it.difference == "0" }
+        assertThat(report.notCompared.single().values).contains("total")
         assertThat(report.notCompared.map { it.entity to it.summed }).containsExactly("Sales.Invoice" to listOf("total"))
         val json = JsonMapper().readTree(Files.readString(written.resolve("report.json")))
         assertThat(
@@ -518,7 +520,7 @@ class LoadCheckContractTest : LoadHarness() {
                 .asString(),
         ).isEqualTo("Sales.Invoice")
         assertThat(Files.readString(written.resolve("report.html")))
-            .contains("PASSED: what was compared agrees", "The values of Sales.Invoice were not compared by a check")
+            .contains("PASSED: what was compared agrees", "No check compares Sales.Invoice")
 
         host.sql("select new_id from eolent_load_map where entity = 'Sales.Invoice'") { host.uuid(it.getObject(1)) }.single().let { id ->
             inSystem(host) { host.entities.remove(host.entities.find(Invoice::class.java, id)) }
@@ -526,6 +528,23 @@ class LoadCheckContractTest : LoadHarness() {
 
         assertThat(differences(check(host, UNCHECKED)))
             .containsExactly("rows:Sales.Invoice  1 0 -1 false", "sum:Sales.Invoice.total  101.5 0 -101.5 false")
+    }
+
+    @Test
+    fun `a value of the old row that the record does not hold fails the check of an entity that no check names`() {
+        val host = host()
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host, mapping = UNCHECKED)
+        // The old row says another amount than it did when it was loaded.
+        write("bills", listOf(oneBill().also { it["net"] = 999999 }))
+
+        val report = check(host, UNCHECKED)
+
+        assertThat(report.verdict).isEqualTo("failed")
+        val sum = report.sums.single { it.check == "values:Sales.Invoice.total" }
+        assertThat(sum.source to sum.target).isEqualTo("1" to "0")
+        assertThat(report.listed.single { it.code == "value-differs" }.field).isEqualTo("total")
     }
 
     @Test
