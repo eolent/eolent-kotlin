@@ -32,8 +32,12 @@ internal object FieldQueries {
         return if (problem == null) marked to null else emptyList<EntityField>() to problem
     }
 
-    /** Whether a list can be sorted by the field: every row has a value of it, short enough for a cursor. */
-    fun canSort(field: EntityField): Boolean = sortProblem(field) == null
+    /**
+     * Whether a list is sorted by the field without being asked (the field that names a row): every row has a value of
+     * it, short enough for a cursor. A field that may be empty is sorted by only when `sortable` asks for it; its empty
+     * values come last.
+     */
+    fun canSort(field: EntityField): Boolean = field.required && sortProblem(field) == null
 
     fun problem(field: EntityField): String? =
         (if (field.sortable) sortProblem(field) else null) ?: (if (field.filterable) filterProblem(field) else null)
@@ -47,10 +51,6 @@ internal object FieldQueries {
 
                 field.type == FieldType.BOOL || field.type == FieldType.GUID -> {
                     "a yes-or-no or an id gives no order a person can use"
-                }
-
-                !field.required -> {
-                    "a list pages by the value of its order, so every row needs one; add :required"
                 }
 
                 field.type == FieldType.STRING && field.length > MAX_SORT_LENGTH -> {

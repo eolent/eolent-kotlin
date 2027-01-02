@@ -5,6 +5,8 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**A list can be sorted by a field that may be empty** (hub `spec/api-conventions.md` section 5): records without a value come last, ascending and descending, and the cursor goes on over them. `--sortable` no longer needs `:required`, and `db import` takes a `sortBy` on a column that may be empty.
+
 **Fixed (what a trial on an existing database found, `db import`):** a `sortBy` on a column that may be empty is said by
 `db import` as a problem of the report, as `--generate` refuses it. A reference to a record over several tables has the
 record's name: it is a column of the list and can be filtered by.

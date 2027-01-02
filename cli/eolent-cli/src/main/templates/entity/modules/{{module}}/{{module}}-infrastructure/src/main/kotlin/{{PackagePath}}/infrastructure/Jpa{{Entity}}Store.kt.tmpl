@@ -147,7 +147,7 @@ class Jpa{{Entity}}Store(
     override fun list(query: {{Entity}}Query): List<{{Entity}}> =
         viewOf(query) {
             val (where, parameters) = where(query, withPosition = true)
-            val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id ${if (query.sort.first().descending) "desc" else "asc"}").joinToString()
+            val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}{{EmptyLast}}" } + "r.id ${if (query.sort.first().descending) "desc" else "asc"}").joinToString()
             val select = em.createQuery("select r from {{Entity}}Row r$where order by $order", {{Entity}}Row::class.java)
             parameters.forEach { (name, value) -> select.setParameter(name, value) }
             select.setMaxResults(query.limit).resultList.map { it.to{{Entity}}() }
@@ -168,7 +168,7 @@ class Jpa{{Entity}}Store(
     ): T = if (query.deleted) SoftDeleteViews.including(em, read) else read()
 {{/Soft}}{{^Soft}}    override fun list(query: {{Entity}}Query): List<{{Entity}}> {
         val (where, parameters) = where(query, withPosition = true)
-        val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}" } + "r.id ${if (query.sort.first().descending) "desc" else "asc"}").joinToString()
+        val order = (query.sort.map { "r.${it.property} ${if (it.descending) "desc" else "asc"}{{EmptyLast}}" } + "r.id ${if (query.sort.first().descending) "desc" else "asc"}").joinToString()
         val select = em.createQuery("select r from {{Entity}}Row r$where order by $order", {{Entity}}Row::class.java)
         parameters.forEach { (name, value) -> select.setParameter(name, value) }
         return select.setMaxResults(query.limit).resultList.map { it.to{{Entity}}() }
@@ -230,17 +230,16 @@ class Jpa{{Entity}}Store(
             // One sort key and then the id, both the same way: the position of an index on (tenant, key, id).
             val (property, descending) = query.sort.first()
             val compared = if (descending) "<" else ">"
-            conditions += "(r.$property $compared :p_key or (r.$property = :p_key and r.id $compared :p_id))"
-{{#Sorts}}
-            parameters["p_key"] = keyValue(property, after.key)
-{{/Sorts}}
-{{^Sorts}}
-            parameters["p_key"] = Instant.parse(after.key)
-{{/Sorts}}
+{{Keyset}}
             parameters["p_id"] = after.id
         }
         return (if (conditions.isEmpty()) "" else " where " + conditions.joinToString(" and ")) to parameters
     }
+{{#OptionalSorts}}
+
+    // Where a database puts no value differs (PostgreSQL after the values, MySQL before): the query says it.
+    private fun emptyLast(property: String): String = if (property in EMPTY_LAST) " nulls last" else ""
+{{/OptionalSorts}}
 {{#Sorts}}
 
     // The value of the sort of a position, as the property holds it.
@@ -283,3 +282,8 @@ class Jpa{{Entity}}Store(
         const val SHORT_SEARCH = 4
     }
 {{/ShortName}}}
+{{#OptionalSorts}}
+
+// The sorts that some rows have no value of.
+private val EMPTY_LAST = setOf({{OptionalSortList}})
+{{/OptionalSorts}}

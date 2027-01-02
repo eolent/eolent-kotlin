@@ -61,6 +61,13 @@ for entity in report["entities"]:
         entity["filterBy"] = sorted(set((entity.get("filterBy") or []) + ["orderedAt"]))
         entity["sortBy"] = sorted(set((entity.get("sortBy") or []) + ["orderedAt"]))
 
+# An order by a column that may be empty and lies on a part that may be missing, so that the code for it is compiled and run.
+columns = {(t["table"].split(".")[-1], c["column"]): c for t in report["tables"] for c in t["columns"]}
+birth = columns.get(("party_persons", "birth_date"), {}).get("property")
+for entity in report["entities"]:
+    if entity["name"] in ("PartyCustomer", "PartySupplier") and birth:
+        entity["sortBy"] = sorted(set((entity.get("sortBy") or []) + [birth]))
+
 # Writing is switched on where the conformance fixtures write; everything else stays read-only.
 WRITTEN = {"Product", "PartyCustomer", "PartySupplier"}
 for entity in report["entities"]:

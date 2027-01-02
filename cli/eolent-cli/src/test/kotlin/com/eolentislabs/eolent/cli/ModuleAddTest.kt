@@ -1158,7 +1158,6 @@ class ModuleAddTest {
         for (
         (field, why) in
         listOf(
-            "note:string:sortable" to "add :required",
             "body:text:required:sortable" to "long text",
             "body:text:filterable" to "long text",
             "note:string:501:filterable" to "into an index",
