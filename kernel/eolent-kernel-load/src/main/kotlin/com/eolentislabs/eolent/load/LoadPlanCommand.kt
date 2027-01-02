@@ -1,6 +1,7 @@
 package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 
@@ -218,7 +219,7 @@ internal class LoadLook(
                 val found = LoadFolder.resolve(root, path)
                 if (found == null) {
                     outside++
-                } else if (!java.nio.file.Files.isRegularFile(found)) {
+                } else if (!Files.isRegularFile(found)) {
                     missing++
                 }
             }
