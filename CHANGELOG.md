@@ -5,10 +5,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
-**A list can be sorted by a field that may be empty** (hub `spec/api-conventions.md` section 5): records without a value come last, ascending and descending, and the cursor goes on over them. `--sortable` no longer needs `:required`, and `db import` takes a `sortBy` on a column that may be empty.
+**A list can be sorted by a field that may be empty** (hub `spec/api-conventions.md` section 5): records without a value come last, ascending and descending, and the cursor goes on over them. `--sortable` no longer needs `:required`, and `db import` takes a `sortBy` on a column that may be empty. Such a sort is slower on a large table than one by a required field: its index does not give the order with the empty values last in both directions (PostgreSQL can read it for the ascending one), so the database sorts the rows of the tenant for a page.
 
-**Fixed (what a trial on an existing database found, `db import`):** a `sortBy` on a column that may be empty is said by
-`db import` as a problem of the report, as `--generate` refuses it. A reference to a record over several tables has the
+**Fixed (what a trial on an existing database found, `db import`):** a reference to a record over several tables has the
 record's name: it is a column of the list and can be filtered by.
 
 **Added (loading the lines of a record, hub `spec/load.md` section 5.5):** `entity add --lines-of` writes a loading operation for the lines (`<Line>Loading`), and `load add` writes their writer, mapping entry and checks. A second run updates a line nobody changed, keeps a person's change and lists a deleted one. For lines generated before this release, run the `entity add ... --lines-of` command again: it adds the two missing files and changes no other ([docs/load.md](docs/load.md)).

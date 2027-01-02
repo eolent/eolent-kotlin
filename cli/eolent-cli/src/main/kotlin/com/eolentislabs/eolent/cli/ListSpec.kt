@@ -8,7 +8,9 @@ import java.security.MessageDigest
  * fields asked for with `sortable` (one that may be empty has its empty values last). It filters by `id`, by each
  * reference and owner, by the fields of fixed values and by the fields asked for with `filterable`. A sort has an index
  * (tenant, field, id), so a page is read from it; a filter has one only for a reference and for a field asked for: a
- * field of few values gains little, and every index costs each write.
+ * field of few values gains little, and every index costs each write. A sort by a field that may be empty puts the empty
+ * values last (`nulls last`, which MySQL has emulated), so its index does not give that order, except ascending on
+ * PostgreSQL: the database then sorts the rows of the tenant for a page.
  */
 internal class ListSpec(
     private val fields: List<EntityField>,
