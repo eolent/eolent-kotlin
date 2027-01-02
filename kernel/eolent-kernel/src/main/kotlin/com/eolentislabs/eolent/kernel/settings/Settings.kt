@@ -140,6 +140,22 @@ public class Settings(
     }
 
     /**
+     * The stored JSON at exactly [level], read from the store and never from the cache, or null when the level has none:
+     * what a change replaces, for its audit entry. A cached value can be older than the row (another instance wrote it),
+     * and it need not have the setting's type. A secret is returned protected. Who may read it is for the caller to check.
+     */
+    public fun storedAt(
+        name: String,
+        level: SettingLevel,
+        context: SettingContext? = null,
+    ): JsonNode? {
+        val setting = find(name)
+        val who = context ?: current()
+        if (level !in levels(setting.scope) || !hasOwner(level, who)) return null
+        return store.entry(key(setting, level, who))?.value
+    }
+
+    /**
      * Stores [value] at [level]. The level must be one the setting's scope allows (a `global` setting only at the global
      * level, a `tenant` setting at global and tenant level), a tenant or user level needs the tenant (and the user) in
      * the context, and the value must have the setting's type (an integer is also a number).
