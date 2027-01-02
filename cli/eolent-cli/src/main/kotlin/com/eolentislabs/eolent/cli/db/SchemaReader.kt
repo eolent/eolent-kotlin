@@ -125,7 +125,7 @@ internal abstract class SchemaReader(
             "SELECT c.app_label, c.model, p.name FROM ${table("django_content_type")} c " +
                 "JOIN ${table("auth_permission")} p ON p.content_type_id = c.id WHERE p.codename = CONCAT('add_', c.model)"
         attempt {
-            query(sql) { Triple(it.getString(1), it.getString(2), it.getString(3)) }.forEach { (app, model, name) ->
+            query(sql) { Triple(it.getString("app_label"), it.getString("model"), it.getString("name")) }.forEach { (app, model, name) ->
                 if (name.startsWith(CAN_ADD)) tables["${app}_$model"]?.verboseName = name.removePrefix(CAN_ADD)
             }
         }

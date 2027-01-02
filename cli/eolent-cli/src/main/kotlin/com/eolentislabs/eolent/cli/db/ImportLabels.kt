@@ -106,27 +106,40 @@ internal object ImportLabels {
         for (entity in report.entities) {
             // The table that makes the entity what it is: its last required part, else the root.
             val own = entity.requiredParts.lastOrNull() ?: entity.root
-            val given = described(own)
-            val one =
-                fit(given?.label)
-                    ?: fit(tables[own]?.verboseName?.let(::capital)).takeIf { given?.entity == null }
-                    ?: words(entity.name) ?: entity.name
-            labels.entities[entity.name] = ReportEntityLabel(one, fit(given?.pluralLabel) ?: fit(many(one, said)) ?: one)
+            labels.entities[entity.name] = entityLabel(entity, described(own), tables[own]?.verboseName, said)
         }
 
         for (table in report.tables.filter { it.decision == ImportReport.IMPORT }) {
             val given = described(table.table)
             for (column in table.columns) {
-                val property = column.property ?: continue
-                val label =
-                    fit(given?.columns?.get(column.column)?.label)
-                        ?: short(tables[table.table]?.columns?.find { it.name == column.column }?.comment)
-                        ?: words(property, column.use == "reference")
-                if (label != null) labels.fields[key(table.table, column.column)] = label
+                val comment = tables[table.table]?.columns?.find { it.name == column.column }?.comment
+                fieldLabel(column, given, comment)?.let { labels.fields[key(table.table, column.column)] = it }
             }
         }
 
         return labels
+    }
+
+    private fun entityLabel(
+        entity: ReportEntity,
+        given: TableDescription?,
+        verboseName: String?,
+        language: String,
+    ): ReportEntityLabel {
+        val called = if (given?.entity == null) fit(verboseName?.let(::capital)) else null
+        val one = fit(given?.label) ?: called ?: words(entity.name) ?: entity.name
+        return ReportEntityLabel(one, fit(given?.pluralLabel) ?: fit(many(one, language)) ?: one)
+    }
+
+    private fun fieldLabel(
+        column: ReportColumn,
+        given: TableDescription?,
+        comment: String?,
+    ): String? {
+        val property = column.property ?: return null
+        return fit(given?.columns?.get(column.column)?.label)
+            ?: short(comment)
+            ?: words(property, column.use == "reference")
     }
 
     /** The key of a column's label in [ReportLabels.fields]. */
@@ -154,16 +167,7 @@ internal object ImportLabels {
         val was = propose(previous, schema, null, before.language)
         for ((name, label) in before.entities) {
             val next = proposed.entities[name] ?: renamed(previous, now, before, name)?.let { proposed.entities[it] } ?: continue
-            val usual = was.entities[name]
-            val one = if (label.one != usual?.one) label.one else next.one
-            // A plural that the owner left follows the one they changed.
-            next.many =
-                when {
-                    label.many != usual?.many && label.many != many(label.one, before.language) -> label.many
-                    one == next.one -> next.many
-                    else -> many(one, proposed.language)
-                }
-            next.one = one
+            follow(label, was.entities[name], next, before.language, proposed.language)
         }
 
         for ((key, label) in before.fields) {
@@ -171,6 +175,25 @@ internal object ImportLabels {
         }
 
         return proposed
+    }
+
+    // What the owner changed of [label], which was proposed as [usual], goes into [next].
+    private fun follow(
+        label: ReportEntityLabel,
+        usual: ReportEntityLabel?,
+        next: ReportEntityLabel,
+        before: String,
+        language: String,
+    ) {
+        val one = if (label.one != usual?.one) label.one else next.one
+        // A plural that the owner left follows the one they changed.
+        next.many =
+            when {
+                label.many != usual?.many && label.many != many(label.one, before) -> label.many
+                one == next.one -> next.many
+                else -> many(one, language)
+            }
+        next.one = one
     }
 
     // An entity that the owner renamed is found by its tables.

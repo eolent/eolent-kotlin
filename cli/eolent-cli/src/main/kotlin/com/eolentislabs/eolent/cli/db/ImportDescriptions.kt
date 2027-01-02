@@ -140,13 +140,7 @@ internal class ImportDescriptions(
             .put("module", names.pascal)
             .put("entity", entity.name)
             .put("plural", entity.plural)
-        val labels = module.report.labels
-        val said = labels?.entities?.get(entity.name)
-        if (labels != null) {
-            node
-                .put("label", said?.one ?: ImportLabels.words(entity.name) ?: entity.name)
-                .put("pluralLabel", said?.many ?: ImportLabels.words(entity.plural) ?: entity.plural)
-        }
+        putLabels(node, entity)
         node
             .put("apiPath", ApiNames.apiPath(entity.plural))
             .put("idParam", ApiNames.variable(entity.name) + "Id")
@@ -162,8 +156,7 @@ internal class ImportDescriptions(
                 fields
                     .addObject()
                     .put("name", property.name)
-            val label = labels?.fields?.get(ImportLabels.key(property.part.table.source.table, property.column.source.column))
-            label?.let { field.put("label", it) }
+            fieldLabel(property)?.let { field.put("label", it) }
             field
                 .put("type", type(property))
                     .put("required", required(entity, property))
@@ -195,6 +188,23 @@ internal class ImportDescriptions(
         node.put("search", true)
         return EntityDefinitions.text(node)
     }
+
+    // What the screens call the entity, as the report says.
+    private fun putLabels(
+        node: ObjectNode,
+        entity: GenEntity,
+    ) {
+        val labels = module.report.labels ?: return
+        val said = labels.entities[entity.name]
+        node
+            .put("label", said?.one ?: ImportLabels.words(entity.name) ?: entity.name)
+            .put("pluralLabel", said?.many ?: ImportLabels.words(entity.plural) ?: entity.plural)
+    }
+
+    private fun fieldLabel(property: GenProperty): String? =
+        module.report.labels
+            ?.fields
+            ?.get(ImportLabels.key(property.part.table.source.table, property.column.source.column))
 
     // The referred entities whose records include these under the same id: the same first table, and no table that these may
     // lack. A sales order is the sale it is, so the lines of the sale are its lines.
