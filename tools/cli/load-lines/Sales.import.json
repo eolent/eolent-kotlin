@@ -1,0 +1,18 @@
+{ "formatVersion": 1, "module": "Sales", "database": "postgresql", "schema": "public",
+  "entities": [
+    { "name": "Order", "plural": "Orders", "root": "orders" },
+    { "name": "OrderLine", "plural": "OrderLines", "root": "order_line" }
+  ],
+  "tables": [
+    { "table": "orders", "decision": "import", "key": { "column": "id" }, "columns": [
+        { "column": "id", "use": "key" },
+        { "column": "title", "property": "Title" } ] },
+    { "table": "order_line", "decision": "import", "key": { "column": "id" }, "columns": [
+        { "column": "id", "use": "key" },
+        { "column": "order_id", "use": "reference", "property": "OrderId", "references": { "table": "orders" } },
+        { "column": "quantity", "property": "Quantity" },
+        { "column": "unit_price", "property": "UnitPrice" },
+        { "column": "label", "property": "Label" },
+        { "column": "due", "property": "Due" },
+        { "column": "shipped_at", "property": "ShippedAt" } ] }
+  ] }

@@ -1,5 +1,7 @@
 package com.eolentislabs.eolent.load
 
+import com.eolentislabs.eolent.kernel.lines.LinesOf
+import com.eolentislabs.eolent.kernel.lines.RecordLine
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.nio.file.Path
@@ -565,7 +567,7 @@ internal class LoadChecker(
                             legacyId,
                             id,
                             entry.columns.entries.associate { (name, at) -> name to row[at]?.let(::groupText) },
-                            entry.fields.associate { field -> field.name to read(record, field.name)?.let(::shown) },
+                            entry.fields.associate { field -> field.name to loaded(record, field)?.let(::shown) },
                         )
                 }
             }
@@ -584,6 +586,21 @@ internal class LoadChecker(
         ) {
             null
         }
+
+    // The value of a field of a loaded record. A line holds the id of its record as `recordId`, whatever the request of
+    // its load calls it.
+    private fun loaded(
+        record: Any,
+        field: PlanField,
+    ): Any? {
+        val parent =
+            record::class
+                .java
+                .getAnnotation(LinesOf::class.java)
+                ?.record
+        val ofParent = field.target != null && field.name !in properties(record::class) && field.target.writer.recordType == parent
+        return if (record is RecordLine && ofParent) record.recordId else read(record, field.name)
+    }
 
     // The value of a property of a record; null when it has no such property.
     private fun read(

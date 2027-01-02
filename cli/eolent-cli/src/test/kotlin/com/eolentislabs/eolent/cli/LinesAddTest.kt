@@ -5,6 +5,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Files
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -13,6 +14,31 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+private const val CATALOG = """
+[libraries]
+eolent-kernel = { module = "com.eolentislabs.eolent:eolent-kernel", version.ref = "eolent" }
+
+[plugins]
+"""
+
+private const val OLD = """
+{ "formatVersion": 1, "module": "Sales", "database": "postgresql", "schema": "public",
+  "entities": [
+    { "name": "Order", "plural": "Orders", "root": "orders" },
+    { "name": "OrderLine", "plural": "OrderLines", "root": "order_line" }
+  ],
+  "tables": [
+    { "table": "orders", "decision": "import", "key": { "column": "id" }, "columns": [
+        { "column": "id", "use": "key" },
+        { "column": "title", "property": "Title" } ] },
+    { "table": "order_line", "decision": "import", "key": { "column": "id" }, "columns": [
+        { "column": "id", "use": "key" },
+        { "column": "order_id", "use": "reference", "property": "OrderId", "references": { "table": "orders" } },
+        { "column": "quantity", "property": "Quantity" },
+        { "column": "unit_price", "property": "UnitPrice" } ] }
+  ] }
+"""
 
 /** `entity add --lines-of`: the files of the lines, the edits of the record's own files, and what is refused. */
 class LinesAddTest {
@@ -117,6 +143,65 @@ class LinesAddTest {
         assertEquals(before, source("api", "OrdersController.kt").readText())
         assertFalse(source("domain", "OrderTotals.kt").exists(), "no total")
         assertFalse(source("domain", "Order.kt").readText().contains("total"))
+    }
+
+    @Test
+    fun `lines have a loading operation, and a repeat adds it to lines that have none`() {
+        order()
+        assertEquals(0, lines("--total", "total=quantity*unitPrice").first)
+        val loading = source("application", "OrderLineLoading.kt")
+        val configuration = source("api", "OrderLineLoadingConfiguration.kt")
+        val written = loading.readText()
+        listOf("data class OrderLineLoad(", "// ref Order", "val orderId: UUID,", "val position: Int?,").forEach {
+            assertTrue(written.contains(it), written)
+        }
+        assertTrue(written.contains("OrderTotals.of("), written)
+
+        // As an earlier release left them, with a file that was changed by hand since.
+        Files.delete(loading)
+        Files.delete(configuration)
+        val useCases = source("application", "OrderLines.kt")
+        useCases.writeText(useCases.readText() + "// by hand\n")
+        val (code, report) = lines("--total", "total=quantity*unitPrice")
+
+        assertEquals(0, code, report.toString())
+        assertEquals(written, loading.readText())
+        assertTrue(configuration.exists())
+        assertTrue(useCases.readText().endsWith("// by hand\n"))
+    }
+
+    @Test
+    fun `load add writes the load of the lines`() {
+        app.resolve("gradle").createDirectories()
+        app.resolve("gradle/libs.versions.toml").writeText(CATALOG)
+        app.resolve(".gitignore").writeText("build/\n")
+        order()
+        assertEquals(0, lines("--total", "total=quantity*unitPrice").first)
+        app.resolve("import").createDirectories()
+        app.resolve("import/Sales.import.json").writeText(OLD)
+
+        val (code, report) = eolent("load", "add")
+
+        assertEquals(0, code, report.toString())
+        val writers =
+            Files.walk(app.resolve("loader")).use { paths ->
+                paths
+                    .filter { it.fileName.toString() == "LoadWriters.kt" }
+                    .toList()
+                    .single()
+                    .readText()
+            }
+        assertTrue(writers.contains("LoadWriter<com.example.tickets.sales.application.OrderLineLoad>"), writers)
+        assertTrue(writers.contains("create = { request, _ -> useCase.create(request) }"), writers)
+        assertTrue(writers.contains("update = { request, record -> useCase.update(record.id, request) }"), writers)
+        val mapping = app.resolve("load/mapping.json").readText()
+        assertTrue(mapping.contains("Sales.OrderLine") && mapping.contains("\"orderId\""), mapping)
+        val gaps = app.resolve("load/gaps.md").readText()
+        assertTrue(gaps.contains("Sales.Order.total is computed from the lines (Sales.OrderLine)"), gaps)
+
+        Files.delete(source("application", "OrderLineLoading.kt"))
+        val (_, without) = eolent("load", "add")
+        assertTrue(without.toString().contains("--lines-of Order"), without.toString())
     }
 
     @Test

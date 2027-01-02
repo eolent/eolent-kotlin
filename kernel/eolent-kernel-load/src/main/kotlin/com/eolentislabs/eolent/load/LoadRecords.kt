@@ -4,6 +4,7 @@ import com.eolentislabs.eolent.data.DepartmentOwnedEntity
 import com.eolentislabs.eolent.data.PersonOwnedEntity
 import com.eolentislabs.eolent.data.SoftDeletable
 import com.eolentislabs.eolent.data.SoftDeleteViews
+import com.eolentislabs.eolent.kernel.lines.RecordLine
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.loading.SavedRecord
@@ -37,7 +38,10 @@ import kotlin.reflect.KClass
 
 /** A record as the load sees it. */
 internal class RecordState(
-    /** The value of the entity's `@Version`; null for an entity without one, which no load ever writes again. */
+    /**
+     * The value of the entity's `@Version`, or for a line, which has none, the fingerprint of its stored values
+     * ([LoadLineFingerprint]); null for another entity without one, which no load ever writes again.
+     */
     val version: String?,
     val deleted: Boolean,
     /** An owned record that has neither an owner nor a department. */
@@ -196,7 +200,20 @@ internal class LoadRecords(
             }.associate { row ->
                 (factory.persistenceUnitUtil.getIdentifier(row) as UUID) to
                     RecordState(
-                        version = if (persister.isVersioned) persister.getVersion(row)?.toString() else null,
+                        version =
+                            when {
+                                row is RecordLine -> {
+                                    LoadLineFingerprint.of(persister, row, factory.persistenceUnitUtil::getIdentifier)
+                                }
+
+                                persister.isVersioned -> {
+                                    persister.getVersion(row)?.toString()
+                                }
+
+                                else -> {
+                                    null
+                                }
+                            },
                         deleted = (row as? SoftDeletable)?.deletion?.isDeleted == true,
                         unowned = isUnowned(row),
                     )
@@ -311,3 +328,6 @@ internal class LoadRecords(
         val installed: MutableSet<Any> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
     }
 }
+
+/** Whether [type] holds the lines of a record (hub `spec/lines.md`). */
+internal fun isLine(type: KClass<*>): Boolean = RecordLine::class.java.isAssignableFrom(type.java)

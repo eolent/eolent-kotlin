@@ -454,6 +454,82 @@ jobs:
           ./gradlew eolentOpenApi -Peolent.repository=${{ github.workspace }}/build/staging-deploy
           jq -e '(.paths | length) > 0 and (has("servers") | not)' build/openapi/v1.json
 
+      # Lines end to end (hub spec/load.md section 5.5), in an application of its own: the generated loading operation and
+      # loader compile, and a second run updates a line nobody changed, keeps a person's change and computes the totals.
+      - name: Load the lines of a record
+        working-directory: ${{ runner.temp }}
+        env:
+          EOLENT_REPOSITORY: ${{ github.workspace }}/build/staging-deploy
+        run: |
+          . "$GITHUB_WORKSPACE/tools/cli/retry.sh"
+          java launcher/Eolent.java new Shop --database ${{ matrix.database }} --tenancy ${{ matrix.tenancy }}
+          cd Shop
+          java eolent/Eolent.java module add Sales --entity Order --field title:string:required
+          java eolent/Eolent.java entity add Product --module Sales --field title:string:required
+          java eolent/Eolent.java entity add OrderLine --module Sales --lines-of Order --field quantity:int:required \
+            --field unitPrice:decimal:required --field label:string --field due:date --field shippedAt:datetime \
+            --field 'state:string:values=New|Done:default=New' --field checked:bool:server \
+            --field productId:guid:ref=Product --total total=quantity*unitPrice
+          mkdir -p import data
+          cp "$GITHUB_WORKSPACE/tools/cli/load-lines/Sales.import.json" import/
+          cp "$GITHUB_WORKSPACE"/tools/cli/load-lines/data/*.json data/
+          java eolent/Eolent.java load add
+          cat load/gaps.md load/mapping.json
+          grep -q 'Sales.Order.total is computed from the lines' load/gaps.md
+
+          pull_compose_images
+          docker compose up -d
+          if [ "${{ matrix.database }}" = postgresql ]; then
+            ready='pg_isready -h 127.0.0.1 -U shop -d shop'
+            sql() { docker compose exec -T database psql -U shop -d shop -v ON_ERROR_STOP=1 -tAc "$1"; }
+          else
+            ready='mysql -h127.0.0.1 -ushop -pshop shop -e "select 1"'
+            sql() { docker compose exec -T database mysql -h127.0.0.1 -ushop -pshop shop -N -e "$1"; }
+          fi
+          for attempt in $(seq 1 60); do
+            docker compose exec -T database sh -c "$ready" >/dev/null 2>&1 && break
+            [ "$attempt" = 60 ] && { docker compose logs database; exit 1; }
+            sleep 2
+          done
+          java eolent/Eolent.java migrations apply
+
+          # Started as the application is in development, which holds the database's password.
+          export SPRING_PROFILES_ACTIVE=dev
+          export EOLENT_LOAD_KEY=$(head -c 32 /dev/urandom | base64)
+          tenant=
+          # The first tenant that the development profile seeds.
+          if [ "${{ matrix.tenancy }}" = multi ]; then
+            tenant="--tenant $(grep '^eolent.tenants.seed\[0\].id=' src/main/resources/application-dev.properties | cut -d= -f2)"
+          fi
+          load() { java eolent/Eolent.java load "$@" --folder data $tenant; }
+          one() { [ "$(sql "select count(*) from $1")" = "$2" ] || { echo "expected $2 rows: $1"; sql "select * from ${1%% *}"; exit 1; }; }
+
+          load plan
+          load run
+          one "sales_order_line" 3
+          one "sales_order where title = 'First' and total = 25" 1
+          one "sales_order where title = 'Second' and total = 7" 1
+          # Nothing changed on either side: nothing is written.
+          versions=$(sql "select lock_version from sales_order order by title")
+          load run
+          [ "$(sql "select lock_version from sales_order order by title")" = "$versions" ]
+          load check
+          # A person changes one line; the old data changes that one and another: the person's change stays.
+          sql "update sales_order_line set label = 'by hand' where label = 'one'"
+          quantity() { jq --argjson id "$1" --argjson n "$2" 'map(if .id == $id then .quantity = $n else . end)' data/order_line.json > changed.json; mv changed.json data/order_line.json; }
+          quantity 1 4
+          quantity 3 3
+          load run
+          one "sales_order_line where label = 'by hand' and quantity = 2" 1
+          one "sales_order_line where label = 'three' and quantity = 3" 1
+          one "sales_order where title = 'Second' and total = 21" 1
+          # A write of one line of a record leaves the fingerprints of the others as they were: the sibling is updated.
+          quantity 2 6
+          load run
+          one "sales_order_line where label = 'two' and quantity = 6" 1
+          one "sales_order where title = 'First' and total = 26" 1
+          docker compose down -v
+
   web-project:
     name: web project (generated application, ${{ matrix.auth }} sign-in, ${{ matrix.tenancy }})
     # The web project of a generated application as a user builds it: eolent web add, module add and entity add with
