@@ -286,7 +286,15 @@ internal class LoadChecker(
                 }
         val rows = HashMap<String, List<BigDecimal?>>()
         for (entry in entries) {
-            val columns = fields.map { name -> entry.columns.getValue(entry.fields.first { it.name == name }.columns.single()) }
+            val columns =
+                fields.map { name ->
+                    entry.columns.getValue(
+                        entry.fields
+                            .first { it.name == name }
+                            .columns
+                            .single(),
+                    )
+                }
             snapshot.read(entry.read) { row ->
                 if (!LoadValues.keeps(entry, row)) return@read
                 // A row without a usable key was rejected by the run.

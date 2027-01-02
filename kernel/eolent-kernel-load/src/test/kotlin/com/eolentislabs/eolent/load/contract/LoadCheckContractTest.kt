@@ -67,8 +67,11 @@ open class InvoicesCompared {
 }
 
 // No check names the invoices, and their total is one column as it is.
-private val UNCHECKED = WRONG.substringBefore(""",
-    { "id": "Amounts billed""") + " ] }"
+private val UNCHECKED =
+    WRONG.substringBefore(
+        """,
+    { "id": "Amounts billed""",
+    ) + " ] }"
 
 @Configuration(proxyBeanMethods = false)
 open class BrokenCheck {
@@ -501,7 +504,13 @@ class LoadCheckContractTest : LoadHarness() {
             .containsExactly("Customers 1 1", "rows:Sales.Invoice 1 1", "sum:Sales.Invoice.total 101.5 101.5")
         assertThat(report.notCompared.map { it.entity to it.summed }).containsExactly("Sales.Invoice" to listOf("total"))
         val json = JsonMapper().readTree(Files.readString(written.resolve("report.json")))
-        assertThat(json.get("notCompared").get(0).get("entity").asString()).isEqualTo("Sales.Invoice")
+        assertThat(
+            json
+                .get("notCompared")
+                .get(0)
+                .get("entity")
+                .asString(),
+        ).isEqualTo("Sales.Invoice")
         assertThat(Files.readString(written.resolve("report.html")))
             .contains("PASSED: what was compared agrees", "The values of Sales.Invoice were not compared by a check")
 
