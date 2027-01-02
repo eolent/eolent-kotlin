@@ -21,6 +21,8 @@ internal class ImportReport(
     var problems: List<String> = emptyList(),
     /** MySQL only: the jar the driver was loaded from, without its folder. eolent-dotnet has no such field. */
     var driver: String? = null,
+    /** What the screens call the entities and fields: proposals that the owner corrects here. */
+    var labels: ReportLabels? = null,
 ) {
     fun table(name: String): ReportTable? = tables.find { it.table == name }
 
@@ -74,6 +76,20 @@ internal class ReportEntity(
     /** The table whose columns are the entity's own: the deepest required part, or the root. */
     fun ownTable(): String = if (rootOnly || requiredParts.isEmpty()) root else requiredParts.last()
 }
+
+internal class ReportLabels(
+    /** `en` or `other`: the language of the names, which says whether a plural is proposed. The owner's to change. */
+    var language: String = ImportLabels.ENGLISH,
+    /** By the entity's name: what one record and several of them are called. */
+    val entities: java.util.SortedMap<String, ReportEntityLabel> = sortedMapOf(),
+    /** By `table.column`: what the field is called. */
+    val fields: java.util.SortedMap<String, String> = sortedMapOf(),
+)
+
+internal class ReportEntityLabel(
+    var one: String = "",
+    var many: String = "",
+)
 
 internal class ReportPart(
     var table: String = "",
@@ -229,6 +245,9 @@ internal class ImportDescription(
 internal class TableDescription(
     val entity: String? = null,
     val plural: String? = null,
+    /** What the screens call one record, in any language: "Itens de venda". */
+    val label: String? = null,
+    val pluralLabel: String? = null,
     val partOf: PartDescription? = null,
     val columns: Map<String, ColumnDescription> = emptyMap(),
 )
@@ -241,4 +260,5 @@ internal class PartDescription(
 internal class ColumnDescription(
     val property: String? = null,
     val codes: Map<String, String> = emptyMap(),
+    val label: String? = null,
 )

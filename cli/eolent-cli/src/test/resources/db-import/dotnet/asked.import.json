@@ -251,6 +251,77 @@
       ]
     }
   ],
+  "labels": {
+    "language": "en",
+    "entities": {
+      "Category": {
+        "one": "Category",
+        "many": "Categories"
+      },
+      "Customer": {
+        "one": "Customer",
+        "many": "Customers"
+      },
+      "Label": {
+        "one": "Label",
+        "many": "Labels"
+      },
+      "Order": {
+        "one": "Order",
+        "many": "Orders"
+      },
+      "Party": {
+        "one": "Party",
+        "many": "Parties"
+      },
+      "PartyCompany": {
+        "one": "Party company",
+        "many": "Party companies"
+      },
+      "PartyCustomer": {
+        "one": "Party customer",
+        "many": "Party customers"
+      },
+      "PartyPerson": {
+        "one": "Party person",
+        "many": "Party people"
+      },
+      "PartySupplier": {
+        "one": "Party supplier",
+        "many": "Party suppliers"
+      },
+      "Product": {
+        "one": "Product",
+        "many": "Products"
+      }
+    },
+    "fields": {
+      "categories.name": "Name",
+      "categories.parent_id": "Parent",
+      "customers.created_at": "Source created at",
+      "customers.email": "Email",
+      "customers.full_name": "Full name",
+      "labels.category_id": "Category ID",
+      "labels.code": "Code",
+      "labels.main": "Main",
+      "orders.customer_id": "Customer",
+      "orders.ordered_at": "Ordered at",
+      "orders.status": "Status",
+      "parties.kind": "Kind",
+      "parties.name": "Name",
+      "parties.registered_on": "Registered on",
+      "party_companies.registration_no": "Registration no",
+      "party_customers.credit_limit": "Credit limit",
+      "party_customers.price_level": "Price level",
+      "party_persons.birth_date": "Birth date",
+      "party_suppliers.payment_days": "Payment days",
+      "products.added_on": "Added on",
+      "products.category_id": "Category",
+      "products.name": "Name",
+      "products.price": "Price",
+      "products.sku": "SKU"
+    }
+  },
   "tables": [
     {
       "table": "categories",

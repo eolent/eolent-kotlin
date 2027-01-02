@@ -75,6 +75,28 @@
       ]
     }
   ],
+  "labels": {
+    "language": "en",
+    "entities": {
+      "Category": {
+        "one": "Category",
+        "many": "Categories"
+      },
+      "Product": {
+        "one": "Product",
+        "many": "Products"
+      }
+    },
+    "fields": {
+      "categories.name": "Name",
+      "categories.parent_id": "Parent",
+      "products.added_on": "Added on",
+      "products.category_id": "Category",
+      "products.name": "Name",
+      "products.price": "Price",
+      "products.sku": "SKU"
+    }
+  },
   "tables": [
     {
       "table": "categories",

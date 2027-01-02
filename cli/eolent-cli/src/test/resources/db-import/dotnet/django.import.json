@@ -145,6 +145,39 @@
       "note": "every row of the root, read-only, for references to the record itself"
     }
   ],
+  "labels": {
+    "language": "en",
+    "entities": {
+      "Address": {
+        "one": "Address",
+        "many": "Addresses"
+      },
+      "Client": {
+        "one": "Client",
+        "many": "Clients"
+      },
+      "Party": {
+        "one": "Party",
+        "many": "Parties"
+      },
+      "Vendor": {
+        "one": "Vendor",
+        "many": "Vendors"
+      }
+    },
+    "fields": {
+      "directory_address.party_id_id": "Party",
+      "directory_address.street": "Street",
+      "directory_client.credit_limit": "Credit limit",
+      "directory_individual.born": "Born",
+      "directory_organisation.trade_no": "Trade no",
+      "directory_party.date_created": "Date created",
+      "directory_party.date_modified": "Date modified",
+      "directory_party.party_type": "Party type",
+      "directory_party.title": "Title",
+      "directory_vendor.payment_days": "Payment days"
+    }
+  },
   "tables": [
     {
       "table": "auth_user",

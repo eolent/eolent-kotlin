@@ -8,6 +8,9 @@ Copied from eolent/eolent-dotnet at commit 2aa74e9141c4cd3acd01b091667fa82941457
 
 - *.adopt.sql and *.rollback.sql are the scripts it wrote for shop, django and edge.
 
+The `labels` of the reports and the section "Names on the screens" are what eolent-dotnet's branch feat/screen-labels
+writes.
+
 The Kotlin command writes the same files, but for the server's version and the sizes. To move to a later commit, copy the
 scripts again and run that commit's command on the same databases.
 

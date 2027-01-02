@@ -207,6 +207,62 @@
       ]
     }
   ],
+  "labels": {
+    "language": "en",
+    "entities": {
+      "Buyer": {
+        "one": "Buyer",
+        "many": "Buyers"
+      },
+      "Category": {
+        "one": "Category",
+        "many": "Categories"
+      },
+      "Customer": {
+        "one": "Customer",
+        "many": "Customers"
+      },
+      "Order": {
+        "one": "Order",
+        "many": "Orders"
+      },
+      "Party": {
+        "one": "Party",
+        "many": "Parties"
+      },
+      "PartySupplier": {
+        "one": "Party supplier",
+        "many": "Party suppliers"
+      },
+      "Product": {
+        "one": "Product",
+        "many": "Products"
+      }
+    },
+    "fields": {
+      "categories.name": "Name",
+      "categories.parent_id": "Parent",
+      "customers.created_at": "Source created at",
+      "customers.email": "Email",
+      "customers.full_name": "Full name",
+      "orders.customer_id": "Customer",
+      "orders.ordered_at": "Ordered at",
+      "orders.status": "Status",
+      "parties.kind": "Kind",
+      "parties.name": "Name",
+      "parties.registered_on": "Registered on",
+      "party_companies.registration_no": "Registration no",
+      "party_customers.credit_limit": "Credit limit",
+      "party_customers.price_level": "Price level",
+      "party_persons.birth_date": "Birth date",
+      "party_suppliers.payment_days": "Payment days",
+      "products.added_on": "Added on",
+      "products.category_id": "Category",
+      "products.name": "Name",
+      "products.price": "Price",
+      "products.sku": "SKU"
+    }
+  },
   "tables": [
     {
       "table": "categories",

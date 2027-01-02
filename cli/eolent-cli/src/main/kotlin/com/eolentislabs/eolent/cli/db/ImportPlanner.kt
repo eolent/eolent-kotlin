@@ -155,6 +155,9 @@ internal object ImportPlanner {
         // The merge changes what it is given, and reads an untouched proposal beside it.
         val auto = propose(plain)
         val result = input.previous?.let { merge(it, auto, now, input) } ?: now
+        result.labels =
+            input.previous?.let { ImportLabels.merge(it, result, input.schema, input.description) }
+                ?: ImportLabels.propose(result, input.schema, input.description)
         finish(result, auto, input)
         return result
     }
@@ -1212,6 +1215,16 @@ internal object ImportPlanner {
     }
 
     /** What follows from the answers: entities that lost a table, what stands against writing, the space, the grants and the risks. */
+    private fun labelProblems(report: ImportReport): List<String> {
+        val labels = report.labels ?: return emptyList()
+        val said =
+            labels.entities.flatMap { (name, label) -> listOf(name to label.one, name to label.many) } +
+                labels.fields.map { (name, label) -> name to label }
+        return said
+            .filterNot { ImportLabels.isLabel(it.second) }
+            .map { "labels, ${it.first}: a label is one line of at most 60 characters, without quotes, backslashes, braces, $ or < >" }
+    }
+
     private fun finish(
         report: ImportReport,
         auto: ImportReport,
@@ -1254,6 +1267,7 @@ internal object ImportPlanner {
         ImportShownKeys.settle(report)
 
         problems += entityProblems(report)
+        problems += labelProblems(report)
         problems += listedWithoutEntity(report, unheld)
         problems += unsortable(report)
         problems += keyCycles(report, auto, schema)

@@ -194,6 +194,7 @@ internal object ReportJson {
                 },
             )
             put("entities", report.entities.map(::tree))
+            report.labels?.let { put("labels", tree(it)) }
             put("tables", report.tables.map(::tree))
             put(
                 "space",
@@ -216,6 +217,21 @@ internal object ReportJson {
             put("grants", report.grants)
             put("risks", report.risks)
             put("problems", report.problems)
+        }
+
+    private fun tree(labels: ReportLabels) =
+        fields {
+            put("language", labels.language)
+            put(
+                "entities",
+                labels.entities.mapValues { (_, said) ->
+                    fields {
+                        put("one", said.one)
+                        put("many", said.many)
+                    }
+                },
+            )
+            put("fields", labels.fields.toMap())
         }
 
     private fun tree(entity: ReportEntity) =
@@ -479,7 +495,19 @@ internal object ReportJson {
             grants = root.texts("grants"),
             risks = root.texts("risks"),
             problems = root.texts("problems"),
+            labels = root.objectOrNull("labels")?.let(::labels),
         )
+
+    private fun labels(node: Node): ReportLabels {
+        val labels = ReportLabels(node.text("language", ImportLabels.ENGLISH))
+        node
+            .members("entities") { Node(it, "an entity of \"labels\"") }
+            .forEach { (name, said) -> labels.entities[name] = ReportEntityLabel(said.text("one"), said.text("many")) }
+        node
+            .members("fields") { if (it.isString) it.asString() else throw WrongShape("a label is not a text") }
+            .forEach { (name, said) -> labels.fields[name] = said }
+        return labels
+    }
 
     private fun entity(node: Node) =
         ReportEntity(
@@ -583,6 +611,8 @@ internal object ReportJson {
                 TableDescription(
                     entity = table.textOrNull("entity"),
                     plural = table.textOrNull("plural"),
+                    label = table.textOrNull("label"),
+                    pluralLabel = table.textOrNull("pluralLabel"),
                     partOf = table.objectOrNull("partOf")?.let { PartDescription(it.textOrNull("chosenBy"), it.textOrNull("value")) },
                     columns =
                         table.members("columns") { inner ->
@@ -593,6 +623,7 @@ internal object ReportJson {
                                     if (!name.isString) throw WrongShape("a name of a code is not a text")
                                     name.asString()
                                 },
+                                column.textOrNull("label"),
                             )
                         },
                 )

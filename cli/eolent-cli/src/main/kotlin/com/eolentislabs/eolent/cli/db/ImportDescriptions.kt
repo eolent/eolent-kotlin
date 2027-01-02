@@ -140,6 +140,14 @@ internal class ImportDescriptions(
             .put("module", names.pascal)
             .put("entity", entity.name)
             .put("plural", entity.plural)
+        val labels = module.report.labels
+        val said = labels?.entities?.get(entity.name)
+        if (labels != null) {
+            node
+                .put("label", said?.one ?: ImportLabels.words(entity.name) ?: entity.name)
+                .put("pluralLabel", said?.many ?: ImportLabels.words(entity.plural) ?: entity.plural)
+        }
+        node
             .put("apiPath", ApiNames.apiPath(entity.plural))
             .put("idParam", ApiNames.variable(entity.name) + "Id")
             .put("operationPrefix", EntityNames.camel(names.kebab) + entity.plural)
@@ -154,7 +162,10 @@ internal class ImportDescriptions(
                 fields
                     .addObject()
                     .put("name", property.name)
-                    .put("type", type(property))
+            val label = labels?.fields?.get(ImportLabels.key(property.part.table.source.table, property.column.source.column))
+            label?.let { field.put("label", it) }
+            field
+                .put("type", type(property))
                     .put("required", required(entity, property))
             val length = source.length
             if (length != null && source.use != "reference" && source.codes == null) field.put("length", length)
@@ -250,11 +261,17 @@ internal class ImportDescriptions(
         var plural = Naming.plural(reference.entity)
         var path: String? = null
         var display: String? = null
+        var label: String? = null
         val other = reference.module
         if (other == null) {
             val entity = module.entities.first { it.name == reference.entity }
             plural = entity.plural
             display = entity.display?.name ?: "id"
+            label =
+                module.report.labels
+                    ?.entities
+                    ?.get(entity.name)
+                    ?.one
         } else {
             val file =
                 others
@@ -265,11 +282,13 @@ internal class ImportDescriptions(
             described?.get("plural")?.asString()?.let { plural = it }
             path = described?.get("apiPath")?.asString()
             display = described?.let(::displayOf)
+            label = described?.get("label")?.asString()
         }
         val node = mapper.createObjectNode()
         other?.let { node.put("module", it) }
+        node.put("entity", reference.entity)
+        label?.let { node.put("label", it) }
         return node
-            .put("entity", reference.entity)
             .put("apiPath", path ?: ApiNames.apiPath(plural))
             .put("idParam", ApiNames.variable(reference.entity) + "Id")
             .put("display", display ?: "name")

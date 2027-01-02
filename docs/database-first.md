@@ -46,8 +46,9 @@ On MySQL the command needs the MySQL driver, which no Eolent artifact holds: bui
 
 Edit `import/Sales.import.json` and run the same `db import` again until nothing is left that stops `--generate`: names of tables and fields, the meaning of codes, which columns hold the time of create and of change, what each list is sorted and filtered by (`sortBy`, `filterBy`; the report names the columns among them that have no index, and none is added), the required columns of a table you want to write, and `compatibility[].answer`. **Every entity is read-only until you switch its `writing` on.**
 
-Five answers change what people see on the screens:
+Six answers change what people see on the screens:
 
+- **What things are called** (`labels`). The column names of another application rarely read well. The report proposes a label for each entity and field, and you correct them there: `labels.entities.<Entity>.one` and `many`, `labels.fields.<table>.<column>`. Any text in your language; nothing is translated, and where the names are not English (`labels.language`: `other`) no plural is made. A coding agent can write them for you to check.
 - **What names a record** (`entities[].displayField`). The import suggests a name, then a description, then a code. Where it took the code and a text says it better, write the text: `"displayField": "description"`.
 - **A code without a name** stays a code on the screens (`I`, `O`). The import cannot know what it means: write it beside the value, `"codes": [{ "value": "I", "name": "Invoiced" }, { "value": "O", "name": "Open" }]`, or take the names from a `--describe` file.
 - **A number that people use**, such as an order number that is the table's key: where no field names a record, the report asks, and `"shown": { "answer": "yes", "property": "number" }` under the table's `key` shows it as a read-only field that names the record and is searched, sorted and filtered by. Without yes the key stays on the server. A running number tells whoever reads it how many records there are.
