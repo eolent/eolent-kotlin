@@ -136,8 +136,7 @@ internal class LoadValueCheck(
                 .filter { it.entity == entity }
                 .filter {
                     it.kind == "rejected" || it.kind == "conflict" || (it.kind == "listed" && it.code !in LoadChecker.WITH_RECORD)
-                }
-                .map { it.legacyId }
+                }.map { it.legacyId }
 
     private fun compare(rows: List<PreparedRow>) {
         context.unitOfWork.run {
