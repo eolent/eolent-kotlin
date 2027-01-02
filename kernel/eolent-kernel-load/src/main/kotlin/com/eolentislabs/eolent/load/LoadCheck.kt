@@ -114,12 +114,7 @@ internal class LoadChecker(
         val outcome = LoadOutcome.parse(stored)
         val lines = context.store.lines(source)
         return request.source.open().use { snapshot ->
-            val compared = request.mapping.checks.map { it.entity } + context.checks.flatMap { it.compares }
-            val uncompared =
-                plan.entries
-                    .groupBy { it.entity }
-                    .filterKeys { it !in compared }
-                    .mapValues { (entity, entries) -> unchecked(snapshot, entity, entries, lines) }
+            val uncompared = uncompared(snapshot, lines)
             val scans =
                 plan.entries
                     .map { it.entity }
@@ -258,6 +253,18 @@ internal class LoadChecker(
         val merged = HashSet<String>()
         val now = MutableList(fields.size) { BigDecimal.ZERO }
         var unreadable = 0
+    }
+
+    // The entities that no check of the mapping names and no check in code says it compares.
+    private fun uncompared(
+        snapshot: LoadSnapshot,
+        lines: List<LineRow>,
+    ): Map<String, Unchecked> {
+        val compared = request.mapping.checks.map { it.entity } + context.checks.flatMap { it.compares }
+        return plan.entries
+            .groupBy { it.entity }
+            .filterKeys { it !in compared }
+            .mapValues { (entity, entries) -> unchecked(snapshot, entity, entries, lines) }
     }
 
     private fun unchecked(
