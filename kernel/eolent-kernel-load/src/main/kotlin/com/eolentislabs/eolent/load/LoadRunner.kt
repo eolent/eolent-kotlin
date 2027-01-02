@@ -217,6 +217,9 @@ public class LoadRunner internal constructor(
             throw LoadRefusedException("The mapping has \"users\": the run needs a users file, and the load program a LoadUserDirectory.")
         }
         val plan = model(build(request.mapping))
+        if (plan.history.isNotEmpty() && context.audit == null) {
+            throw LoadRefusedException("The mapping has \"history\": the load program needs the audit module.")
+        }
         val unknown = request.overwrite.filter { wanted -> plan.entries.none { it.entity == wanted } }
         if (unknown.isNotEmpty()) {
             throw LoadRefusedException("The mapping has no entry of ${unknown.joinToString()}, which the run is to overwrite.")
@@ -240,9 +243,6 @@ public class LoadRunner internal constructor(
                     "${it.entity} from ${it.mapping.name}: the data model has no entity ${it.writer.recordType.simpleName} with a Guid key"
                 }
         if (missing.isNotEmpty()) throw LoadRefusedException(missing)
-        if (plan.history.isNotEmpty() && context.audit == null) {
-            throw LoadRefusedException("The mapping has \"history\": the load program needs the audit module.")
-        }
         return plan
     }
 
@@ -347,15 +347,8 @@ internal class LoadRun(
 
     fun execute(): LoadResult =
         request.source.open().use { snapshot ->
-            val tables =
-                (
-                    plan.entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } } +
-                        plan.history.map { it.mapping.from } + plan.files.map { it.mapping.from }
-                ).distinct()
-            PlanFiles.missing(context.files, plan.files, request.mappingFolder).let {
-                if (it.isNotEmpty()) throw LoadRefusedException(it)
-            }
-            val canWrite = snapshot.canWrite(tables)
+            PlanFiles.require(context.files, plan.files, request.mappingFolder)
+            val canWrite = snapshot.canWrite(plan.tables())
             val results = mutableListOf<LoadEntryResult>()
             request.mapping.users?.let {
                 users =

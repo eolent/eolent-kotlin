@@ -26,6 +26,13 @@ internal class LoadPlan(
     val history: List<PlanHistory> = emptyList(),
     val files: List<PlanFiles> = emptyList(),
 ) {
+    /** Every table of the old database that the plan reads. */
+    fun tables(): List<String> =
+        (
+            entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } } +
+                history.map { it.mapping.from } + files.map { it.mapping.from }
+        ).distinct()
+
     companion object {
         private val SECRET_ENDINGS = listOf("password", "secret", "token", "apikey", "privatekey")
 

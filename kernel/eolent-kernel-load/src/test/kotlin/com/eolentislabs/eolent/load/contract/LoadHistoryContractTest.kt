@@ -107,7 +107,8 @@ class LoadHistoryContractTest : LoadHarness() {
 
         val entries = entries(host)
         assertThat(entries).hasSize(7)
-        val first = entries.single { it.get("id").asString() == KEY.idOf(TENANT_A, "history:Sales.Invoice", "oldshop:bill_log:1").toString() }
+        val firstId = KEY.idOf(TENANT_A, "history:Sales.Invoice", "oldshop:bill_log:1").toString()
+        val first = entries.single { it.get("id").asString() == firstId }
         assertThat(first.get("actor").get("type").asString()).isEqualTo("system")
         assertThat(first.get("actor").get("x-component").asString()).isEqualTo("load")
         assertThat(first.get("actor").get("x-source").asString()).isEqualTo("oldshop")
@@ -122,9 +123,10 @@ class LoadHistoryContractTest : LoadHarness() {
         fun entry(
             from: String,
             number: Int,
-        ) = entries.single {
-            it.get("id").asString() ==
-                KEY.idOf(TENANT_A, "history:Sales.${if (from == "bill_log") "Invoice" else "Customer"}", "oldshop:$from:$number").toString()
+        ): JsonNode {
+            val entity = if (from == "bill_log") "Sales.Invoice" else "Sales.Customer"
+            val id = KEY.idOf(TENANT_A, "history:$entity", "oldshop:$from:$number").toString()
+            return entries.single { it.get("id").asString() == id }
         }
         assertThat(changes(entry("bill_log", 2)).getValue("/total").get("new").decimalValue()).isEqualByComparingTo("101.75")
         assertThat(Instant.parse(changes(entry("bill_log", 3)).getValue("/paidAt").get("new").asString()))

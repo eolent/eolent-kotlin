@@ -199,7 +199,9 @@ public object LoadCommandLine {
         var i = 1
         while (i < args.size) {
             val name = args[i].takeIf { it.startsWith("--") }?.substring(2).orEmpty()
-            if (name in VALUED || ((name == "overwrite" || name == RETENTION) && name in own)) {
+            // These two take a value only for the commands that have them.
+            val takesValue = if (name == "overwrite" || name == RETENTION) name in own else name in VALUED
+            if (takesValue) {
                 val value = args.getOrNull(++i) ?: usage("--$name needs a value")
                 if (name == "overwrite") overwrite += value else values[name] = value
             } else {

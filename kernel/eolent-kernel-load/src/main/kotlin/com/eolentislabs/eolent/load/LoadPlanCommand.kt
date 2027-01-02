@@ -112,6 +112,7 @@ private class Waiting(
 )
 
 /** Reads and transforms the old data and says what a run would do with it. It writes nothing. */
+@Suppress("TooManyFunctions")
 internal class LoadLook(
     private val context: LoadContext,
     private val request: LoadPlanRequest,
@@ -144,12 +145,7 @@ internal class LoadLook(
             refusedRows[entity] = HashSet()
         }
         return request.source.open().use { snapshot ->
-            val tables =
-                (
-                    plan.entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } } +
-                        plan.history.map { it.mapping.from } + plan.files.map { it.mapping.from }
-                ).distinct()
-            val canWrite = snapshot.canWrite(tables)
+            val canWrite = snapshot.canWrite(plan.tables())
             resolveUsers(snapshot)
             numbers(snapshot)
             val entries = plan.entries.map { entry(snapshot, it) }

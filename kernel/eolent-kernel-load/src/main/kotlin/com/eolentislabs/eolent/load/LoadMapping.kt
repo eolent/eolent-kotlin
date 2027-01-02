@@ -26,6 +26,8 @@ public class LoadMapping private constructor(
     /** The SHA-256 of the text of the mapping. */
     internal val fingerprint: String,
 ) {
+    // One function for each part of the mapping.
+    @Suppress("TooManyFunctions")
     public companion object {
         private val mapper: JsonMapper =
             JsonMapper

@@ -11,6 +11,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.UUID
 
 // The old files (hub spec/load.md section 11.2): added to the loaded records through the files module, with its rules.
 
@@ -56,6 +57,16 @@ internal class PlanFiles(
                 part.name?.let(table::column)
                 if (problems.size != before) null else PlanFiles(part, entry, table.read(keyLength), table.columns)
             }
+
+        /** Refuses a run whose files could not be added, before anything is written. */
+        fun require(
+            adder: LoadFileAdder?,
+            parts: List<PlanFiles>,
+            mappingFolder: Path?,
+        ) {
+            val missing = missing(adder, parts, mappingFolder)
+            if (missing.isNotEmpty()) throw LoadRefusedException(missing)
+        }
 
         /** Why the files cannot be added by this load program. */
         fun missing(
@@ -151,86 +162,35 @@ internal class LoadAttach(
         return results
     }
 
-    // One return for each thing that can be said of a row.
-    @Suppress("ReturnCount")
+    /** A row that names a record and a file of it. */
+    private class Row(
+        val record: List<String>,
+        val path: String,
+        val name: String?,
+    )
+
     private fun add(
         part: PlanFiles,
         result: LoadFileResult,
         root: Path,
-        row: List<Any?>,
+        values: List<Any?>,
     ) {
-        val entity = part.entity
-
-        fun at(column: String): Any? = row[part.columns.getValue(column)]
-        val record: List<String>?
-        val path: String?
-        try {
-            record = LoadValues.key(part.mapping.record.map(::at))
-            path = LoadValues.key(listOf(at(part.mapping.path)))?.single()
-        } catch (rejection: LoadRowException) {
-            result.rejected++
-            run.rejected += LoadRejection(entity, null, rejection.field, rejection.code)
-            LOG.log(System.Logger.Level.WARNING) { "Load of the files of $entity: a row is rejected, ${rejection.code}" }
-            return
-        }
-        if (path == null) {
-            result.noFile++
-            return
-        }
-        if (record == null) {
-            result.notLoaded++
-            return
-        }
-        val recordId = LegacyIds.of(run.request.mapping.source, part.mapping.table, record).value
-        val key = LegacyIds.sha256(recordId)
-        val map = context.unitOfWork.run { context.store.map(entity, listOf(key)) }[key]
-        if (map == null) {
-            if (context.unitOfWork.run { context.store.tombstones(entity, listOf(key)) }.isEmpty()) {
-                result.notLoaded++
-            } else {
-                result.erased++
-            }
-            return
-        }
-        val state = run.records(part.entry, listOf(map.newId))[map.newId]
-        if (state == null || state.deleted) {
-            result.deleted++
-            return
-        }
+        val row = row(part, result, values) ?: return
+        val recordId = LegacyIds.of(run.request.mapping.source, part.mapping.table, row.record).value
+        val newId = target(part, result, recordId) ?: return
 
         fun refuse() {
             result.refused++
-            run.listed += LoadListed(entity, recordId, "refused-file")
+            run.listed += LoadListed(part.entity, recordId, "refused-file")
         }
-        val file = LoadFolder.resolve(root, path) ?: return refuse()
+        val file = LoadFolder.resolve(root, row.path) ?: return refuse()
         if (!Files.isRegularFile(file)) {
             result.missing++
-            run.listed += LoadListed(entity, recordId, "missing-file")
+            run.listed += LoadListed(part.entity, recordId, "missing-file")
             return
         }
         try {
-            // The same path with the same content on the same record, also one that a person removed since.
-            val known = LegacyIds.sha256("${map.newId}\n$path\n${checksum(file)}")
-            val carried = "file:$entity"
-            if (context.unitOfWork.run { context.store.map(carried, listOf(known)) }.isNotEmpty()) {
-                result.unchanged++
-                return
-            }
-            val name =
-                part.mapping.name
-                    ?.let(::at)
-                    .let { it as? String }
-                    ?.takeIf { it.isNotBlank() }
-                    ?: path.replace('\\', '/').substringAfterLast('/')
-            val legacyId = "${run.request.mapping.source}:${part.mapping.from}:$known"
-            // In a load scope, so the file has no audit entry and no event of its own.
-            LoadScope.run { _ ->
-                context.unitOfWork.run { outbox ->
-                    Files.newInputStream(file).use { checkNotNull(context.files).add(entity, map.newId, name, it, outbox) }
-                    context.store.insert(MapRow(carried, known, legacyId, null, map.newId, "", null, "file"))
-                }
-            }
-            result.added++
+            attach(part, result, newId, row, file)
         } catch (refused: EolentException) {
             if (refused.type.status >= SERVER_ERRORS) throw refused
             refuse()
@@ -240,6 +200,85 @@ internal class LoadAttach(
         ) {
             refuse()
         }
+    }
+
+    // Null when the row names no file to add, which is counted.
+    private fun row(
+        part: PlanFiles,
+        result: LoadFileResult,
+        values: List<Any?>,
+    ): Row? {
+        fun at(column: String): Any? = values[part.columns.getValue(column)]
+        val record: List<String>?
+        val path: String?
+        try {
+            record = LoadValues.key(part.mapping.record.map(::at))
+            path = LoadValues.key(listOf(at(part.mapping.path)))?.single()
+        } catch (rejection: LoadRowException) {
+            result.rejected++
+            run.rejected += LoadRejection(part.entity, null, rejection.field, rejection.code)
+            LOG.log(System.Logger.Level.WARNING) { "Load of the files of ${part.entity}: a row is rejected, ${rejection.code}" }
+            return null
+        }
+        if (path == null) {
+            result.noFile++
+            return null
+        }
+        if (record == null) {
+            result.notLoaded++
+            return null
+        }
+        return Row(record, path, part.mapping.name?.let(::at) as? String)
+    }
+
+    // The record that takes the file; null when it is not here, which is counted.
+    private fun target(
+        part: PlanFiles,
+        result: LoadFileResult,
+        recordId: String,
+    ): UUID? {
+        val key = LegacyIds.sha256(recordId)
+        val map = context.unitOfWork.run { context.store.map(part.entity, listOf(key)) }[key]
+        if (map == null) {
+            if (context.unitOfWork.run { context.store.tombstones(part.entity, listOf(key)) }.isEmpty()) {
+                result.notLoaded++
+            } else {
+                result.erased++
+            }
+            return null
+        }
+        val state = run.records(part.entry, listOf(map.newId))[map.newId]
+        if (state == null || state.deleted) {
+            result.deleted++
+            return null
+        }
+        return map.newId
+    }
+
+    private fun attach(
+        part: PlanFiles,
+        result: LoadFileResult,
+        newId: UUID,
+        row: Row,
+        file: Path,
+    ) {
+        // The same path with the same content on the same record, also one that a person removed since.
+        val known = LegacyIds.sha256("$newId\n${row.path}\n${checksum(file)}")
+        val carried = "file:${part.entity}"
+        if (context.unitOfWork.run { context.store.map(carried, listOf(known)) }.isNotEmpty()) {
+            result.unchanged++
+            return
+        }
+        val name = row.name?.takeIf { it.isNotBlank() } ?: row.path.replace('\\', '/').substringAfterLast('/')
+        val legacyId = "${run.request.mapping.source}:${part.mapping.from}:$known"
+        // In a load scope, so the file has no audit entry and no event of its own.
+        LoadScope.run { _ ->
+            context.unitOfWork.run { outbox ->
+                Files.newInputStream(file).use { checkNotNull(context.files).add(part.entity, newId, name, it, outbox) }
+                context.store.insert(MapRow(carried, known, legacyId, null, newId, "", null, "file"))
+            }
+        }
+        result.added++
     }
 
     // The one entry of the files that loads added and no entry has counted: they have no entry of their own.

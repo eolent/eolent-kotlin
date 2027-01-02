@@ -89,47 +89,55 @@ internal class PlanHistory(
             val keyLength = table.size
             (history.record + history.at + history.kindColumn + listOfNotNull(history.user)).forEach(table::column)
 
+            val changes = changes(history, entry, declared.sensitiveProperties, table, where, problems)
+            if (problems.size != before) return null
+            return PlanHistory(history, entry, table.read(keyLength), table.columns, changes)
+        }
+
+        private fun changes(
+            history: MappingHistory,
+            entry: PlanEntry,
+            sensitive: List<String>,
+            table: LoadOneTable,
+            where: String,
+            problems: MutableList<String>,
+        ): List<PlanChange> {
             val parameters =
                 entry.writer.request.primaryConstructor
                     ?.parameters
                     .orEmpty()
                     .associateBy { it.name }
-            val changes =
-                history.changes.mapNotNull { change ->
-                    val parameter = parameters[change.field]
-                    if (parameter == null) {
-                        problems += "$where: \"${change.field}\" is not a field of the create request"
-                        return@mapNotNull null
-                    }
-                    change.conditions.forEach { table.column(it.column) }
-                    val planned = entry.fields.firstOrNull { it.name == change.field }
-                    val rule = entry.mapping.fields[change.field]
-                    val type = parameter.type.classifier as? KClass<*>
-                    // A secret, a sensitive property, a reference and every id: that the field changed, never what it
-                    // held. A text, free JSON included, only when a person confirmed that it names nobody.
-                    val redacted =
-                        type == null ||
-                            AuditRedaction.isSecret(change.field, declared.sensitiveProperties) ||
-                            rule?.ref != null || rule?.user != null ||
-                            type == UUID::class || type == ByteArray::class || !LoadValues.isSupported(type) ||
-                            ((type == String::class || type == JsonField::class) && !change.confirmed)
-                    if (redacted) return@mapNotNull PlanChange(change, null)
-                    listOfNotNull(change.old, change.new).forEach(table::column)
-                    PlanChange(
-                        change,
-                        PlanField(
-                            change.field,
-                            checkNotNull(type),
-                            rule ?: MappingRule.NONE,
-                            emptyList(),
-                            planned?.transform,
-                            null,
-                            planned?.scale,
-                        ),
-                    )
+            return history.changes.mapNotNull { change ->
+                val parameter = parameters[change.field]
+                if (parameter == null) {
+                    problems += "$where: \"${change.field}\" is not a field of the create request"
+                    return@mapNotNull null
                 }
-            if (problems.size != before) return null
-            return PlanHistory(history, entry, table.read(keyLength), table.columns, changes)
+                change.conditions.forEach { table.column(it.column) }
+                val type = parameter.type.classifier as? KClass<*>
+                if (type == null || redacted(change, entry.mapping.fields[change.field], type, sensitive)) {
+                    return@mapNotNull PlanChange(change, null)
+                }
+                listOfNotNull(change.old, change.new).forEach(table::column)
+                val planned = entry.fields.firstOrNull { it.name == change.field }
+                val rule = entry.mapping.fields[change.field] ?: MappingRule.NONE
+                PlanChange(change, PlanField(change.field, type, rule, emptyList(), planned?.transform, null, planned?.scale))
+            }
+        }
+
+        // A secret, a sensitive property, a reference and every id: that the field changed, never what it held. A text,
+        // free JSON included, only when a person confirmed that it names nobody.
+        private fun redacted(
+            change: MappingChange,
+            rule: MappingRule?,
+            type: KClass<*>,
+            sensitive: List<String>,
+        ): Boolean {
+            val reference = rule?.ref != null || rule?.user != null
+            val id = type == UUID::class || type == ByteArray::class
+            val text = type == String::class || type == JsonField::class
+            return AuditRedaction.isSecret(change.field, sensitive) || reference || id ||
+                !LoadValues.isSupported(type) || (text && !change.confirmed)
         }
     }
 }
@@ -151,6 +159,8 @@ private val DIGITS = Regex("[0-9]+")
 
 private val KINDS = mapOf("create" to AuditKind.CREATE, "update" to AuditKind.UPDATE, "delete" to AuditKind.DELETE)
 
+// One throw for each thing a change cannot be read without.
+@Suppress("ThrowsCount")
 internal fun prepareChange(
     plan: LoadPlan,
     source: String,
@@ -192,6 +202,7 @@ internal fun prepareChange(
 }
 
 // A value that is there and cannot be read is not a missing one.
+@Suppress("ThrowsCount")
 private fun kindOf(
     mapping: MappingHistory,
     value: Any?,
@@ -216,12 +227,9 @@ private fun carried(
     val newColumn = change.mapping.new.takeUnless { kind == AuditKind.DELETE }
     if (oldColumn == null && newColumn == null) return null
     val field = change.field ?: return AuditChange.secret(path)
-    val before = oldColumn?.let { LoadValues.carry(plan, field, at(it)) }
-    val after = newColumn?.let { LoadValues.carry(plan, field, at(it)) }
     // A value that is not of the field's type says nothing that can be trusted not to be free text.
-    if ((oldColumn != null && before == null) || (newColumn != null && after == null)) return AuditChange.secret(path)
-    val old = before?.node
-    val new = after?.node
+    val old = oldColumn?.let { (LoadValues.carry(plan, field, at(it)) ?: return AuditChange.secret(path)).node }
+    val new = newColumn?.let { (LoadValues.carry(plan, field, at(it)) ?: return AuditChange.secret(path)).node }
     return when {
         new != null && kind == AuditKind.CREATE -> AuditChange.created(path, new)
         new != null -> AuditChange.changed(path, old, new)
@@ -307,32 +315,26 @@ internal class LoadCarry(
         val erased = context.unitOfWork.run { context.store.tombstones(entity, recordKeys) }
         val records = run.records(history.entry, loaded.values.map { it.newId })
 
-        val ready = mutableListOf<Triple<PreparedChange, UUID, UUID>>()
+        val ready = mutableListOf<Ready>()
         for (change in changes) {
             val key = change.recordLegacyId?.let(LegacyIds::sha256)
             val row = key?.let(loaded::get)
             val record = row?.let { records[it.newId] }
-            val legacyId = checkNotNull(change.legacyId)
             when {
                 change.legacyKey in there -> result.unchanged++
                 key in erased -> result.erased++
                 row == null -> result.notLoaded++
                 record == null || record.deleted -> result.deleted++
-                change.occurredAt < oldest -> {
-                    result.expired++
-                    run.listed += LoadListed(entity, legacyId, "expired-history")
-                }
-                else -> {
-                    if (change.inexactTime) run.listed += LoadListed(entity, legacyId, "inexact-time")
-                    ready += Triple(change, row.newId, run.request.key.idOf(run.request.tenantId, carried, legacyId))
-                }
+                else -> kept(history, result, change, row.newId, oldest)?.let(ready::add)
             }
         }
         if (ready.isEmpty()) return
 
         val writer = history.entry.writer
         context.unitOfWork.run { outbox ->
-            for ((change, recordId, id) in ready) {
+            for (one in ready) {
+                val change = one.change
+                val id = one.id
                 val legacyKey = checkNotNull(change.legacyKey)
                 val legacyId = checkNotNull(change.legacyId)
                 context.store.insert(MapRow(carried, legacyKey, legacyId, null, id, "", null, "history"), counted = true)
@@ -340,11 +342,36 @@ internal class LoadCarry(
                     outbox,
                     writer.module,
                     writer.entity,
-                    recordId.toString(),
+                    one.recordId.toString(),
                     CarriedAuditEntry(id, change.occurredAt, change.kind, run.request.mapping.source, change.user, change.changes),
                 )
             }
         }
         result.written += ready.size
     }
+
+    // A change to publish, unless it is older than the retention period.
+    private fun kept(
+        history: PlanHistory,
+        result: LoadHistoryResult,
+        change: PreparedChange,
+        recordId: UUID,
+        oldest: Instant,
+    ): Ready? {
+        val entity = history.entity
+        val legacyId = checkNotNull(change.legacyId)
+        if (change.occurredAt < oldest) {
+            result.expired++
+            run.listed += LoadListed(entity, legacyId, "expired-history")
+            return null
+        }
+        if (change.inexactTime) run.listed += LoadListed(entity, legacyId, "inexact-time")
+        return Ready(change, recordId, run.request.key.idOf(run.request.tenantId, "history:$entity", legacyId))
+    }
+
+    private class Ready(
+        val change: PreparedChange,
+        val recordId: UUID,
+        val id: UUID,
+    )
 }

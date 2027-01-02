@@ -26,18 +26,8 @@ internal object LoadSaid {
                 lines += content
             }
         }
-        section(
-            "Files",
-            plan.files.map { "  ${it.entity} from ${it.from}: ${it.read} files, ${it.missing} missing, ${it.outside} outside the folder" },
-        )
-        section(
-            "History that would be carried",
-            plan.history.map {
-                "  ${it.entity} from ${it.from}: ${it.read} rows, ${it.rejected} would be rejected, ${it.expired} too old; " +
-                    "with values: ${it.values.joinToString().ifEmpty { "none" }}; " +
-                    "only that they changed: ${it.redacted.joinToString().ifEmpty { "none" }}"
-            },
-        )
+        section("Files", plan.files.map(::files))
+        section("History that would be carried", plan.history.map(::history))
         section(
             "Would be rejected",
             grouped(plan.rejected.map { "${it.entity} ${it.field.orEmpty()} ${it.code}" to (it.legacyId ?: "a row without a key") }),
@@ -81,6 +71,14 @@ internal object LoadSaid {
             "writer declares show only in a run: rehearse into a database that is thrown away."
         return lines.joinToString("\n")
     }
+
+    private fun files(part: LoadPlanFiles): String =
+        "  ${part.entity} from ${part.from}: ${part.read} files, ${part.missing} missing, ${part.outside} outside the folder"
+
+    private fun history(part: LoadPlanHistory): String =
+        "  ${part.entity} from ${part.from}: ${part.read} rows, ${part.rejected} would be rejected, ${part.expired} too old; " +
+            "with values: ${part.values.joinToString().ifEmpty { "none" }}; " +
+            "only that they changed: ${part.redacted.joinToString().ifEmpty { "none" }}"
 
     private fun grouped(rows: List<Pair<String, String>>): List<String> =
         rows.groupBy({ it.first }, { it.second }).map { (what, found) ->
