@@ -185,7 +185,11 @@ class LinesAddTest {
         assertEquals(0, code, report.toString())
         val writers =
             Files.walk(app.resolve("loader")).use { paths ->
-                paths.filter { it.fileName.toString() == "LoadWriters.kt" }.toList().single().readText()
+                paths
+                    .filter { it.fileName.toString() == "LoadWriters.kt" }
+                    .toList()
+                    .single()
+                    .readText()
             }
         assertTrue(writers.contains("LoadWriter<com.example.tickets.sales.application.OrderLineLoad>"), writers)
         assertTrue(writers.contains("create = { request, _ -> useCase.create(request) }"), writers)
