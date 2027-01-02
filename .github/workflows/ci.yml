@@ -631,6 +631,51 @@ jobs:
         if: failure()
         run: cat "$RUNNER_TEMP/deployment-kit.log" || true
 
+  # The screens of a generated application driven in a browser (tools/cli/check-generated-screens.sh): long text, groups,
+  # a lookup, a reference, a child section, soft delete, a department-owned entity and an import, as an administrator and
+  # as a person who may only read. No identity provider to run: a stand-in signs the tokens.
+  generated-screens:
+    name: generated screens in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: eolent-react at react-ref.txt
+        run: |
+          ref=$(tr -d '[:space:]' < react-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "react-ref.txt must hold the 40 character commit of eolent/eolent-react."; exit 1; }
+          git init -q react
+          git -C react fetch -q --depth 1 https://github.com/eolent/eolent-react.git "$ref"
+          git -C react checkout -q FETCH_HEAD
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: react/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: react/pnpm-lock.yaml
+      - name: Pack the kit
+        working-directory: react
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check:packages
+      - run: ./gradlew publishAllPublicationsToStagingRepository
+      - run: tools/cli/check-generated-screens.sh build/staging-deploy react/artifacts
+        env:
+          EOLENT_BROWSER_RESULTS: ${{ runner.temp }}/screens-results
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: generated-screens-results
+          path: ${{ runner.temp }}/screens-results
+          if-no-files-found: ignore
+
   deployment-kit:
     name: deployment kit (${{ matrix.database }}, ${{ matrix.tenancy }})
     # The deployment kit of a generated application (deploy/, Dockerfile): the image builds with this commit's Eolent
