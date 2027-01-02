@@ -5,9 +5,10 @@ import java.security.MessageDigest
 /**
  * What the list of an entity filters and sorts by, and the parts of its code that depend on it. A list sorts by
  * `createdAt` (newest first), by the field that names a row when every row has one, by the order of a lookup and by the
- * fields asked for with `sortable` (one that may be empty has its empty values last). It filters by `id`, by each reference and owner, by the fields of fixed values and by
- * the fields asked for with `filterable`. A sort has an index (tenant, field, id), so a page is read from it; a filter has
- * one only for a reference and for a field asked for: a field of few values gains little, and every index costs each write.
+ * fields asked for with `sortable` (one that may be empty has its empty values last). It filters by `id`, by each
+ * reference and owner, by the fields of fixed values and by the fields asked for with `filterable`. A sort has an index
+ * (tenant, field, id), so a page is read from it; a filter has one only for a reference and for a field asked for: a
+ * field of few values gains little, and every index costs each write.
  */
 internal class ListSpec(
     private val fields: List<EntityField>,

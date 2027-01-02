@@ -10,9 +10,7 @@ internal class ImportListStore(
     private val name = entity.name
 
     // The sorts that some records have no value of: an empty column, or a part that may be missing.
-    private val optionalSorts: List<GenListed> = entity.sorts.filter { mayBeEmpty(it.property) }
-
-    private fun mayBeEmpty(property: GenProperty): Boolean = property.nullable || property.part.optional
+    private val optionalSorts: List<GenListed> = entity.sorts.filter { it.property.nullable }
 
     /** The conditions of the filters besides the identifiers and the search. */
     fun conditions(): String = entity.filters.joinToString("", transform = ::condition)
@@ -147,7 +145,7 @@ internal class ImportListStore(
         val values =
             entity.sorts.joinToString("\n") {
                 val row = "(row[${items.indexOf(it.property.part.alias)}] as ${it.property.part.table.rowClass})"
-                if (mayBeEmpty(it.property)) {
+                if (it.property.nullable) {
                     val part = if (it.property.part.optional) "${row.dropLast(1)}?)?" else row
                     return@joinToString "                ${literal(it.wire)} -> " +
                         "$part.${backtick(it.property.column.member)}?.let { value -> \"=\$value\" }.orEmpty()"
