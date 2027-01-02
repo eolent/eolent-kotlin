@@ -66,6 +66,12 @@ open class InvoicesCompared {
     open fun invoices(): LoadCheck = LoadCheck("Invoices", compares = listOf("Sales.Invoice")) { emptyList() }
 }
 
+@Configuration(proxyBeanMethods = false)
+open class MisnamedCompared {
+    @Bean
+    open fun misnamed(): LoadCheck = LoadCheck("Invoices", compares = listOf("Sales.Invoices")) { emptyList() }
+}
+
 // No check names the invoices, and their total is one column as it is.
 private val UNCHECKED =
     WRONG.substringBefore(
@@ -533,6 +539,18 @@ class LoadCheckContractTest : LoadHarness() {
 
         assertThat(report.notCompared).isEmpty()
         assertThat(report.sums.map { it.check }).containsExactly("Customers")
+    }
+
+    @Test
+    fun `a check in code that says it compares an entity that no module declares is refused`() {
+        val host = host(extra = listOf(MisnamedCompared::class.java))
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host, mapping = UNCHECKED)
+
+        assertThatThrownBy { check(host, UNCHECKED) }
+            .isInstanceOf(LoadRefusedException::class.java)
+            .hasMessageContaining("Sales.Invoices, which no installed module declares")
     }
 
     @Test

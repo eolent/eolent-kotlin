@@ -152,6 +152,10 @@ internal class LinesAdd(
                     "${field.name} is a long text: a list never carries one, and lines are listed; give it a length"
                 }
 
+                field.type == FieldType.JSON -> {
+                    "${field.name} is a JSON field: a list never carries one, and lines are listed"
+                }
+
                 field.group != null -> {
                     "${field.name} has group=, which names a section of a record's screens; lines have none"
                 }
@@ -439,7 +443,6 @@ internal class LinesAdd(
         return setOfNotNull(
             "Total".takeIf { shape.total != null },
             "References".takeIf { shape.references.isNotEmpty() },
-            "Json".takeIf { shape.fields.any { it.type == FieldType.JSON } },
             "Soft".takeIf { soft(shape) },
             "Delete".takeIf { deletes(shape) },
             "PlainParent".takeIf { !answersOwnClass(shape) },
