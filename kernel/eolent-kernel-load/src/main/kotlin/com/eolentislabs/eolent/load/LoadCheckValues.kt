@@ -194,7 +194,8 @@ internal class LoadValueCheck(
     ) {
         val stored = part.part.read(found.map { it.second })
         for ((row, id) in found) {
-            val old = listed(row.values[part.part.field])
+            // Nothing in the old row: what the module keeps there is its own, as for a field.
+            val old = listed(row.values[part.part.field] ?: continue)
             val now = stored[id].orEmpty()
             part.oldItems += old.size
             part.newItems += now.size
