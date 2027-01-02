@@ -55,6 +55,8 @@ internal data class EntityField(
     val precision: Int = DEFAULT_PRECISION,
     val scale: Int = DEFAULT_SCALE,
     val reference: String? = null,
+    /** The add-on's record the field names (`ref=Parties.Company`); [reference] is null then. */
+    val addOn: String? = null,
     val values: List<String> = emptyList(),
     val default: String? = null,
     /**
@@ -210,8 +212,12 @@ internal data class EntityField(
                     val target = option.substringAfter('=')
                     if (field.type == FieldType.GUID && target.matches(PASCAL)) {
                         field.copy(reference = target) to null
+                    } else if (field.type == FieldType.GUID && target in AddOnReference.KNOWN) {
+                        field.copy(addOn = target) to null
                     } else {
-                        null to "ref=Entity is for a guid field and names an entity of the module; \"$name\" has \"$option\""
+                        null to
+                            "ref=Entity is for a guid field and names an entity of the module, or an add-on's record " +
+                            "(${AddOnReference.KNOWN.keys.joinToString()}); \"$name\" has \"$option\""
                     }
                 }
             }

@@ -70,6 +70,10 @@ internal object EntityKeys {
             return "${it.name} is ref=${it.reference} and server: a reference is checked where a client writes it, and a " +
                 "server field is never written by a client; leave out ref= (a plain guid the module fills) or server"
         }
+        fields.firstOrNull { it.server && it.addOn != null }?.let {
+            return "${it.name} is ref=${it.addOn} and server: a client chooses the add-on's record, and a server field is " +
+                "never written by a client; leave out ref= (a plain guid the module fills) or server"
+        }
         // The column of --owned is not counted: the web definition has no field for it.
         if (fields.filter { !it.owner }.all { it.server }) {
             return "every field is server, so no create or change could set anything: give at least one field a client writes"

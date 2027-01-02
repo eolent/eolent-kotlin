@@ -28,7 +28,7 @@ private fun putFields(
         putNumberFormat(node, field, key)
         if (field.long) node.put("long", true)
         if (field.numbered) node.put("readOnly", true)
-        field.reference?.let { node.put("reference", it) }
+        (field.reference ?: field.addOn?.let { AddOnReference.KNOWN.getValue(it).entity })?.let { node.put("reference", it) }
         if (field.values.isNotEmpty()) {
             val values = node.putArray("values")
             field.values.forEach { values.add(it) }
@@ -149,6 +149,9 @@ internal object EntityDefinitions {
             .put("delete", operations.delete)
             .put("deletePermission", operations.deletePermission)
         putSoftDelete(definition, operations)
+        for (field in written) {
+            field.addOn?.let { AddOnReference.KNOWN.getValue(it).describe(references.putObject(field.name)) }
+        }
         definition.set("references", references)
         // The list takes `q`: its screen has a search box, and a picker reads the pages of a search.
         definition.put("search", true)
@@ -402,6 +405,18 @@ internal class WebTool(
         return "the definition of $entity has a field of the type json, which @eolent/web $version does not know: it writes no " +
             "screens of $entity (and leaves its section off other records) until the application is on $FIRST_JSON_WEB or later"
     }
+
+    /** Why screens cannot show the records of add-ons that [fields] name, or null when they can. */
+    fun addOnProblem(
+        fields: List<EntityField>,
+        version: String? = CliApp.buildVersions["eolentWeb"],
+    ): String? =
+        if (fields.none { it.addOn != null } || canUse(AddOnReference.FIRST_WEB, version)) {
+            null
+        } else {
+            "--ui cannot show an add-on's record by its name with @eolent/web $version: that needs " +
+                "${AddOnReference.FIRST_WEB} or later. Leave out --ui, or set EOLENT_WEB_PACKAGE to a package that has it"
+        }
 
     /** Whether the @eolent/web this release runs has `soft-delete`, which brings written screens to the soft delete. */
     fun canConvertScreens(version: String? = CliApp.buildVersions["eolentWeb"]): Boolean = canUse(FIRST_SOFT_DELETE_SCREENS_WEB, version)

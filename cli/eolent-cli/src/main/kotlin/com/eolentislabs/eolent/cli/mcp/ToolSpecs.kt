@@ -135,7 +135,9 @@ internal object ToolSpecs {
                                 optional(
                                     "For a guid field: the entity of the same module whose id it holds (for " +
                                         "example Project); that entity must " +
-                                        "exist first. Not for the first entity of add_module.",
+                                        "exist first. Or an add-on's record, Parties.Company or " +
+                                        "Invoicing.Product, with the add-on installed: a plain " +
+                                        "guid that the screens show by name. Not for the first entity of add_module.",
                                     "string",
                                 ),
                             "values" to

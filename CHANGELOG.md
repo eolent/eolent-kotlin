@@ -5,6 +5,12 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added (an add-on's record is shown by its name):** `ref=Parties.Company` and `ref=Invoicing.Product` are targets of a
+guid field, also of lines. The backend keeps a plain guid, unchecked, as before; the entity's definition names the
+target, and the screens show the name and pick it. The screens need `@eolent/web` of the same release and the add-on in
+the application. **Upgrade:** a field added before this stays as it is; to have its name shown, add the target to the
+`references` of the entity's definition and write the screens again.
+
 **Added (screens over an existing database have readable labels):** the report of `db import` has a new part, `labels`:
 what the screens call each entity, its records together and each field, proposed from what Django calls a model (read from its English `Can add …` permission names only), short
 column comments and the words of the names, and corrected there by a person. A names file may give them (`label`,

@@ -851,7 +851,11 @@ internal class EntityAdd(
             return null to
                 "the web screens have no write-only input yet, so --ui cannot write the screens of an entity with a secret field; leave out --ui"
         }
+        AddOnReference
+            .problem(module.app.root, { Manifests.hasEntity(manifest, it) }, entity, fields, args.flag("ui"))
+            ?.let { return null to it }
         uiProblem(module.app)?.let { return null to it }
+        if (args.flag("ui")) tool!!.addOnProblem(fields)?.let { return null to it }
         if (args.flag("ui")) tool!!.fieldsProblem(fields)?.let { return null to it }
         return EntityDefinitions.of(module, manifest, entity, plural, code, fields, operations, args.flag("ui"), guessed).also {
             it.first?.let(::extras)

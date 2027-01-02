@@ -337,7 +337,8 @@ class CliApp internal constructor(
                          the record page. A row is named by the first required string field a client
                          writes, else by the first optional one (a field of values only when there is no other), else
                          by the --key when it is a number, else by a short id (the last 8 hex digits of its id); ref= names an entity of the same module (a list filter, required
-                         only with :required, no foreign key); values= are the PascalCase
+                         only with :required, no foreign key), or an add-on's record, ref=Parties.Company or
+                         ref=Invoicing.Product: a plain guid, unchecked, which the screens show by name; values= are the PascalCase
                          codes a string field takes (checked by the server, labels in the module's i18n/en.json and
                          cs.json) and default= the one a create without the field starts at. Every entity's definition goes to modules/<module>/entities/<Entity>.json; with --ui
                          its screens (list, create form, detail, texts, tests) go into the web project too.
