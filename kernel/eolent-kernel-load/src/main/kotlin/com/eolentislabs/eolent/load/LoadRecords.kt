@@ -60,9 +60,6 @@ internal class LoadRecords(
     /** Whether the data model has the entity [type] with a UUID as its id. */
     fun hasUuidKey(type: KClass<*>): Boolean = persister(type)?.identifierType?.returnedClass == UUID::class.java
 
-    /** Whether [type] holds the lines of a record (hub `spec/lines.md`). */
-    fun isLine(type: KClass<*>): Boolean = RecordLine::class.java.isAssignableFrom(type.java)
-
     /** The decimal places of the column of [property], when the entity fixes them. */
     fun scale(
         type: KClass<*>,
@@ -331,3 +328,6 @@ internal class LoadRecords(
         val installed: MutableSet<Any> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
     }
 }
+
+/** Whether [type] holds the lines of a record (hub `spec/lines.md`). */
+internal fun isLine(type: KClass<*>): Boolean = RecordLine::class.java.isAssignableFrom(type.java)

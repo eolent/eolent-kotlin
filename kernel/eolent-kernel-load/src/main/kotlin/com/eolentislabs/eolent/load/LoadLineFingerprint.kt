@@ -33,8 +33,7 @@ internal object LoadLineFingerprint {
         val text = StringBuilder()
         val attributes = persister.attributeMappings
         val values = persister.getValues(row)
-        (0 until attributes.size())
-            .map { attributes.get(it) to values[it] }
+        List(attributes.size()) { attributes.get(it) to values[it] }
             .filter { it.first.attributeName != TENANT }
             .sortedBy { it.first.attributeName }
             .forEach { (attribute, value) -> add(text, attribute, value, attribute.attributeName, identifierOf) }

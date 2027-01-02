@@ -895,7 +895,7 @@ internal class LoadRun(
             val saved =
                 scope.saved?.takeIf {
                     entry.writer.recordType.java
-                        .isAssignableFrom(it.type) && !context.records.isLine(entry.writer.recordType)
+                        .isAssignableFrom(it.type) && !isLine(entry.writer.recordType)
                 }
             val state =
                 saved?.let { RecordState(it.version, deleted = false, unowned = it.unowned) }
@@ -966,7 +966,7 @@ internal class LoadRun(
         return scope.item(id, exists = true, further = further) {
             scope.audited = audited
             // A line has no version that its save would check: what is stored is compared before and read after.
-            val line = context.records.isLine(entry.writer.recordType)
+            val line = isLine(entry.writer.recordType)
             if (line && records(entry, listOf(id))[id]?.version != expected) throw LoadChangedSince()
             val target = record(entry, id, legacyId, row.erased)
             entry.writer.updateFrom(body, target)
