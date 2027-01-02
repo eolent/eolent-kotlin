@@ -105,6 +105,42 @@
       ]
     }
   ],
+  "labels": {
+    "language": "other",
+    "entities": {
+      "Check": {
+        "one": "Check",
+        "many": "Check"
+      },
+      "Marked": {
+        "one": "Marked",
+        "many": "Marked"
+      },
+      "Member": {
+        "one": "Member",
+        "many": "Member"
+      },
+      "ÄPfel": {
+        "one": "Ä pfel",
+        "many": "Ä pfel"
+      }
+    },
+    "fields": {
+      "tbl_check.kind": "Kind",
+      "tbl_check.x": "X",
+      "tbl_members.member_apple": "Apple",
+      "tbl_members.member_code": "Code",
+      "tbl_members.member_sku": "SKU",
+      "tbl_Äpfel.Größe": "Gr öß e",
+      "tbl_Äpfel.amount": "Amount",
+      "tbl_Äpfel.c": "C",
+      "tbl_Äpfel.createdat": "Createdat",
+      "tbl_Äpfel.ie_qty_nr": "Ie qty nr",
+      "tbl_Äpfel.serial_no": "Serial no",
+      "tbl_Äpfel.total": "Total",
+      "tbl_Äpfel.updated_at": "Source updated at"
+    }
+  },
   "tables": [
     {
       "table": "a_cycle",

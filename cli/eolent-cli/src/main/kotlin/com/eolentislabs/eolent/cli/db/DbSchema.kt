@@ -63,6 +63,9 @@ internal class DbTable(
     var bytes = 0L
     var comment: String? = null
 
+    /** What the other application calls one row, where it says so in the database (Django's permission names). */
+    var verboseName: String? = null
+
     /** PostgreSQL only: row-level security applies to the user that reads, so it may see only some of the rows. */
     var rowSecurity = false
 

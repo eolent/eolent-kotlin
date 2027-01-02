@@ -194,6 +194,7 @@ internal object ReportJson {
                 },
             )
             put("entities", report.entities.map(::tree))
+            report.labels?.let { put("labels", tree(it)) }
             put("tables", report.tables.map(::tree))
             put(
                 "space",
@@ -216,6 +217,30 @@ internal object ReportJson {
             put("grants", report.grants)
             put("risks", report.risks)
             put("problems", report.problems)
+        }
+
+    private fun tree(labels: ReportLabels) =
+        fields {
+            put("language", labels.language)
+            put("entities", trees(labels.entities))
+            put("fields", labels.fields.toMap())
+            labels.given?.let { given ->
+                put(
+                    "given",
+                    fields {
+                        put("entities", trees(given.entities))
+                        put("fields", given.fields.toMap())
+                    },
+                )
+            }
+        }
+
+    private fun trees(entities: Map<String, ReportEntityLabel>) =
+        entities.mapValues { (_, said) ->
+            fields {
+                put("one", said.one)
+                put("many", said.many)
+            }
         }
 
     private fun tree(entity: ReportEntity) =
@@ -479,7 +504,31 @@ internal object ReportJson {
             grants = root.texts("grants"),
             risks = root.texts("risks"),
             problems = root.texts("problems"),
+            labels = root.objectOrNull("labels")?.let(::labels),
         )
+
+    private fun labels(node: Node): ReportLabels {
+        val labels = ReportLabels(node.text("language", ImportLabels.ENGLISH))
+        readLabels(node, labels.entities, labels.fields)
+        labels.given =
+            node.objectOrNull("given")?.let { json ->
+                ReportGiven().also { readLabels(json, it.entities, it.fields) }
+            }
+        return labels
+    }
+
+    private fun readLabels(
+        node: Node,
+        entities: MutableMap<String, ReportEntityLabel>,
+        fields: MutableMap<String, String>,
+    ) {
+        node
+            .members("entities") { Node(it, "an entity of \"labels\"") }
+            .forEach { (name, said) -> entities[name] = ReportEntityLabel(said.text("one"), said.text("many")) }
+        node
+            .members("fields") { if (it.isString) it.asString() else throw WrongShape("a label is not a text") }
+            .forEach { (name, said) -> fields[name] = said }
+    }
 
     private fun entity(node: Node) =
         ReportEntity(
@@ -583,6 +632,8 @@ internal object ReportJson {
                 TableDescription(
                     entity = table.textOrNull("entity"),
                     plural = table.textOrNull("plural"),
+                    label = table.textOrNull("label"),
+                    pluralLabel = table.textOrNull("pluralLabel"),
                     partOf = table.objectOrNull("partOf")?.let { PartDescription(it.textOrNull("chosenBy"), it.textOrNull("value")) },
                     columns =
                         table.members("columns") { inner ->
@@ -593,6 +644,7 @@ internal object ReportJson {
                                     if (!name.isString) throw WrongShape("a name of a code is not a text")
                                     name.asString()
                                 },
+                                column.textOrNull("label"),
                             )
                         },
                 )

@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
 
 /** The manifest, the screen definitions and the guide of an imported module. */
+@Suppress("TooManyFunctions") // One writer of what a module declares.
 internal class ImportDescriptions(
     private val module: GenModule,
     private val names: ModuleNames,
@@ -140,6 +141,9 @@ internal class ImportDescriptions(
             .put("module", names.pascal)
             .put("entity", entity.name)
             .put("plural", entity.plural)
+        putLabels(node, entity)
+        // After the labels, in the order of the keys that eolent-dotnet writes.
+        node
             .put("apiPath", ApiNames.apiPath(entity.plural))
             .put("idParam", ApiNames.variable(entity.name) + "Id")
             .put("operationPrefix", EntityNames.camel(names.kebab) + entity.plural)
@@ -154,8 +158,10 @@ internal class ImportDescriptions(
                 fields
                     .addObject()
                     .put("name", property.name)
-                    .put("type", type(property))
-                    .put("required", required(entity, property))
+            fieldLabel(property)?.let { field.put("label", it) }
+            field
+                .put("type", type(property))
+                .put("required", required(entity, property))
             val length = source.length
             if (length != null && source.use != "reference" && source.codes == null) field.put("length", length)
             putNumberFormat(field, property)
@@ -184,6 +190,23 @@ internal class ImportDescriptions(
         node.put("search", true)
         return EntityDefinitions.text(node)
     }
+
+    // What the screens call the entity, as the report says.
+    private fun putLabels(
+        node: ObjectNode,
+        entity: GenEntity,
+    ) {
+        val labels = module.report.labels ?: return
+        val said = labels.entities[entity.name]
+        node
+            .put("label", said?.one ?: ImportLabels.words(entity.name) ?: entity.name)
+            .put("pluralLabel", said?.many ?: ImportLabels.words(entity.plural) ?: entity.plural)
+    }
+
+    private fun fieldLabel(property: GenProperty): String? =
+        module.report.labels
+            ?.fields
+            ?.get(ImportLabels.key(property.part.table.source.table, property.column.source.column))
 
     // The referred entities whose records include these under the same id: the same first table, and no table that these may
     // lack. A sales order is the sale it is, so the lines of the sale are its lines.
@@ -250,11 +273,16 @@ internal class ImportDescriptions(
         var plural = Naming.plural(reference.entity)
         var path: String? = null
         var display: String? = null
+        var label: String? = null
         val other = reference.module
         if (other == null) {
             val entity = module.entities.first { it.name == reference.entity }
             plural = entity.plural
             display = entity.display?.name ?: "id"
+            label =
+                module.report.labels?.let {
+                    it.entities[entity.name]?.one ?: ImportLabels.words(entity.name) ?: entity.name
+                }
         } else {
             val file =
                 others
@@ -265,11 +293,13 @@ internal class ImportDescriptions(
             described?.get("plural")?.asString()?.let { plural = it }
             path = described?.get("apiPath")?.asString()
             display = described?.let(::displayOf)
+            label = described?.get("label")?.asString()
         }
         val node = mapper.createObjectNode()
         other?.let { node.put("module", it) }
+        node.put("entity", reference.entity)
+        label?.let { node.put("label", it) }
         return node
-            .put("entity", reference.entity)
             .put("apiPath", path ?: ApiNames.apiPath(plural))
             .put("idParam", ApiNames.variable(reference.entity) + "Id")
             .put("display", display ?: "name")

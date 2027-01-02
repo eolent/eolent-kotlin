@@ -25,12 +25,14 @@ Every entity is read-only until writing is switched on for it (`writing.enabled`
 
 ## Names on the screens
 
-The screens use these names as they are. An entity is named after its table and its plural is made the English way, so read them over and correct `entities[].name` and `plural` before `--generate`. A field is labelled with its property name (the column Field under Tables): change `property` where it does not read well. Where a record is named by a short code of its identifier, set `entities[].displayField` to a text of it, or answer `key.shown` with yes where people use its number.
+The screens call the entities and fields what `labels` in the report says, and the report proposes it: what Django calls a model, a short comment on a column, else the words of the name. Read them over and correct them there, in one place, before `--generate`: `labels.entities.<Entity>.one` and `many`, and `labels.fields.<table>.<column>`. A label is any text in your language, such as `Itens de venda`; it changes no name of the API. **Nothing is translated.** `labels.language` is `en` or `other`: with `other` no plural is made, and `many` is the same as `one` until you write it. Where a record is named by a short code of its identifier, set `entities[].displayField` to a text of it, or answer `key.shown` with yes where people use its number.
 
-| One | Many | A record is named by |
-|---|---|---|
-| Category | Categories | name |
-| Product | Products | name |
+Language of the names: `en`.
+
+| Entity | One | Many | A record is named by |
+|---|---|---|---|
+| Category (Categories) | Category | Categories | name |
+| Product (Products) | Product | Products | name |
 
 ## Lists
 

@@ -1208,6 +1208,25 @@ internal object ImportPlanner {
         if (entity.displayField in gone) entity.displayField = display
     }
 
+    private fun label(
+        report: ImportReport,
+        input: PlanInput,
+    ) {
+        report.labels =
+            input.previous?.let { ImportLabels.merge(it, report, input.schema, input.description) }
+                ?: ImportLabels.propose(report, input.schema, input.description)
+    }
+
+    private fun labelProblems(report: ImportReport): List<String> {
+        val labels = report.labels ?: return emptyList()
+        val said =
+            labels.entities.flatMap { (name, label) -> listOf(name to label.one, name to label.many) } +
+                labels.fields.map { (name, label) -> name to label }
+        return said
+            .filterNot { ImportLabels.isLabel(it.second) }
+            .map { "labels, ${it.first}: a label is one line of at most 60 characters, without quotes, backslashes, braces, $ or < >" }
+    }
+
     /** What follows from the answers: entities that lost a table, what stands against writing, the space, the grants and the risks. */
     private fun finish(
         report: ImportReport,
@@ -1249,8 +1268,15 @@ internal object ImportPlanner {
 
         val unheld = DeclaredReferences.settle(report, input)
         ImportShownKeys.settle(report)
+        // After the declared references: a column that holds one after a yes is labelled as a reference.
+        label(report, input)
 
         problems += entityProblems(report)
+        problems += labelProblems(report)
+        problems +=
+            ImportLabels.unfit(report, input.description).map {
+                "labels, names file, $it: a label is one line of at most 60 characters, without quotes, backslashes, braces, $ or < >"
+            }
         problems += listedWithoutEntity(report, unheld)
         problems += unsortable(report)
         problems += keyCycles(report, auto, schema)

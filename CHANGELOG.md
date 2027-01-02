@@ -5,6 +5,14 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Added (screens over an existing database have readable labels):** the report of `db import` has a new part, `labels`:
+what the screens call each entity, its records together and each field, proposed from what Django calls a model (read from its English `Can add …` permission names only), short
+column comments and the words of the names, and corrected there by a person. A names file may give them (`label`,
+`pluralLabel` of a table, `label` of a column). The names of the API do not change, and nothing is translated: for names
+that are plainly not English no plural is made. The screens write them with `@eolent/web` of the same release; an older one ignores the new keys of a definition. A
+repeated import keeps the labels that a person changed; the others follow the names file and the database. An apostrophe
+in a label is written as `’`.
+
 **A list can be sorted by a field that may be empty** (hub `spec/api-conventions.md` section 5): records without a value come last, ascending and descending, and the cursor goes on over them. `--sortable` no longer needs `:required`, and `db import` takes a `sortBy` on a column that may be empty. Such a sort is slower on a large table than one by a required field: its index does not give the order with the empty values last in both directions (PostgreSQL can read it for the ascending one), so the database sorts the rows of the tenant for a page.
 
 **Changed (`load check` compares the values of the entities that no check names):** until now such an entity, typically

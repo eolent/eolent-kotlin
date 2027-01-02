@@ -113,6 +113,22 @@ internal abstract class SchemaReader(
         }
         readable.forEach { table -> table.columns.filter { canHoldCodes(table, it) }.forEach { readCodes(result, table, it) } }
         readSharedKeys(result)
+        readVerboseNames(result)
+    }
+
+    // Django writes the name of each model into its permissions ("Can add itens venda"): the words of a table name that
+    // joins them.
+    private fun readVerboseNames(result: DbSchema) {
+        val tables = result.tables.associateBy { it.name }
+        if ("django_content_type" !in tables || "auth_permission" !in tables) return
+        val sql =
+            "SELECT c.app_label, c.model, p.name FROM ${table("django_content_type")} c " +
+                "JOIN ${table("auth_permission")} p ON p.content_type_id = c.id WHERE p.codename = CONCAT('add_', c.model)"
+        attempt {
+            query(sql) { Triple(it.getString("app_label"), it.getString("model"), it.getString("name")) }.forEach { (app, model, name) ->
+                if (name.startsWith(CAN_ADD)) tables["${app}_$model"]?.verboseName = name.removePrefix(CAN_ADD)
+            }
+        }
     }
 
     protected fun tooLarge(table: DbTable): Boolean = table.rows >= exactCountBelow
@@ -234,6 +250,8 @@ internal abstract class SchemaReader(
         }
 
     companion object {
+        private const val CAN_ADD = "Can add "
+
         /** The longest code and the most distinct codes a column may hold to be listed. */
         const val MAX_CODE_LENGTH = 10
         const val MAX_CODES = 12
