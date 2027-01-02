@@ -61,9 +61,12 @@ public class LoadCheck(
      * The entities whose data it compares, as a mapping names them (`Module.Entity`). An entity that no check of the
      * mapping names is otherwise compared by its rows and numbers alone, and the report says so.
      */
-    public val compares: List<String> = emptyList(),
+    public val compares: List<String>,
     public val run: (LoadSnapshot) -> List<LoadCheckSum>,
-)
+) {
+    /** A check that says of no entity that it compares it. */
+    public constructor(id: String, run: (LoadSnapshot) -> List<LoadCheckSum>) : this(id, emptyList(), run)
+}
 
 private const val SAMPLES = 20
 
@@ -241,18 +244,21 @@ internal class LoadChecker(
         return scan
     }
 
-    // What is compared of an entity that no check names (spec/load.md section 12.2): the old rows that its entries read
-    // and keep, each with the values that are summed, and what the records of those rows hold.
+    // What is compared of an entity that no check names (spec/load.md section 12.2). The old side is added up while the
+    // table is read; of the rows only their short keys are kept, to tell which records stand for them.
     private class Unchecked(
         val fields: List<String>,
-        val rows: Map<String, List<BigDecimal?>>,
-        /** The rows that the last run lists as having no record on purpose. */
-        val listed: Set<String>,
     ) {
-        val present = HashSet<String>()
-        val merged = HashSet<String>()
+        /** The old rows that the entries read and keep, without those the last run lists as having no record. */
+        val rows = HashSet<UUID>()
+        val old = MutableList(fields.size) { BigDecimal.ZERO }
+
+        /** The part of [old] that rows merged into another hold. */
+        val merged = MutableList(fields.size) { BigDecimal.ZERO }
         val now = MutableList(fields.size) { BigDecimal.ZERO }
-        var unreadable = 0
+        var present = 0
+        var oldUnreadable = 0
+        var newUnreadable = 0
     }
 
     // The entities that no check of the mapping names and no check in code says it compares.
@@ -275,19 +281,31 @@ internal class LoadChecker(
     ): Unchecked {
         // A number that every entry takes from a column as it is.
         val properties = properties(entries.first().writer.recordType)
-        val fields =
-            entries
-                .first()
-                .fields
-                .map { it.name }
-                .filter { name ->
-                    properties[name]?.returnType?.classifier == BigDecimal::class &&
-                        entries.all { entry -> entry.fields.any { it.name == name && plain(it.rule) } }
-                }
-        val rows = HashMap<String, List<BigDecimal?>>()
+        val unchecked =
+            Unchecked(
+                entries
+                    .first()
+                    .fields
+                    .map { it.name }
+                    .filter { name ->
+                        properties[name]?.returnType?.classifier == BigDecimal::class &&
+                            entries.all { entry -> entry.fields.any { it.name == name && plain(it.rule) } }
+                    },
+            )
+        val listed =
+            lines
+                .filter { it.entity == entity }
+                .filter { it.kind == "rejected" || (it.kind == "listed" && it.code !in WITH_RECORD) }
+                .map { it.legacyId }
+                .toSet()
+        val apart =
+            context.store
+                .mergedRows(entity)
+                .map { it.legacyId }
+                .toSet()
         for (entry in entries) {
             val columns =
-                fields.map { name ->
+                unchecked.fields.map { name ->
                     entry.columns.getValue(
                         entry.fields
                             .first { it.name == name }
@@ -298,16 +316,27 @@ internal class LoadChecker(
             snapshot.read(entry.read) { row ->
                 if (!LoadValues.keeps(entry, row)) return@read
                 // A row without a usable key was rejected by the run.
-                legacyId(entry, row)?.let { id -> rows[id] = columns.map { amount(row[it]) } }
+                val id = legacyId(entry, row)
+                if (id == null || id in listed || !unchecked.rows.add(LegacyIds.short(id))) return@read
+                add(unchecked, columns.map { amount(row[it]) }, id in apart)
             }
         }
-        val listed =
-            lines
-                .filter { it.entity == entity }
-                .filter { it.kind == "rejected" || (it.kind == "listed" && it.code !in WITH_RECORD) }
-                .map { it.legacyId }
-                .toSet()
-        return Unchecked(fields, rows, listed)
+        return unchecked
+    }
+
+    private fun add(
+        unchecked: Unchecked,
+        values: List<BigDecimal?>,
+        merged: Boolean,
+    ) {
+        values.forEachIndexed { index, part ->
+            if (part == null) {
+                unchecked.oldUnreadable++
+            } else {
+                unchecked.old[index] += part
+                if (merged) unchecked.merged[index] += part
+            }
+        }
     }
 
     private fun plain(rule: MappingRule): Boolean =
@@ -319,13 +348,12 @@ internal class LoadChecker(
         record: Any,
         stands: List<MapRow>,
     ) {
-        val rows = stands.filter { it.legacyId in unchecked.rows }
-        if (rows.isEmpty()) return
-        unchecked.present += rows.map { it.legacyId }
-        unchecked.merged += rows.filter { it.state == MERGED }.map { it.legacyId }
+        val rows = stands.count { it.legacyId.startsWith("$source:") && LegacyIds.short(it.legacyId) in unchecked.rows }
+        if (rows == 0) return
+        unchecked.present += rows
         unchecked.fields.forEachIndexed { index, name ->
             val part = amount(read(record, name))
-            if (part == null) unchecked.unreadable++ else unchecked.now[index] += part
+            if (part == null) unchecked.newUnreadable++ else unchecked.now[index] += part
         }
     }
 
@@ -333,9 +361,6 @@ internal class LoadChecker(
         entity: String,
         unchecked: Unchecked,
     ): List<LoadReportSum> {
-        // The rows that have a record, and those that are missing.
-        val compared = unchecked.rows.filterKeys { it in unchecked.present || it !in unchecked.listed }
-
         fun judged(
             check: String,
             old: BigDecimal,
@@ -343,28 +368,16 @@ internal class LoadChecker(
             merged: BigDecimal = BigDecimal.ZERO,
         ) = accepted.sum(check, null, old, new, null, merged.negate())
 
-        val sums =
-            mutableListOf(judged("rows:$entity", compared.size.toBigDecimal(), unchecked.present.size.toBigDecimal()))
-        var unreadable = 0
-        unchecked.fields.forEachIndexed { index, name ->
-            var old = BigDecimal.ZERO
-            var merged = BigDecimal.ZERO
-            for ((id, values) in compared) {
-                val part = values[index]
-                if (part == null) {
-                    unreadable++
-                    continue
-                }
-                old += part
-                if (id in unchecked.merged) merged += part
+        // The rows that have a record, and those that are missing.
+        val rows = judged("rows:$entity", unchecked.rows.size.toBigDecimal(), unchecked.present.toBigDecimal())
+        val numbers =
+            unchecked.fields.mapIndexed { index, name ->
+                judged("sum:$entity.$name", unchecked.old[index], unchecked.now[index], unchecked.merged[index])
             }
-            sums += judged("sum:$entity.$name", old, unchecked.now[index], merged)
-        }
-        if (unreadable > 0 || unchecked.unreadable > 0) {
-            sums +=
-                accepted.sum("rows:$entity", UNREADABLE, unreadable.toBigDecimal(), unchecked.unreadable.toBigDecimal(), null)
-        }
-        return sums
+        if (unchecked.oldUnreadable == 0 && unchecked.newUnreadable == 0) return listOf(rows) + numbers
+        val old = unchecked.oldUnreadable.toBigDecimal()
+        return listOf(rows) + numbers +
+            accepted.sum("rows:$entity", UNREADABLE, old, unchecked.newUnreadable.toBigDecimal(), null)
     }
 
     // The new side of an enum is the name of its value; the old database often writes it in another case.

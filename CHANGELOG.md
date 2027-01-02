@@ -5,7 +5,7 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
-**Changed (entities that no check names, hub `spec/load.md` section 12.2):** `load check` now compares the rows of such an entity (`rows:<Module.Entity>`) and the numbers that a plain column fills (`sum:<Module.Entity>.<field>`), so a check that passed before may now fail until the difference is accepted. The report and `--json` have `notCompared`, and the verdict names those entities. A check in code says what it compares with `LoadCheck(id, compares = ...)`.
+**Changed (entities that no check names, hub `spec/load.md` section 12.2):** `load check` now compares the rows of such an entity (`rows:<Module.Entity>`) and the numbers that a plain column fills (`sum:<Module.Entity>.<field>`), so a check that passed before may now fail until the difference is accepted. The report and `--json` have `notCompared`, and the verdict names those entities. A check in code says what it compares with `LoadCheck(id, compares = ...)`; `LoadCheck(id) { ... }` stays as it was.
 
 **Added (screens say how a number is written):** the definition of a web project says the `scale` of a decimal field (879
 reads 879.00) and `"grouping": false` for an `int` or `long` key that people use as a number (1238, not 1,238); `eolent db
