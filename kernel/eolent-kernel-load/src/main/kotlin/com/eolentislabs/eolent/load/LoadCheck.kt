@@ -120,13 +120,16 @@ internal class LoadChecker(
         val lines = context.store.lines(source)
         return request.source.open().use { snapshot ->
             val uncompared = uncompared(snapshot, lines)
+            val values = values(snapshot, uncompared.keys, lines)
             val scans =
                 plan.entries
                     .map { it.entity }
                     .distinct()
                     .associateWith { scan(it, uncompared[it]) }
             val unloaded = LinkedHashMap<String, Int>()
-            val sums = sums(snapshot, scans, unloaded) + uncompared.flatMap { (entity, rows) -> sums(entity, rows) }
+            val sums =
+                sums(snapshot, scans, unloaded) + uncompared.flatMap { (entity, rows) -> sums(entity, rows) } +
+                    judged(values.values)
             val rejected =
                 lines.filter { it.kind == "rejected" }.map {
                     accepted.rejected(it.entity, it.legacyId, it.field.ifEmpty { null }, it.code)
@@ -156,16 +159,36 @@ internal class LoadChecker(
                     conflicts = conflicts,
                     listed =
                         lines.filter { it.kind == "listed" }.map { LoadReportListed(it.entity, it.legacyId, it.code) } +
+                            values.values.flatMap { it.differing } +
                             accepted.unused(),
                     changedValues = outcome.changedValues,
                     unloaded = unloaded.filterValues { it > 0 }.map { LoadReportUnloaded(it.key, it.value) },
                     samples = samples(snapshot, scans),
-                    notCompared = uncompared.map { LoadReportNotCompared(it.key, it.value.fields) },
+                    notCompared = uncompared.map { notCompared(it.key, it.value, values.getValue(it.key)) },
                 )
             publish(report, state.run)
             report
         }
     }
+
+    // The values of the entities that no check names, record by record.
+    private fun values(
+        snapshot: LoadSnapshot,
+        entities: Set<String>,
+        lines: List<LineRow>,
+    ): Map<String, ComparedValues> =
+        entities.associateWith { entity ->
+            LoadValueCheck(context, plan, source, entity, plan.entries.filter { it.entity == entity }).compare(snapshot, lines)
+        }
+
+    private fun judged(values: Collection<ComparedValues>): List<LoadReportSum> =
+        values.flatMap { compared -> compared.sums.map { accepted.sum(it.check, null, it.source, it.target, null) } }
+
+    private fun notCompared(
+        entity: String,
+        rows: Unchecked,
+        values: ComparedValues,
+    ) = LoadReportNotCompared(entity, rows.fields, values.fields, values.uncompared)
 
     // There is no tolerance.
     private fun passed(
@@ -677,7 +700,7 @@ internal class LoadChecker(
             else -> groupText(value)
         }
 
-    private companion object {
+    companion object {
         const val MERGED = "merged"
         const val SUM = "sum"
 
