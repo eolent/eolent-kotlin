@@ -121,18 +121,23 @@ internal object LoadSaid {
         return lines.joinToString("\n")
     }
 
+    /** What a person is told of an entity that no check names. */
+    fun notCompared(entity: LoadReportNotCompared): String {
+        val summed = if (entity.summed.isEmpty()) "" else " and the sums of ${entity.summed.joinToString()}"
+        return "The values of ${entity.entity} were not compared by a check: only its rows$summed were."
+    }
+
     fun of(
         report: LoadReport,
         noChecks: Boolean,
-        uncompared: List<String>,
         file: Path?,
     ): String {
         val lines =
             mutableListOf(
-                if (report.verdict == "passed") {
-                    "PASSED: the old and the new data agree."
-                } else {
-                    "NOT PASSED: the old and the new data do not agree yet."
+                when {
+                    report.verdict != "passed" -> "NOT PASSED: the old and the new data do not agree yet."
+                    report.notCompared.isEmpty() -> "PASSED: the old and the new data agree."
+                    else -> "PASSED: what was compared agrees."
                 },
                 report.holdsIf,
             )
@@ -144,12 +149,9 @@ internal object LoadSaid {
         lines +=
             "  rejected rows not accepted: ${report.rejected.count { !it.accepted }}; " +
             "conflicts not accepted: ${report.conflicts.count { !it.accepted }}"
-        if (noChecks) lines += "The mapping declares no checks of its own: no count and no sum was compared by it."
-        if (!noChecks && uncompared.isNotEmpty()) {
-            lines +=
-                "No check of the mapping names ${uncompared.joinToString()}: no count and no sum of it was compared. " +
-                "Add one to \"checks\"."
-        }
+        if (noChecks) lines += "The mapping declares no checks of its own."
+        lines += report.notCompared.map(::notCompared)
+        if (report.notCompared.isNotEmpty()) lines += "Add a check of each to \"checks\" in the mapping."
         if (file != null) lines += "The report, which holds personal data: $file"
         return lines.joinToString("\n")
     }

@@ -341,7 +341,6 @@ public object LoadCommandLine {
                     ),
                 )
             val noChecks = mapping.checks.isEmpty()
-            val uncompared = mapping.entries.map { it.target }.distinct() - mapping.checks.map { it.entity }.toSet()
             // The whole report is in the files; the answer says the verdict and the numbers.
             val result =
                 linkedMapOf(
@@ -351,9 +350,10 @@ public object LoadCommandLine {
                     "rejected" to report.rejected.size,
                     "conflicts" to report.conflicts.size,
                     "noChecks" to noChecks,
+                    "notCompared" to report.notCompared,
                 )
             val file = reports.resolve("report.html").takeUnless { command.dryRun }
-            return Answer(report.verdict == "passed", result, LoadSaid.of(report, noChecks, uncompared, file))
+            return Answer(report.verdict == "passed", result, LoadSaid.of(report, noChecks, file))
         }
 
         fun close(): Answer {

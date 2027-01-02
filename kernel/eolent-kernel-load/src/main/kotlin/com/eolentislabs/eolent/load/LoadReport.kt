@@ -47,6 +47,8 @@ public class LoadReport internal constructor(
     public val unloaded: List<LoadReportUnloaded>,
     /** Records side by side, old and new: for each entity the 20 with the smallest ids. */
     public val samples: List<LoadReportSample>,
+    /** The entities that no check names: only their rows and numbers were compared. */
+    public val notCompared: List<LoadReportNotCompared>,
 ) {
     /** The version of the shape of the report. */
     public val reportVersion: String = "1"
@@ -161,6 +163,12 @@ public data class LoadReportListed(
 public data class LoadReportUnloaded(
     val entity: String,
     val count: Int,
+)
+
+/** An entity that no check names; [summed] are the fields of its `sum:` comparisons. */
+public data class LoadReportNotCompared(
+    val entity: String,
+    val summed: List<String>,
 )
 
 /** One record side by side. */
