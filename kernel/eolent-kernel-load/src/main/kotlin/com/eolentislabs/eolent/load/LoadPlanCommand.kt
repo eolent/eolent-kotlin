@@ -213,8 +213,15 @@ internal class LoadLook(
         var missing = 0
         var outside = 0
         snapshot.read(part.read) { values ->
-            val path = values[part.columns.getValue(part.mapping.path)] as? String
-            if (!path.isNullOrEmpty()) {
+            // The path is read as the run reads it.
+            val path =
+                try {
+                    LoadValues.key(listOf(values[part.columns.getValue(part.mapping.path)]))?.single()
+                } catch (rejection: LoadRowException) {
+                    rejected += LoadRejection(part.entity, null, rejection.field, rejection.code)
+                    null
+                }
+            if (path != null) {
                 read++
                 val found = LoadFolder.resolve(root, path)
                 if (found == null) {

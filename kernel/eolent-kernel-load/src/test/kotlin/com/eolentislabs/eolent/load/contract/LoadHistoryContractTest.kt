@@ -2,6 +2,7 @@ package com.eolentislabs.eolent.load.contract
 
 import com.eolentislabs.eolent.kernel.loading.LoadErasure
 import com.eolentislabs.eolent.load.FolderLoadSource
+import com.eolentislabs.eolent.load.LoadFailedException
 import com.eolentislabs.eolent.load.LoadMapping
 import com.eolentislabs.eolent.load.LoadPlanRequest
 import com.eolentislabs.eolent.load.LoadRunnerFactory
@@ -200,10 +201,11 @@ class LoadHistoryContractTest : LoadHarness() {
         writeData()
         val host = host(extra = listOf(LosingCommits::class.java))
         run(host)
+        LostAnswer.lost.set(0)
         LostAnswer.armed.set(true)
 
-        assertThatThrownBy { run(host, mapping = mapping) }.isNotNull()
-        assertThat(LostAnswer.armed.get()).isFalse()
+        assertThatThrownBy { run(host, mapping = mapping) }.isInstanceOf(LoadFailedException::class.java)
+        assertThat(LostAnswer.lost.get()).isEqualTo(1)
         val (bills, clients) = run(host, mapping = mapping).history
 
         assertThat(listOf(bills.written, bills.unchanged)).containsExactly(0, 5)

@@ -37,7 +37,7 @@ A description file alone:
 
 `table` is the name in the record's legacy identifiers (the entry's `alias` or `from`). A secret or sensitive field, a reference, any id, and a text or JSON field whose change does not say `"confirmed": true` are recorded only as changed, with no values; so is a value that cannot be read as the field. `plan` lists which fields would carry their values. The application needs the audit module. A change is published once, also when the old row changes later.
 
-`--history-retention-days <n>` (of `plan` and `run`) is the retention of your audit log: an older change is listed (`expired-history`) and not written. Without it none counts as old.
+`--history-retention-days <n>` (of `plan` and `run`) is the retention of your audit log: an older change is listed (`expired-history`) and not written. Without it none counts as old. Such a change is not remembered: a later run without the option, or with a longer period, publishes it.
 
 ## Old files
 
