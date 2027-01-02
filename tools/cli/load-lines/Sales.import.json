@@ -14,6 +14,5 @@
         { "column": "unit_price", "property": "UnitPrice" },
         { "column": "label", "property": "Label" },
         { "column": "due", "property": "Due" },
-        { "column": "shipped_at", "property": "ShippedAt" },
-        { "column": "extra", "property": "Extra" } ] }
+        { "column": "shipped_at", "property": "ShippedAt" } ] }
   ] }

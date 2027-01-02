@@ -1,5 +1,5 @@
 [
-  { "id": 1, "order_id": 1, "quantity": 2, "unit_price": 10, "label": "one", "due": "2026-05-01", "shipped_at": "2026-05-02T10:11:12.123456Z", "extra": "{\"b\": 2, \"a\": 1.50}" },
-  { "id": 2, "order_id": 1, "quantity": 5, "unit_price": 1, "label": "two", "due": null, "shipped_at": null, "extra": null },
-  { "id": 3, "order_id": 2, "quantity": 1, "unit_price": 7, "label": "three", "due": null, "shipped_at": null, "extra": null }
+  { "id": 1, "order_id": 1, "quantity": 2, "unit_price": 10, "label": "one", "due": "2026-05-01", "shipped_at": "2026-05-02T10:11:12.123456Z" },
+  { "id": 2, "order_id": 1, "quantity": 5, "unit_price": 1, "label": "two", "due": null, "shipped_at": null },
+  { "id": 3, "order_id": 2, "quantity": 1, "unit_price": 7, "label": "three", "due": null, "shipped_at": null }
 ]

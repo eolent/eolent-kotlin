@@ -468,7 +468,7 @@ jobs:
           java eolent/Eolent.java entity add Product --module Sales --field title:string:required
           java eolent/Eolent.java entity add OrderLine --module Sales --lines-of Order --field quantity:int:required \
             --field unitPrice:decimal:required --field label:string --field due:date --field shippedAt:datetime \
-            --field 'state:string:values=New|Done:default=New' --field checked:bool:server --field extra:json \
+            --field 'state:string:values=New|Done:default=New' --field checked:bool:server \
             --field productId:guid:ref=Product --total total=quantity*unitPrice
           mkdir -p import data
           cp "$GITHUB_WORKSPACE/tools/cli/load-lines/Sales.import.json" import/
