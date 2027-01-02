@@ -559,6 +559,8 @@ class LoadCheckContractTest : LoadHarness() {
             CHECKED
                 .replace(""""join": ["first", "last"] }""", """"join": ["first", "last"] }, "profile": { "column": "data" }""")
                 .replace("""{ "id": "Customers", "kind": "count", "table": "clients", "target": { "entity": "Sales.Customer" } },""", "")
+                // The expected total is that of the many bills of the other tests; this one has one bill.
+                .replace(""", "expected": "3480.00"""", "")
         run(host, mapping = mapping)
 
         val report = check(host, mapping)
