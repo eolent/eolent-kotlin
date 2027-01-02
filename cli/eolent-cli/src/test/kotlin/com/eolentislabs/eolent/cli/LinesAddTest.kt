@@ -226,6 +226,7 @@ class LinesAddTest {
                 listOf("--owned", "person") to "owned as its record is",
                 listOf("--field", "token:secret") to "lines have none",
                 listOf("--field", "note:text") to "long text",
+                listOf("--field", "attributes:json") to "a JSON field",
                 listOf("--field", "position:int") to "has already",
                 listOf("--total", "total=quantity*missing") to "required int, long or decimal",
                 listOf("--total", "version=quantity*unitPrice") to "has for something else",

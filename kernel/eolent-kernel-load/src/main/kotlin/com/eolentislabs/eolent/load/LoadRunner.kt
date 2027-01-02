@@ -126,10 +126,14 @@ public class LoadRunner internal constructor(
      * when every difference of every check, every rejected row and every conflict of the last run is zero or has its line
      * among the accepted ones. It writes no record of the application and no row of the load map; it notes its verdict
      * in the state of the load, which `close` reads ([LoadCheckRequest.reportFolder] says when). Refused when the mapping
-     * does not fit, no run has finished, or the accepted differences cannot be read.
+     * does not fit, a check in code names an entity that no module declares, no run has finished, or the accepted
+     * differences cannot be read.
      */
     public fun check(request: LoadCheckRequest): LoadReport =
-        inTenant(request.tenantId, { build(request.mapping) to LoadAccepted.parse(request.accepted) }) { (plan, accepted) ->
+        inTenant(request.tenantId, {
+            refuseUnknownCompares()
+            build(request.mapping) to LoadAccepted.parse(request.accepted)
+        }) { (plan, accepted) ->
             val report = LoadChecker(context, request, plan, accepted).check()
             LOG.log(System.Logger.Level.INFO) { "Check of the load: ${report.verdict}" }
             report
@@ -198,6 +202,18 @@ public class LoadRunner internal constructor(
                 throw stopped(failure)
             }
         }
+    }
+
+    // A wrong name would leave the entity it means to the comparison by rows, and nobody would know.
+    private fun refuseUnknownCompares() {
+        val known = context.modules.manifests.flatMap { module -> module.entities.map { "${module.pascalName}.${it.name}" } }.toSet()
+        val problems =
+            context.checks.flatMap { check ->
+                check.compares
+                    .filterNot { it in known }
+                    .map { "check \"${check.id}\": it says that it compares $it, which no installed module declares" }
+            }
+        if (problems.isNotEmpty()) throw LoadRefusedException(problems)
     }
 
     private fun build(mapping: LoadMapping): LoadPlan =

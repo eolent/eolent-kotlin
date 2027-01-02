@@ -7,6 +7,10 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 **Added (loading the lines of a record, hub `spec/load.md` section 5.5):** `entity add --lines-of` writes a loading operation for the lines (`<Line>Loading`), and `load add` writes their writer, mapping entry and checks. A second run updates a line nobody changed, keeps a person's change and lists a deleted one. For lines generated before this release, run the `entity add ... --lines-of` command again: it adds the two missing files and changes no other ([docs/load.md](docs/load.md)).
 
+**Fixed (lines and checks of a load):** `entity add --lines-of` refuses a `json` field, which made code that did not
+compile; a list never carries one, and lines are listed. `load check` refuses a check in code whose `compares` names an
+entity that no installed module declares, which was not reported before.
+
 **Changed (entities that no check names, hub `spec/load.md` section 12.2):** `load check` now compares the rows of such an entity (`rows:<Module.Entity>`) and the numbers that a plain column fills (`sum:<Module.Entity>.<field>`), so a check that passed before may now fail until the difference is accepted. The report and `--json` have `notCompared`, and the verdict names those entities. A check in code says what it compares with `LoadCheck(id, compares = ...)`; `LoadCheck(id) { ... }` stays as it was.
 
 **Fixed (clearing a setting could answer `500`):** `DELETE` of a setting read whether it was set from the database and its
