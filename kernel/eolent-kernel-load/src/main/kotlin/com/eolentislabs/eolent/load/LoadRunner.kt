@@ -891,10 +891,11 @@ internal class LoadRun(
             val target = record(entry, id, legacyId, row.erased).also { it.mayLeaveOut = entry.writer.mayLeaveOut.toSet() }
             val created = entry.writer.createFrom(body, target)
             // What the save said of the record; a create that writes it past Hibernate is read back.
+            // What the save of a line says has no version: its fingerprint is of the row as it is read back.
             val saved =
                 scope.saved?.takeIf {
                     entry.writer.recordType.java
-                        .isAssignableFrom(it.type)
+                        .isAssignableFrom(it.type) && !context.records.isLine(entry.writer.recordType)
                 }
             val state =
                 saved?.let { RecordState(it.version, deleted = false, unowned = it.unowned) }
@@ -964,13 +965,17 @@ internal class LoadRun(
         val further = { n: Int -> request.key.idOf(request.tenantId, entry.entity, "$legacyId\n${row.hash}", n) }
         return scope.item(id, exists = true, further = further) {
             scope.audited = audited
+            // A line has no version that its save would check: what is stored is compared before and read after.
+            val line = context.records.isLine(entry.writer.recordType)
+            if (line && records(entry, listOf(id))[id]?.version != expected) throw LoadChangedSince()
             val target = record(entry, id, legacyId, row.erased)
             entry.writer.updateFrom(body, target)
             // What the writer left unsaved is saved here, so that its version is known.
             context.unitOfWork.run { }
             val change = scope.changed[id]
             if (change != null && change.from != expected) throw LoadChangedSince()
-            then(target, change?.to ?: expected)
+            val now = if (line) records(entry, listOf(id))[id]?.version else change?.to
+            then(target, now ?: expected)
         }
     }
 

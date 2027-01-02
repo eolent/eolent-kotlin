@@ -1,0 +1,26 @@
+package {{Package}}.api
+
+import com.eolentislabs.eolent.kernel.audit.AuditTrail
+import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.lines.LineLimit
+import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
+import {{Package}}.application.{{Line}}Loading
+import {{Package}}.application.{{Line}}Store
+import {{Package}}.application.{{Parent}}Store
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+
+/** The loading operation of the lines of a {{parentWords}} (hub spec/load.md section 5.5). No controller has it. */
+@Configuration(proxyBeanMethods = false)
+class {{Line}}LoadingConfiguration {
+    @Bean
+    fun {{line}}Loading(
+        records: {{Parent}}Store,
+        store: {{Line}}Store,
+        unitOfWork: UnitOfWork,
+        audit: AuditTrail,
+        ids: IdGenerator,
+        limit: ObjectProvider<LineLimit>,
+    ): {{Line}}Loading = {{Line}}Loading(records, store, unitOfWork, audit, ids, limit.getIfAvailable { LineLimit() })
+}

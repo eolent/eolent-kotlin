@@ -63,8 +63,10 @@ internal class LoadProject(
         """.trimMargin()
 
     private fun writers(): String {
+        // The load of a line has its request in the module: nothing of it is written here.
+        val own = writers.filter { it.lineOf == null }
         val types =
-            writers
+            own
                 .flatMap { entity -> entity.fields.mapNotNull { TYPES.getValue(it.type).import } }
                 .distinct()
         val imports =
@@ -85,32 +87,47 @@ internal class LoadProject(
             |class LoadWriters {
             |
             """.trimMargin()
-        return head + writers.joinToString("\n", transform = ::bean) + "}\n\n" + writers.joinToString("\n", transform = ::request)
+        val requests = own.joinToString("") { "\n" + request(it) }
+        return head + writers.joinToString("\n", transform = ::bean) + "}\n" + requests
     }
 
     private fun prefix(entity: LoadEntity): String = if (entity.name in twice) entity.module.pascal else ""
 
-    private fun requestName(entity: LoadEntity): String = "${prefix(entity)}Create${entity.name}"
+    private fun requestName(entity: LoadEntity): String =
+        if (entity.lineOf == null) "${prefix(entity)}Create${entity.name}" else "${entity.module.pkg}.application.${entity.name}Load"
 
     private fun bean(entity: LoadEntity): String {
         val module = entity.module.pkg
         val request = requestName(entity)
         val function = (prefix(entity) + entity.name).replaceFirstChar { it.lowercase(Locale.ROOT) } + "LoadWriter"
+        val line = entity.lineOf != null
         val lines =
             mutableListOf(
                 "module = \"${entity.manifest}\"",
                 "entity = \"${entity.name}\"",
                 "recordType = $module.infrastructure.${entity.name}Row::class",
                 "request = $request::class",
-                "create = { request, _ -> useCase.create(request.body()).id }",
+                if (line) {
+                    "create = { request, _ -> useCase.create(request) }"
+                } else {
+                    "create = { request, _ -> useCase.create(request.body()).id }"
+                },
             )
-        if (entity.validates) lines += "validate = { useCase.validateCreate(it.body()) }"
+        if (entity.validates) {
+            lines += if (line) "validate = { useCase.validate(it) }" else "validate = { useCase.validateCreate(it.body()) }"
+        }
         if (entity.updates) {
-            lines += "update = { request, record -> useCase.update(record.id.toString(), request.body()) {} }"
+            lines +=
+                if (line) {
+                    "update = { request, record -> useCase.update(record.id, request) }"
+                } else {
+                    "update = { request, record -> useCase.update(record.id.toString(), request.body()) {} }"
+                }
         }
         if (entity.deletes) lines += "delete = { id -> useCase.delete(id.toString()) {} }"
+        val useCase = if (line) "${entity.name}Loading" else entity.plural
         return "    @Bean\n" +
-            "    fun $function(useCase: $module.application.${entity.plural}): LoadWriter<$request> =\n" +
+            "    fun $function(useCase: $module.application.$useCase): LoadWriter<$request> =\n" +
             "        LoadWriter(\n" +
             lines.joinToString("") { "            $it,\n" } +
             "        )\n"

@@ -26,6 +26,18 @@ A description file alone:
 
 A writer can leave a row out, for an old row for which there is nothing to write: its create calls `LoadRecord.leaveOut(code)` with a code that the writer names in `LoadWriter.mayLeaveOut`. Nothing is written, the row counts as left out, the report lists it with the code, and the next run asks again.
 
+## Lines of a record
+
+The lines of a record (`entity add --lines-of`) are loaded by an entry of their own, one old row one line. `entity add --lines-of` writes their loading operation (`<Line>Loading`, for a load program only: no API has it), and `load add` writes the entry.
+
+- The mapping names the record in the id field of the line (`orderId`), with `ref` to the record's entity.
+- A line goes to the place of its `position` where the mapping maps one, else after the last line of its record, in the order of `key`.
+- The amounts and the record's total are computed from the stored lines by the function a save uses. Where the old data keeps a total of its own, compare it with a sum check on the record's total.
+- More lines than `eolent.lines.max-per-record` are rejected (`Eolent.Validation.OutOfRange`), and so is a line that the old data moved to another record (`Eolent.Validation.Invalid`).
+- A line has no version: the load keeps a fingerprint of its stored values. A second run updates a line nobody changed, keeps a person's change and lists a deleted one. `--delete-gone` does not delete lines.
+
+Lines that an earlier release wrote have no loading operation: run the same `entity add <Line> --module <Module> --lines-of <Record>` again, with the `--field` and `--total` of the first time. It adds the two missing files and keeps the others.
+
 ## Variables
 
 The load program starts as the application does, with its settings and profile (`SPRING_PROFILES_ACTIVE`), and listens on no port.
