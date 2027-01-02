@@ -493,6 +493,8 @@ jobs:
           done
           java eolent/Eolent.java migrations apply
 
+          # Started as the application is in development, which holds the database's password.
+          export SPRING_PROFILES_ACTIVE=dev
           export EOLENT_LOAD_KEY=$(head -c 32 /dev/urandom | base64)
           tenant=
           [ "${{ matrix.tenancy }}" = multi ] && tenant="--tenant 11111111-1111-1111-1111-111111111111"
