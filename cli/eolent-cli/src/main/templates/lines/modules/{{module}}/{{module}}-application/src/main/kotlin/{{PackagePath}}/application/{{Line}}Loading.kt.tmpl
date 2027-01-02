@@ -44,7 +44,10 @@ class {{Line}}Loading(
     private val ids: IdGenerator,
     private val limit: LineLimit,
 ) {
-    /** Reads the values of a line as a save does and writes nothing: a plan of a load asks it. */
+    /**
+     * Reads the values of a line as a save does and writes nothing: a plan of a load asks it. What it refers to is checked
+     * by the save, as for an entity's create: a plan writes nothing, so the records of the old data are not there yet.
+     */
     fun validate(load: {{Line}}Load) {
         read(load, null, UUID(0, 0), 0)
     }
