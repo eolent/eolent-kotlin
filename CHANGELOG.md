@@ -18,7 +18,8 @@ in a label is written as `’`.
 **Changed (`load check` compares the values of the entities that no check names):** until now such an entity, typically
 one of an add-on, was compared by its rows and the sums of its plain amounts. Now each old row is also compared with its
 record, value by value (`values:<Module.Entity>.<field>`), and what a module keeps in other tables by number and sums,
-where its writer says how (`LoadWriter.stored`, `LoadWriter.parts`). The report says which fields were not compared. A
+where its writer says how (`LoadWriter.stored`, `LoadWriter.parts`). A text that the module stores in another form,
+such as a number without its punctuation, is compared in that form (`LoadWriter.asStored`). The report says which fields were not compared. A
 check that passed before can fail now: look at the records listed with `value-differs`.
 
 **Fixed (what a trial on an existing database found, `db import`):** a reference to a record over several tables has the

@@ -548,6 +548,22 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
+    fun `a text that the module stores in another form is compared in that form`() {
+        val host = host()
+        write("clients", clients(1))
+        write("bills", listOf(oneBill()))
+        run(host, mapping = UNCHECKED)
+        // The old row writes the same number with punctuation, which the writer says the module does not keep.
+        write("bills", listOf(oneBill().also { it["no"] = it["no"].toString().toList().joinToString(".") }))
+
+        val report = check(host, UNCHECKED)
+
+        assertThat(report.verdict).isEqualTo("passed")
+        val sum = report.sums.single { it.check == "values:Sales.Invoice.number" }
+        assertThat(sum.source to sum.target).isEqualTo("1" to "1")
+    }
+
+    @Test
     fun `a check in code that says it compares an entity stands for the checks of the mapping`() {
         val host = host(extra = listOf(InvoicesCompared::class.java))
         write("clients", clients(1))

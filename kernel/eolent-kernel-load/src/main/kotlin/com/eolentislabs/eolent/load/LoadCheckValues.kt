@@ -172,7 +172,8 @@ internal class LoadValueCheck(
             val name = comparison.field.name
             val reference = references[name]
             // Nothing in the old row: what the module puts there is its own.
-            val old = (if (reference != null) targets[reference] ?: UUID(0, 0) else row.values[name]) ?: continue
+            var old = (if (reference != null) targets[reference] ?: UUID(0, 0) else row.values[name]) ?: continue
+            if (old is String) old = writer.asStored[name]?.invoke(old) ?: old
             val now = comparison.stored(record)
             // A reference to a row that has no record is left empty by the run, which marks or rejects it.
             if (old != UUID(0, 0) || now != null) count(comparison, row, same(old, now))

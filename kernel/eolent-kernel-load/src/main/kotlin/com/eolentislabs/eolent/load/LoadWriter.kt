@@ -137,6 +137,12 @@ public class LoadWriter<T : Any>(
     public val stored: Map<String, (Any) -> Any?> = emptyMap(),
     /** The values of the request that are kept in other tables, such as the lines of a document, which `load check` adds up. */
     public val parts: List<LoadPart> = emptyList(),
+    /**
+     * How the module stores a text that it does not keep as it is given, by the name of the field: a number without its
+     * punctuation, an address in lower case. `load check` applies it to the text of the old row before it compares it with
+     * the record's (hub `spec/load.md` section 12.2).
+     */
+    public val asStored: Map<String, (String) -> String> = emptyMap(),
 ) {
     // What the request and the writer's own validation say, for a plan, which creates nothing.
     internal fun look(body: Any) {
