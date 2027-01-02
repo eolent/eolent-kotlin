@@ -511,11 +511,18 @@ jobs:
           load check
           # A person changes one line; the old data changes that one and another: the person's change stays.
           sql "update sales_order_line set label = 'by hand' where label = 'one'"
-          sed -i -e 's/"quantity": 2,/"quantity": 4,/' -e 's/"quantity": 1,/"quantity": 3,/' data/order_line.json
+          quantity() { jq --argjson id "$1" --argjson n "$2" 'map(if .id == $id then .quantity = $n else . end)' data/order_line.json > changed.json; mv changed.json data/order_line.json; }
+          quantity 1 4
+          quantity 3 3
           load run
           one "sales_order_line where label = 'by hand' and quantity = 2" 1
           one "sales_order_line where label = 'three' and quantity = 3" 1
           one "sales_order where title = 'Second' and total = 21" 1
+          # A write of one line of a record leaves the fingerprints of the others as they were: the sibling is updated.
+          quantity 2 6
+          load run
+          one "sales_order_line where label = 'two' and quantity = 6" 1
+          one "sales_order where title = 'First' and total = 26" 1
           docker compose down -v
 
   web-project:
