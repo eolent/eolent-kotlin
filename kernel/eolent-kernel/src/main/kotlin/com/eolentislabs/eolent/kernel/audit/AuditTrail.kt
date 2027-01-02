@@ -164,6 +164,25 @@ public class AuditTrail(
         outbox.add(factory.createLoad(resourceType, tenantId, count))
     }
 
+    /**
+     * Adds one change carried from the history of an old application to the record [resourceId] (hub `spec/load.md`
+     * section 7.2); nothing when the entity's manifest turns `auditing` off. It is for a load: a caller's request cannot
+     * add one.
+     */
+    public fun recordCarried(
+        outbox: Outbox,
+        module: String,
+        entity: String,
+        resourceId: String,
+        carried: CarriedAuditEntry,
+    ) {
+        check(!LoadScope.isActive && TenantContext.currentCaller == null) {
+            "Carried history is added by a load, outside its scope and outside every request."
+        }
+        val (resourceType, tenantId) = audited(module, entity) ?: return
+        outbox.add(factory.createCarried(resourceType, resourceId, tenantId, carried))
+    }
+
     // The resource type and tenant of an entry of [entity], or null when nothing is recorded for it.
     private fun audited(
         module: String,

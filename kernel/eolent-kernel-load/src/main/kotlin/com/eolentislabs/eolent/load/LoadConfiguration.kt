@@ -3,6 +3,7 @@ package com.eolentislabs.eolent.load
 import com.eolentislabs.eolent.data.SqlVendor
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
+import com.eolentislabs.eolent.kernel.loading.LoadFileAdder
 import com.eolentislabs.eolent.kernel.loading.LoadProgramMarker
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.modules.ModuleSet
@@ -147,6 +148,7 @@ public class EolentLoadAutoConfiguration {
         sequences: ObjectProvider<SequenceAdmin>,
         users: ObjectProvider<LoadUserDirectory>,
         checks: ObjectProvider<LoadCheck>,
+        files: ObjectProvider<LoadFileAdder>,
     ): LoadRunnerFactory =
         LoadRunnerFactory {
             val source = dataSource.getObject()
@@ -168,6 +170,7 @@ public class EolentLoadAutoConfiguration {
                     sequences.ifAvailable,
                     users.ifAvailable,
                     checks.orderedStream().toList(),
+                    files.ifAvailable,
                 ),
             )
         }

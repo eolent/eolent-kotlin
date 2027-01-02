@@ -26,6 +26,8 @@ internal object LoadSaid {
                 lines += content
             }
         }
+        section("Files", plan.files.map(::files))
+        section("History that would be carried", plan.history.map(::history))
         section(
             "Would be rejected",
             grouped(plan.rejected.map { "${it.entity} ${it.field.orEmpty()} ${it.code}" to (it.legacyId ?: "a row without a key") }),
@@ -70,6 +72,14 @@ internal object LoadSaid {
         return lines.joinToString("\n")
     }
 
+    private fun files(part: LoadPlanFiles): String =
+        "  ${part.entity} from ${part.from}: ${part.read} files, ${part.missing} missing, ${part.outside} outside the folder"
+
+    private fun history(part: LoadPlanHistory): String =
+        "  ${part.entity} from ${part.from}: ${part.read} rows, ${part.rejected} would be rejected, ${part.expired} too old; " +
+            "with values: ${part.values.joinToString().ifEmpty { "none" }}; " +
+            "only that they changed: ${part.redacted.joinToString().ifEmpty { "none" }}"
+
     private fun grouped(rows: List<Pair<String, String>>): List<String> =
         rows.groupBy({ it.first }, { it.second }).map { (what, found) ->
             "  $what: ${found.size} (${found.take(ROWS_NAMED).joinToString()}${if (found.size > ROWS_NAMED) ", ..." else ""})"
@@ -83,6 +93,18 @@ internal object LoadSaid {
                         "${it.unchanged} unchanged, ${it.kept} kept, ${it.merged} merged, ${it.rejected} rejected, " +
                         "${it.leftOut} left out, ${it.deleted} deleted here, ${it.erased} erased"
                 }.toMutableList()
+        result.history.forEach {
+            lines +=
+                "History of ${it.entity} from ${it.from}: ${it.read} read, ${it.written} written, ${it.unchanged} unchanged, " +
+                "${it.notLoaded} of rows not loaded, ${it.deleted} deleted here, ${it.erased} erased, ${it.expired} expired, " +
+                "${it.rejected} rejected"
+        }
+        result.files.forEach {
+            lines +=
+                "Files of ${it.entity} from ${it.from}: ${it.read} read, ${it.added} added, ${it.unchanged} unchanged, " +
+                "${it.noFile} without a path, ${it.notLoaded} of rows not loaded, ${it.deleted} deleted here, " +
+                "${it.erased} erased, ${it.missing} missing, ${it.refused} refused, ${it.rejected} rejected"
+        }
         result.entries.filter { it.goneAbsent + it.goneLeftOut > 0 }.forEach {
             lines +=
                 "${it.entity} from ${it.table}, old records gone: ${it.goneAbsent} whose old row is no longer there, " +

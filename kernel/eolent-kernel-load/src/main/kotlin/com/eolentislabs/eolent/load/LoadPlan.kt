@@ -23,10 +23,18 @@ internal class LoadPlan(
     val entries: List<PlanEntry>,
     val timeZone: ZoneId,
     val series: List<PlanSeries> = emptyList(),
+    val history: List<PlanHistory> = emptyList(),
+    val files: List<PlanFiles> = emptyList(),
 ) {
+    /** Every table of the old database that the plan reads. */
+    fun tables(): List<String> =
+        (
+            entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } } +
+                history.map { it.mapping.from } + files.map { it.mapping.from }
+        ).distinct()
+
     companion object {
         private val SECRET_ENDINGS = listOf("password", "secret", "token", "apikey", "privatekey")
-        private val NOT_BUILT = listOf("files", "history")
 
         private fun checkMerges(
             mapping: LoadMapping,
@@ -88,7 +96,6 @@ internal class LoadPlan(
             holds: (KClass<*>, String) -> Boolean = { type, name -> type.memberProperties.any { it.name == name } },
         ): LoadPlan {
             val problems = mutableListOf<String>()
-            NOT_BUILT.filter { it in mapping.parts }.forEach { problems += "\"$it\" is not built yet" }
             val zone =
                 mapping.timeZone.takeIf { it == "UTC" || it in ZoneId.getAvailableZoneIds() }?.let(ZoneId::of)
             if (zone == null) problems += "the time zone \"${mapping.timeZone}\" is not known"
@@ -102,9 +109,11 @@ internal class LoadPlan(
             checkChecks(mapping, entries, holds, problems)
             checkMerges(mapping, entries, problems)
             val series = PlanSeries.read(mapping, entries, seriesKeys, problems)
+            val files = PlanFiles.build(mapping, entries, problems)
+            val history = PlanHistory.build(mapping, entries, modules, problems)
             val ordered = if (problems.isEmpty()) ordered(entries, problems) else emptyList()
             if (problems.isNotEmpty()) throw LoadRefusedException(problems)
-            return LoadPlan(ordered, checkNotNull(zone), series)
+            return LoadPlan(ordered, checkNotNull(zone), series, history, files)
         }
 
         private fun planned(

@@ -11,6 +11,7 @@ import com.eolentislabs.eolent.files.application.FilesOptions
 import com.eolentislabs.eolent.files.application.PublicImagePublications
 import com.eolentislabs.eolent.files.application.RecordFiles
 import com.eolentislabs.eolent.files.application.RecordFilesService
+import com.eolentislabs.eolent.files.application.RecordLoadFiles
 import com.eolentislabs.eolent.files.application.RecordWithFiles
 import com.eolentislabs.eolent.files.contracts.RecordFileService
 import com.eolentislabs.eolent.files.infrastructure.FileCleanup
@@ -28,6 +29,7 @@ import com.eolentislabs.eolent.kernel.events.EventEnvelopeFactory
 import com.eolentislabs.eolent.kernel.idempotency.IdempotencyStore
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.ids.UuidV7Generator
+import com.eolentislabs.eolent.kernel.loading.LoadFileAdder
 import com.eolentislabs.eolent.kernel.persistence.DeletionHandler
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.settings.Settings
@@ -125,6 +127,8 @@ public data class S3Properties(
  */
 @AutoConfiguration(after = [EolentUnitOfWorkAutoConfiguration::class, EolentSettingsAutoConfiguration::class])
 @EnableConfigurationProperties(FilesProperties::class)
+// One function for each bean.
+@Suppress("TooManyFunctions")
 public class FilesAutoConfiguration {
     @Bean
     public fun eolentFilesSchema(): ModuleSchema = ModuleSchema("files")
@@ -203,6 +207,14 @@ public class FilesAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public fun eolentRecordFileService(files: RecordFiles): RecordFileService = RecordFilesService(files)
+
+    /** What a load program adds the old files with (hub `spec/load.md` section 11.2). */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentLoadFileAdder(
+        files: RecordFileService,
+        records: ObjectProvider<RecordWithFiles>,
+    ): LoadFileAdder = RecordLoadFiles(files) { records.orderedStream().toList() }
 
     @Bean
     @ConditionalOnMissingBean

@@ -109,6 +109,33 @@ public class AuditEntryFactory(
     ): EventEnvelope = build(AuditKind.ACTION, resourceType, null, tenantId, emptyList(), "load", emptyMap(), count)
 
     /**
+     * The entry of a change carried from an old application (hub `spec/load.md` section 7.2): its id and time are the old
+     * change's, and its actor is the system with `x-component` `load`, the source and, when known, the old user's id. It
+     * never names a person.
+     *
+     * @throws IllegalArgumentException the kind is not create, update or delete, or the tenant is not the current one.
+     */
+    public fun createCarried(
+        resourceType: String,
+        resourceId: String,
+        tenantId: UUID?,
+        carried: CarriedAuditEntry,
+    ): EventEnvelope {
+        require(carried.kind in LINE_KINDS) { "A carried change is a create, an update or a delete, not ${carried.kind.wireName}." }
+        requireResourceType(resourceType)
+        val context = events.currentContext()
+        require(tenantId == null || tenantId == context.tenantId) { "An entry is never filed under a tenant other than its own." }
+        val actor = JsonNodeFactory.instance.objectNode()
+        actor.put("type", ActorType.SYSTEM.wireName).put("x-component", "load").put("x-source", carried.source)
+        carried.sourceUserId?.let { actor.put("x-sourceUserId", it) }
+        val entry = entry(carried.kind, "succeeded", tenantId, actor, null, null)
+        entry.put("occurredAt", carried.occurredAt.truncatedTo(ChronoUnit.MILLIS).toString())
+        entry.set("resource", resource(resourceType, resourceId))
+        addChanges(entry, carried.changes)
+        return publish(entry, tenantId, context, carried.id)
+    }
+
+    /**
      * The audit event of an opening of a resource (hub `spec/audit.md` section 1, kind `read`): a file's content, for
      * example. The caller writes it with an [OutboxWriter], in a transaction of its own, before the content leaves, so an
      * opening that happened is in the log whether or not any unit of work commits.
@@ -241,8 +268,8 @@ public class AuditEntryFactory(
         entry: ObjectNode,
         tenantId: UUID?,
         context: EventContext,
+        id: UUID = LoadScope.ordinaryIds(ids::next),
     ): EventEnvelope {
-        val id = LoadScope.ordinaryIds(ids::next)
         val trace = events.currentTrace()
         entry.put("id", id.toString())
         entry.put("traceId", trace.traceId)
