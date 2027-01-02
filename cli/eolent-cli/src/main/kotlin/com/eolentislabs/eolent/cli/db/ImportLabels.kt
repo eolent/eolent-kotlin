@@ -5,6 +5,7 @@ package com.eolentislabs.eolent.cli.db
  * corrects in one place. Nothing is translated: a name stays in the language of the database. eolent-dotnet has the same
  * rules.
  */
+@Suppress("TooManyFunctions") // One set of rules, each small.
 internal object ImportLabels {
     const val ENGLISH = "en"
     const val OTHER = "other"

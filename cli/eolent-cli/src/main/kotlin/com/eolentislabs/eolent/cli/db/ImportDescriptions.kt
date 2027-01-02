@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
 
 /** The manifest, the screen definitions and the guide of an imported module. */
+@Suppress("TooManyFunctions") // One writer of what a module declares.
 internal class ImportDescriptions(
     private val module: GenModule,
     private val names: ModuleNames,
