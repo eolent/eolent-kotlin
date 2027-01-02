@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.kernel.errors.EolentException
 import com.eolentislabs.eolent.kernel.errors.ProblemLocation
 import com.eolentislabs.eolent.kernel.errors.ValidationException
 import com.eolentislabs.eolent.kernel.events.SystemComponent
+import com.eolentislabs.eolent.kernel.loading.LoadFileAdder
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
 import com.eolentislabs.eolent.kernel.loading.LoadScope
 import com.eolentislabs.eolent.kernel.loading.RecordChange
@@ -66,6 +67,13 @@ public class LoadRequest(
      * merged. Null, or no such file, merges nothing new.
      */
     public val mergeFile: Path? = null,
+    /**
+     * The retention of the audit log of the deployment (section 7.2): an old change older than this is not carried. Null
+     * when the log keeps everything.
+     */
+    public val historyRetention: java.time.Duration? = null,
+    /** The folder of the mapping file: a relative folder of `files` starts here. Null is the working directory. */
+    public val mappingFolder: Path? = null,
 ) {
     init {
         require(batchSize >= 1) { "A batch has at least one row." }
@@ -232,6 +240,9 @@ public class LoadRunner internal constructor(
                     "${it.entity} from ${it.mapping.name}: the data model has no entity ${it.writer.recordType.simpleName} with a Guid key"
                 }
         if (missing.isNotEmpty()) throw LoadRefusedException(missing)
+        if (plan.history.isNotEmpty() && context.audit == null) {
+            throw LoadRefusedException("The mapping has \"history\": the load program needs the audit module.")
+        }
         return plan
     }
 
@@ -291,6 +302,7 @@ internal class LoadContext(
     val sequences: SequenceAdmin?,
     val users: LoadUserDirectory?,
     val checks: List<LoadCheck>,
+    val files: LoadFileAdder? = null,
 )
 
 // An exception and what caused it.
@@ -335,7 +347,14 @@ internal class LoadRun(
 
     fun execute(): LoadResult =
         request.source.open().use { snapshot ->
-            val tables = plan.entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } }.distinct()
+            val tables =
+                (
+                    plan.entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } } +
+                        plan.history.map { it.mapping.from } + plan.files.map { it.mapping.from }
+                ).distinct()
+            PlanFiles.missing(context.files, plan.files, request.mappingFolder).let {
+                if (it.isNotEmpty()) throw LoadRefusedException(it)
+            }
             val canWrite = snapshot.canWrite(tables)
             val results = mutableListOf<LoadEntryResult>()
             request.mapping.users?.let {
@@ -373,6 +392,9 @@ internal class LoadRun(
             val second = LoadSecondRun(this)
             plan.entries.filter { it.mapping.later.isNotEmpty() }.forEach { second.later(snapshot, it) }
             val deletedGone = second.gone(confirmed.deleted, results)
+            // After the records, the merges and what is gone: the history of a row is of the record that holds it now.
+            val history = LoadCarry(this).carry(snapshot)
+            val files = LoadAttach(this).attach(snapshot)
             // What the last passes wrote is in the read models too.
             plan.entries
                 .filter { it.mapping.later.isNotEmpty() || deletedGone > 0 }
@@ -390,6 +412,8 @@ internal class LoadRun(
                     changes.map { (key, sum) -> LoadChangedValue(key.first, key.second, key.third, sum.first, sum.second) },
                     deletedGone,
                     merges.unfinished,
+                    history,
+                    files,
                 )
             finish(done, highest)
             done

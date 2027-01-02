@@ -22,6 +22,35 @@ A description file alone:
 { "tables": { "customer": { "entity": "Customer", "columns": { "full_name": { "property": "Name" } } } } }
 ```
 
+## Old change history
+
+`"history"` in the mapping carries the old tables of changes into the audit log (hub `spec/load.md` section 7.2): each old change of a loaded record becomes one entry with its old time, the system as the actor and, when the old log names its users by a number or a UUID, that id. No name or address is carried. `load add` writes no `"history"`: which columns are safe to carry is a person's decision.
+
+```json
+"history": [
+  { "entity": "Sales.Invoice", "table": "bills", "from": "bill_log", "key": ["id"], "record": ["bill"],
+    "at": "changed_at", "user": "changed_by",
+    "kind": { "column": "action", "map": { "I": "create", "U": "update", "D": "delete" } },
+    "changes": [ { "field": "total", "old": "old_value", "new": "new_value", "when": [{ "column": "field", "equals": "total" }] } ] }
+]
+```
+
+`table` is the name in the record's legacy identifiers (the entry's `alias` or `from`). A secret or sensitive field, a reference, any id, and a text or JSON field whose change does not say `"confirmed": true` are recorded only as changed, with no values; so is a value that cannot be read as the field. `plan` lists which fields would carry their values. The application needs the audit module. A change is published once, also when the old row changes later.
+
+`--history-retention-days <n>` (of `plan` and `run`) is the retention of your audit log: an older change is listed (`expired-history`) and not written. Without it none counts as old.
+
+## Old files
+
+`"files"` adds the files of the old application to the loaded records through the files module, with its rules for names, types, sizes and scanning (section 11.2). `load add` writes no `"files"`.
+
+```json
+"files": [ { "entity": "Sales.Invoice", "table": "bills", "from": "scans", "record": ["bill"], "path": "path", "name": "title", "folder": "old-files" } ]
+```
+
+A relative `folder` starts at the folder of the mapping file. A path that leads outside the folder, also through a link, is refused and listed; a missing file is listed; neither stops the run. The same path with the same content on the same record is added once, also after a person removed the file; a changed file is added as a further one.
+
+The entity needs files in the application (`eolent attachments add <Module> <Entity>`), and the load program needs to know where the application keeps them, like the application itself: set `EOLENT_FILES_FOLDER`, or start it with the profile that sets `eolent.files.folder` (`SPRING_PROFILES_ACTIVE=dev` in development).
+
 ## A row with nothing to write
 
 A writer can leave a row out, for an old row for which there is nothing to write: its create calls `LoadRecord.leaveOut(code)` with a code that the writer names in `LoadWriter.mayLeaveOut`. Nothing is written, the row counts as left out, the report lists it with the code, and the next run asks again.

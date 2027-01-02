@@ -24,6 +24,10 @@ public data class LoadResult(
     val deletedGone: Int = 0,
     /** The groups of the merge file that are not merged because some of their rows are not confirmed. */
     val unconfirmedGroups: List<LoadUnconfirmedGroup> = emptyList(),
+    /** The counts of each part of `history` (section 7.2). */
+    val history: List<LoadHistoryResult> = emptyList(),
+    /** The counts of each part of `files` (section 11.2). */
+    val files: List<LoadFileResult> = emptyList(),
 )
 
 /** What `--overwrite` and `--delete-gone` would do (hub `spec/load.md` section 9.2). */
@@ -125,6 +129,94 @@ public class LoadEntryResult internal constructor(
 
     /** The records still here whose old row is there and that the entry leaves out, deleted by this run or kept. */
     public var goneLeftOut: Int = 0
+        internal set
+}
+
+/** The counts of the old changes of one part of `history`. [read] is the sum of the others. */
+public class LoadHistoryResult internal constructor(
+    /** The entity, `Module.Entity`. */
+    public val entity: String,
+    /** The table of the changes. */
+    public val from: String,
+) {
+    /** The rows read. */
+    public var read: Int = 0
+        internal set
+
+    /** The audit entries published. */
+    public var written: Int = 0
+        internal set
+
+    /** The changes that an earlier run carried. */
+    public var unchanged: Int = 0
+        internal set
+
+    /** The changes of a row that has no record here. */
+    public var notLoaded: Int = 0
+        internal set
+
+    /** The changes of a record that was deleted or purged in the application. */
+    public var deleted: Int = 0
+        internal set
+
+    /** The changes of an erased record; they are never carried. */
+    public var erased: Int = 0
+        internal set
+
+    /** The changes older than the retention period. */
+    public var expired: Int = 0
+        internal set
+
+    /** The changes that could not be read. */
+    public var rejected: Int = 0
+        internal set
+}
+
+/** The counts of one part of `files`. [read] is the sum of the others. */
+public class LoadFileResult internal constructor(
+    /** The entity, `Module.Entity`. */
+    public val entity: String,
+    /** The table of the files. */
+    public val from: String,
+) {
+    /** The rows read. */
+    public var read: Int = 0
+        internal set
+
+    /** The files added. */
+    public var added: Int = 0
+        internal set
+
+    /** The files that an earlier run added, whether or not a person has removed them since. */
+    public var unchanged: Int = 0
+        internal set
+
+    /** The rows with no path. */
+    public var noFile: Int = 0
+        internal set
+
+    /** The rows of a record that is not here. */
+    public var notLoaded: Int = 0
+        internal set
+
+    /** The rows of a record that was deleted or purged in the application. */
+    public var deleted: Int = 0
+        internal set
+
+    /** The rows of an erased record; their files are never added. */
+    public var erased: Int = 0
+        internal set
+
+    /** The files that are not in the folder. */
+    public var missing: Int = 0
+        internal set
+
+    /** The files that the folder or the rules of the files module refuse. */
+    public var refused: Int = 0
+        internal set
+
+    /** The rows that could not be read. */
+    public var rejected: Int = 0
         internal set
 }
 

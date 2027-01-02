@@ -17,6 +17,32 @@ public class LoadPlanRequest(
     public val mergeFile: Path? = null,
     /** The load key when there is one; a plan makes no record, so it does not need it. */
     public val key: LoadKey? = null,
+    /** As [LoadRequest.historyRetention]. */
+    public val historyRetention: java.time.Duration? = null,
+    /** As [LoadRequest.mappingFolder]. */
+    public val mappingFolder: Path? = null,
+)
+
+/** What one part of `files` would read: how many paths, how many without a file and how many outside the folder. */
+public data class LoadPlanFiles(
+    val entity: String,
+    val from: String,
+    val read: Int,
+    val missing: Int,
+    val outside: Int,
+)
+
+/** What one part of `history` would carry. */
+public data class LoadPlanHistory(
+    val entity: String,
+    val from: String,
+    val read: Int,
+    val rejected: Int,
+    val expired: Int,
+    /** The fields whose values would be in the audit log. */
+    val values: List<String>,
+    /** The fields of which the log would only say that they changed. */
+    val redacted: List<String>,
 )
 
 /** What one entry would read. */
@@ -68,6 +94,10 @@ public class LoadPlanReport internal constructor(
     public val problems: List<String>,
     /** The rows that hold one value of which only one record may. */
     public val repeated: List<LoadPlanRepeat>,
+    /** Per part of `history`. */
+    public val history: List<LoadPlanHistory> = emptyList(),
+    /** Per part of `files`. */
+    public val files: List<LoadPlanFiles> = emptyList(),
 ) {
     /** Without any value or identifier of an old record. */
     override fun toString(): String = "load plan: ${entries.size} entries, ${problems.size} problems"
@@ -114,11 +144,18 @@ internal class LoadLook(
             refusedRows[entity] = HashSet()
         }
         return request.source.open().use { snapshot ->
-            val tables = plan.entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } }.distinct()
+            val tables =
+                (
+                    plan.entries.flatMap { entry -> listOf(entry.mapping.from) + entry.mapping.joins.map { it.table } } +
+                        plan.history.map { it.mapping.from } + plan.files.map { it.mapping.from }
+                ).distinct()
             val canWrite = snapshot.canWrite(tables)
             resolveUsers(snapshot)
             numbers(snapshot)
             val entries = plan.entries.map { entry(snapshot, it) }
+            val history = plan.history.map { history(snapshot, it) }
+            problems += PlanFiles.missing(context.files, plan.files, request.mappingFolder)
+            val files = plan.files.map { files(snapshot, it) }
             waiting
                 .filter { it.row !in there.getValue(it.target) }
                 .forEach { mark(it.entity, it.field, "unresolved") }
@@ -133,8 +170,64 @@ internal class LoadLook(
                 request.mapping.checks.isEmpty(),
                 problems,
                 repeated,
+                history,
+                files,
             )
         }
+    }
+
+    private fun history(
+        snapshot: LoadSnapshot,
+        history: PlanHistory,
+    ): LoadPlanHistory {
+        val oldest = oldestKept(request.historyRetention)
+        var read = 0
+        var unreadable = 0
+        var expired = 0
+        changesOf(snapshot, plan, source, history) { change, rows ->
+            read += rows
+            if (rows > 1) change.rejection = LoadRowException(Codes.DUPLICATE)
+            val rejection = change.rejection
+            if (rejection != null) {
+                unreadable += rows
+                rejected += LoadRejection(history.entity, change.legacyId, rejection.field, rejection.code)
+            } else if (change.occurredAt < oldest) {
+                expired++
+            }
+        }
+        val (values, redacted) = history.changes.partition { it.field != null }
+        return LoadPlanHistory(
+            history.entity,
+            history.mapping.from,
+            read,
+            unreadable,
+            expired,
+            values.map { it.mapping.field }.distinct(),
+            redacted.map { it.mapping.field }.distinct(),
+        )
+    }
+
+    private fun files(
+        snapshot: LoadSnapshot,
+        part: PlanFiles,
+    ): LoadPlanFiles {
+        val root = LoadFolder.root(request.mappingFolder, part.mapping.folder)
+        var read = 0
+        var missing = 0
+        var outside = 0
+        snapshot.read(part.read) { values ->
+            val path = values[part.columns.getValue(part.mapping.path)] as? String
+            if (!path.isNullOrEmpty()) {
+                read++
+                val found = LoadFolder.resolve(root, path)
+                if (found == null) {
+                    outside++
+                } else if (!java.nio.file.Files.isRegularFile(found)) {
+                    missing++
+                }
+            }
+        }
+        return LoadPlanFiles(part.entity, part.mapping.from, read, missing, outside)
     }
 
     private fun resolveUsers(snapshot: LoadSnapshot) {

@@ -1,6 +1,8 @@
 package com.eolentislabs.eolent.kernel.loading
 
+import com.eolentislabs.eolent.kernel.outbox.Outbox
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import java.io.InputStream
 import java.util.UUID
 
 /**
@@ -143,6 +145,28 @@ public interface LoadErasure {
         entity: String,
         recordId: UUID,
     )
+}
+
+/**
+ * What a load uses to add an old file to a loaded record (hub `spec/load.md` section 11.2). The files module implements
+ * it; the kernel references no module.
+ */
+public interface LoadFileAdder {
+    /** Whether the records of [entity] (`Module.Entity`) were registered to hold files. */
+    public fun takes(entity: String): Boolean
+
+    /**
+     * Adds a file to a record in the unit of work that runs [outbox], with the rules of the files module for names,
+     * types, sizes and scanning, and returns the id of the file. A refusal is an
+     * [com.eolentislabs.eolent.kernel.errors.EolentException] with a status of 4xx.
+     */
+    public fun add(
+        entity: String,
+        recordId: UUID,
+        name: String,
+        content: InputStream,
+        outbox: Outbox,
+    ): UUID
 }
 
 /** Marks an application as a load program. A web application that finds it does not start (hub `spec/load.md` section 2). */

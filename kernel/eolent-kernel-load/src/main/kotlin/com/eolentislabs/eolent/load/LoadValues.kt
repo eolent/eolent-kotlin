@@ -2,6 +2,9 @@ package com.eolentislabs.eolent.load
 
 import com.eolentislabs.eolent.kernel.json.JsonField
 import com.eolentislabs.eolent.kernel.loading.LoadRowException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.JsonNodeFactory
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
@@ -348,6 +351,51 @@ internal object LoadValues {
                 val held: Any = if (type == Instant::class) moment else moment.atOffset(ZoneOffset.UTC)
                 held to written(moment)
             }
+        }
+    }
+
+    /** An old value of the history as the field would hold it; [node] is null for no value. */
+    class Carried(
+        val node: JsonNode?,
+    )
+
+    private val CARRIED = JsonMapper.builder().build()
+
+    /** [old] as [field] would hold it (section 7.2); null when it cannot be read as the type of the field. */
+    fun carry(
+        plan: LoadPlan,
+        field: PlanField,
+        old: Any?,
+    ): Carried? {
+        if (old == LoadBadValue) return null
+        return try {
+            var value = old
+            if (value != null && field.transform != null) {
+                value = field.transform.apply(if (value is JsonField) value.text else value)
+            }
+            value = mapped(field, value.takeUnless { it is String && Text.trim(it).isEmpty() })
+            if (value is String) {
+                checked(value, field.name)
+                value = Text.trim(value)
+            }
+            Carried(value?.let { node(typed(plan, field, it, PreparedRow())) })
+        } catch (
+            @Suppress("SwallowedException") unreadable: LoadRowException,
+        ) {
+            null
+        }
+    }
+
+    // The value as the API of the application shows it.
+    private fun node(typed: Pair<Any, String>): JsonNode {
+        val (held, canonical) = typed
+        val nodes = JsonNodeFactory.instance
+        return when (held) {
+            is Boolean -> nodes.booleanNode(held)
+            is Number -> nodes.numberNode(BigDecimal(canonical))
+            is Enum<*> -> CARRIED.valueToTree(held)
+            is JsonField -> held.audited()
+            else -> nodes.stringNode(canonical)
         }
     }
 

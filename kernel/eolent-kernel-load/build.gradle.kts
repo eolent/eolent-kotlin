@@ -21,6 +21,7 @@ dependencies {
     testImplementation(project(":modules:mail:eolent-mail"))
     testImplementation(project(":modules:jobs:eolent-jobs"))
     testImplementation(project(":modules:audit:eolent-audit"))
+    testImplementation(project(":modules:files:eolent-files"))
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-mysql")
     testRuntimeOnly("org.postgresql:postgresql")

@@ -17,8 +17,8 @@ public class LoadMapping private constructor(
     public val timeZone: String,
     internal val secretColumns: List<String>,
     internal val entries: List<MappingEntry>,
-    /** The parts of the mapping that this version of the load does not carry out; a mapping with one is refused. */
-    internal val parts: Set<String>,
+    internal val history: List<MappingHistory>,
+    internal val files: List<MappingFiles>,
     internal val users: MappingUsers?,
     internal val series: List<MappingSeries>,
     internal val checks: List<MappingCheck>,
@@ -60,7 +60,8 @@ public class LoadMapping private constructor(
                 timeZone = root.get("timeZone").asString(),
                 secretColumns = root.strings("secretColumns"),
                 entries = root.items("entities").map(::entry),
-                parts = listOf("files", "history").filter { root.get(it) != null }.toSet(),
+                history = root.items("history").map(::history),
+                files = root.items("files").map(::files),
                 users = root.get("users")?.let(::users),
                 checks = root.items("checks").map(::check),
                 merge =
@@ -80,6 +81,42 @@ public class LoadMapping private constructor(
                     },
             )
         }
+
+        private fun history(node: JsonNode): MappingHistory {
+            val kind = node.get("kind")
+            return MappingHistory(
+                entity = node.get("entity").asString(),
+                table = node.get("table").asString(),
+                from = node.get("from").asString(),
+                key = node.strings("key"),
+                record = node.strings("record"),
+                at = node.get("at").asString(),
+                user = node.text("user"),
+                kindColumn = kind.get("column").asString(),
+                kinds = kind.get("map").properties().associate { it.key to it.value.asString() },
+                changes =
+                    node.items("changes").map { change ->
+                        MappingChange(
+                            change.get("field").asString(),
+                            change.text("old"),
+                            change.text("new"),
+                            change.items("when").map(::condition),
+                            change.get("confirmed")?.booleanValue() ?: false,
+                        )
+                    },
+            )
+        }
+
+        private fun files(node: JsonNode): MappingFiles =
+            MappingFiles(
+                entity = node.get("entity").asString(),
+                table = node.get("table").asString(),
+                from = node.get("from").asString(),
+                record = node.strings("record"),
+                path = node.get("path").asString(),
+                name = node.text("name"),
+                folder = node.get("folder").asString(),
+            )
 
         private fun users(node: JsonNode): MappingUsers =
             MappingUsers(
@@ -213,7 +250,13 @@ internal class MappingRule(
     val default: Any?,
     val round: Boolean,
     val keepEmpty: Boolean,
-)
+) {
+    companion object {
+        /** The rule of a field that no entry maps: the old value as it is. */
+        val NONE =
+            MappingRule(null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, false)
+    }
+}
 
 internal class MappingUsers(
     val from: String,

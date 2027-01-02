@@ -27,6 +27,18 @@ internal object LoadSaid {
             }
         }
         section(
+            "Files",
+            plan.files.map { "  ${it.entity} from ${it.from}: ${it.read} files, ${it.missing} missing, ${it.outside} outside the folder" },
+        )
+        section(
+            "History that would be carried",
+            plan.history.map {
+                "  ${it.entity} from ${it.from}: ${it.read} rows, ${it.rejected} would be rejected, ${it.expired} too old; " +
+                    "with values: ${it.values.joinToString().ifEmpty { "none" }}; " +
+                    "only that they changed: ${it.redacted.joinToString().ifEmpty { "none" }}"
+            },
+        )
+        section(
             "Would be rejected",
             grouped(plan.rejected.map { "${it.entity} ${it.field.orEmpty()} ${it.code}" to (it.legacyId ?: "a row without a key") }),
         )
@@ -83,6 +95,18 @@ internal object LoadSaid {
                         "${it.unchanged} unchanged, ${it.kept} kept, ${it.merged} merged, ${it.rejected} rejected, " +
                         "${it.leftOut} left out, ${it.deleted} deleted here, ${it.erased} erased"
                 }.toMutableList()
+        result.history.forEach {
+            lines +=
+                "History of ${it.entity} from ${it.from}: ${it.read} read, ${it.written} written, ${it.unchanged} unchanged, " +
+                "${it.notLoaded} of rows not loaded, ${it.deleted} deleted here, ${it.erased} erased, ${it.expired} expired, " +
+                "${it.rejected} rejected"
+        }
+        result.files.forEach {
+            lines +=
+                "Files of ${it.entity} from ${it.from}: ${it.read} read, ${it.added} added, ${it.unchanged} unchanged, " +
+                "${it.noFile} without a path, ${it.notLoaded} of rows not loaded, ${it.deleted} deleted here, " +
+                "${it.erased} erased, ${it.missing} missing, ${it.refused} refused, ${it.rejected} rejected"
+        }
         result.entries.filter { it.goneAbsent + it.goneLeftOut > 0 }.forEach {
             lines +=
                 "${it.entity} from ${it.table}, old records gone: ${it.goneAbsent} whose old row is no longer there, " +
