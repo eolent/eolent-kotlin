@@ -130,7 +130,8 @@ class ImportLabelsTest {
 
         assertEquals(
             "Bon d’achat",
-            again.labels!!.entities.values
+            again.labels!!
+                .entities.values
                 .single()
                 .one,
         )
