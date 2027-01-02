@@ -34,8 +34,9 @@ internal object FieldQueries {
 
     /**
      * Whether a list is sorted by the field without being asked (the field that names a row): every row has a value of
-     * it, short enough for a cursor. A field that may be empty is sorted by only when `sortable` asks for it; its empty
-     * values come last.
+     * it, short enough for a cursor. A field that may be empty is sorted by only when `sortable` asks for it (its empty
+     * values come last), so that no list gets a sort, and its index, that nobody asked for. Whether a field can be
+     * sorted by at all is [sortProblem].
      */
     fun canSort(field: EntityField): Boolean = field.required && sortProblem(field) == null
 
