@@ -548,6 +548,29 @@ class LoadCheckContractTest : LoadHarness() {
     }
 
     @Test
+    fun `an old row without a list does not compare the items that the module keeps`() {
+        val host = host(properties = mapOf("sales.parts" to "true"))
+        val clients = clients(2)
+        clients[0]["data"] = """[{"qty":2},{"qty":3}]"""
+        clients[1]["data"] = null
+        write("clients", clients)
+        write("bills", listOf(oneBill()))
+        val mapping =
+            CHECKED
+                .replace(""""join": ["first", "last"] }""", """"join": ["first", "last"] }, "note": { "column": "data" }""")
+                .replace("""{ "id": "Customers", "kind": "count", "table": "clients", "target": { "entity": "Sales.Customer" } },""", "")
+                // The expected total is that of the many bills of the other tests; this one has one bill.
+                .replace(""", "expected": "3480.00"""", "")
+        run(host, mapping = mapping)
+
+        val report = check(host, mapping)
+
+        assertThat(report.verdict).isEqualTo("passed")
+        assertThat(report.sums.map { "${it.check} ${it.source} ${it.target}" })
+            .contains("rows:Sales.Customer.note 2 2", "sum:Sales.Customer.note.qty 5 5")
+    }
+
+    @Test
     fun `a text that the module stores in another form is compared in that form`() {
         val host = host()
         write("clients", clients(1))

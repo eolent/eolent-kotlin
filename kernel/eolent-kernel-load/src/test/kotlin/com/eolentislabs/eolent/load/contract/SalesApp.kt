@@ -24,6 +24,7 @@ import com.eolentislabs.eolent.kernel.numbering.RequiresNumber
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.tenancy.ActiveTenantList
 import com.eolentislabs.eolent.kernel.tenancy.TenantContext
+import com.eolentislabs.eolent.load.LoadPart
 import com.eolentislabs.eolent.load.LoadRecord
 import com.eolentislabs.eolent.load.LoadSeries
 import com.eolentislabs.eolent.load.LoadUserDirectory
@@ -428,6 +429,14 @@ open class SalesApp {
                 { request: CreateCustomer, record: LoadRecord -> sales.updateCustomer(record.id, request) }
                     .takeIf { environment.getProperty("sales.updates") != "false" },
             delete = sales::deleteCustomer,
+            // A module that keeps two items of its own for every customer, whatever the old row says.
+            parts =
+                if (environment.getProperty("sales.parts") == "true") {
+                    val items = listOf(2, 3).map { mapOf("qty" to BigDecimal(it)) }
+                    listOf(LoadPart("note", listOf("qty")) { ids -> ids.associateWith { items } })
+                } else {
+                    emptyList()
+                },
         )
 
     @Bean
