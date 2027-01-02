@@ -9,6 +9,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 
 /**
  * `eolent load add`: the load project of an application (hub spec/load.md) and its mapping, filled in from the
@@ -353,7 +354,13 @@ internal class LoadEntities(
 
     // Lines have no definition of their own: the manifest names them, and their loading operation says what they take.
     private fun lines(folder: Path) {
-        val module = ModuleNames(folder.fileName.toString(), app)
+        // The folder has the name in kebab case; the mapping names a module in PascalCase, as the definitions do.
+        val pascal =
+            folder.fileName
+                .toString()
+                .split('-')
+                .joinToString("") { word -> word.replaceFirstChar { it.uppercase(Locale.ROOT) } }
+        val module = ModuleNames(pascal, app)
         val manifest = runCatching { mapper.readTree(Files.readString(module.manifest)) }.getOrNull() ?: return
         val moduleName = manifest["name"]?.asString() ?: module.kebab
         manifest["entities"]
