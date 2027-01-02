@@ -76,14 +76,15 @@ class LoadAttachmentsContractTest : LoadHarness() {
 
         val files = result.files.single()
         assertThat(listOf(files.read, files.added, files.unchanged, files.noFile, files.notLoaded, files.missing, files.refused))
-            .containsExactly(9, 2, 0, 1, 1, 1, 4)
+            .containsExactly(9, 1, 1, 1, 1, 1, 4)
         assertThat(result.listed.filter { it.code == "missing-file" }.map { it.legacyId }).containsExactly("oldshop:bills:2")
         assertThat(result.listed.filter { it.code == "refused-file" }.map { it.legacyId })
             .containsExactlyInAnyOrder("oldshop:bills:3", "oldshop:bills:4", "oldshop:bills:5", "oldshop:bills:6")
-        assertThat(names(host)).containsExactlyInAnyOrder("Contract 1.pdf", "a.pdf")
+        // The two spellings of one path are one file.
+        assertThat(names(host)).containsExactly("Contract 1.pdf")
         // No entry and no event of their own: the load entry counts them.
         assertThat(host.events().map { it.get("data") }.mapNotNull { it.get("action")?.asString() }).containsOnly("load")
-        assertThat(host.counted("Files.StoredFile")).isEqualTo(2)
+        assertThat(host.counted("Files.StoredFile")).isEqualTo(1)
 
         // A file that a person removed since is not added again.
         host.execute("delete from eolent_files")
@@ -93,8 +94,8 @@ class LoadAttachmentsContractTest : LoadHarness() {
         assertThat(names(host)).isEmpty()
 
         put("old-files/2024/a.pdf", "%PDF-1.7\nanother scan")
-        assertThat(run(host, mapping = mapping).files.single().added).isEqualTo(2)
-        assertThat(host.counted("Files.StoredFile")).isEqualTo(4)
+        assertThat(run(host, mapping = mapping).files.single().added).isEqualTo(1)
+        assertThat(host.counted("Files.StoredFile")).isEqualTo(2)
     }
 
     @Test
@@ -134,7 +135,7 @@ class LoadAttachmentsContractTest : LoadHarness() {
         writeData()
         val host = host()
         run(host, mapping = mapping)
-        assertThat(fileRows(host)).isEqualTo(2)
+        assertThat(fileRows(host)).isEqualTo(1)
         val erased = KEY.idOf(TENANT_A, "Sales.Invoice", "oldshop:bills:1")
 
         host.read { host.context.getBean(LoadErasure::class.java).forget("Sales.Invoice", erased) }
@@ -156,7 +157,7 @@ class LoadAttachmentsContractTest : LoadHarness() {
         assertThat(LostAnswer.lost.get()).isEqualTo(1)
         val again = run(host, mapping = mapping).files.single()
 
-        assertThat(listOf(again.added, again.unchanged)).containsExactly(1, 1)
-        assertThat(names(host)).containsExactlyInAnyOrder("Contract 1.pdf", "a.pdf")
+        assertThat(listOf(again.added, again.unchanged)).containsExactly(0, 2)
+        assertThat(names(host)).containsExactly("Contract 1.pdf")
     }
 }

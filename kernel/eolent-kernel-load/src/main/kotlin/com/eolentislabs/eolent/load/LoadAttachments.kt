@@ -262,14 +262,16 @@ internal class LoadAttach(
         row: Row,
         file: Path,
     ) {
-        // The same path with the same content on the same record, also one that a person removed since.
-        val known = LegacyIds.sha256("$newId\n${row.path}\n${checksum(file)}")
+        // The same path with the same content on the same record, also one that a person removed since. A backslash
+        // separates folders like a slash, so both spellings are one path.
+        val path = row.path.replace('\\', '/')
+        val known = LegacyIds.sha256("$newId\n$path\n${checksum(file)}")
         val carried = "file:${part.entity}"
         if (context.unitOfWork.run { context.store.map(carried, listOf(known)) }.isNotEmpty()) {
             result.unchanged++
             return
         }
-        val name = row.name?.takeIf { it.isNotBlank() } ?: row.path.replace('\\', '/').substringAfterLast('/')
+        val name = row.name?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/')
         val legacyId = "${run.request.mapping.source}:${part.mapping.from}:$known"
         // In a load scope, so the file has no audit entry and no event of its own.
         LoadScope.run { _ ->
