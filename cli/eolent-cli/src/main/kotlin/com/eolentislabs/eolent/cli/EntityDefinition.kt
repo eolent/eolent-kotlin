@@ -209,16 +209,29 @@ internal data class EntityField(
                 }
 
                 else -> {
-                    val target = option.substringAfter('=')
-                    if (field.type == FieldType.GUID && target.matches(PASCAL)) {
-                        field.copy(reference = target) to null
-                    } else if (field.type == FieldType.GUID && target in AddOnReference.KNOWN) {
-                        field.copy(addOn = target) to null
-                    } else {
-                        null to
-                            "ref=Entity is for a guid field and names an entity of the module, or an add-on's record " +
-                            "(${AddOnReference.KNOWN.keys.joinToString()}); \"$name\" has \"$option\""
-                    }
+                    withReference(field, option)
+                }
+            }
+        }
+
+        private fun withReference(
+            field: EntityField,
+            option: String,
+        ): Pair<EntityField?, String?> {
+            val target = option.substringAfter('=')
+            return when {
+                field.type == FieldType.GUID && target.matches(PASCAL) -> {
+                    field.copy(reference = target) to null
+                }
+
+                field.type == FieldType.GUID && target in AddOnReference.KNOWN -> {
+                    field.copy(addOn = target) to null
+                }
+
+                else -> {
+                    null to
+                        "ref=Entity is for a guid field and names an entity of the module, or an add-on's record " +
+                        "(${AddOnReference.KNOWN.keys.joinToString()}); \"${field.name}\" has \"$option\""
                 }
             }
         }
