@@ -28,6 +28,8 @@ private fun putFields(
         putNumberFormat(node, field, key)
         if (field.long) node.put("long", true)
         if (field.numbered) node.put("readOnly", true)
+        // `reference` only marks the field: the screens take the target, an add-on's with its `module`, from
+        // `references` by the field's name, and refuse a definition that has one without the other.
         (field.reference ?: field.addOn?.let { AddOnReference.KNOWN.getValue(it).entity })?.let { node.put("reference", it) }
         if (field.values.isNotEmpty()) {
             val values = node.putArray("values")

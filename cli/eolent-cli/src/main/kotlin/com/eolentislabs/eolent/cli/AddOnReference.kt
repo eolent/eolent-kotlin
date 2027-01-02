@@ -7,7 +7,7 @@ import java.nio.file.Path
 /**
  * A record of an add-on that a field may name: `ref=Parties.Company`. The backend keeps a plain guid, with no check of
  * the row (hub ADR 0009); the entity's definition names the target, and the screens show the name and pick it through
- * the add-on's API.
+ * the add-on's API. The .NET command line keeps the same table (`AddOnReference.cs`): a change goes to both.
  */
 internal data class AddOnReference(
     val module: String,
