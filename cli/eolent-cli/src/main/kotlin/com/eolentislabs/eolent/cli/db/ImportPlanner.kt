@@ -1273,6 +1273,10 @@ internal object ImportPlanner {
 
         problems += entityProblems(report)
         problems += labelProblems(report)
+        problems +=
+            ImportLabels.unfit(report, input.description).map {
+                "labels, names file, $it: a label is one line of at most 60 characters, without quotes, backslashes, braces, $ or < >"
+            }
         problems += listedWithoutEntity(report, unheld)
         problems += unsortable(report)
         problems += keyCycles(report, auto, schema)

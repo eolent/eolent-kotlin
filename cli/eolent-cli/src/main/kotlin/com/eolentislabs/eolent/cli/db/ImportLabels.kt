@@ -164,6 +164,21 @@ internal object ImportLabels {
             ?: words(property, column.use == "reference")
     }
 
+    /** The labels of the names file for the tables of [report] that no screen can write, by table or `table.column`. */
+    fun unfit(
+        report: ImportReport,
+        description: ImportDescription?,
+    ): List<String> =
+        report.tables.filter { it.decision == ImportReport.IMPORT }.flatMap { table ->
+            val given = described(description, report, table.table) ?: return@flatMap emptyList<String>()
+            val own = listOf(given.label, given.pluralLabel).map { table.table to it }
+            val columns = given.columns.map { (name, column) -> key(table.table, name) to column.label }
+            (own + columns)
+                .filter { (_, label) -> label != null && fit(label) == null }
+                .map { it.first }
+                .distinct()
+        }
+
     /** The key of a column's label in [ReportLabels.fields]. */
     fun key(
         table: String,

@@ -140,6 +140,13 @@ class ImportLabelsTest {
     }
 
     @Test
+    fun `a label of the names file that no screen can write is a problem`() {
+        val problems = plan(schema("orders" to "name"), null, described("Order \"A\"", "Title")).problems
+
+        assertTrue(problems.any { it.startsWith("labels, names file, orders:") }, problems.toString())
+    }
+
+    @Test
     fun `a label that would end a text of the screens is a problem`() {
         val schema = schema("orders" to "name")
         val first = plan(schema)
