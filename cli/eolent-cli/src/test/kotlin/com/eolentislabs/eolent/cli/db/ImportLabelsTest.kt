@@ -20,7 +20,15 @@ class ImportLabelsTest {
     private fun plan(
         schema: DbSchema,
         previous: ImportReport? = null,
-    ) = ImportPlanner.plan(PlanInput("Sales", schema, null, previous, null, emptyMap()))
+        description: ImportDescription? = null,
+    ) = ImportPlanner.plan(PlanInput("Sales", schema, description, previous, null, emptyMap()))
+
+    private fun described(
+        entity: String,
+        column: String,
+    ) = ImportDescription(
+        mapOf("orders" to TableDescription(label = entity, columns = mapOf("name" to ColumnDescription(label = column)))),
+    )
 
     @Test
     fun `an english name is proposed in words with an english plural`() {
@@ -76,6 +84,38 @@ class ImportLabelsTest {
         assertEquals("Fornecedor de itens" to "Fornecedores", entity.one to entity.many)
         assertEquals("Razão social", again.fields["fornecedor.nome"])
         assertEquals("Valor total", again.fields["fornecedor.valor_total"])
+    }
+
+    @Test
+    fun `a label of the names file or the database follows its source, also through the written report`() {
+        val schema = schema("orders" to "name")
+        schema.tables.single().verboseName = "purchase"
+        val first = plan(schema, null, described("Sales order", "Title"))
+
+        val read = ReportJson.read(ReportJson.write(first), "Sales.import.json")
+        val again = plan(schema, read, described("Customer order", "Subject")).labels!!
+
+        assertEquals("Customer order", again.entities.values.single().one)
+        assertEquals("Customer orders", again.entities.values.single().many)
+        assertEquals("Subject", again.fields["orders.name"])
+
+        val without = plan(schema, plan(schema, read)).labels!!
+
+        assertEquals("Purchase", without.entities.values.single().one)
+        assertEquals("Name", without.fields["orders.name"])
+    }
+
+    @Test
+    fun `an apostrophe is written as the typographic one`() {
+        val schema = schema("orders" to "name")
+        val first = plan(schema, null, described("Bon d'achat", "Nom"))
+        first.labels!!.fields["orders.name"] = "Nom de l'article"
+
+        val again = plan(schema, first, described("Bon d'achat", "Nom"))
+
+        assertEquals("Bon d’achat", again.labels!!.entities.values.single().one)
+        assertEquals("Nom de l’article", again.labels!!.fields["orders.name"])
+        assertTrue(again.problems.none { it.startsWith("labels") }, again.problems.toString())
     }
 
     @Test

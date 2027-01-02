@@ -10,8 +10,8 @@ what the screens call each entity, its records together and each field, proposed
 column comments and the words of the names, and corrected there by a person. A names file may give them (`label`,
 `pluralLabel` of a table, `label` of a column). The names of the API do not change, and nothing is translated: for names
 that are plainly not English no plural is made. The screens write them with `@eolent/web` of the same release; an older one ignores the new keys of a definition. A
-repeated import keeps the labels that the report holds: to have one proposed again, take its line out of `labels`. A label
-has no `'` (write `’`).
+repeated import keeps the labels that a person changed; the others follow the names file and the database. An apostrophe
+in a label is written as `’`.
 
 **Changed (`load check` compares the values of the entities that no check names):** until now such an entity, typically
 one of an add-on, was compared by its rows and the sums of its plain amounts. Now each old row is also compared with its

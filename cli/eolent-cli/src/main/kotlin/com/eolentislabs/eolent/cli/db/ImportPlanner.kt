@@ -1211,7 +1211,6 @@ internal object ImportPlanner {
         if (entity.displayField in gone) entity.displayField = display
     }
 
-    /** What follows from the answers: entities that lost a table, what stands against writing, the space, the grants and the risks. */
     private fun label(
         report: ImportReport,
         input: PlanInput,
@@ -1231,6 +1230,7 @@ internal object ImportPlanner {
             .map { "labels, ${it.first}: a label is one line of at most 60 characters, without quotes, backslashes, braces, $ or < >" }
     }
 
+    /** What follows from the answers: entities that lost a table, what stands against writing, the space, the grants and the risks. */
     private fun finish(
         report: ImportReport,
         auto: ImportReport,

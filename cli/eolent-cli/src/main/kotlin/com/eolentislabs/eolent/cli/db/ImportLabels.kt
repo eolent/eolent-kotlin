@@ -100,23 +100,32 @@ internal object ImportLabels {
         val said = if (language == ENGLISH || language == OTHER) language else language(report)
         val labels = ReportLabels(said)
         val tables = schema.tables.associateBy { it.name }
+        val given = ReportGiven()
 
         fun described(table: String): TableDescription? = description?.tables?.let { it["${report.module}.$table"] ?: it[table] }
 
         for (entity in report.entities) {
             // The table that makes the entity what it is: its last required part, else the root.
             val own = entity.requiredParts.lastOrNull() ?: entity.root
-            labels.entities[entity.name] = entityLabel(entity, described(own), tables[own]?.verboseName, said)
-        }
-
-        for (table in report.tables.filter { it.decision == ImportReport.IMPORT }) {
-            val given = described(table.table)
-            for (column in table.columns) {
-                val comment = tables[table.table]?.columns?.find { it.name == column.column }?.comment
-                fieldLabel(column, given, comment)?.let { labels.fields[key(table.table, column.column)] = it }
+            val label = entityLabel(entity, described(own), tables[own]?.verboseName, said)
+            labels.entities[entity.name] = label
+            val plain = entityLabel(entity, null, null, said)
+            if (label.one != plain.one || label.many != plain.many) {
+                given.entities[entity.name] = ReportEntityLabel(label.one, label.many)
             }
         }
 
+        for (table in report.tables.filter { it.decision == ImportReport.IMPORT }) {
+            val own = described(table.table)
+            for (column in table.columns) {
+                val comment = tables[table.table]?.columns?.find { it.name == column.column }?.comment
+                val label = fieldLabel(column, own, comment) ?: continue
+                labels.fields[key(table.table, column.column)] = label
+                if (label != fieldLabel(column, null, null)) given.fields[key(table.table, column.column)] = label
+            }
+        }
+
+        labels.given = given.takeIf { it.entities.isNotEmpty() || it.fields.isNotEmpty() }
         return labels
     }
 
@@ -150,8 +159,8 @@ internal object ImportLabels {
 
     /**
      * The labels of a repeat: what the owner changed in the report before stays, what is still as it was proposed then is
-     * proposed anew. As with every other value of the report, what differs from what would be proposed now is the owner's
-     * and stays, also where the names file or the database has changed since: take the line out to have it proposed again.
+     * proposed anew. What was proposed then is what the report notes as given by the names file or the database, else the
+     * words of the names.
      */
     fun merge(
         previous: ImportReport,
@@ -165,14 +174,21 @@ internal object ImportLabels {
         val proposed = propose(now, schema, description, language)
         if (before == null) return proposed
 
-        val was = propose(previous, schema, null, before.language)
+        val was = propose(previous, DbSchema(schema.kind, schema.serverVersion, schema.schema), null, before.language)
+        before.given?.let {
+            was.entities.putAll(it.entities)
+            was.fields.putAll(it.fields)
+        }
+
         for ((name, label) in before.entities) {
             val next = proposed.entities[name] ?: renamed(previous, now, before, name)?.let { proposed.entities[it] } ?: continue
-            follow(label, was.entities[name], next, before.language, proposed.language)
+            val said = ReportEntityLabel(typographic(label.one), typographic(label.many))
+            follow(said, was.entities[name], next, before.language, proposed.language)
         }
 
         for ((key, label) in before.fields) {
-            if (key in proposed.fields && label != was.fields[key]) proposed.fields[key] = label
+            val said = typographic(label)
+            if (key in proposed.fields && said != was.fields[key]) proposed.fields[key] = said
         }
 
         return proposed
@@ -211,7 +227,10 @@ internal object ImportLabels {
             ?.name
     }
 
-    private fun fit(label: String?): String? = label?.trim()?.takeIf(::isLabel)
+    // The screens write a label into string literals, so an apostrophe is written as the typographic one.
+    private fun typographic(label: String): String = label.replace('\'', '’')
+
+    private fun fit(label: String?): String? = label?.trim()?.let(::typographic)?.takeIf(::isLabel)
 
     // A comment is a label only when it reads as one: short, no sentence.
     private fun short(comment: String?): String? =

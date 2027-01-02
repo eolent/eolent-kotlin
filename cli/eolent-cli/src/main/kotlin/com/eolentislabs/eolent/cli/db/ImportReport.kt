@@ -84,6 +84,14 @@ internal class ReportLabels(
     val entities: java.util.SortedMap<String, ReportEntityLabel> = sortedMapOf(),
     /** By `table.column`: what the field is called. */
     val fields: java.util.SortedMap<String, String> = sortedMapOf(),
+    /** Eolent's own note of what the names file or the database said, as proposed last; null where nothing did. */
+    var given: ReportGiven? = null,
+)
+
+/** The proposals that did not come from the words of the names, by the keys of [ReportLabels]. */
+internal class ReportGiven(
+    val entities: java.util.SortedMap<String, ReportEntityLabel> = sortedMapOf(),
+    val fields: java.util.SortedMap<String, String> = sortedMapOf(),
 )
 
 internal class ReportEntityLabel(

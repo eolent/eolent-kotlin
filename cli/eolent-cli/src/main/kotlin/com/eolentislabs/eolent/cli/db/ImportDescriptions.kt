@@ -142,6 +142,7 @@ internal class ImportDescriptions(
             .put("entity", entity.name)
             .put("plural", entity.plural)
         putLabels(node, entity)
+        // After the labels, in the order of the keys that eolent-dotnet writes.
         node
             .put("apiPath", ApiNames.apiPath(entity.plural))
             .put("idParam", ApiNames.variable(entity.name) + "Id")
@@ -279,10 +280,9 @@ internal class ImportDescriptions(
             plural = entity.plural
             display = entity.display?.name ?: "id"
             label =
-                module.report.labels
-                    ?.entities
-                    ?.get(entity.name)
-                    ?.one
+                module.report.labels?.let {
+                    it.entities[entity.name]?.one ?: ImportLabels.words(entity.name) ?: entity.name
+                }
         } else {
             val file =
                 others

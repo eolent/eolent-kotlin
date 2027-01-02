@@ -222,16 +222,25 @@ internal object ReportJson {
     private fun tree(labels: ReportLabels) =
         fields {
             put("language", labels.language)
-            put(
-                "entities",
-                labels.entities.mapValues { (_, said) ->
-                    fields {
-                        put("one", said.one)
-                        put("many", said.many)
-                    }
-                },
-            )
+            put("entities", trees(labels.entities))
             put("fields", labels.fields.toMap())
+            labels.given?.let { given ->
+                put(
+                    "given",
+                    fields {
+                        put("entities", trees(given.entities))
+                        put("fields", given.fields.toMap())
+                    },
+                )
+            }
+        }
+
+    private fun trees(entities: Map<String, ReportEntityLabel>) =
+        entities.mapValues { (_, said) ->
+            fields {
+                put("one", said.one)
+                put("many", said.many)
+            }
         }
 
     private fun tree(entity: ReportEntity) =
@@ -500,13 +509,25 @@ internal object ReportJson {
 
     private fun labels(node: Node): ReportLabels {
         val labels = ReportLabels(node.text("language", ImportLabels.ENGLISH))
+        readLabels(node, labels.entities, labels.fields)
+        labels.given =
+            node.objectOrNull("given")?.let { json ->
+                ReportGiven().also { readLabels(json, it.entities, it.fields) }
+            }
+        return labels
+    }
+
+    private fun readLabels(
+        node: Node,
+        entities: MutableMap<String, ReportEntityLabel>,
+        fields: MutableMap<String, String>,
+    ) {
         node
             .members("entities") { Node(it, "an entity of \"labels\"") }
-            .forEach { (name, said) -> labels.entities[name] = ReportEntityLabel(said.text("one"), said.text("many")) }
+            .forEach { (name, said) -> entities[name] = ReportEntityLabel(said.text("one"), said.text("many")) }
         node
             .members("fields") { if (it.isString) it.asString() else throw WrongShape("a label is not a text") }
-            .forEach { (name, said) -> labels.fields[name] = said }
-        return labels
+            .forEach { (name, said) -> fields[name] = said }
     }
 
     private fun entity(node: Node) =
