@@ -9,7 +9,9 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 what the screens call each entity, its records together and each field, proposed from what Django calls a model, short
 column comments and the words of the names, and corrected there by a person. A names file may give them (`label`,
 `pluralLabel` of a table, `label` of a column). The names of the API do not change, and nothing is translated: for names
-that are plainly not English no plural is made. The screens write them with `@eolent/web` of the same release.
+that are plainly not English no plural is made. The screens write them with `@eolent/web` of the same release; an older one ignores the new keys of a definition. A
+repeated import keeps the labels that the report holds: to have one proposed again, take its line out of `labels`. A label
+has no `'` (write `’`).
 
 **Fixed (what a trial on an existing database found, `db import`):** a `sortBy` on a column that may be empty is said by
 `db import` as a problem of the report, as `--generate` refuses it. A reference to a record over several tables has the

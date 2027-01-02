@@ -150,7 +150,8 @@ internal object ImportLabels {
 
     /**
      * The labels of a repeat: what the owner changed in the report before stays, what is still as it was proposed then is
-     * proposed anew.
+     * proposed anew. As with every other value of the report, what differs from what would be proposed now is the owner's
+     * and stays, also where the names file or the database has changed since: take the line out to have it proposed again.
      */
     fun merge(
         previous: ImportReport,
