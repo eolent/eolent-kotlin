@@ -497,7 +497,10 @@ jobs:
           export SPRING_PROFILES_ACTIVE=dev
           export EOLENT_LOAD_KEY=$(head -c 32 /dev/urandom | base64)
           tenant=
-          [ "${{ matrix.tenancy }}" = multi ] && tenant="--tenant 11111111-1111-1111-1111-111111111111"
+          # The first tenant that the development profile seeds.
+          if [ "${{ matrix.tenancy }}" = multi ]; then
+            tenant="--tenant $(grep '^eolent.tenants.seed\[0\].id=' src/main/resources/application-dev.properties | cut -d= -f2)"
+          fi
           load() { java eolent/Eolent.java load "$@" --folder data $tenant; }
           one() { [ "$(sql "select count(*) from $1")" = "$2" ] || { echo "expected $2 rows: $1"; sql "select * from ${1%% *}"; exit 1; }; }
 
