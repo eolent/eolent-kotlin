@@ -6,6 +6,10 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 ## Unreleased
 
 **Added (loading the lines of a record, hub `spec/load.md` section 5.5):** `entity add --lines-of` writes a loading operation for the lines (`<Line>Loading`), and `load add` writes their writer, mapping entry and checks. A second run updates a line nobody changed, keeps a person's change and lists a deleted one. For lines generated before this release, run the `entity add ... --lines-of` command again: it adds the two missing files and changes no other ([docs/load.md](docs/load.md)).
+**Fixed (clearing a setting could answer `500`):** `DELETE` of a setting read whether it was set from the database and its
+old value from the cache, and failed when the two disagreed: two requests clearing it at once, a value written by another
+instance, or a stored value of another type. Both now come from one read of the database, and the audit entry of a set
+or a clear names as the old value what that read found rather than a cached value. `Settings` has a new `storedAt`.
 
 **Added (screens say how a number is written):** the definition of a web project says the `scale` of a decimal field (879
 reads 879.00) and `"grouping": false` for an `int` or `long` key that people use as a number (1238, not 1,238); `eolent db

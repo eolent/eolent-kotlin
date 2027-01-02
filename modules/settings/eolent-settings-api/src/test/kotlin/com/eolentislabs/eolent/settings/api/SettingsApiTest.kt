@@ -4,6 +4,9 @@ import com.eolentislabs.eolent.kernel.access.PermissionName
 import com.eolentislabs.eolent.kernel.access.RoleGrants
 import com.eolentislabs.eolent.kernel.security.Caller
 import com.eolentislabs.eolent.kernel.security.PrincipalKind
+import com.eolentislabs.eolent.kernel.settings.SettingKey
+import com.eolentislabs.eolent.kernel.settings.SettingLevel
+import com.eolentislabs.eolent.kernel.settings.SettingStore
 import com.eolentislabs.eolent.kernel.tenancy.TenantDirectory
 import com.eolentislabs.eolent.kernel.tenancy.TenantInfo
 import com.eolentislabs.eolent.kernel.tenancy.TenantStatus
@@ -25,6 +28,7 @@ import org.testcontainers.mysql.MySQLContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.JsonNodeFactory
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -115,6 +119,7 @@ class SettingsApiTest
         private val client: RestTestClient,
         private val tokens: OwnTokenIssuer,
         private val jdbc: JdbcTemplate,
+        private val store: SettingStore,
     ) {
         private val mapper = JsonMapper.builder().build()
         private val secret = "sk_live_" + UUID.randomUUID()
@@ -214,6 +219,30 @@ class SettingsApiTest
                 call("DELETE", "/api/v1/settings/Widgets.Register.ApiKey").status,
                 "clearing a value that is not set is no error",
             )
+        }
+
+        @Test
+        fun `clearing a value that the cache does not know yet removes it and audits what was stored`() {
+            val path = "/api/v1/settings/Widgets.Theme"
+            assertEquals(200, call("PUT", path, body = mapOf("value" to "dark")).status)
+            assertEquals(204, call("DELETE", path).status)
+            assertFalse(call("GET", path).body!!.get("isSet").booleanValue())
+            // Another instance writes the value: this one still remembers that there is none.
+            store.set(SettingKey("Widgets.Theme", SettingLevel.TENANT, TENANT_A.id, null), JsonNodeFactory.instance.stringNode("blue"))
+            jdbc.update("delete from eolent_outbox")
+
+            val cleared = call("DELETE", path)
+
+            assertEquals(204, cleared.status, cleared.text)
+            assertFalse(call("GET", path).body!!.get("isSet").booleanValue())
+            val entry = jdbc.queryForObject("select json from eolent_outbox where type = 'audit.entry.recorded'", String::class.java)!!
+            val change =
+                mapper
+                    .readTree(entry)
+                    .get("data")
+                    .get("changes")
+                    .get(0)
+            assertEquals("blue", change.get("old").stringValue())
         }
 
         @Test
