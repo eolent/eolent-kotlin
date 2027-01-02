@@ -59,8 +59,16 @@ public data class LoadCheckSum(
  */
 public class LoadCheck(
     public val id: String,
+    /**
+     * The entities whose data it compares, as a mapping names them (`Module.Entity`). An entity that no check of the
+     * mapping names is otherwise compared by its rows and numbers alone, and the report says so.
+     */
+    public val compares: List<String>,
     public val run: (LoadSnapshot) -> List<LoadCheckSum>,
-)
+) {
+    /** A check that says of no entity that it compares it. */
+    public constructor(id: String, run: (LoadSnapshot) -> List<LoadCheckSum>) : this(id, emptyList(), run)
+}
 
 private const val SAMPLES = 20
 
@@ -111,13 +119,14 @@ internal class LoadChecker(
         val outcome = LoadOutcome.parse(stored)
         val lines = context.store.lines(source)
         return request.source.open().use { snapshot ->
+            val uncompared = uncompared(snapshot, lines)
             val scans =
                 plan.entries
                     .map { it.entity }
                     .distinct()
-                    .associateWith(::scan)
+                    .associateWith { scan(it, uncompared[it]) }
             val unloaded = LinkedHashMap<String, Int>()
-            val sums = sums(snapshot, scans, unloaded)
+            val sums = sums(snapshot, scans, unloaded) + uncompared.flatMap { (entity, rows) -> sums(entity, rows) }
             val rejected =
                 lines.filter { it.kind == "rejected" }.map {
                     accepted.rejected(it.entity, it.legacyId, it.field.ifEmpty { null }, it.code)
@@ -151,6 +160,7 @@ internal class LoadChecker(
                     changedValues = outcome.changedValues,
                     unloaded = unloaded.filterValues { it > 0 }.map { LoadReportUnloaded(it.key, it.value) },
                     samples = samples(snapshot, scans),
+                    notCompared = uncompared.map { LoadReportNotCompared(it.key, it.value.fields) },
                 )
             publish(report, state.run)
             report
@@ -197,7 +207,10 @@ internal class LoadChecker(
     }
 
     // The records are read once per entity, a page at a time, with the rows of the load map for that page only.
-    private fun scan(entity: String): Scan {
+    private fun scan(
+        entity: String,
+        unchecked: Unchecked?,
+    ): Scan {
         val scan = Scan()
         val entries = plan.entries.filter { it.entity == entity }
         val checks =
@@ -222,6 +235,7 @@ internal class LoadChecker(
                         val count = stands.count { row -> prefixes.any(row.legacyId::startsWith) }
                         if (count > 0) add(check, record, count, now)
                     }
+                    unchecked?.let { found(it, record, stands) }
                     if (stands.any { it.state != MERGED && it.legacyId.startsWith("$source:") }) {
                         scan.samples[id.toString()] = id to record
                         if (scan.samples.size > SAMPLES) scan.samples.pollLastEntry()
@@ -230,6 +244,142 @@ internal class LoadChecker(
             }
         }
         return scan
+    }
+
+    // What is compared of an entity that no check names (spec/load.md section 12.2). The old side is added up while the
+    // table is read; of the rows only their short keys are kept, to tell which records stand for them.
+    private class Unchecked(
+        val fields: List<String>,
+    ) {
+        /** The old rows that the entries read and keep, without those the last run lists as having no record. */
+        val rows = HashSet<UUID>()
+        val old = MutableList(fields.size) { BigDecimal.ZERO }
+
+        /** The part of [old] that rows merged into another hold. */
+        val merged = MutableList(fields.size) { BigDecimal.ZERO }
+        val now = MutableList(fields.size) { BigDecimal.ZERO }
+        var present = 0
+        var oldUnreadable = 0
+        var newUnreadable = 0
+    }
+
+    // The entities that no check of the mapping names and no check in code says it compares.
+    private fun uncompared(
+        snapshot: LoadSnapshot,
+        lines: List<LineRow>,
+    ): Map<String, Unchecked> {
+        val compared = request.mapping.checks.map { it.entity } + context.checks.flatMap { it.compares }
+        return plan.entries
+            .groupBy { it.entity }
+            .filterKeys { it !in compared }
+            .mapValues { (entity, entries) -> unchecked(snapshot, entity, entries, lines) }
+    }
+
+    private fun unchecked(
+        snapshot: LoadSnapshot,
+        entity: String,
+        entries: List<PlanEntry>,
+        lines: List<LineRow>,
+    ): Unchecked {
+        // A number that every entry takes from a column as it is.
+        val properties = properties(entries.first().writer.recordType)
+        val unchecked =
+            Unchecked(
+                entries
+                    .first()
+                    .fields
+                    .map { it.name }
+                    .filter { name ->
+                        properties[name]?.returnType?.classifier == BigDecimal::class &&
+                            entries.all { entry -> entry.fields.any { it.name == name && plain(it.rule) } }
+                    },
+            )
+        val listed =
+            lines
+                .filter { it.entity == entity }
+                .filter { it.kind == "rejected" || (it.kind == "listed" && it.code !in WITH_RECORD) }
+                .map { it.legacyId }
+                .toSet()
+        val apart =
+            context.store
+                .mergedRows(entity)
+                .map { it.legacyId }
+                .toSet()
+        for (entry in entries) {
+            val columns =
+                unchecked.fields.map { name ->
+                    entry.columns.getValue(
+                        entry.fields
+                            .first { it.name == name }
+                            .columns
+                            .single(),
+                    )
+                }
+            snapshot.read(entry.read) { row ->
+                if (!LoadValues.keeps(entry, row)) return@read
+                // A row without a usable key was rejected by the run.
+                val id = legacyId(entry, row)
+                if (id == null || id in listed || !unchecked.rows.add(LegacyIds.short(id))) return@read
+                add(unchecked, columns.map { amount(row[it]) }, id in apart)
+            }
+        }
+        return unchecked
+    }
+
+    private fun add(
+        unchecked: Unchecked,
+        values: List<BigDecimal?>,
+        merged: Boolean,
+    ) {
+        values.forEachIndexed { index, part ->
+            if (part == null) {
+                unchecked.oldUnreadable++
+            } else {
+                unchecked.old[index] += part
+                if (merged) unchecked.merged[index] += part
+            }
+        }
+    }
+
+    private fun plain(rule: MappingRule): Boolean =
+        rule.column != null && rule.map == null && rule.transform == null && rule.default == null && !rule.round
+
+    // A record of an old row that is still read: its values count once, however many rows were merged into it.
+    private fun found(
+        unchecked: Unchecked,
+        record: Any,
+        stands: List<MapRow>,
+    ) {
+        val rows = stands.count { it.legacyId.startsWith("$source:") && LegacyIds.short(it.legacyId) in unchecked.rows }
+        if (rows == 0) return
+        unchecked.present += rows
+        unchecked.fields.forEachIndexed { index, name ->
+            val part = amount(read(record, name))
+            if (part == null) unchecked.newUnreadable++ else unchecked.now[index] += part
+        }
+    }
+
+    private fun sums(
+        entity: String,
+        unchecked: Unchecked,
+    ): List<LoadReportSum> {
+        fun judged(
+            check: String,
+            old: BigDecimal,
+            new: BigDecimal,
+            merged: BigDecimal = BigDecimal.ZERO,
+        ) = accepted.sum(check, null, old, new, null, merged.negate())
+
+        // The rows that have a record, and those that are missing.
+        val rows = judged("rows:$entity", unchecked.rows.size.toBigDecimal(), unchecked.present.toBigDecimal())
+        val numbers =
+            unchecked.fields.mapIndexed { index, name ->
+                judged("sum:$entity.$name", unchecked.old[index], unchecked.now[index], unchecked.merged[index])
+            }
+        if (unchecked.oldUnreadable == 0 && unchecked.newUnreadable == 0) return listOf(rows) + numbers
+        val old = unchecked.oldUnreadable.toBigDecimal()
+        return listOf(rows) + numbers +
+            accepted.sum("rows:$entity", UNREADABLE, old, unchecked.newUnreadable.toBigDecimal(), null)
     }
 
     // The new side of an enum is the name of its value; the old database often writes it in another case.
@@ -530,6 +680,10 @@ internal class LoadChecker(
     private companion object {
         const val MERGED = "merged"
         const val SUM = "sum"
+
+        /** The codes of the listed rows that have a record, which their being missing does not explain. */
+        val WITH_RECORD =
+            setOf("kept", "not-updatable", "merge-difference", "merge-refused", "inexact-time", "outside-series", "unmatched-user")
         const val UNREADABLE = "(unreadable values)"
         const val DATE_LENGTH = 10
         val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
