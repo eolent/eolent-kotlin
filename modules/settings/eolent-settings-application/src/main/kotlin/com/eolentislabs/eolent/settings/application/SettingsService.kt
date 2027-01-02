@@ -81,7 +81,8 @@ public class SettingsService(
         val context = context(host)
         val level = level(host)
         unitOfWork.run { outbox ->
-            // One read of the store decides both: two reads could disagree when another request cleared it between them.
+            // One read of the store says whether there is a value and what it is. A write of another request between this
+            // read and the removal is not detected: the audit entry then names the value that was read.
             val before = settings.storedAt(name, level, context) ?: return@run
             settings.remove(name, level, context)
             record(outbox, setting, host, before, null)
