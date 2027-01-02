@@ -9,6 +9,7 @@ import java.io.IOException
 import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.util.UUID
 
 /** Where the commands of a load program write, and what they read from their surroundings. */
@@ -34,6 +35,7 @@ private class Command(
     val dryRun: Boolean,
     val overwrite: Set<String>,
     val flags: Set<String>,
+    val historyRetention: Duration?,
 )
 
 private class Answer(
@@ -59,19 +61,21 @@ public object LoadCommandLine {
         """
         plan | duplicates | run | check | close
           [--mapping load/mapping.json] [--tenant <id>] [--folder <folder with table.json files>] [--json] [--dry-run] [--verbose]
-          run:   [--overwrite <Module.Entity>]... [--delete-gone] [--confirm-changes] [--reopen]
+          run:   [--overwrite <Module.Entity>]... [--delete-gone] [--confirm-changes] [--reopen] [--history-retention-days <n>]
+          plan:  [--history-retention-days <n>]
           close: [--confirm]
         The old database is named by EOLENT_LOAD_SOURCE, the load key by EOLENT_LOAD_KEY (run), the tenant by --tenant or EOLENT_LOAD_TENANT.
         """.trimIndent()
 
+    private const val RETENTION = "history-retention-days"
     private val VALUED = setOf("mapping", "tenant", "folder")
     private val SWITCHES = setOf("json", "dry-run", "verbose")
 
     private val OPTIONS =
         mapOf(
-            "plan" to emptySet(),
+            "plan" to setOf(RETENTION),
             "duplicates" to emptySet(),
-            "run" to setOf("overwrite", "delete-gone", "confirm-changes", "reopen"),
+            "run" to setOf("overwrite", "delete-gone", "confirm-changes", "reopen", RETENTION),
             "check" to emptySet(),
             "close" to setOf("confirm"),
         )
@@ -195,7 +199,9 @@ public object LoadCommandLine {
         var i = 1
         while (i < args.size) {
             val name = args[i].takeIf { it.startsWith("--") }?.substring(2).orEmpty()
-            if (name in VALUED || (name == "overwrite" && name in own)) {
+            // These two take a value only for the commands that have them.
+            val takesValue = if (name == "overwrite" || name == RETENTION) name in own else name in VALUED
+            if (takesValue) {
                 val value = args.getOrNull(++i) ?: usage("--$name needs a value")
                 if (name == "overwrite") overwrite += value else values[name] = value
             } else {
@@ -213,6 +219,10 @@ public object LoadCommandLine {
             "dry-run" in flags,
             overwrite,
             flags,
+            values[RETENTION]?.let {
+                val days = it.toIntOrNull()?.takeIf { days -> days >= 0 } ?: usage("--$RETENTION needs a number of days")
+                Duration.ofDays(days.toLong())
+            },
         )
     }
 
@@ -272,7 +282,10 @@ public object LoadCommandLine {
 
         fun plan(): Answer {
             val key = terminal.variable(LoadKey.ENVIRONMENT_VARIABLE)?.takeIf { it.isNotEmpty() }?.let(LoadKey::fromBase64)
-            val plan = runner.plan(LoadPlanRequest(mapping, source(), tenant, users, merge, key))
+            val plan =
+                runner.plan(
+                    LoadPlanRequest(mapping, source(), tenant, users, merge, key, command.historyRetention, folder),
+                )
             return Answer(plan.problems.isEmpty(), plan, LoadSaid.of(plan))
         }
 
@@ -296,6 +309,8 @@ public object LoadCommandLine {
                         key(),
                         usersFile = users,
                         mergeFile = merge,
+                        historyRetention = command.historyRetention,
+                        mappingFolder = folder,
                         overwrite = command.overwrite,
                         deleteGone = "delete-gone" in command.flags,
                         reopen = "reopen" in command.flags,

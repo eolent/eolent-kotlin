@@ -24,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.math.BigDecimal
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -190,6 +191,10 @@ abstract class LoadHarness {
     @TempDir
     lateinit var folder: Path
 
+    // Where the files module of the applications keeps its content.
+    @TempDir
+    lateinit var stored: Path
+
     private val hosts = mutableListOf<Host>()
 
     @AfterEach
@@ -211,6 +216,7 @@ abstract class LoadHarness {
                 "spring.jpa.open-in-view" to "false",
                 "spring.flyway.locations" to "classpath:db/migration/${if (LoadDatabase.isMySql) "mysql" else "postgresql"}",
                 "spring.main.banner-mode" to "off",
+                "eolent.files.folder" to stored.toString(),
             ) + properties
         val context =
             LoadProgram
@@ -242,11 +248,26 @@ abstract class LoadHarness {
         overwrite: Set<String> = emptySet(),
         deleteGone: Boolean = false,
         confirm: ((LoadConfirmation) -> Boolean)? = null,
+        retention: Duration? = null,
     ): LoadResult =
         host.context
             .getBean(LoadRunnerFactory::class.java)
             .runner()
-            .run(LoadRequest(LoadMapping.parse(mapping), source, tenant, key, batchSize, usersFile, overwrite, deleteGone, confirm))
+            .run(
+                LoadRequest(
+                    LoadMapping.parse(mapping),
+                    source,
+                    tenant,
+                    key,
+                    batchSize,
+                    usersFile,
+                    overwrite,
+                    deleteGone,
+                    confirm,
+                    historyRetention = retention,
+                    mappingFolder = folder,
+                ),
+            )
 
     fun clients(count: Int = CUSTOMERS): MutableList<MutableMap<String, Any?>> =
         (1..count)

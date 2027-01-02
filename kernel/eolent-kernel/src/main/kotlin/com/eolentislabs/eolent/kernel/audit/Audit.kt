@@ -3,6 +3,8 @@ package com.eolentislabs.eolent.kernel.audit
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
+import java.time.Instant
+import java.util.UUID
 
 /** The `kind` of an audit entry (hub `spec/audit.md` section 2). */
 public enum class AuditKind(
@@ -88,6 +90,20 @@ public object AuditLimits {
     public const val RESOURCE_ID: Int = 200
     public const val OPERATION: Int = 200
 }
+
+/**
+ * A change of an old application, as [AuditTrail.recordCarried] adds it (hub `spec/load.md` section 7.2). [id] is derived
+ * from the old change, so that it is stored once; [occurredAt] is the old time; [source] is the short name of the old
+ * system and [sourceUserId] the old user's id, never a name or an address.
+ */
+public class CarriedAuditEntry(
+    public val id: UUID,
+    public val occurredAt: Instant,
+    public val kind: AuditKind,
+    public val source: String,
+    public val sourceUserId: String?,
+    public val changes: List<AuditChange>,
+)
 
 /** Settings of audit recording. */
 public data class AuditOptions(

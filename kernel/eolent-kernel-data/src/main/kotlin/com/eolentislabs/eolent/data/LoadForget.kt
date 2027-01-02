@@ -37,6 +37,11 @@ public class JdbcLoadErasure(
                     "select m.legacy_key from eolent_load_map m where m.tenant_id = ? and m.entity = ? and m.new_id = ?)",
             ).params(listOf(tenant, entity, tenant, entity, record))
             .update()
+        // The rows that say which old files the record has already: its files do not come back, as its row does not.
+        jdbc
+            .sql("delete from eolent_load_map where tenant_id = ? and entity = ? and new_id = ?")
+            .params(listOf(tenant, "file:$entity", record))
+            .update()
         val forgotten =
             jdbc
                 .sql("delete from eolent_load_map where tenant_id = ? and entity = ? and new_id = ?")
@@ -53,7 +58,10 @@ public class JdbcLoadErasure(
     }
 }
 
-/** The marks of a record that is deleted for good go with it (hub `spec/load.md` section 5.2). */
+/**
+ * The marks of a record that is deleted for good go with it (hub `spec/load.md` section 5.2), and so do the load map's
+ * rows of its old files, whose `new_id` is the record; the files module removes the files themselves.
+ */
 internal class LoadMarkPurge(
     private val jdbc: JdbcClient,
     private val vendor: SqlVendor,
@@ -69,6 +77,12 @@ internal class LoadMarkPurge(
             jdbc
                 .sql("delete from eolent_load_mark where tenant_id = ? and record_id in (${ids.joinToString { "?" }})")
                 .params(listOf(vendor.uuid(tenant)) + ids.map { vendor.uuid(it) })
+                .update()
+            jdbc
+                .sql(
+                    "delete from eolent_load_map where tenant_id = ? and new_id in (${ids.joinToString { "?" }}) " +
+                        "and entity like 'file:%'",
+                ).params(listOf(vendor.uuid(tenant)) + ids.map { vendor.uuid(it) })
                 .update()
         }
     }

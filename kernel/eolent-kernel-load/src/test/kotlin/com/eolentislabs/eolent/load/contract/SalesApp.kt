@@ -7,6 +7,7 @@ import com.eolentislabs.eolent.data.SoftDeleteFilters
 import com.eolentislabs.eolent.data.SoftDeleteTarget
 import com.eolentislabs.eolent.data.SoftDeletion
 import com.eolentislabs.eolent.data.TenantScopedEntity
+import com.eolentislabs.eolent.files.application.RecordWithFiles
 import com.eolentislabs.eolent.jobs.contracts.JobStarter
 import com.eolentislabs.eolent.kernel.audit.AuditKind
 import com.eolentislabs.eolent.kernel.audit.AuditTrail
@@ -483,6 +484,10 @@ open class SalesApp {
 
     @Bean
     open fun users(): Users = Users()
+
+    // The invoices have files, as the module of a record registers them.
+    @Bean
+    open fun invoiceFiles(): RecordWithFiles = RecordWithFiles(Invoice::class.java, "Sales.Invoice") { (it as Invoice).id }
 
     @Bean
     open fun customerSoftDelete(): SoftDeleteTarget<Customer> = SoftDeleteTarget(Customer::class.java, "sales", "Customer")
