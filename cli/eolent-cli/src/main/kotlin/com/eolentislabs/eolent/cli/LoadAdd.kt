@@ -332,6 +332,8 @@ internal class LoadEntities(
     }
 
     private companion object {
+        /** A create that takes a body: a record with lines has its parameters on lines of their own. */
+        val CREATE = Regex("""fun create\(\s*body\b""")
         val PROPERTY = Regex("""^val (\w+): (\w+)(\??)(?: = [^,]+)?,?$""")
 
         /** The types of the properties of the request of a line's load, as a definition names them. */
@@ -353,12 +355,15 @@ internal class LoadEntities(
     private fun lines(folder: Path) {
         val module = ModuleNames(folder.fileName.toString(), app)
         val manifest = runCatching { mapper.readTree(Files.readString(module.manifest)) }.getOrNull() ?: return
-        val entities = manifest["entities"]?.toList().orEmpty()
-        for (entity in entities) {
-            val parent = entity["linesOf"]?.asString()?.substringAfterLast('.') ?: continue
-            val name = entity["name"]?.asString() ?: continue
-            line(module, manifest["name"]?.asString() ?: module.kebab, name, parent)
-        }
+        val moduleName = manifest["name"]?.asString() ?: module.kebab
+        manifest["entities"]
+            ?.toList()
+            .orEmpty()
+            .mapNotNull { entity ->
+                val parent = entity["linesOf"]?.asString()?.substringAfterLast('.')
+                val name = entity["name"]?.asString()
+                if (parent == null || name == null) null else name to parent
+            }.forEach { (name, parent) -> line(module, moduleName, name, parent) }
     }
 
     @Suppress("ReturnCount")
@@ -465,7 +470,7 @@ internal class LoadEntities(
         val fields = fields(definition) ?: return refuse("the fields of the definition of $name could not be read")
         val names = ModuleNames(module, app)
         val useCase = source(names, "application", "$plural.kt")
-        if (useCase == null || "fun create(body" !in useCase) {
+        if (useCase == null || !CREATE.containsMatchIn(useCase)) {
             return refuse("there is no create in $plural.kt beside the definition of $name")
         }
         if (source(names, "infrastructure", "Jpa${name}Store.kt")?.contains("class ${name}Row(") != true) {

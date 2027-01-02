@@ -249,22 +249,8 @@ internal class LoadDrafting(
         val entries = chosen.mapNotNull(::entry)
         val later = HashMap<Entry, MutableList<String>>()
         val ordered = order(entries, later)
-        totalNotes(ordered)
+        gaps += totalNotes(ordered.map { it.target to it.table }, app)
         return LoadDraft(mapping(ordered, later), ordered.map { it.target }, gaps)
-    }
-
-    // A total of a record is computed from its lines by the module, so no rule writes an old one over it.
-    private fun totalNotes(entries: List<Entry>) {
-        for (line in entries.filter { it.target.lineOf != null }) {
-            val record = app.firstOrNull { it.module == line.target.module && it.name == line.target.lineOf } ?: continue
-            val table = entries.firstOrNull { it.target == record }?.table?.let { " of $it" }.orEmpty()
-            gaps +=
-                record.totals.map {
-                    "${record.full}.$it is computed from the lines (${line.target.full}): where the old data keeps a total of " +
-                        "its own, add a check of kind \"sum\" of that column$table with the target ${record.full}, field $it, " +
-                        "to see where the two differ."
-                }
-        }
     }
 
     private fun choose(database: OldDatabase) {
@@ -725,3 +711,18 @@ private fun aliases(
             index to alias
         }
 }
+
+// A total of a record is computed from its lines by the module, so no rule writes an old one over it.
+private fun totalNotes(
+    entries: List<Pair<LoadEntity, String>>,
+    app: List<LoadEntity>,
+): List<String> =
+    entries.map { it.first }.filter { it.lineOf != null }.flatMap { line ->
+        val record = app.firstOrNull { it.module == line.module && it.name == line.lineOf }
+        val table = entries.firstOrNull { it.first == record }?.let { " of ${it.second}" }.orEmpty()
+        record?.totals.orEmpty().map {
+            "${record?.full}.$it is computed from the lines (${line.full}): where the old data keeps a total of " +
+                "its own, add a check of kind \"sum\" of that column$table with the target ${record?.full}, field $it, " +
+                "to see where the two differ."
+        }
+    }

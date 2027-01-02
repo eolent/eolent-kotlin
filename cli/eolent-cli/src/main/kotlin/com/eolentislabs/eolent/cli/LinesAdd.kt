@@ -478,7 +478,7 @@ internal class LinesAdd(
         val record = record(shape)
         val department = if (record.owned == EntityField.OWNED_DEPARTMENT) ", \"departmentId\" to department" else ""
         return names(shape) + fieldValues(shape) + columnValues(shape) + totalValues(shape) + answerValues(shape) +
-            loadValues(shape) + testValues(shape, record, tests(shape, record), department)
+            LinesLoading.values(shape) + testValues(shape, record, tests(shape, record), department)
     }
 
     private fun words(name: String): String = EntityNames.words(name).joinToString(" ")
@@ -637,61 +637,6 @@ internal class LinesAdd(
         return mapOf(
             "FieldReads" to (reads + checks).joinToString("\n"),
             "FieldArguments" to arguments.joinToString("\n"),
-        )
-    }
-
-    // The request of the loading operation and how it is read: every field, the server ones too, as a save reads them.
-    private fun loadValues(shape: LinesShape): Map<String, String> {
-        val code = EntityCode(shape.line, shape.fields, shape.route)
-        val properties =
-            shape.fields.joinToString("\n") { field ->
-                // Null leaves a default, or what a server field starts at, to the module.
-                val nullable = !field.required || field.server || field.default != null
-                val notes =
-                    listOfNotNull(
-                        field.reference?.let { "    // ref $it\n" },
-                        "    // one of ${field.values.joinToString("|")}\n".takeIf { field.values.isNotEmpty() },
-                    ).joinToString("")
-                "$notes    val ${field.name}: ${field.type.kotlin}${if (nullable) "?" else ""},"
-            }
-        val values =
-            shape.fields.joinToString { field ->
-                val text = field.type == FieldType.DATE || field.type == FieldType.DATETIME || field.type == FieldType.GUID
-                val nullable = !field.required || field.server || field.default != null
-                val value = if (!text) "load.${field.name}" else "load.${field.name}${if (nullable) "?" else ""}.toString()"
-                "\"${field.name}\" to $value"
-            }
-        val reads =
-            shape.fields.joinToString("\n") { field ->
-                if (field.server) {
-                    val sent = code.read(field.copy(required = false, default = null), "line")
-                    val start = KeyCode.serverStart(field)
-                    val otherwise = if (start == "null") "before?.${field.name}" else "before?.${field.name} ?: $start"
-                    "        val ${field.name}Value = $sent ?: $otherwise"
-                } else {
-                    "        val ${field.name}Value = ${code.read(field, "line", create = true)}"
-                }
-            }
-        val checks =
-            shape.fields.filter { it.reference != null }.joinToString("\n") { field ->
-                val value = "${shape.route.variable}.${field.name}"
-                if (field.required) {
-                    "        if (!store.exists${field.reference}($value)) Fields.invalid(\"${field.name}\")"
-                } else {
-                    "        $value?.let { if (!store.exists${field.reference}(it)) Fields.invalid(\"${field.name}\") }"
-                }
-            }
-        val number = { field: EntityField? ->
-            field?.let { if (it.type == FieldType.DECIMAL) "it.${it.name}" else "it.${it.name}.toBigDecimal()" }.orEmpty()
-        }
-        return mapOf(
-            "LoadProperties" to properties,
-            "LoadValues" to values,
-            "LoadReads" to reads,
-            "LoadArguments" to shape.fields.joinToString("\n") { "            ${it.name} = ${it.name}Value," },
-            "LoadReferenceChecks" to checks,
-            "LoadFirst" to number(shape.total?.first),
-            "LoadSecond" to number(shape.total?.second),
         )
     }
 

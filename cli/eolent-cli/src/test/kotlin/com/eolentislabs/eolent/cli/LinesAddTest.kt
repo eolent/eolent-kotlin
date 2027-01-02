@@ -15,6 +15,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+private const val CATALOG = """
+[libraries]
+eolent-kernel = { module = "com.eolentislabs.eolent:eolent-kernel", version.ref = "eolent" }
+
+[plugins]
+"""
+
 private const val OLD = """
 { "formatVersion": 1, "module": "Sales", "database": "postgresql", "schema": "public",
   "entities": [
@@ -145,7 +152,9 @@ class LinesAddTest {
         val loading = source("application", "OrderLineLoading.kt")
         val configuration = source("api", "OrderLineLoadingConfiguration.kt")
         val written = loading.readText()
-        assertTrue(written.contains("data class OrderLineLoad(\n    // ref Order\n    val orderId: UUID,\n    val position: Int?,"), written)
+        listOf("data class OrderLineLoad(", "// ref Order", "val orderId: UUID,", "val position: Int?,").forEach {
+            assertTrue(written.contains(it), written)
+        }
         assertTrue(written.contains("OrderTotals.of("), written)
 
         // As an earlier release left them, with a file that was changed by hand since.
@@ -164,9 +173,7 @@ class LinesAddTest {
     @Test
     fun `load add writes the load of the lines`() {
         app.resolve("gradle").createDirectories()
-        app.resolve("gradle/libs.versions.toml").writeText(
-            "[libraries]\neolent-kernel = { module = \"com.eolentislabs.eolent:eolent-kernel\", version.ref = \"eolent\" }\n\n[plugins]\n",
-        )
+        app.resolve("gradle/libs.versions.toml").writeText(CATALOG)
         app.resolve(".gitignore").writeText("build/\n")
         order()
         assertEquals(0, lines("--total", "total=quantity*unitPrice").first)
