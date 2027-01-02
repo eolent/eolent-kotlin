@@ -5,6 +5,11 @@ version is `0.x`, a release may break things; every break is listed here ([stabi
 
 ## Unreleased
 
+**Fixed (clearing a setting could answer `500`):** `DELETE` of a setting read whether it was set from the database and its
+old value from the cache, and failed when the two disagreed: two requests clearing it at once, a value written by another
+instance, or a stored value of another type. Both now come from one read of the database, which is also what the audit
+entry of a set or a clear names as the old value. `Settings` has a new `storedAt`.
+
 **Added (screens say how a number is written):** the definition of a web project says the `scale` of a decimal field (879
 reads 879.00) and `"grouping": false` for an `int` or `long` key that people use as a number (1238, not 1,238); `eolent db
 import` also says `"menu": false` for the entity over a shared table whose rows are all records of the entities over its

@@ -65,9 +65,9 @@ public class SettingsService(
         val parsed = parse(setting, value) ?: throw invalidValue()
         val level = level(host)
         unitOfWork.run { outbox ->
-            val before = settings.valueAt(name, level, context)?.takeIf { !isSecret(setting) }
+            val before = settings.storedAt(name, level, context)
             settings.set(name, level, parsed, context)
-            record(outbox, setting, host, before, parsed)
+            record(outbox, setting, host, before, json(parsed))
         }
         return view(setting, host, context)
     }
@@ -81,8 +81,8 @@ public class SettingsService(
         val context = context(host)
         val level = level(host)
         unitOfWork.run { outbox ->
-            if (!settings.state(name, level, context).isSet) return@run
-            val before = if (isSecret(setting)) null else settings.valueAt(name, level, context)
+            // One read of the store decides both: two reads could disagree when another request cleared it between them.
+            val before = settings.storedAt(name, level, context) ?: return@run
             settings.remove(name, level, context)
             record(outbox, setting, host, before, null)
         }
@@ -92,15 +92,15 @@ public class SettingsService(
         outbox: com.eolentislabs.eolent.kernel.outbox.Outbox,
         setting: ManifestSetting,
         host: Boolean,
-        before: ManifestValue?,
-        after: ManifestValue?,
+        before: JsonNode?,
+        after: JsonNode?,
     ) {
         val change =
             when {
                 isSecret(setting) -> AuditChange.secret(VALUE)
-                before == null -> AuditChange.created(VALUE, json(after!!))
-                after == null -> AuditChange.removed(VALUE, json(before))
-                else -> AuditChange.changed(VALUE, json(before), json(after))
+                before == null -> AuditChange.created(VALUE, after!!)
+                after == null -> AuditChange.removed(VALUE, before)
+                else -> AuditChange.changed(VALUE, before, after)
             }
         audit?.recordChange(
             outbox,
