@@ -50,7 +50,14 @@ class ImportLabelsTest {
         val schema = schema("vendas_itensvenda" to "nome")
         schema.tables.single().verboseName = "itens venda"
 
-        assertEquals("Itens venda", plan(schema).labels!!.entities.values.single().one)
+        assertEquals(
+            "Itens venda",
+            plan(schema)
+                .labels!!
+                .entities.values
+                .single()
+                .one,
+        )
     }
 
     @Test
@@ -58,9 +65,10 @@ class ImportLabelsTest {
         val schema = schema("fornecedor" to "nome", "fornecedor" to "valor_total")
         val first = plan(schema)
         val name = first.entities.single().name
-        first.labels!!.entities.getValue(name).one = "Fornecedor de itens"
-        first.labels!!.entities.getValue(name).many = "Fornecedores"
-        first.labels!!.fields["fornecedor.nome"] = "Razão social"
+        val said = first.labels!!
+        said.entities.getValue(name).one = "Fornecedor de itens"
+        said.entities.getValue(name).many = "Fornecedores"
+        said.fields["fornecedor.nome"] = "Razão social"
 
         val again = plan(schema, first).labels!!
 

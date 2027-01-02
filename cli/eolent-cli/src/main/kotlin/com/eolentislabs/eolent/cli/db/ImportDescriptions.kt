@@ -160,7 +160,7 @@ internal class ImportDescriptions(
             fieldLabel(property)?.let { field.put("label", it) }
             field
                 .put("type", type(property))
-                    .put("required", required(entity, property))
+                .put("required", required(entity, property))
             val length = source.length
             if (length != null && source.use != "reference" && source.codes == null) field.put("length", length)
             putNumberFormat(field, property)

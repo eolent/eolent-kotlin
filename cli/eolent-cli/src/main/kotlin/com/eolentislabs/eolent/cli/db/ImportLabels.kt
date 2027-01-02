@@ -101,8 +101,7 @@ internal object ImportLabels {
         val labels = ReportLabels(said)
         val tables = schema.tables.associateBy { it.name }
 
-        fun described(table: String): TableDescription? =
-            description?.tables?.let { it["${report.module}.$table"] ?: it[table] }
+        fun described(table: String): TableDescription? = description?.tables?.let { it["${report.module}.$table"] ?: it[table] }
 
         for (entity in report.entities) {
             // The table that makes the entity what it is: its last required part, else the root.

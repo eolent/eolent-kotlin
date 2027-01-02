@@ -155,9 +155,6 @@ internal object ImportPlanner {
         // The merge changes what it is given, and reads an untouched proposal beside it.
         val auto = propose(plain)
         val result = input.previous?.let { merge(it, auto, now, input) } ?: now
-        result.labels =
-            input.previous?.let { ImportLabels.merge(it, result, input.schema, input.description) }
-                ?: ImportLabels.propose(result, input.schema, input.description)
         finish(result, auto, input)
         return result
     }
@@ -1215,6 +1212,15 @@ internal object ImportPlanner {
     }
 
     /** What follows from the answers: entities that lost a table, what stands against writing, the space, the grants and the risks. */
+    private fun label(
+        report: ImportReport,
+        input: PlanInput,
+    ) {
+        report.labels =
+            input.previous?.let { ImportLabels.merge(it, report, input.schema, input.description) }
+                ?: ImportLabels.propose(report, input.schema, input.description)
+    }
+
     private fun labelProblems(report: ImportReport): List<String> {
         val labels = report.labels ?: return emptyList()
         val said =
@@ -1265,6 +1271,8 @@ internal object ImportPlanner {
 
         val unheld = DeclaredReferences.settle(report, input)
         ImportShownKeys.settle(report)
+        // After the declared references: a column that holds one after a yes is labelled as a reference.
+        label(report, input)
 
         problems += entityProblems(report)
         problems += labelProblems(report)
