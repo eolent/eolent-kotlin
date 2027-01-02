@@ -463,6 +463,7 @@ open class SalesApp {
             mayMark = listOf("Sales.Invoices.NegativeTotal", "Sales.Invoices.CustomerErased"),
             resolvesErased = if (environment.getProperty("sales.resolvesErased") == "true") listOf("customerId") else emptyList(),
             mayLeaveOut = listOf("Sales.Invoices.NothingToBill"),
+            asStored = mapOf("number" to { number: String -> number.replace(".", "") }),
         )
 
     @Bean
